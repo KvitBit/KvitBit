@@ -51,6 +51,23 @@ export const canImportData = (role: string | null | undefined) =>
   role === "owner" || role === "admin";
 
 export type { ImportCopy, ImportGuide } from "./imports-copy";
+export type {
+  ImportOutcomeCountItem,
+  ImportOutcomeView,
+  ImportStatusLookupError,
+  ImportStatusView,
+} from "./imports-outcome";
+export {
+  classifyImportStatusError,
+  decodePendingImport,
+  describeImportOutcome,
+  encodePendingImport,
+  importFailureReasonCode,
+  importOutcomeCopy,
+  isImportConfirmedComplete,
+  PendingImportRecord,
+  pendingImportStorageKey,
+} from "./imports-outcome";
 
 export const importGuide: {
   (provider: ImportProvider): (locale: Locale) => ImportGuide;

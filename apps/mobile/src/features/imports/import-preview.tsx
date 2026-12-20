@@ -1,4 +1,5 @@
 import {
+  describeImportOutcome,
   type ImportInspection,
   type ImportProvider,
   type ImportSelection,
@@ -14,6 +15,7 @@ import { useI18n } from "../../i18n/i18n-provider";
 import { BackdropModal, Banner, Button, Card, Text, useMeasureSheet } from "../../ui";
 import { TouchSwitch } from "../../ui/controls";
 import { insetPadding, useWindowInsets } from "../../ui/safe-area";
+import { ImportReferenceCard } from "./import-outcome";
 import { importCategories, type useImportWizard } from "./use-import";
 
 const previewCounts = (
@@ -168,6 +170,13 @@ export function ImportPreview({
           />
         </>
       )}
+      {wizard.preAdmissionFailure !== null && (
+        <PreAdmissionErrorNotice
+          failure={wizard.preAdmissionFailure}
+          copyFeedback={wizard.copyFeedback}
+          onCopy={wizard.copyReference}
+        />
+      )}
       <Button
         label={copy.start}
         disabled={!selected || wizard.busy !== null}
@@ -179,6 +188,49 @@ export function ImportPreview({
         disabled={wizard.busy !== null}
         onPress={() => wizard.back(provider)}
       />
+    </View>
+  );
+}
+
+function PreAdmissionErrorNotice({
+  failure,
+  copyFeedback,
+  onCopy,
+}: {
+  readonly failure: NonNullable<ReturnType<typeof useImportWizard>["preAdmissionFailure"]>;
+  readonly copyFeedback: "idle" | "copied" | "failed";
+  readonly onCopy: (reference: string) => void;
+}) {
+  const { locale } = useI18n();
+  const view = describeImportOutcome(
+    {
+      status: null,
+      handle: null,
+      requestId: failure.requestId,
+      delivery: failure.delivery,
+      statusLookupError: null,
+      fallbackReason: failure.reason,
+      recovered: false,
+    },
+    locale,
+  );
+  const summary = Arr.join(
+    Arr.filter(
+      [view.title, view.reasonText, view.deliveryText, view.actionText],
+      (text): text is string => text !== null,
+    ),
+    " · ",
+  );
+  return (
+    <View className="gap-2">
+      <Banner text={summary} tone="error" />
+      {view.reference !== null && (
+        <ImportReferenceCard
+          reference={view.reference}
+          copyFeedback={copyFeedback}
+          onCopy={onCopy}
+        />
+      )}
     </View>
   );
 }

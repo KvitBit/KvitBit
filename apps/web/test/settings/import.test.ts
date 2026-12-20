@@ -2,23 +2,36 @@ import { describe, expect, test } from "bun:test";
 import { Html, HtmlServer } from "@effect/ui/html";
 import { WorkspaceId } from "@kvitbit/domain";
 import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
-import type { ImportInspection } from "@kvitbit/ui-port/view-models";
+import type { LocalStoreService } from "@kvitbit/ui-port/local";
+import {
+  decodePendingImport,
+  encodePendingImport,
+  type ImportInspection,
+  type ImportStatusView,
+} from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { failureFromUnknown } from "../../src/app/api";
+import type { PageCommand } from "../../src/app/commands";
+import { importRecoveryKey, restorePendingImportCommand } from "../../src/page/import/recovery";
 import { ImportMessage, type Wizard } from "../../src/page/import/state";
 import { updateImport } from "../../src/page/import/update";
 import { viewImport } from "../../src/page/import/view.etsx";
+import { mockWire } from "../public/wire";
 import { ctxFor, DEMO_USER, DEMO_WORKSPACE, renderPath, WS } from "../support";
+import { testRunApi } from "../support/local-store";
 
 const route = { _tag: "Settings", ws: WS, section: "importData" } as const;
 const ctx = ctxFor({ route, locale: "en" });
 const choose = { _tag: "Choose" } as const;
 const workspaceId = WorkspaceId.make(DEMO_WORKSPACE.id);
 
-const renderWizard = (state: Wizard) => {
+const renderWizard = (state: Wizard, locale: "en" | "cs" = "en") => {
+  const pageCtx = ctxFor({ route, locale });
   const fixture = Html.component({
     name: "ImportWizardFixture",
     model: Schema.Null,
@@ -27,7 +40,7 @@ const renderWizard = (state: Wizard) => {
     init: () => null,
     update: () => null,
     view: (h) => {
-      const content = viewImport({ state, ctx, send: createSend(Symbol("test")) });
+      const content = viewImport({ state, ctx: pageCtx, send: createSend(Symbol("test")) });
       if (content === null) throw new Error("Expected the import wizard");
       return renderActions(h, content);
     },
@@ -145,6 +158,7 @@ describe("workspace import", () => {
 });
 
 const importStatus = /<p[^>]+role="status"[^>]*>Importing data…<\/p>/;
+const disabledCopyButton = /<button[^>]*\sdisabled(?:="")?(?:[\s>])[^>]*>Copy reference/;
 
 test("renders file errors, replacement guidance, preview details and completion", async () => {
   const upload = step(choose, ImportMessage.Choose({ provider: "fakturoid" }));
@@ -237,4 +251,369 @@ test("renders file errors, replacement guidance, preview details and completion"
   expect(completeMarkup).toContain("Skipped items: 1. Add these documents manually.");
   expect(completeMarkup).toContain("Download report");
   expect(step(done.model, ImportMessage.Restart()).model).toEqual(choose);
+});
+
+const emptyCounts = {
+  selected: 0,
+  fulfilled: 0,
+  skipped: 0,
+  blocked: 0,
+  stopped: 0,
+  pending: 0,
+  inProgress: 0,
+};
+
+const makeStatus = (overrides: Partial<ImportStatusView> = {}): ImportStatusView => ({
+  selected: 2,
+  fulfilled: 2,
+  skipped: 0,
+  blocked: 0,
+  stopped: 0,
+  pending: 0,
+  inProgress: 0,
+  state: "completed",
+  reference: "req-done-1",
+  attemptId: "att-done-1",
+  action: "done",
+  committed: 2,
+  created: 2,
+  skipReasons: [],
+  unknown: 0,
+  replayed: 0,
+  matched: 0,
+  byKind: {
+    contact: { ...emptyCounts, selected: 1, fulfilled: 1 },
+    document: { ...emptyCounts, selected: 1, fulfilled: 1 },
+    expense: emptyCounts,
+    payment: emptyCounts,
+  },
+  updatedAt: "2026-12-20T12:00:00.000Z",
+  ...overrides,
+});
+
+const makeMemoryKv = () => {
+  const store = new Map<string, string>();
+  const keyValue: LocalStoreService["keyValue"] = {
+    localPresence: (key) => Effect.sync(() => Option.some(store.has(`local:${key}`))),
+    get: (area, key) => Effect.sync(() => Option.fromNullishOr(store.get(`${area}:${key}`))),
+    set: (area, key, value) =>
+      Effect.sync(() => {
+        store.set(`${area}:${key}`, value);
+      }),
+    remove: (area, key) =>
+      Effect.sync(() => {
+        store.delete(`${area}:${key}`);
+      }),
+  };
+  return { store, keyValue };
+};
+
+const runCmd = <M>(
+  command: PageCommand<M> | undefined | null,
+  keyValue: LocalStoreService["keyValue"],
+): Promise<M> => {
+  if (command?._tag !== "Effect") throw new Error("Expected an Effect page command");
+  return Effect.runPromise(
+    command.effect.pipe(
+      Effect.provide(testRunApi({ store: { keyValue } })),
+      Effect.provideService(FetchHttpClient.Fetch, globalThis.fetch),
+    ),
+  );
+};
+
+const previewState = (): Wizard => ({
+  _tag: "Preview",
+  provider: "fakturoid",
+  files: [new File(["<invoices/>"], "export.xml")],
+  picker: 1,
+  inspection: {
+    detectedFiles: [],
+    lossyWarnings: [],
+    preview: {
+      provider: "fakturoid",
+      contactsTotal: 1,
+      contactsNew: 1,
+      contactsMatchedByIco: 0,
+      invoicesCount: 1,
+      proformasCount: 0,
+      paymentsCount: 0,
+      expensesCount: 0,
+      warnings: [warning],
+    },
+  },
+  include: { contacts: true, documents: true, payments: false, expenses: false },
+  details: "closed",
+  failure: null,
+});
+
+describe("import preparation, delivery observations, and restart recovery (R4/R6)", () => {
+  test("prepares and persists handle before execute, sends handle, and clears storage on confirmed completion", async () => {
+    const kv = makeMemoryKv();
+    const key = importRecoveryKey({ ctx, workspaceId });
+    const calls: string[] = [];
+    let storedDuringExecute: string | undefined;
+    let executeHandle: string | undefined;
+
+    const wire = mockWire(async (req) => {
+      const url = new URL(req.url);
+      calls.push(url.pathname);
+      if (Str.endsWith("/imports/prepare")(url.pathname)) {
+        return Response.json({ handle: "handle-abc" });
+      }
+      if (Str.endsWith("/imports/execute")(url.pathname)) {
+        storedDuringExecute = kv.store.get(`local:${key}`);
+        const decoded = Schema.decodeUnknownOption(
+          Schema.Struct({ handle: Schema.optionalKey(Schema.String) }),
+        )(await req.json());
+        executeHandle = Option.getOrUndefined(decoded)?.handle;
+        return Response.json({
+          outcome: makeStatus({ reference: "req-ok-1", attemptId: "att-ok-1" }),
+          provider: "fakturoid",
+          contactsImported: 1,
+          documentsImported: 1,
+          paymentsImported: 0,
+          expensesImported: 0,
+          warnings: [],
+        });
+      }
+      return new Response("unexpected", { status: 404 });
+    });
+
+    try {
+      const running = step(previewState(), ImportMessage.Execute());
+      const reply = await runCmd(running.commands?.[0], kv.keyValue);
+      expect(calls).toEqual([
+        `/api/v1/workspaces/${workspaceId}/imports/prepare`,
+        `/api/v1/workspaces/${workspaceId}/imports/execute`,
+      ]);
+      expect(executeHandle).toBe("handle-abc");
+      expect(storedDuringExecute).toBeDefined();
+      const persisted = decodePendingImport(storedDuringExecute ?? "");
+      expect(Option.isSome(persisted) && persisted.value.handle).toBe("handle-abc");
+      expect(kv.store.has(`local:${key}`)).toBe(false);
+
+      const done = step(running.model, reply);
+      expect(done.model._tag).toBe("Done");
+      const html = (await renderWizard(done.model, "en")).html;
+      expect(html).toContain("req-ok-1");
+      expect(html).toContain("Copy reference");
+    } finally {
+      wire.mockRestore();
+    }
+  });
+
+  test("does not auto-retry execute on lost response, queries status once, and renders delivery observation", async () => {
+    const kv = makeMemoryKv();
+    let executeCount = 0;
+    let statusRef: string | undefined;
+
+    const wire = mockWire(async (req) => {
+      const url = new URL(req.url);
+      if (Str.endsWith("/imports/prepare")(url.pathname)) {
+        return Response.json({ handle: "handle-lost" });
+      }
+      if (Str.endsWith("/imports/execute")(url.pathname)) {
+        executeCount += 1;
+        throw new TypeError("Failed to fetch");
+      }
+      if (Str.endsWith("/imports/status")(url.pathname)) {
+        const decoded = Schema.decodeUnknownOption(Schema.Struct({ reference: Schema.String }))(
+          await req.json(),
+        );
+        statusRef = Option.getOrUndefined(decoded)?.reference;
+        return Response.json(
+          makeStatus({ state: "completed", reference: "req-recovered-1", attemptId: "att-1" }),
+        );
+      }
+      return new Response("unexpected", { status: 404 });
+    });
+
+    try {
+      const running = step(previewState(), ImportMessage.Execute());
+      const reply = await runCmd(running.commands?.[0], kv.keyValue);
+      expect(executeCount).toBe(1);
+      expect(statusRef).toBe("handle-lost");
+      const outcome = step(running.model, reply);
+      expect(outcome.model._tag).toBe("Outcome");
+      const enHtml = (await renderWizard(outcome.model, "en")).html;
+      expect(enHtml).toContain("Import complete");
+      expect(enHtml).toContain("Disconnecting does not cancel work on the server");
+      expect(enHtml).toContain("req-recovered-1");
+      const csHtml = (await renderWizard(outcome.model, "cs")).html;
+      expect(csHtml).toContain("Import dokončen");
+      expect(csHtml).toContain("Odpojení nezruší práci na serveru");
+    } finally {
+      wire.mockRestore();
+    }
+  });
+
+  test("distinguishes duplicate-number stop from database outage, preserves reference and copy feedback", async () => {
+    const kv = makeMemoryKv();
+    const conflictStatus = makeStatus({
+      state: "stopped",
+      action: "support",
+      reference: "req-conflict-409",
+      attemptId: "att-conflict-1",
+      committed: 1,
+      created: 1,
+      fulfilled: 1,
+      stopped: 1,
+      skipped: 0,
+      operation: "document.edit",
+      lastConfirmed: "document.issue",
+      reason: "duplicate_number",
+      failureClass: "Conflict",
+    });
+
+    const wire = mockWire((req) => {
+      const url = new URL(req.url);
+      if (Str.endsWith("/imports/prepare")(url.pathname)) {
+        return Response.json({ handle: "handle-conflict" });
+      }
+      if (Str.endsWith("/imports/execute")(url.pathname)) {
+        return Response.json(
+          { _tag: "Conflict", reason: "duplicate_number" },
+          { status: 409, headers: { "x-request-id": "req-conflict-409" } },
+        );
+      }
+      if (Str.endsWith("/imports/status")(url.pathname)) {
+        return Response.json(conflictStatus);
+      }
+      return new Response("unexpected", { status: 404 });
+    });
+
+    try {
+      const running = step(previewState(), ImportMessage.Execute());
+      const reply = await runCmd(running.commands?.[0], kv.keyValue);
+      const stopped = step(running.model, reply);
+      expect(stopped.model._tag).toBe("Outcome");
+      const enHtml = (await renderWizard(stopped.model, "en")).html;
+      expect(enHtml).toContain("Import stopped");
+      expect(enHtml).toContain("Duplicate document number in workspace");
+      expect(enHtml).toContain("Update document number");
+      expect(enHtml).toContain("Issue document");
+      expect(enHtml).toContain("Do not upload or email your export file");
+      expect(enHtml).toContain("req-conflict-409");
+      expect(enHtml).toContain("Download report");
+
+      const csHtml = (await renderWizard(stopped.model, "cs")).html;
+      expect(csHtml).toContain("Import zastaven");
+      expect(csHtml).toContain("Duplicitní číslo dokladu");
+      expect(csHtml).toContain("Neposílejte ani nenahrávejte svůj exportní soubor");
+
+      const copied = step(stopped.model, ImportMessage.CopiedReference({ copied: true }));
+      const copiedHtml = (await renderWizard(copied.model, "en")).html;
+      expect(copiedHtml).toContain('<span role="status"');
+      expect(copiedHtml).toContain("Copied");
+      expect(copiedHtml).not.toMatch(disabledCopyButton);
+    } finally {
+      wire.mockRestore();
+    }
+  });
+
+  test("recovers persisted handle after restart, supports manual status check and dismiss", async () => {
+    const kv = makeMemoryKv();
+    const key = importRecoveryKey({ ctx, workspaceId });
+    const encoded = encodePendingImport({
+      handle: "handle-restart-1",
+      provider: "fakturoid",
+      include: { contacts: true, documents: true, payments: false, expenses: false },
+      phase: "submitted",
+      updatedAt: "2026-12-20T12:00:00.000Z",
+      delivery: "transport_failure",
+    });
+    if (Option.isNone(encoded)) throw new Error("Expected encoded pending record");
+    kv.store.set(`local:${key}`, encoded.value);
+
+    let statusChecks = 0;
+    const wire = mockWire((req) => {
+      const url = new URL(req.url);
+      if (Str.endsWith("/imports/status")(url.pathname)) {
+        statusChecks += 1;
+        return Response.json(
+          statusChecks === 1
+            ? makeStatus({
+                state: "unresolved",
+                action: "reconcile",
+                reference: "req-unres-1",
+                committed: 1,
+                unknown: 1,
+                fulfilled: 1,
+                inProgress: 1,
+                reason: "database",
+              })
+            : makeStatus({
+                state: "completed",
+                action: "done",
+                reference: "req-unres-1",
+                committed: 2,
+                unknown: 0,
+                fulfilled: 2,
+              }),
+        );
+      }
+      return new Response("unexpected", { status: 404 });
+    });
+
+    try {
+      const restoreCmd = restorePendingImportCommand({ ctx, workspaceId });
+      const restoredMsg = await runCmd(restoreCmd, kv.keyValue);
+      const recovered = step(choose, restoredMsg);
+      expect(recovered.model._tag).toBe("Outcome");
+      const html = (await renderWizard(recovered.model, "en")).html;
+      expect(html).toContain("Recovered your previous import after restart");
+      expect(html).toContain("Database temporarily unavailable");
+      expect(html).toContain("1 confirmed writes so far, and 1 unconfirmed operations");
+      expect(html).toContain("Check status");
+      expect(kv.store.has(`local:${key}`)).toBe(true);
+
+      const checking = step(recovered.model, ImportMessage.CheckStatus());
+      const checkedMsg = await runCmd(checking.commands?.[0], kv.keyValue);
+      const settled = step(checking.model, checkedMsg);
+      expect(settled.model._tag).toBe("Outcome");
+      expect((await renderWizard(settled.model, "en")).html).toContain("Import complete");
+      expect(kv.store.has(`local:${key}`)).toBe(false);
+
+      const dismissed = step(settled.model, ImportMessage.DismissOutcome());
+      await runCmd(dismissed.commands?.[0], kv.keyValue);
+      expect(dismissed.model).toEqual(choose);
+    } finally {
+      wire.mockRestore();
+    }
+  });
+
+  test("keeps selection on pre-admission prepare failure without persisting a handle or calling execute", async () => {
+    const kv = makeMemoryKv();
+    const key = importRecoveryKey({ ctx, workspaceId });
+    let executeCalled = false;
+
+    const wire = mockWire((req) => {
+      const url = new URL(req.url);
+      if (Str.endsWith("/imports/prepare")(url.pathname)) {
+        return Response.json(
+          { _tag: "Forbidden", action: "document.edit" },
+          { status: 403, headers: { "x-request-id": "req-pre-403" } },
+        );
+      }
+      if (Str.endsWith("/imports/execute")(url.pathname)) {
+        executeCalled = true;
+      }
+      return new Response("unexpected", { status: 404 });
+    });
+
+    try {
+      const running = step(previewState(), ImportMessage.Execute());
+      const reply = await runCmd(running.commands?.[0], kv.keyValue);
+      expect(executeCalled).toBe(false);
+      expect(kv.store.has(`local:${key}`)).toBe(false);
+      const back = step(running.model, reply);
+      expect(back.model._tag).toBe("Preview");
+      const html = (await renderWizard(back.model, "en")).html;
+      expect(html).toContain("Import did not start");
+      expect(html).toContain("No changes were saved");
+      expect(html).toContain("req-pre-403");
+    } finally {
+      wire.mockRestore();
+    }
+  });
 });

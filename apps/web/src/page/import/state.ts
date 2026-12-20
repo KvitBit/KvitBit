@@ -4,7 +4,9 @@ import {
   ImportIncludeSchema,
   ImportInspectResponse,
   ImportProviderIdSchema,
+  ImportStatus,
 } from "@kvitbit/api-contract";
+import { Api } from "@kvitbit/ui-port";
 import * as Schema from "effect/Schema";
 import { Failure } from "../../app/api";
 
@@ -20,6 +22,11 @@ const review = Schema.Struct({
   include: ImportIncludeSchema,
 });
 
+export const CopyFeedback = Schema.Literals(["idle", "copied", "failed"]);
+export type CopyFeedback = typeof CopyFeedback.Type;
+
+const StatusLookupError = Schema.Literals(["forbidden", "unavailable", "transport"]);
+
 export const Wizard = Schema.Union([
   Schema.TaggedStruct("Choose", {}),
   Schema.TaggedStruct("Upload", {
@@ -32,9 +39,30 @@ export const Wizard = Schema.Union([
     ...review.fields,
     details: Schema.Literals(["closed", "inline", "sheet"]),
     failure: Schema.NullOr(Failure),
+    failureReason: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
+    copyFeedback: Schema.optionalKey(CopyFeedback),
   }),
-  Schema.TaggedStruct("Running", review.fields),
-  Schema.TaggedStruct("Done", { result: ImportExecuteResponse }),
+  Schema.TaggedStruct("Running", {
+    ...review.fields,
+    handle: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
+  }),
+  Schema.TaggedStruct("Outcome", {
+    handle: Schema.NullOr(Schema.String),
+    status: Schema.NullOr(ImportStatus),
+    requestId: Schema.NullOr(Schema.String),
+    delivery: Schema.NullOr(Api.DeliveryObservationSchema),
+    statusLookupError: Schema.NullOr(StatusLookupError),
+    fallbackReason: Schema.NullOr(Schema.String),
+    recovered: Schema.Boolean,
+    checking: Schema.Boolean,
+    copyFeedback: CopyFeedback,
+    preview: Schema.NullOr(review),
+    warnings: ImportExecuteResponse.fields.warnings,
+  }),
+  Schema.TaggedStruct("Done", {
+    result: ImportExecuteResponse,
+    copyFeedback: Schema.optionalKey(CopyFeedback),
+  }),
 ]).pipe(Schema.toTaggedUnion("_tag"));
 export type Wizard = typeof Wizard.Type;
 
@@ -52,7 +80,34 @@ export const ImportMessage = UiSchema.TaggedEnum({
   Include: { category: Schema.Literals(["contacts", "documents", "payments", "expenses"]) },
   Execute: {},
   Executed: { result: ImportExecuteResponse },
+  PrepareFailed: { failure: Failure, reason: Schema.String },
+  ExecuteUnconfirmed: {
+    handle: Schema.String,
+    status: Schema.NullOr(ImportStatus),
+    requestId: Schema.NullOr(Schema.String),
+    delivery: Api.DeliveryObservationSchema,
+    statusLookupError: Schema.NullOr(StatusLookupError),
+    fallbackReason: Schema.NullOr(Schema.String),
+  },
   ExecuteFailed: { failure: Failure },
+  RestoredPending: {
+    handle: Schema.String,
+    status: Schema.NullOr(ImportStatus),
+    requestId: Schema.NullOr(Schema.String),
+    delivery: Schema.NullOr(Api.DeliveryObservationSchema),
+    statusLookupError: Schema.NullOr(StatusLookupError),
+  },
+  NoPending: {},
+  CheckStatus: {},
+  StatusChecked: { status: ImportStatus },
+  StatusCheckFailed: {
+    error: StatusLookupError,
+    requestId: Schema.NullOr(Schema.String),
+  },
+  ReturnToPreview: {},
+  CopyReference: { reference: Schema.String },
+  CopiedReference: { copied: Schema.Boolean },
+  DismissOutcome: {},
   Restart: {},
 });
 export type ImportMessage = typeof ImportMessage.Type;

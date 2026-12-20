@@ -65,6 +65,7 @@ import { type PendingEdit, pendingEdits, pendingLabels } from "../../app/pending
 import * as Remote from "../../app/remote";
 import { reportExportKey, startReportExport } from "../../app/report-export";
 import { href } from "../../app/routing";
+import { restorePendingImportCommand } from "../import/recovery";
 import type { ImportMessage } from "../import/state";
 import { updateImport } from "../import/update";
 import { AddressBooks } from "./address-books";
@@ -117,6 +118,21 @@ const startPendingLoad = (
   return seq + 1;
 };
 
+const startImportRecovery = (
+  commands: Array<PageCommand<Message>>,
+  model: Model,
+  ctx: PageContext,
+  wsId: WorkspaceId | undefined,
+  section: SettingsSection | undefined,
+): void => {
+  if (section !== "importData" || wsId === undefined || model.importWizard._tag !== "Choose")
+    return;
+  const restore = restorePendingImportCommand({ ctx, workspaceId: wsId });
+  if (restore !== null) {
+    commands.push(Command.map(restore, (reply) => Message.Import({ message: reply })));
+  }
+};
+
 const loadSection = (model: Model, ctx: PageContext): PageReturn<Model, Message> => {
   const section = ctx.route._tag === "Settings" ? ctx.route.section : undefined;
   const reads = section === undefined ? [] : settingsReads(section);
@@ -124,6 +140,7 @@ const loadSection = (model: Model, ctx: PageContext): PageReturn<Model, Message>
   const wsId = workspaceIdOf(ctx);
   const start = startSettingsLoad(commands, wsId);
   const pendingSeq = startPendingLoad(commands, model.pendingSeq, wsId, section);
+  startImportRecovery(commands, model, ctx, wsId, section);
   return {
     model: {
       ...model,

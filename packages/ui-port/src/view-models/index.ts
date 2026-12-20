@@ -67,19 +67,32 @@ export {
 export type {
   ImportFile,
   ImportInspection,
+  ImportOutcomeCountItem,
+  ImportOutcomeView,
   ImportProvider,
   ImportResult,
   ImportSelection,
+  ImportStatusLookupError,
+  ImportStatusView,
   ImportWarning,
 } from "./imports";
 export {
   canImportData,
+  classifyImportStatusError,
+  decodePendingImport,
+  describeImportOutcome,
+  encodePendingImport,
   importCopy,
+  importFailureReasonCode,
   importGuide,
+  importOutcomeCopy,
   importProviders,
   importReport,
   importWarningReason,
+  isImportConfirmedComplete,
   isSkippedImportItem,
+  PendingImportRecord,
+  pendingImportStorageKey,
   toggleImportCategory,
 } from "./imports";
 export type {

@@ -14,6 +14,7 @@ import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
 import { Badge, Banner, Button, Card, LoadingIndicator, Text } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
+import { ImportOutcome, ImportReferenceCard } from "./import-outcome";
 import { ImportPreview } from "./import-preview";
 import { ChooseImportProvider, ImportLossyDialog, ImportUpload } from "./import-upload";
 import { importCategories, useImportWizard } from "./use-import";
@@ -93,6 +94,14 @@ function ImportDone({
           />
         </View>
       )}
+      {result.outcome !== undefined && (
+        <ImportReferenceCard
+          reference={result.outcome.reference}
+          attemptId={result.outcome.attemptId}
+          copyFeedback={wizard.copyFeedback}
+          onCopy={wizard.copyReference}
+        />
+      )}
       <Button
         label={copy.invoices}
         icon={ArrowRight}
@@ -119,6 +128,28 @@ function WizardStep({ wizard }: { readonly wizard: ReturnType<typeof useImportWi
       );
     case "importing":
       return <ImportProgress include={step.include} />;
+    case "outcome":
+      return (
+        <ImportOutcome
+          handle={step.handle}
+          status={step.status}
+          requestId={step.requestId}
+          delivery={step.delivery}
+          statusLookupError={step.statusLookupError}
+          fallbackReason={step.fallbackReason}
+          recovered={step.recovered}
+          checking={wizard.busy === "status"}
+          sharing={wizard.busy === "share"}
+          copyFeedback={wizard.copyFeedback}
+          canReturnToPreview={step.preview !== null && step.status?.state !== "running"}
+          warnings={step.warnings}
+          onCheckStatus={() => wizard.checkStatus(step)}
+          onCopyReference={wizard.copyReference}
+          onReturnToPreview={() => wizard.returnToPreview(step)}
+          onShareWarnings={() => wizard.shareWarnings(step.warnings)}
+          onDismiss={() => wizard.dismissOutcome(step.handle)}
+        />
+      );
     case "done":
       return <ImportDone result={step.result} wizard={wizard} />;
   }

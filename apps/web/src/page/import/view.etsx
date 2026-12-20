@@ -25,6 +25,7 @@ import {
 } from "../../ui/kit.etsx";
 import { buttonVariants, cn } from "../../ui/styles";
 import { canOpenImport } from "./access";
+import { CopyableReference, viewOutcome } from "./outcome.etsx";
 import { viewPreview } from "./preview.etsx";
 import { ImportMessage, type Wizard } from "./state";
 import { hasImportSelection } from "./update";
@@ -223,6 +224,15 @@ const done = (
           </a>
         </div>
       )}
+      {result.outcome !== undefined && (
+        <CopyableReference
+          reference={result.outcome.reference}
+          attemptId={result.outcome.attemptId}
+          copyFeedback={state.copyFeedback ?? "idle"}
+          locale={ctx.locale}
+          send={send}
+        />
+      )}
       <CardActions>
         <Button label={copy.restart} onClick={send(ImportMessage.Restart())} />
         {slug !== undefined && (
@@ -278,7 +288,15 @@ const tSteps = copyTable({
 
 const STEP_KEYS = ["stepCurrentApp", "stepExport", "stepPreview", "stepImport"] as const;
 
-const stepOf = { Choose: 0, Upload: 1, Lossy: 1, Preview: 2, Running: 3, Done: 3 } as const;
+const stepOf = {
+  Choose: 0,
+  Upload: 1,
+  Lossy: 1,
+  Preview: 2,
+  Running: 3,
+  Outcome: 3,
+  Done: 3,
+} as const;
 
 const stepper = (state: Wizard, copy: Copy, locale: PageContext["locale"]): Markup => {
   const steps = Arr.map(STEP_KEYS, (key) => tSteps(locale, key));
@@ -335,6 +353,8 @@ const renderStep = (
       return viewPreview({ state, locale: ctx.locale, send });
     case "Running":
       return running(state, copy);
+    case "Outcome":
+      return viewOutcome({ state, ctx, send });
     case "Done":
       return done(state, ctx, send);
   }

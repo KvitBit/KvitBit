@@ -3,17 +3,31 @@ import {
   type ImportFile,
   type ImportInspection,
   type ImportSelection,
+  isImportConfirmedComplete,
   toggleImportCategory,
 } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import { type Client, type Failure, request } from "../../app/api";
-import { apiCommand } from "../../app/commands";
+import { apiCommand, type PageCommand } from "../../app/commands";
 import type { MessageHandlers, PageContext } from "../../app/page";
 import { readTextFile } from "../../app/text-file";
 import { canOpenImport } from "./access";
-import { ImportMessage, type Wizard } from "./state";
+import {
+  checkImportStatusCommand,
+  copyReferenceCommand,
+  dismissPendingImportCommand,
+  importRecoveryKey,
+  preparedExecuteCommand,
+} from "./recovery";
+import { type CopyFeedback, ImportMessage, type Wizard } from "./state";
+
+interface Return {
+  readonly model: Wizard;
+  readonly commands?: readonly PageCommand<ImportMessage>[];
+}
+type Handlers = MessageHandlers<ImportMessage, Return>;
 
 const uploadHandlers = (
   state: Wizard,
@@ -81,16 +95,14 @@ const uploadHandlers = (
       : { model: state },
 });
 
-interface Return {
-  readonly model: Wizard;
-  readonly commands?: readonly ReturnType<typeof importCommand>[];
-}
-type Handlers = MessageHandlers<ImportMessage, Return>;
-
 const reviewHandlers = (
   state: Wizard,
+  ctx: PageContext,
   workspaceId: WorkspaceId,
-): Omit<Handlers, keyof ReturnType<typeof uploadHandlers>> => ({
+): Pick<
+  Handlers,
+  "Back" | "ReplaceLossy" | "AcceptLossy" | "SetDetails" | "Include" | "Execute"
+> => ({
   Back: () => {
     switch (state._tag) {
       case "Lossy":
@@ -130,25 +142,214 @@ const reviewHandlers = (
     return {
       model: { _tag: "Running", provider, files, picker, inspection, include },
       commands: [
-        importCommand(
-          "Import.Execute",
+        preparedExecuteCommand({
+          workspaceId,
+          storageKey: importRecoveryKey({ ctx, workspaceId }),
+          provider,
           files,
-          (client, payloadFiles) =>
-            client.imports.execute({
-              params: { workspaceId },
-              payload: { provider, files: payloadFiles, include },
-            }),
-          (result) => ImportMessage.Executed({ result }),
-          (failure) => ImportMessage.ExecuteFailed({ failure }),
-        ),
+          include,
+        }),
       ],
     };
   },
-  Executed: ({ result }) =>
-    state._tag === "Running" ? { model: { _tag: "Done", result } } : { model: state },
+});
+
+const reviewSnapshot = (state: Extract<Wizard, { _tag: "Running" }>) => ({
+  provider: state.provider,
+  files: state.files,
+  picker: state.picker,
+  inspection: state.inspection,
+  include: state.include,
+});
+
+const applyCopyFeedback = (state: Wizard, feedback: CopyFeedback): Wizard => {
+  if (state._tag === "Outcome" || state._tag === "Preview" || state._tag === "Done") {
+    return { ...state, copyFeedback: feedback };
+  }
+  return state;
+};
+
+const outcomeHandlers = (
+  state: Wizard,
+  ctx: PageContext,
+  workspaceId: WorkspaceId,
+): Omit<
+  Handlers,
+  keyof ReturnType<typeof uploadHandlers> | keyof ReturnType<typeof reviewHandlers>
+> => ({
+  Executed: ({ result }) => {
+    if (state._tag !== "Running") return { model: state };
+    if (isImportConfirmedComplete(result.outcome)) {
+      return { model: { _tag: "Done", result } };
+    }
+    const outcome = result.outcome ?? null;
+    return {
+      model: {
+        _tag: "Outcome",
+        handle: state.handle ?? null,
+        status: outcome,
+        requestId: outcome?.reference ?? null,
+        delivery: "response_received",
+        statusLookupError: null,
+        fallbackReason: outcome?.reason ?? null,
+        recovered: false,
+        checking: false,
+        copyFeedback: "idle",
+        preview: reviewSnapshot(state),
+        warnings: result.warnings,
+      },
+    };
+  },
+  PrepareFailed: ({ failure, reason }) =>
+    state._tag === "Running"
+      ? {
+          model: {
+            ...reviewSnapshot(state),
+            _tag: "Preview",
+            details: "closed",
+            failure,
+            failureReason: reason,
+            copyFeedback: "idle",
+          },
+        }
+      : { model: state },
+  ExecuteUnconfirmed: ({
+    handle,
+    status,
+    requestId,
+    delivery,
+    statusLookupError,
+    fallbackReason,
+  }) =>
+    state._tag === "Running"
+      ? {
+          model: {
+            _tag: "Outcome",
+            handle,
+            status,
+            requestId,
+            delivery,
+            statusLookupError,
+            fallbackReason,
+            recovered: false,
+            checking: false,
+            copyFeedback: "idle",
+            preview: reviewSnapshot(state),
+            warnings: state.inspection.preview.warnings,
+          },
+        }
+      : { model: state },
   ExecuteFailed: ({ failure }) =>
     state._tag === "Running"
-      ? { model: { ...state, _tag: "Preview", details: "closed", failure } }
+      ? {
+          model: {
+            _tag: "Outcome",
+            handle: state.handle ?? null,
+            status: null,
+            requestId: failure.requestId,
+            delivery: failure.delivery ?? "response_received",
+            statusLookupError: null,
+            fallbackReason: null,
+            recovered: false,
+            checking: false,
+            copyFeedback: "idle",
+            preview: reviewSnapshot(state),
+            warnings: state.inspection.preview.warnings,
+          },
+        }
+      : { model: state },
+  RestoredPending: ({ handle, status, requestId, delivery, statusLookupError }) =>
+    state._tag === "Choose"
+      ? {
+          model: {
+            _tag: "Outcome",
+            handle,
+            status,
+            requestId,
+            delivery,
+            statusLookupError,
+            fallbackReason: null,
+            recovered: true,
+            checking: false,
+            copyFeedback: "idle",
+            preview: null,
+            warnings: [],
+          },
+        }
+      : { model: state },
+  NoPending: () => ({ model: state }),
+  CheckStatus: () => {
+    if (state._tag !== "Outcome" || state.checking) return { model: state };
+    const reference =
+      state.handle ?? state.status?.attemptId ?? state.status?.reference ?? state.requestId;
+    if (reference === null) return { model: state };
+    return {
+      model: { ...state, checking: true, statusLookupError: null },
+      commands: [
+        checkImportStatusCommand({
+          workspaceId,
+          storageKey: importRecoveryKey({ ctx, workspaceId }),
+          reference,
+          handle: state.handle,
+        }),
+      ],
+    };
+  },
+  StatusChecked: ({ status }) =>
+    state._tag === "Outcome"
+      ? {
+          model: {
+            ...state,
+            status,
+            checking: false,
+            statusLookupError: null,
+          },
+        }
+      : { model: state },
+  StatusCheckFailed: ({ error, requestId }) =>
+    state._tag === "Outcome"
+      ? {
+          model: {
+            ...state,
+            checking: false,
+            statusLookupError: error,
+            requestId: requestId ?? state.requestId,
+          },
+        }
+      : { model: state },
+  ReturnToPreview: () => {
+    if (state._tag !== "Outcome" || state.preview === null || state.status?.state === "running") {
+      return { model: state };
+    }
+    return {
+      model: {
+        ...state.preview,
+        _tag: "Preview",
+        details: "closed",
+        failure: null,
+        failureReason: null,
+        copyFeedback: "idle",
+      },
+    };
+  },
+  CopyReference: ({ reference }) => ({
+    model: applyCopyFeedback(state, "idle"),
+    commands: [copyReferenceCommand(reference)],
+  }),
+  CopiedReference: ({ copied }) => ({
+    model: applyCopyFeedback(state, copied ? "copied" : "failed"),
+  }),
+  DismissOutcome: () =>
+    state._tag === "Outcome"
+      ? {
+          model: { _tag: "Choose" },
+          commands: [
+            dismissPendingImportCommand({
+              storageKey: importRecoveryKey({ ctx, workspaceId }),
+              handle: state.handle,
+            }),
+          ],
+        }
       : { model: state },
   Restart: () => ({ model: state._tag === "Done" ? { _tag: "Choose" } : state }),
 });
@@ -162,7 +363,8 @@ const updateImportImpl = (
   if (!canOpenImport(ctx) || workspaceId === undefined) return { model: state };
   return ImportMessage.match(message, {
     ...uploadHandlers(state, workspaceId),
-    ...reviewHandlers(state, workspaceId),
+    ...reviewHandlers(state, ctx, workspaceId),
+    ...outcomeHandlers(state, ctx, workspaceId),
   });
 };
 

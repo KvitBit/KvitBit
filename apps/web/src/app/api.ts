@@ -61,6 +61,7 @@ export const Failure = Schema.Struct({
   staleRevision: Schema.Boolean,
   freshBotProof: Schema.Boolean,
   requestId: Schema.NullOr(Schema.String),
+  delivery: Schema.optionalKey(Api.DeliveryObservationSchema),
 });
 export type Failure = typeof Failure.Type;
 
@@ -78,6 +79,7 @@ export const failureOf = (error: Api.UiError): Failure => {
     staleRevision: v.staleRevision,
     freshBotProof: v.freshBotProof,
     requestId: v.requestId,
+    delivery: Api.deliveryObservationOf(error),
   };
 };
 
