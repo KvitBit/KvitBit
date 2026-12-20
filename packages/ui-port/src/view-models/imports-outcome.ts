@@ -130,6 +130,17 @@ export const importFailureReasonCode = (error: UiError): string => {
   }
 };
 
+// These typed HTTP failures reject the request before import admission.
+// A prepared snapshot alone cannot rule out a delayed submission.
+export const isConfirmedImportRejection = ({
+  delivery,
+  fallbackReason: reason,
+}: {
+  readonly delivery: DeliveryObservation | null;
+  readonly fallbackReason: string | null;
+}): boolean =>
+  delivery === "response_received" && (reason === "payload_too_large" || reason === "rate_limited");
+
 export interface ImportOutcomeCountItem {
   readonly key: keyof ImportOutcomeCopy["counts"];
   readonly label: string;
@@ -138,6 +149,7 @@ export interface ImportOutcomeCountItem {
 }
 
 interface ImportOutcomeInput {
+  readonly canReturnToPreview?: boolean;
   readonly status: ImportStatusView | null;
   readonly handle: string | null;
   readonly requestId: string | null;
@@ -225,7 +237,7 @@ const outcomeActionText = (input: ImportOutcomeInput, copy: ImportOutcomeCopy): 
   const { status, handle } = input;
   if (status === null) return handle === null ? copy.preAdmissionSafe : copy.actions.reconcile;
   if (status.state === "prepared" && status.committed === 0 && status.unknown === 0) {
-    return copy.preparedNotStarted;
+    return input.canReturnToPreview === true ? copy.preparedNotStarted : copy.actions.wait;
   }
   return copy.actions[status.action];
 };

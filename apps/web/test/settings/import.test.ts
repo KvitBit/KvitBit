@@ -1668,21 +1668,39 @@ test("dismissal advances between saved outcomes with browser locks unavailable",
     const restored = await run(restorePendingImportCommand({ ctx, workspaceId }));
     const first = step(choose, restored);
     expect(first.model).toMatchObject({ _tag: "Outcome", handle: "finished-handle" });
-    const dismissed = step(first.model, ImportMessage.DismissOutcome());
+    const checking = step(first.model, ImportMessage.CheckStatus());
+    const dismissed = step(checking.model, ImportMessage.DismissOutcome());
     const next = step(dismissed.model, await run(dismissed.commands?.[0]));
+    const active = step(next.model, ImportMessage.CheckStatus());
+    const stale = await run(checking.commands?.[0]);
+    expect(step(active.model, stale).model).toEqual(active.model);
+    expect(
+      step(
+        active.model,
+        ImportMessage.StatusCheckFailed({
+          reference: "finished-handle",
+          error: "forbidden",
+          requestId: null,
+        }),
+      ).model,
+    ).toEqual(active.model);
     const last = step(next.model, ImportMessage.DismissOutcome());
     expect(await run(last.commands?.[0])).toMatchObject({ _tag: "NoPending" });
     expect({
       handle: next.model._tag === "Outcome" ? next.model.handle : null,
       lookup,
-    }).toEqual({ handle: "live-handle", lookup: ["finished-handle", "live-handle"] });
+    }).toEqual({
+      handle: "live-handle",
+      lookup: ["finished-handle", "live-handle", "finished-handle"],
+    });
   } finally {
     wire.mockRestore();
   }
 });
 
-test("a pre-admission rejection keeps the preview reachable", async () => {
+test("a recheck retains a confirmed rejection when status recovers", async () => {
   const kv = makeMemoryKv();
+  let statusChecks = 0;
   const wire = mockWire((req) => {
     const path = new URL(req.url).pathname;
     if (Str.endsWith("/prepare")(path)) return Response.json({ handle: "prepared-only" });
@@ -1690,6 +1708,10 @@ test("a pre-admission rejection keeps the preview reachable", async () => {
       return Response.json({ _tag: "PayloadTooLarge", limitBytes: 1048576 }, { status: 413 });
     }
     if (Str.endsWith("/status")(path)) {
+      statusChecks++;
+      if (statusChecks === 2) {
+        return Response.json({ _tag: "Unavailable", dependency: "database" }, { status: 503 });
+      }
       const noItems = {
         selected: 0,
         fulfilled: 0,
@@ -1725,14 +1747,84 @@ test("a pre-admission rejection keeps the preview reachable", async () => {
       statusLookupError: null,
       status: { state: "prepared", committed: 0, unknown: 0 },
     });
-    const html = (await renderWizard(outcome.model)).html;
-    const back = step(outcome.model, ImportMessage.ReturnToPreview());
+    expect(step(outcome.model, ImportMessage.ReturnToPreview()).model._tag).toBe("Preview");
+    const checking = step(outcome.model, ImportMessage.CheckStatus());
+    const unavailable = step(checking.model, await runCmd(checking.commands?.[0], kv.keyValue));
+    expect(unavailable.model).toMatchObject({ statusLookupError: "unavailable" });
+    const recheck = step(unavailable.model, ImportMessage.CheckStatus());
+    const recovered = step(recheck.model, await runCmd(recheck.commands?.[0], kv.keyValue));
+    expect(recovered.model).toMatchObject({
+      statusLookupError: null,
+      status: { state: "prepared", committed: 0, unknown: 0 },
+    });
+    const html = (await renderWizard(recovered.model)).html;
+    const back = step(recovered.model, ImportMessage.ReturnToPreview());
     expect({
       guidance: Str.includes("check status again or return to preview")(html),
       button: Str.includes(">Back to preview<")(html),
       page: back.model._tag,
       include: back.model._tag === "Preview" ? back.model.include : undefined,
     }).toEqual({ guidance: true, button: true, page: "Preview", include: preview.include });
+  } finally {
+    wire.mockRestore();
+  }
+});
+
+test.each([503, 504])("an uncertain %i response cannot reopen execution", async (code) => {
+  const kv = makeMemoryKv();
+  const wire = mockWire((req) => {
+    const path = new URL(req.url).pathname;
+    if (Str.endsWith("/prepare")(path)) return Response.json({ handle: "prepared-only" });
+    if (Str.endsWith("/execute")(path)) {
+      return code === 503
+        ? Response.json({ _tag: "Unavailable", dependency: "database" }, { status: 503 })
+        : new Response("upstream timeout", { status: 504 });
+    }
+    if (Str.endsWith("/status")(path)) {
+      const noItems = {
+        selected: 0,
+        fulfilled: 0,
+        skipped: 0,
+        blocked: 0,
+        stopped: 0,
+        pending: 0,
+        inProgress: 0,
+      };
+      return Response.json(
+        makeStatus({
+          state: "prepared",
+          action: "wait",
+          committed: 0,
+          created: 0,
+          selected: 0,
+          fulfilled: 0,
+          byKind: { contact: noItems, document: noItems, expense: noItems, payment: noItems },
+        }),
+      );
+    }
+    return new Response("unexpected", { status: 404 });
+  });
+  try {
+    const preview = previewState();
+    const running = step(preview, ImportMessage.Execute());
+    const reply = await runCmd(running.commands?.[0], kv.keyValue);
+    const outcome = step(running.model, reply);
+    expect(outcome.model).toMatchObject({
+      _tag: "Outcome",
+
+      statusLookupError: null,
+      status: { state: "prepared", committed: 0, unknown: 0 },
+    });
+    const html = (await renderWizard(outcome.model)).html;
+    expect(html).not.toContain("or return to preview");
+    const back = step(outcome.model, ImportMessage.ReturnToPreview());
+    if (back.commands?.[0] !== undefined) await runCmd(back.commands[0], kv.keyValue);
+    const onRestart = await runCmd(restorePendingImportCommand({ ctx, workspaceId }), kv.keyValue);
+    expect({
+      recoveryAfterRestart: onRestart._tag,
+      button: Str.includes(">Back to preview<")(html),
+      page: back.model._tag,
+    }).toEqual({ recoveryAfterRestart: "RestoredPending", button: false, page: "Outcome" });
   } finally {
     wire.mockRestore();
   }

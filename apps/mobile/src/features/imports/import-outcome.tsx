@@ -115,6 +115,7 @@ export function ImportOutcome(props: MobileOutcomeProps) {
   const outcomeCopy = importOutcomeCopy(locale);
   const view = describeImportOutcome(
     {
+      canReturnToPreview: props.canReturnToPreview,
       status: props.status,
       handle: props.handle,
       requestId: props.requestId,

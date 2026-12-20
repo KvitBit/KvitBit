@@ -4,6 +4,7 @@ import {
   type ImportFile,
   type ImportInspection,
   type ImportSelection,
+  isConfirmedImportRejection,
   isImportConfirmedComplete,
   toggleImportCategory,
 } from "@kvitbit/ui-port/view-models";
@@ -243,6 +244,7 @@ const executionOutcomeHandlers = (
         delivery,
         statusLookupError,
         fallbackReason,
+        rejectedBeforeAdmission: isConfirmedImportRejection({ delivery, fallbackReason }),
         recovered: false,
         checking: false,
         copyFeedback: "idle",
@@ -321,8 +323,8 @@ const statusOutcomeHandlers = (
   | "Restart"
 > => ({
   CheckStatus: () => checkStatusReturn(state, ctx, workspaceId),
-  StatusChecked: ({ status }) =>
-    state._tag === "Outcome"
+  StatusChecked: ({ reference, status }) =>
+    matchesStatusCheck(state, reference)
       ? {
           model: {
             ...state,
@@ -333,8 +335,8 @@ const statusOutcomeHandlers = (
           },
         }
       : { model: state },
-  StatusCheckFailed: ({ error, requestId }) => {
-    if (state._tag !== "Outcome") return { model: state };
+  StatusCheckFailed: ({ reference, error, requestId }) => {
+    if (!matchesStatusCheck(state, reference)) return { model: state };
     if (error === "forbidden") return { model: forbiddenOutcome() };
     // Withhold prior counts, reasons, warnings, and references while reauthorization is unavailable.
     return {
@@ -480,12 +482,17 @@ const applyCopyFeedback = (state: Wizard, feedback: CopyFeedback): Wizard => {
   return state;
 };
 
+type Outcome = Extract<Wizard, { _tag: "Outcome" }>;
+const statusReference = (state: Outcome) =>
+  state.handle ?? state.status?.attemptId ?? state.status?.reference ?? state.requestId;
+const matchesStatusCheck = (state: Wizard, reference: string): state is Outcome =>
+  state._tag === "Outcome" && state.checking && statusReference(state) === reference;
+
 const checkStatusReturn = (state: Wizard, ctx: PageContext, workspaceId: WorkspaceId): Return => {
   if (state._tag !== "Outcome" || state.checking || state.statusLookupError === "forbidden") {
     return { model: state };
   }
-  const reference =
-    state.handle ?? state.status?.attemptId ?? state.status?.reference ?? state.requestId;
+  const reference = statusReference(state);
   if (reference === null) return { model: state };
   return {
     model: { ...state, checking: true, statusLookupError: null },

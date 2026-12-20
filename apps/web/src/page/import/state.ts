@@ -49,6 +49,7 @@ export const Wizard = Schema.Union([
     handle: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
   }),
   Schema.TaggedStruct("Outcome", {
+    rejectedBeforeAdmission: Schema.optionalKey(Schema.Boolean),
     dismissed: Schema.String.pipe(Schema.Array, Schema.optionalKey),
     handle: Schema.NullOr(Schema.String),
     provider: Schema.NullOr(ImportProviderIdSchema),
@@ -109,8 +110,9 @@ export const ImportMessage = UiSchema.TaggedEnum({
   },
   NoPending: {},
   CheckStatus: {},
-  StatusChecked: { status: ImportStatus },
+  StatusChecked: { reference: Schema.String, status: ImportStatus },
   StatusCheckFailed: {
+    reference: Schema.String,
     error: StatusLookupError,
     requestId: Schema.NullOr(Schema.String),
   },
@@ -130,5 +132,5 @@ export const canReturnToImportPreview = (
     return false;
   const { status } = outcome;
   if (status?.state !== "prepared") return correctionPredecessorOf(status) !== null;
-  return outcome.delivery === "response_received" && status.committed === 0 && status.unknown === 0;
+  return outcome.rejectedBeforeAdmission === true && status.committed === 0 && status.unknown === 0;
 };

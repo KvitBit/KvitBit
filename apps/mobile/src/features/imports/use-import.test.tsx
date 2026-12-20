@@ -1817,3 +1817,40 @@ test("withholds correction action while a stopped import still has unconfirmed m
   expect(text).not.toContain(outcomeCopy.startCorrection);
   expect(text).toContain(outcomeCopy.checkStatus);
 });
+
+test.each([413, 503])(
+  "prepared status after HTTP %i offers preview only for confirmed rejection",
+  async (code) => {
+    requests.length = 0;
+    nextFile = file;
+    const mem = makeMemoryStorage();
+    onInspect = () => Response.json(inspectResult);
+    onPrepare = () => Response.json({ handle: "mob-prepared" });
+    onExecute = () =>
+      code === 413
+        ? Response.json({ _tag: "PayloadTooLarge", limitBytes: 1024 }, { status: 413 })
+        : Response.json({ _tag: "Unavailable", dependency: "database" }, { status: 503 });
+    onStatus = () =>
+      Response.json(makeStatus({ state: "prepared", committed: 0, unknown: 0, action: "wait" }));
+    await root.render(null);
+    await root.render(
+      <MobileImportHost storage={mem.storage}>
+        <ImportWizard />
+      </MobileImportHost>,
+    );
+    const copy = importCopy("en");
+    const outcome = importOutcomeCopy("en");
+    await tapText("Fakturoid");
+    await tapText(copy.addFiles);
+    await tapText(copy.continue);
+    await tapText(copy.start);
+    await waitForRender({
+      check: () => Str.includes(outcome.checkStatus)(root.container().textContent ?? ""),
+      attempts: 200,
+      label: "prepared status",
+    });
+    const text = root.container().textContent ?? "";
+    expect(Str.includes(outcome.backToPreview)(text)).toBe(code === 413);
+    expect(Str.includes(outcome.preparedNotStarted)(text)).toBe(code === 413);
+  },
+);

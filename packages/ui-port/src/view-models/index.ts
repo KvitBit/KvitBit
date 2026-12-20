@@ -90,6 +90,7 @@ export {
   importProviders,
   importReport,
   importWarningReason,
+  isConfirmedImportRejection,
   isImportConfirmedComplete,
   isSkippedImportItem,
   PendingImportRecord,

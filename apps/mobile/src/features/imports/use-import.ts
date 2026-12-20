@@ -12,6 +12,7 @@ import {
   type ImportStatusView,
   importCopy,
   importReport,
+  isConfirmedImportRejection,
   toggleImportCategory,
 } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
@@ -42,6 +43,7 @@ interface ReviewStep {
 }
 
 export interface OutcomeStep {
+  readonly rejectedBeforeAdmission?: boolean;
   readonly tag: "outcome";
   readonly handle: string | null;
   readonly provider: ImportProvider | null;
@@ -271,7 +273,9 @@ export const canReturnToPreview = (outcome: OutcomeStep): boolean =>
   outcome.preview !== null &&
   outcome.status !== null &&
   outcome.status.unknown === 0 &&
-  ((outcome.status.state === "prepared" && outcome.status.committed === 0) ||
+  ((outcome.status.state === "prepared" &&
+    outcome.rejectedBeforeAdmission === true &&
+    outcome.status.committed === 0) ||
     eligibleCorrectionPredecessor(outcome.status) !== null);
 
 const sessionUserId = (session: ReturnType<typeof useSession>["state"]): string | null =>
@@ -578,6 +582,7 @@ const requestExecute = Effect.fn("imports.nativeExecute")(function* (
     delivery: outcome.delivery,
     statusLookupError: outcome.statusLookupError,
     fallbackReason: outcome.fallbackReason,
+    rejectedBeforeAdmission: isConfirmedImportRejection(outcome),
     recovered: false,
     preview,
     warnings: outcome.warnings,
@@ -612,7 +617,7 @@ const requestStatus = Effect.fn("imports.nativeStatus")(function* (
     }
     if (!context.isCurrentScope()) return;
     context.setStep((current) =>
-      current.tag === "outcome"
+      current === outcome
         ? {
             ...current,
             status: checked.value,
@@ -630,13 +635,13 @@ const requestStatus = Effect.fn("imports.nativeStatus")(function* (
   if (lookupError === "forbidden") {
     yield* clearPendingImport({ storage: context.storage, slot, handle: outcome.handle });
     if (!context.isCurrentScope()) return;
-    context.setStep((current) => (current.tag === "outcome" ? forbiddenMobileOutcome() : current));
+    context.setStep((current) => (current === outcome ? forbiddenMobileOutcome() : current));
     return;
   }
   if (!context.isCurrentScope()) return;
   // Withhold previous counts, cause, references and warnings when reauthorization is unavailable.
   context.setStep((current) =>
-    current.tag === "outcome"
+    current === outcome
       ? {
           ...current,
           status: null,

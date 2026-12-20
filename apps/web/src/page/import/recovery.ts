@@ -70,17 +70,19 @@ export const checkImportStatusCommand = (input: {
         if (input.handle !== null) {
           yield* updatePendingAfterStatus(store, input.storageKey, input.handle, checked.value);
         }
-        return ImportMessage.StatusChecked({ status: checked.value });
+        return ImportMessage.StatusChecked({ reference: input.reference, status: checked.value });
       }
       const lookupError = classifyImportStatusError(checked.error._tag);
       if (lookupError === "forbidden") {
         yield* clearOnForbidden(store, input.storageKey, input.handle);
         return ImportMessage.StatusCheckFailed({
+          reference: input.reference,
           error: "forbidden",
           requestId: null,
         });
       }
       return ImportMessage.StatusCheckFailed({
+        reference: input.reference,
         error: lookupError,
         requestId: Api.describeError(checked.error).requestId,
       });

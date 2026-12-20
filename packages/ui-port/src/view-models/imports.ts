@@ -65,6 +65,7 @@ export {
   encodePendingImport,
   importFailureReasonCode,
   importOutcomeCopy,
+  isConfirmedImportRejection,
   isImportConfirmedComplete,
   PendingImportRecord,
   pendingImportStorageKey,
