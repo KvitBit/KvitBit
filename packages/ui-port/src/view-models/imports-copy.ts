@@ -555,6 +555,7 @@ export type ExplainedImportWarning =
   | "document.unsupported_type"
   | "document.missing_date"
   | "document.empty_lines"
+  | "import.invalid"
   | "document.missing_contact"
   | "vat.historical_rate";
 
@@ -563,6 +564,7 @@ export const importWarningReasons: Localized<Readonly<Record<ExplainedImportWarn
     "document.unsupported_type": "Nepodporovaný typ dokladu",
     "document.missing_date": "Chybí datum vystavení",
     "document.empty_lines": "Chybí položky dokladu",
+    "import.invalid": "Neplatné údaje",
     "document.missing_contact": "Kontakt se nepodařilo spárovat",
     "vat.historical_rate": "Sazba DPH byla upravena. Zkontrolujte celkové částky.",
   },
@@ -570,6 +572,7 @@ export const importWarningReasons: Localized<Readonly<Record<ExplainedImportWarn
     "document.unsupported_type": "Unsupported document type",
     "document.missing_date": "Missing issue date",
     "document.empty_lines": "Missing line items",
+    "import.invalid": "Invalid data",
     "document.missing_contact": "Contact could not be matched",
     "vat.historical_rate": "VAT rate adjusted. Check the totals.",
   },
@@ -577,6 +580,7 @@ export const importWarningReasons: Localized<Readonly<Record<ExplainedImportWarn
     "document.unsupported_type": "Nieobsługiwany typ dokumentu",
     "document.missing_date": "Brak daty wystawienia",
     "document.empty_lines": "Brak pozycji dokumentu",
+    "import.invalid": "Nieprawidłowe dane",
     "document.missing_contact": "Nie udało się dopasować kontaktu",
     "vat.historical_rate": "Stawka VAT została skorygowana. Sprawdź sumy.",
   },
@@ -584,6 +588,7 @@ export const importWarningReasons: Localized<Readonly<Record<ExplainedImportWarn
     "document.unsupported_type": "Nepodporovaný typ dokladu",
     "document.missing_date": "Chýba dátum vystavenia",
     "document.empty_lines": "Chýbajú položky dokladu",
+    "import.invalid": "Neplatné údaje záznamu",
     "document.missing_contact": "Kontakt sa nepodarilo spárovať",
     "vat.historical_rate": "Sadzba DPH bola upravená. Skontrolujte celkové sumy.",
   },
@@ -591,6 +596,7 @@ export const importWarningReasons: Localized<Readonly<Record<ExplainedImportWarn
     "document.unsupported_type": "Непідтримуваний тип документа",
     "document.missing_date": "Немає дати виставлення",
     "document.empty_lines": "Немає позицій документа",
+    "import.invalid": "Некоректні дані",
     "document.missing_contact": "Не вдалося зіставити контакт",
     "vat.historical_rate": "Ставку ПДВ скориговано. Перевірте підсумки.",
   },
@@ -598,6 +604,7 @@ export const importWarningReasons: Localized<Readonly<Record<ExplainedImportWarn
     "document.unsupported_type": "Loại chứng từ không được hỗ trợ",
     "document.missing_date": "Thiếu ngày lập",
     "document.empty_lines": "Thiếu dòng hàng",
+    "import.invalid": "Dữ liệu không hợp lệ",
     "document.missing_contact": "Không thể khớp liên hệ",
     "vat.historical_rate": "Thuế suất GTGT đã được điều chỉnh. Hãy kiểm tra lại tổng tiền.",
   },

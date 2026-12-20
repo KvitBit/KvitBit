@@ -1908,7 +1908,7 @@
       "skill": "verify-idempotency-cas",
       "tier": 1,
       "kind": "tlc",
-      "syncCommit": "d5f6e8a10",
+      "syncCommit": "f38ace69d",
       "spec": "formal/idempotency/RequestLogCas.tla",
       "config": "formal/idempotency/RequestLogCas.cfg",
       "wideConfig": "formal/idempotency/RequestLogCas_wide.cfg",
@@ -1978,7 +1978,7 @@
       "coveredFiles": [
         {
           "path": "packages/core/src/shared/idempotency.ts",
-          "sha256": "d3d1df1dfb6a32f6188ef5f8e043173b620054c50b8fc3f848a20f13d29b76b9"
+          "sha256": "09db6feb3de6ba5789b3d4286a7f6886404dd0872bd3f952af399ad05b0fb190"
         },
         {
           "path": "packages/core/src/shared/revision.ts",
@@ -2057,7 +2057,7 @@
         "One Contact row edited by Contacts.save stands for every Collection.getForUpdate/update and checkRevision caller; one create stands for every insert behind withIdempotency",
         "CoreStore port semantics as documented in CoreStore.ts: a claim on a key pending in another transaction waits until that transaction ends; rollback drops the pending claim and row locks (memory.ts runFrame; a SQL adapter must match)",
         "Body writes, requestLog.complete and the audit row are transaction-local until COMMIT, so they form one step; Abort models any failure, defect or interruption before COMMIT",
-        "Request-key TTL (24 h) never expires inside a run: replay after expiry re-runs the body by design and is not modelled; scopes other than one Workspace are not modelled",
+        "The model excludes TTL expiry. The extra in-memory replay advances 24 hours and requires a replay-only fresh claim to abort. Ordinary expired keys may run the body again. Only one Workspace scope is covered",
         "MCP preview -> confirm tokens are not modelled: core has no confirmation-token issuance or redemption yet (only api-contract helpers in packages/api-contract/src/mcp.ts)",
         "Contacts.save's same-content no-op edit (returns the row unchanged, no revision bump) and IČO unique-index conflicts (ensureIcoFree, UniqueViolation) are not modelled"
       ],
@@ -2071,13 +2071,13 @@
       "skill": "verify-idempotency-cas",
       "tier": 1,
       "kind": "replay",
-      "syncCommit": "d5f6e8a10",
+      "syncCommit": "f38ace69d",
       "replay": ["formal/idempotency/requestLogCas.replay.test.ts"],
       "timeoutSeconds": 120,
       "coveredFiles": [
         {
           "path": "packages/core/src/shared/idempotency.ts",
-          "sha256": "d3d1df1dfb6a32f6188ef5f8e043173b620054c50b8fc3f848a20f13d29b76b9"
+          "sha256": "09db6feb3de6ba5789b3d4286a7f6886404dd0872bd3f952af399ad05b0fb190"
         },
         {
           "path": "packages/core/src/shared/requestOutcome.ts",
@@ -2101,7 +2101,7 @@
         },
         {
           "path": "formal/idempotency/requestLogCas.replay.test.ts",
-          "sha256": "3edcb6765e6e33e825d633747d31bac93ef641bef402d30efc60f130d2fa0643"
+          "sha256": "48651df7e7881765548f9e231390d8cb6af9f9c4736841c8ddf9b8978addb2ee"
         }
       ],
       "guardedSymbols": [
@@ -2114,10 +2114,10 @@
         "makeRequestOutcome",
         "Contacts.save (create, edit)"
       ],
-      "bounds": "7 RequestLogCas traces on the in-memory CoreStore: replay; mismatch on a reused key; stale twice, the fresh edit r5 on the same key, then a replay after the row moved on; abort after Lock then retry; overlapping duplicate edit; overlapping duplicate create; overlapping competing edits. Executes getForUpdate/update, not checkRevision (Expenses is its only caller)",
+      "bounds": "One replay-only create across expiry plus 7 RequestLogCas traces on the in-memory CoreStore: replay; mismatch on a reused key; stale twice, the fresh edit r5 on the same key, then a replay after the row moved on; abort after Lock then retry; overlapping duplicate edit; overlapping duplicate create; overlapping competing edits. Executes getForUpdate/update, not checkRevision (Expenses is its only caller)",
       "assumptions": [
         "The in-memory store serializes whole transactions, so overlapping attempts interleave only between transactions; Postgres interleavings inside a transaction belong to the model and the pg-contention job",
-        "Request-key TTL (24 h) never expires inside a run: replay after expiry re-runs the body by design and is not modelled; scopes other than one Workspace are not modelled",
+        "The model excludes TTL expiry. The extra in-memory replay advances 24 hours and requires a replay-only fresh claim to abort. Ordinary expired keys may run the body again. Only one Workspace scope is covered",
         "MCP preview -> confirm tokens are not modelled: core has no confirmation-token issuance or redemption yet (only api-contract helpers in packages/api-contract/src/mcp.ts)",
         "Contacts.save's same-content no-op edit (returns the row unchanged, no revision bump) and IČO unique-index conflicts (ensureIcoFree, UniqueViolation) are not modelled"
       ],
