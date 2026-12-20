@@ -1062,7 +1062,9 @@ describe("export-only provider importers", () => {
       name: "expenses.xml",
       content: `<expenses><expense><id>301</id><subject_id>b</subject_id>
         <supplier_name>Trading Name</supplier_name><issued_on>2025-01-02</issued_on>
-        <currency>CZK</currency><total>100</total></expense></expenses>`,
+        <currency>CZK</currency><total>100</total>
+        <payments><payment><id>p301</id><paid_on>2025-01-03</paid_on><amount>100</amount></payment></payments>
+        </expense></expenses>`,
     };
     const inspect = (...files: Array<typeof contactFile>) =>
       inspectImportFiles({ provider: "fakturoid", files: [contactFile, ...files] }).bundle;
@@ -1079,16 +1081,27 @@ describe("export-only provider importers", () => {
           return yield* asCaller(
             owner,
             Effect.gen(function* () {
-              const original = yield* (yield* Contacts).save(owner, {
+              const contacts = yield* Contacts;
+              const original = yield* contacts.save(owner, {
                 name: "Legal Name",
                 ico: "27074358",
                 address: { country: "DE" },
               });
               const bundle = inspect(invoiceFile("100"));
               const first = yield* executeImportBundle({ caller: owner, bundle });
+              yield* contacts.save(owner, {
+                id: original.id,
+                expectedRevision: original.revision,
+                name: "Trading Name",
+              });
+              const contactsOnly = yield* executeImportBundle({
+                caller: owner,
+                bundle,
+                include: { contacts: true, documents: false, expenses: false, payments: false },
+              });
               const retry = yield* executeImportBundle({ caller: owner, bundle });
               const docs = yield* (yield* Documents).list(owner, {});
-              return { original, first, retry, docs };
+              return { original, first, contactsOnly, retry, docs };
             }),
           );
         }),
@@ -1096,6 +1109,9 @@ describe("export-only provider importers", () => {
       ),
     );
     expect(aliasRetry.first.contactIdMap.get("b")).not.toBe(aliasRetry.original.id);
+    expect(aliasRetry.contactsOnly.contactIdMap.get("b")).toBe(
+      aliasRetry.first.contactIdMap.get("b"),
+    );
     expect(aliasRetry.retry.contactIdMap.get("b")).toBe(aliasRetry.first.contactIdMap.get("b"));
     expect(aliasRetry.retry.documentsImported).toBe(1);
     expect(aliasRetry.docs.items).toHaveLength(1);
@@ -1114,8 +1130,13 @@ describe("export-only provider importers", () => {
                 address: { country: "DE" },
               });
               const bundle = inspect(expenseFile);
-              yield* executeImportBundle({ caller: owner, bundle: assumePreviousIco(bundle) });
+              yield* executeImportBundle({
+                caller: owner,
+                bundle: assumePreviousIco(bundle),
+                include: { contacts: true, documents: false, expenses: true, payments: false },
+              });
               const expenses = yield* Expenses;
+              const before = yield* expenses.list(owner, {});
               const now = yield* Clock.currentTimeMillis;
               let calls = 0;
               const retry = yield* executeImportBundle({ caller: owner, bundle }).pipe(
@@ -1132,7 +1153,7 @@ describe("export-only provider importers", () => {
                 }),
               );
               const rows = yield* expenses.list(owner, {});
-              return { original, retry, calls, rows };
+              return { original, retry, calls, before, rows };
             }),
           );
         }),
@@ -1141,8 +1162,11 @@ describe("export-only provider importers", () => {
     );
     expect(expenseExpiry.retry.contactIdMap.get("b")).toBe(expenseExpiry.original.id);
     expect(expenseExpiry.retry.expensesImported).toBe(1);
+    expect(expenseExpiry.retry.paymentsImported).toBe(1);
     expect(expenseExpiry.calls).toBe(1);
     expect(expenseExpiry.rows.items).toHaveLength(1);
+    expect(expenseExpiry.rows.items[0]?.id).toBe(expenseExpiry.before.items[0]?.id);
+    expect(expenseExpiry.rows.items[0]?.settlement).toBe("paid");
 
     const duplicateExternalId = ok(
       await runCore(

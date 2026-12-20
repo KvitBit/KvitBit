@@ -184,8 +184,11 @@ const resolveExistingContact = Effect.fn("resolveExistingContact")(function* (
   const candidate = yield* findContact(caller, contact);
   if (candidate === null) return null;
   if (contact.ico !== null) return candidate.id;
+  // Prefer an exact saved alias replay before falling back to legacy IČO heuristics.
+  const saved = yield* replaySavedContact(caller, bundle, contact);
+  if (saved !== null) return saved.id;
   // A previous parser stored foreign registrations as IČO. Require matching
-  // identity fields, the alias's own saved request, or a linked historical write.
+  // identity fields or a linked historical write when no saved alias request exists.
   if (
     candidate.address.country === contact.address.country &&
     candidate.name === contact.name &&
@@ -194,8 +197,6 @@ const resolveExistingContact = Effect.fn("resolveExistingContact")(function* (
   ) {
     return candidate.id;
   }
-  const saved = yield* replaySavedContact(caller, bundle, contact);
-  if (saved !== null) return saved.id;
   const linked = yield* hasLinkedRequest(
     caller,
     bundle,
