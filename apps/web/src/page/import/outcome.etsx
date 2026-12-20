@@ -16,7 +16,7 @@ import { href } from "../../app/routing";
 import type { Markup } from "../../ui/html";
 import { Badge, Banner, Button, Card, CardActions, CardTitle, LinkButton } from "../../ui/kit.etsx";
 import { buttonVariants, cn } from "../../ui/styles";
-import { type CopyFeedback, ImportMessage, type Wizard } from "./state";
+import { type CopyFeedback, canReturnToImportPreview, ImportMessage, type Wizard } from "./state";
 
 type Outcome = Extract<Wizard, { _tag: "Outcome" }>;
 
@@ -219,7 +219,7 @@ export const viewOutcome = ({
   const authorized = state.statusLookupError === null;
   const canCorrect =
     authorized && state.provider !== null && correctionPredecessorOf(state.status) !== null;
-  const canReturnToPreview = canCorrect && state.preview !== null;
+  const canReturnToPreview = canReturnToImportPreview(state);
   const showInvoices =
     authorized &&
     slug !== undefined &&

@@ -1621,3 +1621,119 @@ test("simultaneous tabs without Web Locks cannot submit or overwrite a handle", 
     wire.mockRestore();
   }
 });
+
+test("dismissal advances between saved outcomes with browser locks unavailable", async () => {
+  const kv = makeMemoryKv();
+  const key = importRecoveryKey({ ctx, workspaceId });
+  for (const [suffix, handle] of [
+    ["", "finished-handle"],
+    [":slot:1", "live-handle"],
+  ] as const) {
+    const record = encodePendingImport({
+      handle,
+      provider: "fakturoid",
+      include: { contacts: true, documents: true, payments: false, expenses: false },
+      phase: "submitted",
+      updatedAt: "2026-12-20T12:00:00.000Z",
+    });
+    kv.store.set(`local:${key}${suffix}`, Option.getOrThrow(record));
+  }
+  const lookup: string[] = [];
+  const wire = mockWire(async (req) => {
+    const { reference } = Option.getOrThrow(
+      Schema.decodeUnknownOption(
+        Schema.Struct({
+          reference: Schema.String,
+        }),
+      )(await req.json()),
+    );
+    lookup.push(reference);
+    if (reference === "finished-handle") {
+      return Response.json(makeStatus({ state: "completed", action: "done" }));
+    }
+    return Response.json(makeStatus({ state: "running", action: "wait" }));
+  });
+  const run = (command: PageCommand<ImportMessage> | undefined | null) => {
+    if (command?._tag !== "Effect") throw new Error("Missing command");
+    return command.effect.pipe(
+      Effect.provideService(RecoveryLocks, {
+        withLock: (_name, _work, unavailable) => unavailable,
+      }),
+      Effect.provide(testRunApi({ store: { keyValue: kv.keyValue } })),
+      Effect.provideService(FetchHttpClient.Fetch, globalThis.fetch),
+      Effect.runPromise,
+    );
+  };
+  try {
+    const restored = await run(restorePendingImportCommand({ ctx, workspaceId }));
+    const first = step(choose, restored);
+    expect(first.model).toMatchObject({ _tag: "Outcome", handle: "finished-handle" });
+    const dismissed = step(first.model, ImportMessage.DismissOutcome());
+    const next = step(dismissed.model, await run(dismissed.commands?.[0]));
+    const last = step(next.model, ImportMessage.DismissOutcome());
+    expect(await run(last.commands?.[0])).toMatchObject({ _tag: "NoPending" });
+    expect({
+      handle: next.model._tag === "Outcome" ? next.model.handle : null,
+      lookup,
+    }).toEqual({ handle: "live-handle", lookup: ["finished-handle", "live-handle"] });
+  } finally {
+    wire.mockRestore();
+  }
+});
+
+test("a pre-admission rejection keeps the preview reachable", async () => {
+  const kv = makeMemoryKv();
+  const wire = mockWire((req) => {
+    const path = new URL(req.url).pathname;
+    if (Str.endsWith("/prepare")(path)) return Response.json({ handle: "prepared-only" });
+    if (Str.endsWith("/execute")(path)) {
+      return Response.json({ _tag: "PayloadTooLarge", limitBytes: 1048576 }, { status: 413 });
+    }
+    if (Str.endsWith("/status")(path)) {
+      const noItems = {
+        selected: 0,
+        fulfilled: 0,
+        skipped: 0,
+        blocked: 0,
+        stopped: 0,
+        pending: 0,
+        inProgress: 0,
+      };
+      return Response.json(
+        makeStatus({
+          state: "prepared",
+          action: "wait",
+          committed: 0,
+          created: 0,
+          selected: 0,
+          fulfilled: 0,
+          byKind: { contact: noItems, document: noItems, expense: noItems, payment: noItems },
+        }),
+      );
+    }
+    return new Response("unexpected", { status: 404 });
+  });
+  try {
+    const preview = previewState();
+    const running = step(preview, ImportMessage.Execute());
+    const reply = await runCmd(running.commands?.[0], kv.keyValue);
+    const outcome = step(running.model, reply);
+    expect(outcome.model).toMatchObject({
+      _tag: "Outcome",
+      fallbackReason: "payload_too_large",
+      delivery: "response_received",
+      statusLookupError: null,
+      status: { state: "prepared", committed: 0, unknown: 0 },
+    });
+    const html = (await renderWizard(outcome.model)).html;
+    const back = step(outcome.model, ImportMessage.ReturnToPreview());
+    expect({
+      guidance: Str.includes("check status again or return to preview")(html),
+      button: Str.includes(">Back to preview<")(html),
+      page: back.model._tag,
+      include: back.model._tag === "Preview" ? back.model.include : undefined,
+    }).toEqual({ guidance: true, button: true, page: "Preview", include: preview.include });
+  } finally {
+    wire.mockRestore();
+  }
+});

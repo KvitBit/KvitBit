@@ -583,6 +583,9 @@ test(
           ...input,
           include: { contacts: true, documents: true, payments: false, expenses: false },
         };
+        const mismatch = yield* Effect.flip(admit(sql, caller, original, ["document.issue"]));
+        expect(mismatch._tag).toBe("Conflict");
+        expect((yield* lookup(sql, caller, input.handle)).state).toBe("prepared");
         const preparedOriginal = yield* prepare(sql, caller, original, ["document.issue"]);
         const { id } = yield* admit(sql, caller, { ...original, ...preparedOriginal }, [
           "document.issue",

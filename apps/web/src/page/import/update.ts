@@ -22,7 +22,7 @@ import {
   importRecoveryKey,
   preparedExecuteCommand,
 } from "./recovery";
-import { type CopyFeedback, ImportMessage, type Wizard } from "./state";
+import { type CopyFeedback, canReturnToImportPreview, ImportMessage, type Wizard } from "./state";
 
 interface Return {
   readonly model: Wizard;
@@ -271,7 +271,15 @@ const executionOutcomeHandlers = (
           },
         }
       : { model: state },
-  RestoredPending: ({ handle, provider, status, requestId, delivery, statusLookupError }) => {
+  RestoredPending: ({
+    dismissed,
+    handle,
+    provider,
+    status,
+    requestId,
+    delivery,
+    statusLookupError,
+  }) => {
     if (state._tag !== "Choose") return { model: state };
     if (statusLookupError === "forbidden") return { model: forbiddenOutcome() };
     return {
@@ -285,6 +293,7 @@ const executionOutcomeHandlers = (
         statusLookupError,
         fallbackReason: null,
         recovered: true,
+        dismissed: dismissed ?? [],
         checking: false,
         copyFeedback: "idle",
         preview: null,
@@ -342,7 +351,7 @@ const statusOutcomeHandlers = (
       },
     };
   },
-  ReturnToPreview: () => returnToPreviewReturn(state),
+  ReturnToPreview: () => returnToPreviewReturn(state, ctx, workspaceId),
   StartCorrection: () => startCorrectionReturn(state, ctx, workspaceId),
   CopyReference: ({ reference }) => ({
     model: applyCopyFeedback(state, "idle"),
@@ -360,7 +369,8 @@ const statusOutcomeHandlers = (
               storageKey: importRecoveryKey({ ctx, workspaceId }),
               handle: state.handle,
               workspaceId,
-              restoreNext: true,
+              restoreNext: state.handle !== null,
+              dismissed: state.dismissed ?? [],
             }),
           ],
         }
@@ -490,17 +500,22 @@ const checkStatusReturn = (state: Wizard, ctx: PageContext, workspaceId: Workspa
   };
 };
 
-const returnToPreviewReturn = (state: Wizard): Return => {
-  if (
-    state._tag !== "Outcome" ||
-    state.preview === null ||
-    state.statusLookupError !== null ||
-    correctionPredecessorOf(state.status) === null
-  ) {
+const returnToPreviewReturn = (
+  state: Wizard,
+  ctx: PageContext,
+  workspaceId: WorkspaceId,
+): Return => {
+  if (state._tag !== "Outcome" || state.preview === null || !canReturnToImportPreview(state)) {
     return { model: state };
   }
-  const predecessor = correctionPredecessorOf(state.status);
+  const predecessor = correctionPredecessorOf(state.status) ?? state.preview.predecessor ?? null;
   return {
+    commands: [
+      dismissPendingImportCommand({
+        storageKey: importRecoveryKey({ ctx, workspaceId }),
+        handle: state.handle,
+      }),
+    ],
     model: {
       ...state.preview,
       _tag: "Preview",

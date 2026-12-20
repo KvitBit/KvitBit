@@ -7,6 +7,7 @@ import {
   ImportStatus,
 } from "@kvitbit/api-contract";
 import { Api } from "@kvitbit/ui-port";
+import { correctionPredecessorOf } from "@kvitbit/ui-port/view-models";
 import * as Schema from "effect/Schema";
 import { Failure } from "../../app/api";
 
@@ -48,6 +49,7 @@ export const Wizard = Schema.Union([
     handle: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
   }),
   Schema.TaggedStruct("Outcome", {
+    dismissed: Schema.String.pipe(Schema.Array, Schema.optionalKey),
     handle: Schema.NullOr(Schema.String),
     provider: Schema.NullOr(ImportProviderIdSchema),
     status: Schema.NullOr(ImportStatus),
@@ -97,6 +99,7 @@ export const ImportMessage = UiSchema.TaggedEnum({
   },
   ExecuteFailed: { failure: Failure },
   RestoredPending: {
+    dismissed: Schema.String.pipe(Schema.Array, Schema.optionalKey),
     handle: Schema.NullOr(Schema.String),
     provider: Schema.NullOr(ImportProviderIdSchema),
     status: Schema.NullOr(ImportStatus),
@@ -119,3 +122,13 @@ export const ImportMessage = UiSchema.TaggedEnum({
   Restart: {},
 });
 export type ImportMessage = typeof ImportMessage.Type;
+
+export const canReturnToImportPreview = (
+  outcome: Extract<Wizard, { _tag: "Outcome" }>,
+): boolean => {
+  if (outcome.checking || outcome.preview === null || outcome.statusLookupError !== null)
+    return false;
+  const { status } = outcome;
+  if (status?.state !== "prepared") return correctionPredecessorOf(status) !== null;
+  return outcome.delivery === "response_received" && status.committed === 0 && status.unknown === 0;
+};

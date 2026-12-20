@@ -109,10 +109,12 @@ export const dismissPendingImportCommand = ({
   handle,
   workspaceId,
   restoreNext = false,
+  dismissed = [],
 }: {
   readonly storageKey: string | null;
   readonly handle: string | null;
   readonly workspaceId?: WorkspaceId | undefined;
+  readonly dismissed?: readonly string[];
   readonly restoreNext?: boolean | undefined;
 }): PageCommand<ImportMessage> =>
   apiCommand(
@@ -121,8 +123,8 @@ export const dismissPendingImportCommand = ({
     Effect.gen(function* () {
       const store = yield* LocalStore;
       yield* removePendingHandle({ store, storageKey, handle });
-      if (restoreNext && workspaceId !== undefined && storageKey !== null) {
-        return yield* restoreNextPending(store, workspaceId, storageKey);
+      if (restoreNext && handle !== null && workspaceId !== undefined && storageKey !== null) {
+        return yield* restoreNextPending(store, workspaceId, storageKey, [...dismissed, handle]);
       }
       return ImportMessage.NoPending();
     }),
@@ -151,11 +153,15 @@ const restoreNextPending = Effect.fn("Import.restoreNextPending")(function* (
   store: LocalStoreService,
   workspaceId: WorkspaceId,
   storageKey: string,
+  dismissed: readonly string[] = [],
 ) {
   const candidates = yield* readAllPending({ store, storageKey });
   if (candidates.length === 0) return ImportMessage.NoPending();
   let sawDenied = false;
+  // A read-only session can advance even when storage cleanup could not acquire a lock.
+  const skipped = new Set(dismissed);
   for (const pending of candidates) {
+    if (skipped.has(pending.handle)) continue;
     const checked = yield* callOnline(store, (client) =>
       client.imports.status({
         params: { workspaceId },
@@ -165,6 +171,7 @@ const restoreNextPending = Effect.fn("Import.restoreNextPending")(function* (
     if (checked._tag === "Ok") {
       yield* updatePendingAfterStatus(store, storageKey, pending.handle, checked.value);
       return ImportMessage.RestoredPending({
+        dismissed,
         handle: pending.handle,
         provider: pending.provider,
         status: checked.value,
@@ -184,6 +191,7 @@ const restoreNextPending = Effect.fn("Import.restoreNextPending")(function* (
       yield* upsertOpaquePending({ store, storageKey, record: pending });
     }
     return ImportMessage.RestoredPending({
+      dismissed,
       handle: pending.handle,
       provider: pending.provider,
       status: null,
