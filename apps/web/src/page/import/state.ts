@@ -63,6 +63,7 @@ export const Wizard = Schema.Union([
   }),
   Schema.TaggedStruct("Done", {
     result: ImportExecuteResponse,
+    handle: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
     copyFeedback: Schema.optionalKey(CopyFeedback),
   }),
 ]).pipe(Schema.toTaggedUnion("_tag"));

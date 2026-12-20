@@ -1,5 +1,5 @@
 import type { Locale, WorkspaceId } from "@kvitbit/domain/contract";
-import { type DeliveryObservation, describeError, inWorkspace } from "@kvitbit/ui-port/api";
+import { type DeliveryObservation, inWorkspace } from "@kvitbit/ui-port/api";
 import {
   classifyImportStatusError,
   correctionPredecessorOf,
@@ -139,7 +139,7 @@ export function useImportWizard() {
     useImportActions({ ...setters, files, include, predecessor });
 
   useScopeReset({ scopeKey, scopeRef, setError, setters });
-  useRestoredPendingImport({ api, storage, userId, workspaceId, setStep });
+  useRestoredPendingImport({ api, storage, userId, workspaceId, scopeRef, scopeKey, setStep });
 
   return {
     ...actions,
@@ -228,8 +228,9 @@ function buildWizardTransitions(params: {
     returnToPreview: (outcome: OutcomeStep) => {
       if (!canReturnToPreview(outcome)) return;
       resetTransient();
-      setters.setPredecessor((current) => correctionPredecessorOf(outcome.status) ?? current);
+      setters.setPredecessor((current) => eligibleCorrectionPredecessor(outcome.status) ?? current);
       if (outcome.preview !== null) setters.setStep({ ...outcome.preview, tag: "preview" });
+      if (outcome.handle !== null) clearSlot(outcome.handle);
     },
     startCorrection: (provider: ImportProvider, attemptId: string, handle: string | null) => {
       resetTransient();
@@ -262,10 +263,16 @@ function buildWizardTransitions(params: {
   };
 }
 
-const canReturnToPreview = (outcome: OutcomeStep): boolean =>
+export const eligibleCorrectionPredecessor = (status: ImportStatusView | null): string | null =>
+  status !== null && status.unknown === 0 ? correctionPredecessorOf(status) : null;
+
+export const canReturnToPreview = (outcome: OutcomeStep): boolean =>
+  outcome.statusLookupError === null &&
   outcome.preview !== null &&
-  outcome.status?.state !== "running" &&
-  outcome.statusLookupError !== "forbidden";
+  outcome.status !== null &&
+  outcome.status.unknown === 0 &&
+  ((outcome.status.state === "prepared" && outcome.status.committed === 0) ||
+    eligibleCorrectionPredecessor(outcome.status) !== null);
 
 const sessionUserId = (session: ReturnType<typeof useSession>["state"]): string | null =>
   session.status === "signed-in" ? session.user.id : null;
@@ -383,77 +390,103 @@ function useRestoredPendingImport(params: {
   readonly storage: KeyValueStorage;
   readonly userId: string | null;
   readonly workspaceId: WorkspaceId;
+  readonly scopeRef: { current: string };
+  readonly scopeKey: string;
   readonly setStep: Dispatch<SetStateAction<ImportStep>>;
 }) {
-  const { api, storage, userId, workspaceId, setStep } = params;
+  const { api, storage, userId, workspaceId, scopeRef, scopeKey, setStep } = params;
   useEffect(() => {
     const slot = importRecoverySlot({ userId, workspaceId });
     if (slot === null) return;
-    const restore = Effect.gen(function* () {
-      const pending = yield* readPendingImport({ storage, slot });
-      if (pending === null) return;
-      const checked = yield* Effect.promise(() =>
-        api.run((client) =>
-          client.imports.status({
-            params: inWorkspace(workspaceId),
-            payload: { reference: pending.handle },
-          }),
-        ),
-      );
-      if (checked._tag === "Ok") {
-        yield* updatePendingAfterStatus({
-          storage,
-          slot,
-          handle: pending.handle,
-          status: checked.value,
-        });
-        setStep((current) =>
-          current.tag === "choose"
-            ? {
-                tag: "outcome",
-                handle: pending.handle,
-                provider: pending.provider,
-                status: checked.value,
-                requestId: pending.reference ?? null,
-                delivery: pending.delivery ?? null,
-                statusLookupError: null,
-                fallbackReason: null,
-                recovered: true,
-                preview: null,
-                warnings: checked.value.warnings ?? [],
-              }
-            : current,
-        );
-        return;
-      }
-      const lookupError = classifyImportStatusError(checked.error._tag);
-      if (lookupError === "forbidden") {
-        yield* clearPendingImport({ storage, slot, handle: pending.handle });
-        setStep((current) => (current.tag === "choose" ? forbiddenMobileOutcome() : current));
-        return;
-      }
-      const requestId = describeError(checked.error).requestId ?? pending.reference ?? null;
-      setStep((current) =>
-        current.tag === "choose"
-          ? {
-              tag: "outcome",
-              handle: pending.handle,
-              provider: pending.provider,
-              status: pending.status ?? null,
-              requestId,
-              delivery: pending.delivery ?? null,
-              statusLookupError: lookupError,
-              fallbackReason: null,
-              recovered: true,
-              preview: null,
-              warnings: [],
-            }
-          : current,
-      );
+    const restore = restorePendingImport({
+      api,
+      storage,
+      slot,
+      workspaceId,
+      isCurrentScope: () => scopeRef.current === scopeKey,
+      setStep,
     });
     return runFeatureCallback({ effect: restore, onExit: () => undefined });
-  }, [api, storage, userId, workspaceId, setStep]);
+  }, [api, storage, userId, workspaceId, scopeRef, scopeKey, setStep]);
 }
+
+const applyRestoredOutcome = (
+  isCurrentScope: () => boolean,
+  setStep: Dispatch<SetStateAction<ImportStep>>,
+  outcome: OutcomeStep,
+): void => {
+  if (!isCurrentScope()) return;
+  setStep((current) => (current.tag === "choose" ? outcome : current));
+};
+
+const restorePendingImport = Effect.fn("imports.restorePendingImport")(function* ({
+  api,
+  storage,
+  slot,
+  workspaceId,
+  isCurrentScope,
+  setStep,
+}: {
+  readonly api: ApiRunner;
+  readonly storage: KeyValueStorage;
+  readonly slot: string;
+  readonly workspaceId: WorkspaceId;
+  readonly isCurrentScope: () => boolean;
+  readonly setStep: Dispatch<SetStateAction<ImportStep>>;
+}) {
+  const pending = yield* readPendingImport({ storage, slot });
+  if (pending === null) return;
+  const checked = yield* Effect.promise(() =>
+    api.run((client) =>
+      client.imports.status({
+        params: inWorkspace(workspaceId),
+        payload: { reference: pending.handle },
+      }),
+    ),
+  );
+  if (checked._tag === "Ok") {
+    yield* updatePendingAfterStatus({
+      storage,
+      slot,
+      handle: pending.handle,
+      status: checked.value,
+    });
+    applyRestoredOutcome(isCurrentScope, setStep, {
+      tag: "outcome",
+      handle: pending.handle,
+      provider: pending.provider,
+      status: checked.value,
+      requestId: null,
+      delivery: null,
+      statusLookupError: null,
+      fallbackReason: null,
+      recovered: true,
+      preview: null,
+      warnings: checked.value.warnings ?? [],
+    });
+    return;
+  }
+  const lookupError = classifyImportStatusError(checked.error._tag);
+  if (lookupError === "forbidden") {
+    yield* clearPendingImport({ storage, slot, handle: pending.handle });
+    applyRestoredOutcome(isCurrentScope, setStep, forbiddenMobileOutcome());
+    return;
+  }
+  // Withhold historic counts, reasons, references and reports until reauthorized, preserving only the private handle.
+  applyRestoredOutcome(isCurrentScope, setStep, {
+    tag: "outcome",
+    handle: pending.handle,
+    provider: pending.provider,
+    status: null,
+    requestId: null,
+    delivery: null,
+    statusLookupError: lookupError,
+    fallbackReason: null,
+    recovered: true,
+    preview: null,
+    warnings: [],
+  });
+});
 
 const payloadFiles = (files: Arr.NonEmptyReadonlyArray<PickedImportFile>) =>
   Arr.map(files, ({ name, content }): ImportFile => ({ name, content }));
@@ -583,8 +616,11 @@ const requestStatus = Effect.fn("imports.nativeStatus")(function* (
         ? {
             ...current,
             status: checked.value,
+            requestId: null,
+            delivery: null,
             statusLookupError: null,
-            warnings: checked.value.warnings ?? current.warnings,
+            fallbackReason: null,
+            warnings: checked.value.warnings ?? [],
           }
         : current,
     );
@@ -598,13 +634,17 @@ const requestStatus = Effect.fn("imports.nativeStatus")(function* (
     return;
   }
   if (!context.isCurrentScope()) return;
-  const requestId = describeError(checked.error).requestId;
+  // Withhold previous counts, cause, references and warnings when reauthorization is unavailable.
   context.setStep((current) =>
     current.tag === "outcome"
       ? {
           ...current,
+          status: null,
+          requestId: null,
+          delivery: null,
           statusLookupError: lookupError,
-          requestId: requestId ?? current.requestId,
+          fallbackReason: null,
+          warnings: [],
         }
       : current,
   );

@@ -4,6 +4,7 @@ import {
   describeImportOutcome,
   type ImportOutcomeCountItem,
   type ImportOutcomeView,
+  type ImportWarning,
   importCopy,
   importOutcomeCopy,
   importReport,
@@ -19,7 +20,7 @@ import { type CopyFeedback, ImportMessage, type Wizard } from "./state";
 
 type Outcome = Extract<Wizard, { _tag: "Outcome" }>;
 
-const webBadgeTone = (tone: ImportOutcomeView["badgeTone"]) => {
+export const webBadgeTone = (tone: ImportOutcomeView["badgeTone"]) => {
   switch (tone) {
     case "success":
       return "paid" as const;
@@ -43,6 +44,44 @@ const countCardClass = (tone: ImportOutcomeCountItem["tone"]): string => {
     case "neutral":
       return "border-outline-variant";
   }
+};
+
+export const outcomeCountsList = (counts: ReadonlyArray<ImportOutcomeCountItem>): Markup | null => {
+  if (counts.length === 0) return null;
+  return (
+    <dl class="grid grid-cols-2 gap-2 lg:grid-cols-4">
+      {Arr.map(counts, (item) => (
+        <div
+          class={cn(
+            "flex flex-col-reverse gap-1 rounded-panel border p-3",
+            countCardClass(item.tone),
+          )}
+        >
+          <dt class="text-sm text-on-surface-variant">{item.label}</dt>
+          <dd class="text-xl font-semibold tabular-nums">{item.count}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+};
+
+export const OutcomeGuidance = ({
+  view,
+  locale,
+}: {
+  readonly view: ImportOutcomeView;
+  readonly locale: PageContext["locale"];
+}): Markup => {
+  const outcomeCopy = importOutcomeCopy(locale);
+  return (
+    <div class="grid gap-1 rounded-panel border border-outline-variant bg-surface-container-low p-3 text-sm">
+      <p class="font-semibold text-on-surface">{outcomeCopy.actionLabel}</p>
+      <p class="text-on-surface">{view.actionText}</p>
+      {view.showSupportNote && (
+        <p class="text-xs text-on-surface-variant">{outcomeCopy.noExportUploadNotice}</p>
+      )}
+    </div>
+  );
 };
 
 export const CopyableReference = ({
@@ -92,10 +131,13 @@ export const CopyableReference = ({
   );
 };
 
-const diagnosticDetails = (
-  view: ImportOutcomeView,
-  locale: PageContext["locale"],
-): Markup | null => {
+export const diagnosticDetails = ({
+  view,
+  locale,
+}: {
+  readonly view: ImportOutcomeView;
+  readonly locale: PageContext["locale"];
+}): Markup | null => {
   const copy = importOutcomeCopy(locale);
   const rows = Arr.filter(
     [
@@ -119,10 +161,16 @@ const diagnosticDetails = (
   );
 };
 
-const warningsDownload = (state: Outcome, locale: PageContext["locale"]): Markup | null => {
-  if (state.warnings.length === 0) return null;
+export const warningsDownload = ({
+  warnings,
+  locale,
+}: {
+  readonly warnings: ReadonlyArray<ImportWarning>;
+  readonly locale: PageContext["locale"];
+}): Markup | null => {
+  if (warnings.length === 0) return null;
   const copy = importCopy(locale);
-  const skipped = Arr.filter(state.warnings, isSkippedImportItem).length;
+  const skipped = Arr.filter(warnings, isSkippedImportItem).length;
   return (
     <div
       class={cn(
@@ -135,7 +183,7 @@ const warningsDownload = (state: Outcome, locale: PageContext["locale"]): Markup
       <p>{skipped > 0 ? `${copy.skipped(skipped)}. ${copy.addSkippedManually}` : copy.details}</p>
       <a
         class={buttonVariants()}
-        href={`data:text/csv;charset=utf-8,${encodeURIComponent(`\uFEFF${importReport(state.warnings, locale)}`)}`}
+        href={`data:text/csv;charset=utf-8,${encodeURIComponent(`\uFEFF${importReport(warnings, locale)}`)}`}
         use={(builder) => builder.attr("download", "kvitbit-import.csv")}
       >
         {copy.download}
@@ -168,16 +216,15 @@ export const viewOutcome = ({
     ctx.locale,
   );
   const slug = ctx.workspace?.slug;
+  const authorized = state.statusLookupError === null;
   const canCorrect =
-    state.statusLookupError !== "forbidden" &&
-    state.provider !== null &&
-    correctionPredecessorOf(state.status) !== null;
+    authorized && state.provider !== null && correctionPredecessorOf(state.status) !== null;
   const canReturnToPreview =
     state.statusLookupError !== "forbidden" &&
     state.preview !== null &&
     state.status?.state !== "running";
   const showInvoices =
-    state.statusLookupError !== "forbidden" &&
+    authorized &&
     slug !== undefined &&
     ((state.status?.committed ?? 0) > 0 || state.status?.state === "completed");
 
@@ -190,29 +237,9 @@ export const viewOutcome = ({
       {view.recoveredNotice !== null && <Banner text={view.recoveredNotice} tone="info" />}
       {view.uncertaintyText !== null && <Banner text={view.uncertaintyText} tone="warning" />}
       {view.lookupErrorText !== null && <Banner text={view.lookupErrorText} tone="error" />}
-      {view.counts.length > 0 && (
-        <dl class="grid grid-cols-2 gap-2 lg:grid-cols-4">
-          {Arr.map(view.counts, (item) => (
-            <div
-              class={cn(
-                "flex flex-col-reverse gap-1 rounded-panel border p-3",
-                countCardClass(item.tone),
-              )}
-            >
-              <dt class="text-sm text-on-surface-variant">{item.label}</dt>
-              <dd class="text-xl font-semibold tabular-nums">{item.count}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
-      {diagnosticDetails(view, ctx.locale)}
-      <div class="grid gap-1 rounded-panel border border-outline-variant bg-surface-container-low p-3 text-sm">
-        <p class="font-semibold text-on-surface">{outcomeCopy.actionLabel}</p>
-        <p class="text-on-surface">{view.actionText}</p>
-        {view.showSupportNote && (
-          <p class="text-xs text-on-surface-variant">{outcomeCopy.noExportUploadNotice}</p>
-        )}
-      </div>
+      {outcomeCountsList(view.counts)}
+      {diagnosticDetails({ view, locale: ctx.locale })}
+      <OutcomeGuidance view={view} locale={ctx.locale} />
       {view.reference !== null && (
         <CopyableReference
           reference={view.reference}
@@ -222,7 +249,7 @@ export const viewOutcome = ({
           send={send}
         />
       )}
-      {warningsDownload(state, ctx.locale)}
+      {warningsDownload({ warnings: state.warnings, locale: ctx.locale })}
       <CardActions>
         {view.canCheckStatus && (
           <Button

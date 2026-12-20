@@ -20,7 +20,6 @@ import {
   isImportConfirmedComplete,
   type PendingImportRecord,
   pendingImportStorageKey,
-  sanitizePendingImportStatus,
 } from "@kvitbit/ui-port/view-models";
 import type * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
@@ -67,89 +66,157 @@ const localStoragePreAdmissionFailure = (): PreparedExecuteOutcome => ({
   failure: { requestId: null, delivery: null, reason: "local_storage" },
 });
 
-export const runPreparedNativeExecute = Effect.fn("imports.runPreparedNativeExecute")(
-  function* (input: {
-    readonly api: ApiRunner;
-    readonly storage: KeyValueStorage;
-    readonly userId: string | null;
-    readonly workspaceId: WorkspaceId;
-    readonly provider: ImportProvider;
-    readonly files: Arr.NonEmptyReadonlyArray<ImportFile>;
-    readonly include: ImportSelection;
-    readonly predecessor: string | null;
-    readonly previewWarnings: ImportResult["warnings"];
-  }) {
-    const slot = importRecoverySlot({ userId: input.userId, workspaceId: input.workspaceId });
-    if (slot === null) {
-      return localStoragePreAdmissionFailure();
-    }
-    const basePayload =
-      input.predecessor !== null
-        ? {
-            provider: input.provider,
-            files: input.files,
-            include: input.include,
-            predecessor: input.predecessor,
-          }
-        : { provider: input.provider, files: input.files, include: input.include };
+interface PreparedExecuteInput {
+  readonly api: ApiRunner;
+  readonly storage: KeyValueStorage;
+  readonly userId: string | null;
+  readonly workspaceId: WorkspaceId;
+  readonly provider: ImportProvider;
+  readonly files: Arr.NonEmptyReadonlyArray<ImportFile>;
+  readonly include: ImportSelection;
+  readonly predecessor: string | null;
+  readonly previewWarnings: ImportResult["warnings"];
+}
 
-    const prepared = yield* Effect.promise(() =>
-      input.api.run((client) =>
-        client.imports.prepare({
-          params: inWorkspace(input.workspaceId),
-          payload: basePayload,
+type SlotOccupancy = "empty" | "occupied" | "error";
+
+// Single-flight reservation per storage instance prevents concurrent submissions racing before persistence.
+const inFlightSlots = new WeakMap<KeyValueStorage, Set<string>>();
+
+const tryClaimInFlightSlot = (storage: KeyValueStorage, slot: string): boolean => {
+  const existing = inFlightSlots.get(storage);
+  if (existing !== undefined) {
+    if (existing.has(slot)) return false;
+    existing.add(slot);
+    return true;
+  }
+  inFlightSlots.set(storage, new Set([slot]));
+  return true;
+};
+
+const releaseInFlightSlot = (storage: KeyValueStorage, slot: string): void => {
+  const existing = inFlightSlots.get(storage);
+  if (existing === undefined) return;
+  existing.delete(slot);
+  if (existing.size === 0) inFlightSlots.delete(storage);
+};
+
+const opaquePendingRecord = (
+  record: Pick<PendingImportRecord, "handle" | "provider" | "include" | "phase" | "updatedAt">,
+): PendingImportRecord => ({
+  handle: record.handle,
+  provider: record.provider,
+  include: record.include,
+  phase: record.phase,
+  updatedAt: record.updatedAt,
+});
+
+const readSlotOccupancy = ({
+  storage,
+  slot,
+}: {
+  readonly storage: KeyValueStorage;
+  readonly slot: string;
+}): Effect.Effect<SlotOccupancy> =>
+  storage.get(slot).pipe(
+    Effect.map(
+      (raw): SlotOccupancy =>
+        Option.match(raw, {
+          onNone: () => "empty",
+          onSome: (value) => (value === "" ? "empty" : "occupied"),
         }),
-      ),
-    );
+    ),
+    Effect.catchCause(() => Effect.succeed<SlotOccupancy>("error")),
+  );
 
-    if (prepared._tag !== "Ok") {
-      return preAdmissionFailure(prepared.error);
-    }
-    const handle = prepared.value.handle;
+export const runPreparedNativeExecute = Effect.fn("imports.runPreparedNativeExecute")(function* (
+  input: PreparedExecuteInput,
+) {
+  const slot = importRecoverySlot({ userId: input.userId, workspaceId: input.workspaceId });
+  if (slot === null || !tryClaimInFlightSlot(input.storage, slot)) {
+    return localStoragePreAdmissionFailure();
+  }
+  return yield* Effect.ensuring(
+    executeWithClaimedSlot(input, slot),
+    Effect.sync(() => releaseInFlightSlot(input.storage, slot)),
+  );
+});
 
-    // Verify the server handle is durably stored before submitting execution.
-    const persisted = yield* persistPendingImportStrict({
+const executeWithClaimedSlot = Effect.fn("imports.executeWithClaimedSlot")(function* (
+  input: PreparedExecuteInput,
+  slot: string,
+) {
+  // Refuse admission while an unacknowledged recovery handle still occupies the slot.
+  const occupancy = yield* readSlotOccupancy({ storage: input.storage, slot });
+  if (occupancy !== "empty") {
+    return localStoragePreAdmissionFailure();
+  }
+  const basePayload =
+    input.predecessor !== null
+      ? {
+          provider: input.provider,
+          files: input.files,
+          include: input.include,
+          predecessor: input.predecessor,
+        }
+      : { provider: input.provider, files: input.files, include: input.include };
+
+  const prepared = yield* Effect.promise(() =>
+    input.api.run((client) =>
+      client.imports.prepare({
+        params: inWorkspace(input.workspaceId),
+        payload: basePayload,
+      }),
+    ),
+  );
+
+  if (prepared._tag !== "Ok") {
+    return preAdmissionFailure(prepared.error);
+  }
+  const handle = prepared.value.handle;
+
+  // Verify the server handle is durably stored in an empty slot before submitting execution.
+  const persisted = yield* persistPendingImportStrict({
+    storage: input.storage,
+    slot,
+    record: {
+      handle,
+      provider: input.provider,
+      include: input.include,
+      phase: "prepared",
+      updatedAt: yield* currentIso,
+    },
+  });
+  if (!persisted) {
+    return localStoragePreAdmissionFailure();
+  }
+
+  const executed = yield* Effect.promise(() =>
+    input.api.run((client) =>
+      client.imports.execute({
+        params: inWorkspace(input.workspaceId),
+        payload: { ...basePayload, handle },
+      }),
+    ),
+  );
+
+  if (executed._tag === "Ok") {
+    return yield* settleNativeExecuteSuccess({
       storage: input.storage,
       slot,
-      record: {
-        handle,
-        provider: input.provider,
-        include: input.include,
-        phase: "prepared",
-        updatedAt: yield* currentIso,
-      },
-    });
-    if (!persisted) {
-      return localStoragePreAdmissionFailure();
-    }
-
-    const executed = yield* Effect.promise(() =>
-      input.api.run((client) =>
-        client.imports.execute({
-          params: inWorkspace(input.workspaceId),
-          payload: { ...basePayload, handle },
-        }),
-      ),
-    );
-
-    if (executed._tag === "Ok") {
-      return yield* settleNativeExecuteSuccess({
-        storage: input.storage,
-        slot,
-        handle,
-        provider: input.provider,
-        result: executed.value,
-      });
-    }
-
-    return yield* handleNativeExecuteFailure({
-      ...input,
-      slot,
       handle,
-      error: executed.error,
+      provider: input.provider,
+      result: executed.value,
     });
-  },
-);
+  }
+
+  return yield* handleNativeExecuteFailure({
+    ...input,
+    slot,
+    handle,
+    error: executed.error,
+  });
+});
 
 export const readPendingImport = ({
   storage,
@@ -176,7 +243,7 @@ const writePendingImport = ({
 }) =>
   slot === null
     ? Effect.void
-    : Option.match(encodePendingImport(record), {
+    : Option.match(encodePendingImport(opaquePendingRecord(record)), {
         onNone: () => Effect.void,
         onSome: (json) => Effect.ignore(storage.set(slot, json)),
       });
@@ -191,8 +258,10 @@ const persistPendingImportStrict = Effect.fn("imports.persistPendingStrict")(fun
   readonly record: PendingImportRecord;
 }) {
   if (slot === null) return false;
-  const encoded = encodePendingImport(record);
+  const encoded = encodePendingImport(opaquePendingRecord(record));
   if (Option.isNone(encoded)) return false;
+  const occupancy = yield* readSlotOccupancy({ storage, slot });
+  if (occupancy !== "empty") return false;
   const written = yield* storage.set(slot, encoded.value).pipe(
     Effect.as(true),
     Effect.catchCause(() => Effect.succeed(false)),
@@ -200,6 +269,33 @@ const persistPendingImportStrict = Effect.fn("imports.persistPendingStrict")(fun
   if (!written) return false;
   const verified = yield* readPendingImport({ storage, slot });
   return verified !== null && verified.handle === record.handle;
+});
+
+const updatePendingOwned = Effect.fn("imports.updatePendingOwned")(function* ({
+  storage,
+  slot,
+  handle,
+  updatedAt,
+}: {
+  readonly storage: KeyValueStorage;
+  readonly slot: string | null;
+  readonly handle: string;
+  readonly updatedAt: string;
+}) {
+  if (slot === null) return;
+  const existing = yield* readPendingImport({ storage, slot });
+  if (existing === null || existing.handle !== handle) return;
+  yield* writePendingImport({
+    storage,
+    slot,
+    record: opaquePendingRecord({
+      handle: existing.handle,
+      provider: existing.provider,
+      include: existing.include,
+      phase: "submitted",
+      updatedAt,
+    }),
+  });
 });
 
 export const clearPendingImport = Effect.fn("imports.clearPending")(function* ({
@@ -211,13 +307,9 @@ export const clearPendingImport = Effect.fn("imports.clearPending")(function* ({
   readonly slot: string | null;
   readonly handle: string | null;
 }) {
-  if (slot === null) return;
-  if (handle === null) {
-    yield* Effect.ignore(storage.remove(slot));
-    return;
-  }
+  if (slot === null || handle === null) return;
   const existing = yield* readPendingImport({ storage, slot });
-  if (existing === null || existing.handle === handle) {
+  if (existing !== null && existing.handle === handle) {
     yield* Effect.ignore(storage.remove(slot));
   }
 });
@@ -237,27 +329,7 @@ export const updatePendingAfterStatus = Effect.fn("imports.updatePendingAfterSta
     yield* clearPendingImport({ storage, slot, handle });
     return;
   }
-  const existing = yield* readPendingImport({ storage, slot });
-  if (existing === null || existing.handle !== handle) return;
-  const cachedStatus = sanitizePendingImportStatus(status);
-  const next: PendingImportRecord =
-    status.attemptId === undefined
-      ? {
-          ...existing,
-          phase: "submitted",
-          updatedAt: status.updatedAt,
-          reference: status.reference,
-          status: cachedStatus,
-        }
-      : {
-          ...existing,
-          phase: "submitted",
-          updatedAt: status.updatedAt,
-          reference: status.reference,
-          attemptId: status.attemptId,
-          status: cachedStatus,
-        };
-  yield* writePendingImport({ storage, slot, record: next });
+  yield* updatePendingOwned({ storage, slot, handle, updatedAt: status.updatedAt });
 });
 
 const currentIso = Clock.currentTimeMillis.pipe(
@@ -314,7 +386,6 @@ const handleNativeExecuteFailure = Effect.fn("imports.handleNativeExecuteFailure
   storage,
   workspaceId,
   provider,
-  include,
   previewWarnings,
   slot,
   handle,
@@ -324,7 +395,6 @@ const handleNativeExecuteFailure = Effect.fn("imports.handleNativeExecuteFailure
   readonly storage: KeyValueStorage;
   readonly workspaceId: WorkspaceId;
   readonly provider: ImportProvider;
-  readonly include: ImportSelection;
   readonly previewWarnings: ImportResult["warnings"];
   readonly slot: string;
   readonly handle: string;
@@ -334,19 +404,7 @@ const handleNativeExecuteFailure = Effect.fn("imports.handleNativeExecuteFailure
   const requestId = describeError(error).requestId;
   const fallbackReason = importFailureReasonCode(error);
   const submittedAt = yield* currentIso;
-  const submittedRecord: PendingImportRecord =
-    requestId === null
-      ? { handle, provider, include, phase: "submitted", updatedAt: submittedAt, delivery }
-      : {
-          handle,
-          provider,
-          include,
-          phase: "submitted",
-          updatedAt: submittedAt,
-          reference: requestId,
-          delivery,
-        };
-  yield* writePendingImport({ storage, slot, record: submittedRecord });
+  yield* updatePendingOwned({ storage, slot, handle, updatedAt: submittedAt });
 
   const checked = yield* Effect.promise(() =>
     api.run((client) =>

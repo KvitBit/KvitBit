@@ -1,13 +1,16 @@
 import { afterAll, expect, spyOn, test } from "bun:test";
 import { WorkspaceId, WorkspaceSlug, type WorkspaceSummary } from "@kvitbit/domain/contract";
+import { err } from "@kvitbit/ui-port/api";
 import {
   decodePendingImport,
+  describeImportOutcome,
   encodePendingImport,
   type ImportStatusView,
   importCopy,
   importOutcomeCopy,
 } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
@@ -20,6 +23,8 @@ import {
   KeyValueStorageContext,
   makeKeyValueStorage,
 } from "../../platform/key-value-storage";
+import { credentialsFor, makeSessionApiRunner } from "../../runtime/api-client-runtime";
+import { ApiContext, type ApiRunner } from "../../runtime/api-context";
 import { ApiProvider } from "../../runtime/api-provider-view";
 import { makeAuthFetch } from "../../session/auth-http";
 import { type Session, SessionContext } from "../../session/session-context";
@@ -28,7 +33,12 @@ import { installImportFilesStandIn } from "../../testing/expo-modules-stand-in";
 import { installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
-import { importRecoverySlot } from "./import-recovery";
+import {
+  clearPendingImport,
+  importRecoverySlot,
+  runPreparedNativeExecute,
+  updatePendingAfterStatus,
+} from "./import-recovery";
 
 installExpoRouterStandIn();
 
@@ -36,9 +46,14 @@ const file = { name: "export.xml", content: "<export/>" };
 const summary = { name: "summary.csv", content: "number,total" };
 let nextFile = summary;
 
+const sharedReports: string[] = [];
+
 installImportFilesStandIn({
   pickImportFiles: () => Effect.succeed([{ ...nextFile, uri: `file:///cache/${nextFile.name}` }]),
-  shareImportReport: () => Effect.void,
+  shareImportReport: (content) =>
+    Effect.sync(() => {
+      sharedReports.push(content);
+    }),
 });
 
 const workspace: WorkspaceSummary = {
@@ -134,9 +149,8 @@ const makeStatus = (overrides: Partial<ImportStatusView> = {}): ImportStatusView
   ...overrides,
 });
 
-const makeMemoryStorage = () => {
-  const data = new Map<string, string>();
-  const storage = makeKeyValueStorage({
+const makeStorageOverMap = (data: Map<string, string>) =>
+  makeKeyValueStorage({
     getItem: (key) => Promise.resolve(data.get(key) ?? null),
     setItem: (key, value) => {
       data.set(key, value);
@@ -147,15 +161,19 @@ const makeMemoryStorage = () => {
       return Promise.resolve();
     },
   });
+
+const makeMemoryStorage = () => {
+  const data = new Map<string, string>();
+  const storage = makeStorageOverMap(data);
   return { data, storage };
 };
 
 const root = clientRoot();
 const requests: Array<{ readonly endpoint: string; readonly body: unknown }> = [];
-let onInspect: (() => Response) | null = null;
-let onPrepare: (() => Response) | null = null;
-let onExecute: (() => Response) | null = null;
-let onStatus: (() => Response) | null = null;
+let onInspect: (() => Response | Promise<Response>) | null = null;
+let onPrepare: (() => Response | Promise<Response>) | null = null;
+let onExecute: (() => Response | Promise<Response>) | null = null;
+let onStatus: (() => Response | Promise<Response>) | null = null;
 
 const server = Bun.serve({
   port: 0,
@@ -272,26 +290,35 @@ function MobileImportHost({
   locale = "en",
   userId = USER_A,
   activeWorkspace = workspace,
+  apiOverride,
 }: {
   readonly children: ReactNode;
   readonly storage: KeyValueStorage;
   readonly locale?: "en" | "cs";
   readonly userId?: string;
   readonly activeWorkspace?: WorkspaceSummary;
+  readonly apiOverride?: ApiRunner;
 }) {
+  const inner = (
+    <WorkspaceProvider
+      workspace={activeWorkspace}
+      workspaces={[activeWorkspace]}
+      reload={() => undefined}
+    >
+      {children}
+    </WorkspaceProvider>
+  );
   return (
     <TestProviders locale={locale}>
       <SessionContext.Provider value={makeSession(userId)}>
         <KeyValueStorageContext.Provider value={storage}>
-          <ApiProvider token={null} origin={server.url.origin}>
-            <WorkspaceProvider
-              workspace={activeWorkspace}
-              workspaces={[activeWorkspace]}
-              reload={() => undefined}
-            >
-              {children}
-            </WorkspaceProvider>
-          </ApiProvider>
+          {apiOverride !== undefined ? (
+            <ApiContext.Provider value={apiOverride}>{inner}</ApiContext.Provider>
+          ) : (
+            <ApiProvider token={null} origin={server.url.origin}>
+              {inner}
+            </ApiProvider>
+          )}
         </KeyValueStorageContext.Provider>
       </SessionContext.Provider>
     </TestProviders>
@@ -1026,4 +1053,766 @@ test("restores authorized warnings after restart without caching private reports
       },
     },
   ]);
+});
+
+function makeGate<A>() {
+  const deferred = Deferred.makeUnsafe<A>();
+  return {
+    wait: () => Effect.runPromise(Deferred.await(deferred)),
+    resolve: (value: A) => Deferred.succeedUnsafe(deferred, value),
+  };
+}
+
+const makeTestApiRunner = () =>
+  makeSessionApiRunner({
+    origin: server.url.origin,
+    credentials: credentialsFor(null),
+    acceptLanguage: () => "en",
+    userId: USER_A,
+    ephemeral: true,
+  });
+
+const seedHistoricPendingSlot = (data: Map<string, string>, slot: string, handle: string): void => {
+  const encoded = encodePendingImport({
+    handle,
+    provider: "fakturoid",
+    include: { contacts: true, documents: true, payments: false, expenses: false },
+    phase: "submitted",
+    updatedAt: "2026-12-20T12:00:00.000Z",
+    reference: "req-historic-secret",
+    attemptId: "att-historic-secret",
+    delivery: "transport_failure",
+    status: makeStatus({
+      state: "stopped",
+      action: "support",
+      reference: "req-historic-secret",
+      attemptId: "att-historic-secret",
+      committed: 4,
+      created: 4,
+      fulfilled: 4,
+      stopped: 2,
+      operation: "document.edit",
+      reason: "duplicate_number",
+    }),
+  });
+  if (Option.isNone(encoded)) throw new Error("Expected encoded historic pending record");
+  data.set(slot, encoded.value);
+};
+
+test("withholds historic counts, reasons, references and delivery on restart status 503 and transport failure while preserving private handle for recheck", async () => {
+  requests.length = 0;
+  onInspect = null;
+  onPrepare = null;
+  onExecute = null;
+  const mem = makeMemoryStorage();
+  const slot = importRecoverySlot({ userId: USER_A, workspaceId: workspace.id });
+  if (slot === null) throw new Error("Expected scoped slot");
+  const outcomeCopy = importOutcomeCopy("en");
+  const dupReason = Option.getOrThrow(Rec.get(outcomeCopy.reasons, "duplicate_number"));
+  const editOp = Option.getOrThrow(Rec.get(outcomeCopy.operations, "document.edit"));
+
+  // Case 1: 503 Unavailable during restart recovery.
+  seedHistoricPendingSlot(mem.data, slot, "handle-mob-503-restart");
+  let calls = 0;
+  onStatus = () => {
+    calls += 1;
+    if (calls === 1) {
+      return Response.json(
+        { _tag: "Unavailable", dependency: "database", retryAfterSeconds: 5 },
+        { status: 503, headers: { "x-request-id": "req-503-transient" } },
+      );
+    }
+    return Response.json(
+      makeStatus({
+        state: "stopped",
+        action: "review",
+        reference: "req-authorized-after-503",
+        attemptId: "att-authorized-after-503",
+        committed: 2,
+        stopped: 1,
+      }),
+    );
+  };
+
+  await root.render(null);
+  await root.render(
+    <MobileImportHost storage={mem.storage}>
+      <ImportWizard />
+    </MobileImportHost>,
+  );
+  await waitForRender({
+    check: () =>
+      Str.includes(outcomeCopy.lookupErrors.unavailable)(root.container().textContent ?? ""),
+    attempts: 200,
+    label: "503 unavailable restart banner",
+  });
+  const unavailableText = root.container().textContent ?? "";
+  expect(unavailableText).toContain(outcomeCopy.recoveredNotice);
+  expect(unavailableText).toContain(outcomeCopy.checkStatus);
+  expect(unavailableText).not.toContain("req-historic-secret");
+  expect(unavailableText).not.toContain("att-historic-secret");
+  expect(unavailableText).not.toContain("req-503-transient");
+  expect(unavailableText).not.toContain("handle-mob-503-restart");
+  expect(unavailableText).not.toContain(dupReason);
+  expect(unavailableText).not.toContain(editOp);
+  expect(unavailableText).not.toContain(outcomeCopy.counts.committed);
+  expect(unavailableText).not.toContain(outcomeCopy.delivery.transport_failure);
+  expect(unavailableText).not.toContain(outcomeCopy.copyReference);
+  expect(unavailableText).not.toContain(outcomeCopy.startCorrection);
+  expect(mem.data.has(slot)).toBe(true);
+
+  // Recheck uses the preserved private handle and restores authorized details, rewriting storage to opaque metadata only.
+  await tapText(outcomeCopy.checkStatus);
+  await waitForRender({
+    check: () => Str.includes("req-authorized-after-503")(root.container().textContent ?? ""),
+    attempts: 200,
+    label: "authorized status after 503 recheck",
+  });
+  expect(Arr.filter(requests, (r) => r.endpoint === "status")).toEqual([
+    { endpoint: "status", body: { reference: "handle-mob-503-restart" } },
+    { endpoint: "status", body: { reference: "handle-mob-503-restart" } },
+  ]);
+  const persistedAfterOk = mem.data.get(slot) ?? "";
+  expect(persistedAfterOk).toContain("handle-mob-503-restart");
+  expect(persistedAfterOk).not.toContain("req-authorized-after-503");
+  expect(persistedAfterOk).not.toContain("att-authorized-after-503");
+  expect(persistedAfterOk).not.toContain('"status"');
+
+  // Case 2: Transport failure (network drop / Offline) during restart recovery.
+  requests.length = 0;
+  seedHistoricPendingSlot(mem.data, slot, "handle-mob-transport-restart");
+  onStatus = () =>
+    Response.json(
+      makeStatus({
+        state: "completed",
+        action: "done",
+        reference: "req-authorized-after-transport",
+        attemptId: "att-authorized-after-transport",
+      }),
+    );
+  const baseRunner = makeTestApiRunner();
+  let dropNextStatus = true;
+  const flakyRunner: ApiRunner = {
+    ...baseRunner,
+    run: (call) => {
+      if (dropNextStatus) {
+        dropNextStatus = false;
+        return Promise.resolve(err({ _tag: "Offline" }));
+      }
+      return baseRunner.run(call);
+    },
+  };
+
+  try {
+    await root.render(null);
+    await root.render(
+      <MobileImportHost storage={mem.storage} apiOverride={flakyRunner}>
+        <ImportWizard />
+      </MobileImportHost>,
+    );
+    await waitForRender({
+      check: () =>
+        Str.includes(outcomeCopy.lookupErrors.transport)(root.container().textContent ?? ""),
+      attempts: 200,
+      label: "transport failure restart banner",
+    });
+    const transportText = root.container().textContent ?? "";
+    expect(transportText).toContain(outcomeCopy.recoveredNotice);
+    expect(transportText).toContain(outcomeCopy.checkStatus);
+    expect(transportText).not.toContain("req-historic-secret");
+    expect(transportText).not.toContain("att-historic-secret");
+    expect(transportText).not.toContain("handle-mob-transport-restart");
+    expect(transportText).not.toContain(dupReason);
+    expect(transportText).not.toContain(editOp);
+    expect(transportText).not.toContain(outcomeCopy.counts.committed);
+    expect(transportText).not.toContain(outcomeCopy.delivery.transport_failure);
+    expect(transportText).not.toContain(outcomeCopy.copyReference);
+    expect(mem.data.has(slot)).toBe(true);
+
+    // Recheck once connectivity returns using the preserved private handle.
+    await tapText(outcomeCopy.checkStatus);
+    await waitForRender({
+      check: () =>
+        Str.includes("req-authorized-after-transport")(root.container().textContent ?? ""),
+      attempts: 200,
+      label: "authorized status after transport recheck",
+    });
+    expect(Arr.filter(requests, (r) => r.endpoint === "status")).toEqual([
+      { endpoint: "status", body: { reference: "handle-mob-transport-restart" } },
+    ]);
+    expect(mem.data.has(slot)).toBe(false);
+  } finally {
+    await baseRunner.dispose();
+  }
+});
+
+test("withholds previous counts, cause, references and warnings on open outcome after a failed manual status refresh", async () => {
+  requests.length = 0;
+  onInspect = null;
+  onPrepare = null;
+  onExecute = null;
+  const mem = makeMemoryStorage();
+  const slot = importRecoverySlot({ userId: USER_A, workspaceId: workspace.id });
+  if (slot === null) throw new Error("Expected scoped slot");
+  const encoded = encodePendingImport({
+    handle: "handle-mob-open-refresh",
+    provider: "fakturoid",
+    include: { contacts: true, documents: true, payments: false, expenses: false },
+    phase: "submitted",
+    updatedAt: "2026-12-20T12:00:00.000Z",
+  });
+  if (Option.isNone(encoded)) throw new Error("Expected encoded pending record");
+  mem.data.set(slot, encoded.value);
+
+  const outcomeCopy = importOutcomeCopy("en");
+  const copy = importCopy("en");
+  const dupReason = Option.getOrThrow(Rec.get(outcomeCopy.reasons, "duplicate_number"));
+  let calls = 0;
+  onStatus = () => {
+    calls += 1;
+    if (calls === 1) {
+      return Response.json(
+        makeStatus({
+          state: "stopped",
+          action: "review",
+          reference: "req-open-before-503",
+          attemptId: "att-open-before-503",
+          committed: 2,
+          stopped: 1,
+          reason: "duplicate_number",
+          operation: "document.edit",
+          warnings: [
+            {
+              entity: "document",
+              externalId: "inv-open-1",
+              documentNumber: "FV-OPEN-1",
+              code: "document.unsupported_type",
+              message: "Unsupported",
+            },
+          ],
+        }),
+      );
+    }
+    if (calls === 2) {
+      return Response.json(
+        { _tag: "Unavailable", dependency: "database" },
+        { status: 503, headers: { "x-request-id": "req-refresh-503" } },
+      );
+    }
+    return Response.json(
+      makeStatus({
+        state: "completed",
+        action: "done",
+        reference: "req-open-reauthorized",
+        attemptId: "att-open-reauthorized",
+        committed: 3,
+        fulfilled: 3,
+      }),
+    );
+  };
+
+  await root.render(null);
+  await root.render(
+    <MobileImportHost storage={mem.storage}>
+      <ImportWizard />
+    </MobileImportHost>,
+  );
+  await waitForRender({
+    check: () => Str.includes("req-open-before-503")(root.container().textContent ?? ""),
+    attempts: 200,
+    label: "initial authorized open outcome",
+  });
+  expect(root.container().textContent).toContain(dupReason);
+  expect(root.container().textContent).toContain(copy.share);
+  expect(root.container().textContent).toContain(outcomeCopy.startCorrection);
+
+  await tapText(outcomeCopy.checkStatus);
+  await waitForRender({
+    check: () =>
+      Str.includes(outcomeCopy.lookupErrors.unavailable)(root.container().textContent ?? ""),
+    attempts: 200,
+    label: "open outcome after 503 refresh",
+  });
+  const failedRefreshText = root.container().textContent ?? "";
+  expect(failedRefreshText).toContain(outcomeCopy.checkStatus);
+  expect(failedRefreshText).not.toContain("req-open-before-503");
+  expect(failedRefreshText).not.toContain("att-open-before-503");
+  expect(failedRefreshText).not.toContain("req-refresh-503");
+  expect(failedRefreshText).not.toContain("handle-mob-open-refresh");
+  expect(failedRefreshText).not.toContain(dupReason);
+  expect(failedRefreshText).not.toContain(outcomeCopy.counts.committed);
+  expect(failedRefreshText).not.toContain(copy.share);
+  expect(failedRefreshText).not.toContain(outcomeCopy.startCorrection);
+  expect(failedRefreshText).not.toContain(outcomeCopy.copyReference);
+  expect(mem.data.has(slot)).toBe(true);
+
+  await tapText(outcomeCopy.checkStatus);
+  await waitForRender({
+    check: () => Str.includes("req-open-reauthorized")(root.container().textContent ?? ""),
+    attempts: 200,
+    label: "reauthorized after subsequent refresh",
+  });
+  expect(mem.data.has(slot)).toBe(false);
+});
+
+test("prevents any submission from overwriting a live recovery slot across held execution, simultaneous submission, completion and restart", async () => {
+  requests.length = 0;
+  onInspect = null;
+  const mem = makeMemoryStorage();
+  const separateStorage = makeStorageOverMap(mem.data);
+  const slot = importRecoverySlot({ userId: USER_A, workspaceId: workspace.id });
+  if (slot === null) throw new Error("Expected scoped slot");
+  const api = makeTestApiRunner();
+
+  let prepareCalls = 0;
+  onPrepare = () => {
+    prepareCalls += 1;
+    return Response.json({ handle: `handle-held-${prepareCalls}` });
+  };
+  const executeEntered = makeGate<void>();
+  const firstExecuteResponse = makeGate<Response>();
+  onExecute = () => {
+    executeEntered.resolve(undefined);
+    return firstExecuteResponse.wait();
+  };
+  onStatus = () =>
+    Response.json(
+      makeStatus({
+        state: "running",
+        action: "wait",
+        reference: "req-held-running",
+        attemptId: "att-held-running",
+        committed: 1,
+        inProgress: 1,
+        fulfilled: 1,
+      }),
+    );
+
+  const include = { contacts: true, documents: true, payments: false, expenses: false };
+  const baseInput = {
+    api,
+    userId: USER_A,
+    workspaceId: workspace.id,
+    provider: "fakturoid" as const,
+    files: [file] as const,
+    include,
+    predecessor: null,
+    previewWarnings: [],
+  };
+
+  try {
+    // 1. Start submission 1 and hold its execute response in-flight.
+    const firstPromise = Effect.runPromise(
+      runPreparedNativeExecute({ ...baseInput, storage: mem.storage }),
+    );
+    await executeEntered.wait();
+
+    const storedWhileHeld = decodePendingImport(mem.data.get(slot) ?? "");
+    expect(Option.isSome(storedWhileHeld) && storedWhileHeld.value.handle).toBe("handle-held-1");
+
+    // 2. Second simultaneous submission (both same storage and a separate wrapper over the same store) is rejected pre-admission.
+    const secondSameStorage = await Effect.runPromise(
+      runPreparedNativeExecute({ ...baseInput, storage: mem.storage }),
+    );
+    expect(secondSameStorage).toEqual({
+      _tag: "PreAdmissionFailed",
+      failure: { requestId: null, delivery: null, reason: "local_storage" },
+    });
+    const secondSeparateStorage = await Effect.runPromise(
+      runPreparedNativeExecute({ ...baseInput, storage: separateStorage }),
+    );
+    expect(secondSeparateStorage).toEqual({
+      _tag: "PreAdmissionFailed",
+      failure: { requestId: null, delivery: null, reason: "local_storage" },
+    });
+    expect(Arr.filter(requests, (r) => r.endpoint === "prepare")).toHaveLength(1);
+    expect(Arr.filter(requests, (r) => r.endpoint === "execute")).toHaveLength(1);
+
+    // 3. Unowned completion/cleanup calls cannot erase the live held handle.
+    await Effect.runPromise(
+      clearPendingImport({ storage: mem.storage, slot, handle: "handle-other" }),
+    );
+    await Effect.runPromise(clearPendingImport({ storage: mem.storage, slot, handle: null }));
+    await Effect.runPromise(
+      updatePendingAfterStatus({
+        storage: mem.storage,
+        slot,
+        handle: "handle-other",
+        status: makeStatus({ state: "completed", unknown: 0 }),
+      }),
+    );
+    const stillHeld = decodePendingImport(mem.data.get(slot) ?? "");
+    expect(Option.isSome(stillHeld) && stillHeld.value.handle).toBe("handle-held-1");
+
+    // 4. Restart while execution 1 is held recovers handle-held-1.
+    await root.render(null);
+    await root.render(
+      <MobileImportHost storage={mem.storage}>
+        <ImportWizard />
+      </MobileImportHost>,
+    );
+    await waitForRender({
+      check: () => Str.includes("req-held-running")(root.container().textContent ?? ""),
+      attempts: 200,
+      label: "recovered held handle after restart",
+    });
+    expect(Arr.filter(requests, (r) => r.endpoint === "status")).toEqual([
+      { endpoint: "status", body: { reference: "handle-held-1" } },
+    ]);
+
+    // 5. Release held execution 1 with an incomplete stopped outcome; handle-held-1 stays live and still blocks a new submission.
+    firstExecuteResponse.resolve(
+      Response.json({
+        outcome: makeStatus({
+          state: "stopped",
+          action: "review",
+          reference: "req-held-stopped",
+          attemptId: "att-held-stopped",
+          committed: 1,
+          stopped: 1,
+        }),
+        provider: "fakturoid",
+        contactsImported: 1,
+        documentsImported: 0,
+        paymentsImported: 0,
+        expensesImported: 0,
+        warnings: [],
+      }),
+    );
+    const firstResult = await firstPromise;
+    expect(firstResult._tag).toBe("Outcome");
+    const afterStopped = decodePendingImport(mem.data.get(slot) ?? "");
+    expect(Option.isSome(afterStopped) && afterStopped.value.handle).toBe("handle-held-1");
+
+    const thirdAfterStopped = await Effect.runPromise(
+      runPreparedNativeExecute({ ...baseInput, storage: mem.storage }),
+    );
+    expect(thirdAfterStopped._tag).toBe("PreAdmissionFailed");
+    expect(Arr.filter(requests, (r) => r.endpoint === "prepare")).toHaveLength(1);
+
+    // 6. Simultaneous pre-persist race while prepare is held: only the first caller acquires the slot.
+    await Effect.runPromise(
+      clearPendingImport({ storage: mem.storage, slot, handle: "handle-held-1" }),
+    );
+    expect(mem.data.has(slot)).toBe(false);
+
+    const prepareEntered = makeGate<void>();
+    const heldPrepare = makeGate<Response>();
+    onPrepare = () => {
+      prepareEntered.resolve(undefined);
+      return heldPrepare.wait();
+    };
+    onExecute = () =>
+      Response.json({
+        outcome: makeStatus({ state: "completed", unknown: 0 }),
+        provider: "fakturoid",
+        contactsImported: 1,
+        documentsImported: 1,
+        paymentsImported: 0,
+        expensesImported: 0,
+        warnings: [],
+      });
+
+    const raceFirst = Effect.runPromise(
+      runPreparedNativeExecute({ ...baseInput, storage: mem.storage }),
+    );
+    await prepareEntered.wait();
+    const raceSecond = await Effect.runPromise(
+      runPreparedNativeExecute({ ...baseInput, storage: mem.storage }),
+    );
+    expect(raceSecond._tag).toBe("PreAdmissionFailed");
+    heldPrepare.resolve(Response.json({ handle: "handle-race-winner" }));
+    const winner = await raceFirst;
+    expect(winner._tag).toBe("Completed");
+    expect(mem.data.has(slot)).toBe(false);
+
+    // 7. Late completion of a previously held submission cannot erase a newer live handle in the slot.
+    const lateEntered = makeGate<void>();
+    const heldLateExecute = makeGate<Response>();
+    let lateExecCalls = 0;
+    onPrepare = () =>
+      Response.json({ handle: lateExecCalls === 0 ? "handle-late-1" : "handle-live-2" });
+    onExecute = () => {
+      lateExecCalls += 1;
+      if (lateExecCalls === 1) {
+        lateEntered.resolve(undefined);
+        return heldLateExecute.wait();
+      }
+      return Response.json({
+        outcome: makeStatus({
+          state: "stopped",
+          action: "review",
+          reference: "req-live-2",
+          attemptId: "att-live-2",
+          committed: 1,
+          stopped: 1,
+        }),
+        provider: "fakturoid",
+        contactsImported: 1,
+        documentsImported: 0,
+        paymentsImported: 0,
+        expensesImported: 0,
+        warnings: [],
+      });
+    };
+    const lateSubmission = Effect.runPromise(
+      runPreparedNativeExecute({ ...baseInput, storage: mem.storage }),
+    );
+    await lateEntered.wait();
+    // Simulate explicit dismissal of handle-late-1 and a new submission from a second instance taking the slot.
+    await Effect.runPromise(
+      clearPendingImport({ storage: separateStorage, slot, handle: "handle-late-1" }),
+    );
+    const newerResult = await Effect.runPromise(
+      runPreparedNativeExecute({ ...baseInput, storage: separateStorage }),
+    );
+    expect(newerResult._tag).toBe("Outcome");
+    const liveSlotBeforeLateComplete = decodePendingImport(mem.data.get(slot) ?? "");
+    expect(
+      Option.isSome(liveSlotBeforeLateComplete) && liveSlotBeforeLateComplete.value.handle,
+    ).toBe("handle-live-2");
+
+    heldLateExecute.resolve(
+      Response.json({
+        outcome: makeStatus({ state: "completed", unknown: 0 }),
+        provider: "fakturoid",
+        contactsImported: 1,
+        documentsImported: 1,
+        paymentsImported: 0,
+        expensesImported: 0,
+        warnings: [],
+      }),
+    );
+    const lateDone = await lateSubmission;
+    expect(lateDone._tag).toBe("Completed");
+    const liveSlotAfterLateComplete = decodePendingImport(mem.data.get(slot) ?? "");
+    expect(Option.isSome(liveSlotAfterLateComplete) && liveSlotAfterLateComplete.value.handle).toBe(
+      "handle-live-2",
+    );
+  } finally {
+    await api.dispose();
+  }
+});
+
+test("renders canonical outcome UI on successful execute with matched/replayed/created/committed counts, warning report share and correction action", async () => {
+  requests.length = 0;
+  sharedReports.length = 0;
+  nextFile = file;
+  const mem = makeMemoryStorage();
+  const warnings = [
+    {
+      entity: "document" as const,
+      externalId: "inv-canon-skip-1",
+      documentNumber: "FV-CANON-SKIP",
+      contactName: "Skipped Client",
+      code: "document.unsupported_type",
+      message: "Unsupported",
+    },
+  ];
+  const canonicalOutcome = makeStatus({
+    state: "completed",
+    action: "review",
+    reference: "req-mob-canon-done",
+    attemptId: "att-mob-canon-done",
+    selected: 4,
+    fulfilled: 3,
+    committed: 1,
+    created: 0,
+    matched: 1,
+    replayed: 1,
+    skipped: 1,
+    unknown: 0,
+    warnings,
+  });
+
+  onInspect = () => Response.json(inspectResult);
+  onPrepare = () => Response.json({ handle: "handle-mob-canon" });
+  onExecute = () =>
+    Response.json({
+      outcome: canonicalOutcome,
+      provider: "fakturoid",
+      contactsImported: 1,
+      documentsImported: 0,
+      paymentsImported: 0,
+      expensesImported: 0,
+      warnings,
+    });
+  onStatus = null;
+
+  const copy = importCopy("en");
+  const outcomeCopy = importOutcomeCopy("en");
+  const expectedView = describeImportOutcome(
+    {
+      status: canonicalOutcome,
+      handle: null,
+      requestId: null,
+      delivery: null,
+      statusLookupError: null,
+      fallbackReason: null,
+      recovered: false,
+    },
+    "en",
+  );
+
+  await root.render(null);
+  await root.render(
+    <MobileImportHost storage={mem.storage}>
+      <ImportWizard />
+    </MobileImportHost>,
+  );
+
+  await tapText("Fakturoid");
+  await tapText(copy.addFiles);
+  await tapText(copy.continue);
+  await tapText(copy.start);
+
+  await waitForRender({
+    check: () => Str.includes("req-mob-canon-done")(root.container().textContent ?? ""),
+    attempts: 200,
+    label: "canonical done screen",
+  });
+  const text = root.container().textContent ?? "";
+  expect(text).toContain(expectedView.title);
+  expect(text).toContain(expectedView.badgeLabel);
+  expect(text).toContain(expectedView.actionText);
+  expect(text).toContain("att-mob-canon-done");
+  expect(text).toContain(outcomeCopy.counts.committed);
+  expect(text).toContain(outcomeCopy.counts.selected);
+  expect(text).toContain(outcomeCopy.counts.fulfilled);
+  expect(text).toContain(outcomeCopy.counts.matched);
+  expect(text).toContain(outcomeCopy.counts.replayed);
+  expect(text).toContain(outcomeCopy.counts.skipped);
+  for (const item of expectedView.counts) {
+    expect(text).toContain(item.label);
+    expect(text).toContain(String(item.count));
+  }
+  expect(text).toContain(copy.share);
+  expect(text).toContain(outcomeCopy.startCorrection);
+  expect(text).toContain(copy.invoices);
+  expect(text).toContain(copy.restart);
+
+  // Warning report sharing still works on canonical done screen.
+  await tapText(copy.share);
+  await waitForRender({
+    check: () => sharedReports.length === 1,
+    attempts: 200,
+    label: "shared warning report",
+  });
+  expect(sharedReports[0]).toContain("FV-CANON-SKIP");
+
+  // Starting a correction from canonical done wires the completed attempt as predecessor.
+  await tapText(outcomeCopy.startCorrection);
+  await tapText(copy.addFiles);
+  await tapText(copy.continue);
+  await waitForRender({
+    check: () => Str.includes(outcomeCopy.correctionNotice)(root.container().textContent ?? ""),
+    attempts: 200,
+    label: "correction notice from canonical done",
+  });
+});
+
+test("preserves legacy done summary UI when execute response omits canonical outcome", async () => {
+  requests.length = 0;
+  nextFile = file;
+  const mem = makeMemoryStorage();
+  onInspect = () => Response.json(inspectResult);
+  onPrepare = () => Response.json({ handle: "handle-mob-legacy" });
+  onExecute = () =>
+    Response.json({
+      provider: "fakturoid",
+      contactsImported: 7,
+      documentsImported: 5,
+      paymentsImported: 3,
+      expensesImported: 2,
+      warnings: [
+        {
+          entity: "document",
+          externalId: "inv-legacy-1",
+          documentNumber: "FV-LEGACY-1",
+          code: "document.unsupported_type",
+          message: "Unsupported",
+        },
+      ],
+    });
+  onStatus = null;
+
+  const copy = importCopy("en");
+  await root.render(null);
+  await root.render(
+    <MobileImportHost storage={mem.storage}>
+      <ImportWizard />
+    </MobileImportHost>,
+  );
+
+  await tapText("Fakturoid");
+  await tapText(copy.addFiles);
+  await tapText(copy.continue);
+  await tapText(copy.start);
+
+  await waitForRender({
+    check: () => Str.includes(copy.complete)(root.container().textContent ?? ""),
+    attempts: 200,
+    label: "legacy done screen",
+  });
+  const text = root.container().textContent ?? "";
+  expect(text).toContain(copy.done);
+  expect(text).toContain(copy.contacts);
+  expect(text).toContain("7");
+  expect(text).toContain(copy.documents);
+  expect(text).toContain("5");
+  expect(text).toContain(copy.payments);
+  expect(text).toContain("3");
+  expect(text).toContain(copy.expenses);
+  expect(text).toContain("2");
+  expect(text).toContain(copy.share);
+  expect(text).toContain(copy.invoices);
+  expect(text).toContain(copy.restart);
+});
+
+test("withholds correction action while a stopped import still has unconfirmed mutations", async () => {
+  requests.length = 0;
+  onInspect = null;
+  onPrepare = null;
+  onExecute = null;
+  const mem = makeMemoryStorage();
+  const slot = importRecoverySlot({ userId: USER_A, workspaceId: workspace.id });
+  if (slot === null) throw new Error("Expected scoped slot");
+  const encoded = encodePendingImport({
+    handle: "handle-mob-uncertain-stop",
+    provider: "fakturoid",
+    include: { contacts: true, documents: true, payments: false, expenses: false },
+    phase: "submitted",
+    updatedAt: "2026-12-20T12:00:00.000Z",
+  });
+  if (Option.isNone(encoded)) throw new Error("Expected encoded pending record");
+  mem.data.set(slot, encoded.value);
+
+  onStatus = () =>
+    Response.json(
+      makeStatus({
+        state: "stopped",
+        action: "reconcile",
+        reference: "req-uncertain-stop",
+        attemptId: "att-uncertain-stop",
+        committed: 1,
+        stopped: 1,
+        unknown: 1,
+      }),
+    );
+
+  const outcomeCopy = importOutcomeCopy("en");
+  await root.render(null);
+  await root.render(
+    <MobileImportHost storage={mem.storage}>
+      <ImportWizard />
+    </MobileImportHost>,
+  );
+  await waitForRender({
+    check: () => Str.includes("req-uncertain-stop")(root.container().textContent ?? ""),
+    attempts: 200,
+    label: "stopped outcome with unknown mutations",
+  });
+  const text = root.container().textContent ?? "";
+  expect(text).not.toContain(outcomeCopy.startCorrection);
+  expect(text).toContain(outcomeCopy.checkStatus);
 });

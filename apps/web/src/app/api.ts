@@ -107,6 +107,15 @@ export class StartupConfig extends Context.Service<StartupConfig, ConfigEffect>(
   );
 }
 
+export interface RecoveryLockService {
+  readonly withLock: <A>(name: string, effect: Effect.Effect<A>) => Effect.Effect<A>;
+}
+
+/** Optional cross-tab exclusive lock backed by browser Web Locks in `apps/web/src/local`. */
+export class RecoveryLocks extends Context.Service<RecoveryLocks, RecoveryLockService>()(
+  "@kvitbit/web/app/api/RecoveryLocks",
+) {}
+
 /** Browser analytics, the landing page and sign-in share the startup config request. */
 export const getPublicConfig = (client: Client) =>
   StartupConfig.pipe(

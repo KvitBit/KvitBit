@@ -3,26 +3,30 @@ import { Api } from "@kvitbit/ui-port";
 import { LocalStore, type LocalStoreService } from "@kvitbit/ui-port/local";
 import {
   classifyImportStatusError,
-  decodePendingImport,
-  encodePendingImport,
   type ImportProvider,
   type ImportSelection,
   importFailureReasonCode,
   isImportConfirmedComplete,
-  type PendingImportRecord,
   pendingImportStorageKey,
-  sanitizePendingImportStatus,
 } from "@kvitbit/ui-port/view-models";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import { type Client, type Failure, failureOf } from "../../app/api";
 import { writeClipboard } from "../../app/browser";
 import { apiCommand, type PageCommand } from "../../app/commands";
 import type { PageContext } from "../../app/page";
 import { readTextFile } from "../../app/text-file";
 import { canOpenImport } from "./access";
+import {
+  hasLegacyCachedDetails,
+  persistPreparedSlot,
+  readAllPending,
+  removeAllPending,
+  removePendingHandle,
+  updateOpaquePending,
+  upsertOpaquePending,
+} from "./recovery-store";
 import { ImportMessage } from "./state";
 
 export const importRecoveryKey = ({
@@ -71,7 +75,7 @@ export const checkImportStatusCommand = (input: {
       }
       const lookupError = classifyImportStatusError(checked.error._tag);
       if (lookupError === "forbidden") {
-        yield* clearPending(store, input.storageKey, input.handle);
+        yield* clearOnForbidden(store, input.storageKey, input.handle, checked.error._tag);
         return ImportMessage.StatusCheckFailed({
           error: "forbidden",
           requestId: null,
@@ -97,65 +101,32 @@ export const restorePendingImportCommand = ({
   return apiCommand(
     ImportMessage,
     "Import.RestorePending",
-    Effect.gen(function* () {
-      const store = yield* LocalStore;
-      const pending = yield* readPending(store, storageKey);
-      if (pending === null) return ImportMessage.NoPending();
-      const checked = yield* callOnline(store, (client) =>
-        client.imports.status({
-          params: { workspaceId },
-          payload: { reference: pending.handle },
-        }),
-      );
-      if (checked._tag === "Ok") {
-        yield* updatePendingAfterStatus(store, storageKey, pending.handle, checked.value);
-        return ImportMessage.RestoredPending({
-          handle: pending.handle,
-          provider: pending.provider,
-          status: checked.value,
-          requestId: pending.reference ?? null,
-          delivery: pending.delivery ?? null,
-          statusLookupError: null,
-        });
-      }
-      const lookupError = classifyImportStatusError(checked.error._tag);
-      if (lookupError === "forbidden") {
-        yield* clearPending(store, storageKey, pending.handle);
-        return ImportMessage.RestoredPending({
-          handle: null,
-          provider: null,
-          status: null,
-          requestId: null,
-          delivery: null,
-          statusLookupError: "forbidden",
-        });
-      }
-      return ImportMessage.RestoredPending({
-        handle: pending.handle,
-        provider: pending.provider,
-        status: pending.status ?? null,
-        requestId: Api.describeError(checked.error).requestId ?? pending.reference ?? null,
-        delivery: pending.delivery ?? null,
-        statusLookupError: lookupError,
-      });
-    }),
+    LocalStore.pipe(Effect.flatMap((store) => restoreNextPending(store, workspaceId, storageKey))),
   );
 };
 
 export const dismissPendingImportCommand = ({
   storageKey,
   handle,
+  workspaceId,
+  restoreNext = false,
 }: {
   readonly storageKey: string | null;
   readonly handle: string | null;
+  readonly workspaceId?: WorkspaceId | undefined;
+  readonly restoreNext?: boolean | undefined;
 }): PageCommand<ImportMessage> =>
   apiCommand(
     ImportMessage,
     "Import.DismissOutcome",
-    LocalStore.pipe(
-      Effect.flatMap((store) => clearPending(store, storageKey, handle)),
-      Effect.as(ImportMessage.NoPending()),
-    ),
+    Effect.gen(function* () {
+      const store = yield* LocalStore;
+      yield* removePendingHandle({ store, storageKey, handle });
+      if (restoreNext && workspaceId !== undefined && storageKey !== null) {
+        return yield* restoreNextPending(store, workspaceId, storageKey);
+      }
+      return ImportMessage.NoPending();
+    }),
   );
 
 export const copyReferenceCommand = (reference: string): PageCommand<ImportMessage> =>
@@ -166,6 +137,67 @@ export const copyReferenceCommand = (reference: string): PageCommand<ImportMessa
       Effect.map((copied) => ImportMessage.CopiedReference({ copied })),
     ),
   );
+
+const forbiddenRestoredPending = () =>
+  ImportMessage.RestoredPending({
+    handle: null,
+    provider: null,
+    status: null,
+    requestId: null,
+    delivery: null,
+    statusLookupError: "forbidden",
+  });
+
+const restoreNextPending = Effect.fn("Import.restoreNextPending")(function* (
+  store: LocalStoreService,
+  workspaceId: WorkspaceId,
+  storageKey: string,
+) {
+  const candidates = yield* readAllPending({ store, storageKey });
+  if (candidates.length === 0) return ImportMessage.NoPending();
+  let sawNotFound = false;
+  for (const pending of candidates) {
+    const checked = yield* callOnline(store, (client) =>
+      client.imports.status({
+        params: { workspaceId },
+        payload: { reference: pending.handle },
+      }),
+    );
+    if (checked._tag === "Ok") {
+      yield* updatePendingAfterStatus(store, storageKey, pending.handle, checked.value);
+      return ImportMessage.RestoredPending({
+        handle: pending.handle,
+        provider: pending.provider,
+        status: checked.value,
+        requestId: null,
+        delivery: pending.delivery ?? null,
+        statusLookupError: null,
+      });
+    }
+    const lookupError = classifyImportStatusError(checked.error._tag);
+    if (lookupError === "forbidden") {
+      yield* clearOnForbidden(store, storageKey, pending.handle, checked.error._tag);
+      if (checked.error._tag === "NotFound") {
+        sawNotFound = true;
+        continue;
+      }
+      return forbiddenRestoredPending();
+    }
+    // Withhold all historic counts, reasons, delivery causes, and references until reauthorized.
+    if (hasLegacyCachedDetails(pending)) {
+      yield* upsertOpaquePending({ store, storageKey, record: pending });
+    }
+    return ImportMessage.RestoredPending({
+      handle: pending.handle,
+      provider: pending.provider,
+      status: null,
+      requestId: Api.describeError(checked.error).requestId,
+      delivery: null,
+      statusLookupError: lookupError,
+    });
+  }
+  return sawNotFound ? forbiddenRestoredPending() : ImportMessage.NoPending();
+});
 
 const executePreparedImport = Effect.fn("Import.executePrepared")(function* ({
   workspaceId,
@@ -213,13 +245,17 @@ const executePreparedImport = Effect.fn("Import.executePrepared")(function* ({
   }
   const handle = prepared.value.handle;
 
-  // Verify the server handle is durably stored before submitting execution.
-  const persisted = yield* persistPreparedPending(store, storageKey, {
-    handle,
-    provider,
-    include,
-    phase: "prepared",
-    updatedAt: yield* currentIso,
+  // Verify the server handle is durably stored in its own slot before submitting execution.
+  const persisted = yield* persistPreparedSlot({
+    store,
+    storageKey,
+    record: {
+      handle,
+      provider,
+      include,
+      phase: "prepared",
+      updatedAt: yield* currentIso,
+    },
   });
   if (!persisted) {
     return ImportMessage.PrepareFailed({
@@ -256,7 +292,7 @@ const settleExecuteSuccess = Effect.fn("Import.settleExecuteSuccess")(function* 
   result: Extract<ImportMessage, { _tag: "Executed" }>["result"],
 ) {
   if (isImportConfirmedComplete(result.outcome)) {
-    yield* clearPending(store, storageKey, handle);
+    yield* removePendingHandle({ store, storageKey, handle });
   } else if (result.outcome !== undefined) {
     yield* updatePendingAfterStatus(store, storageKey, handle, result.outcome);
   }
@@ -285,26 +321,18 @@ const handleExecuteFailure = Effect.fn("Import.handleExecuteFailure")(function* 
   const fallbackReason = importFailureReasonCode(error);
   const updatedAt = yield* currentIso;
 
-  const submittedRecord: PendingImportRecord =
-    requestId === null
-      ? {
-          handle,
-          provider,
-          include,
-          phase: "submitted",
-          updatedAt,
-          delivery,
-        }
-      : {
-          handle,
-          provider,
-          include,
-          phase: "submitted",
-          updatedAt,
-          reference: requestId,
-          delivery,
-        };
-  yield* writePending(store, storageKey, submittedRecord);
+  yield* upsertOpaquePending({
+    store,
+    storageKey,
+    record: {
+      handle,
+      provider,
+      include,
+      phase: "submitted",
+      updatedAt,
+      delivery,
+    },
+  });
 
   const checked = yield* callOnline(store, (client) =>
     client.imports.status({
@@ -328,7 +356,7 @@ const handleExecuteFailure = Effect.fn("Import.handleExecuteFailure")(function* 
 
   const lookupError = classifyImportStatusError(checked.error._tag);
   if (lookupError === "forbidden") {
-    yield* clearPending(store, storageKey, handle);
+    yield* clearOnForbidden(store, storageKey, handle, checked.error._tag);
     return ImportMessage.ExecuteUnconfirmed({
       handle: null,
       status: null,
@@ -356,68 +384,25 @@ const updatePendingAfterStatus = Effect.fn("Import.updatePendingAfterStatus")(fu
   status: NonNullable<Extract<ImportMessage, { _tag: "StatusChecked" }>["status"]>,
 ) {
   if (isImportConfirmedComplete(status)) {
-    yield* clearPending(store, key, handle);
+    yield* removePendingHandle({ store, storageKey: key, handle });
     return;
   }
-  const existing = yield* readPending(store, key);
-  if (existing === null || existing.handle !== handle) return;
-  const cachedStatus = sanitizePendingImportStatus(status);
-  const next: PendingImportRecord =
-    status.attemptId === undefined
-      ? {
-          ...existing,
-          phase: "submitted",
-          updatedAt: status.updatedAt,
-          reference: status.reference,
-          status: cachedStatus,
-        }
-      : {
-          ...existing,
-          phase: "submitted",
-          updatedAt: status.updatedAt,
-          reference: status.reference,
-          attemptId: status.attemptId,
-          status: cachedStatus,
-        };
-  yield* writePending(store, key, next);
+  yield* updateOpaquePending({ store, storageKey: key, handle, updatedAt: status.updatedAt });
 });
+
+const clearOnForbidden = (
+  store: LocalStoreService,
+  key: string | null,
+  handle: string | null,
+  errorTag: string,
+): Effect.Effect<void> =>
+  errorTag === "NotFound"
+    ? removePendingHandle({ store, storageKey: key, handle })
+    : removeAllPending({ store, storageKey: key });
 
 const currentIso = Clock.currentTimeMillis.pipe(
   Effect.map((millis) => DateTime.formatIso(DateTime.makeUnsafe(millis))),
 );
-
-const readPending = (store: LocalStoreService, key: string | null) =>
-  key === null
-    ? Effect.succeed(null)
-    : store.keyValue.get("local", key).pipe(
-        Effect.map((raw) => raw.pipe(Option.flatMap(decodePendingImport), Option.getOrNull)),
-        Effect.catchCause(() => Effect.succeed(null)),
-      );
-
-const writePending = (store: LocalStoreService, key: string | null, record: PendingImportRecord) =>
-  key === null
-    ? Effect.void
-    : Option.match(encodePendingImport(record), {
-        onNone: () => Effect.void,
-        onSome: (json) => store.keyValue.set("local", key, json).pipe(Effect.ignore),
-      });
-
-const persistPreparedPending = Effect.fn("Import.persistPreparedPending")(function* (
-  store: LocalStoreService,
-  key: string | null,
-  record: PendingImportRecord,
-) {
-  if (key === null) return false;
-  const encoded = encodePendingImport(record);
-  if (Option.isNone(encoded)) return false;
-  const written = yield* store.keyValue.set("local", key, encoded.value).pipe(
-    Effect.as(true),
-    Effect.catchCause(() => Effect.succeed(false)),
-  );
-  if (!written) return false;
-  const verified = yield* readPending(store, key);
-  return verified !== null && verified.handle === record.handle;
-});
 
 const localStorageFailure = (): Failure => ({
   tag: "StorageUnavailable",
@@ -428,22 +413,6 @@ const localStorageFailure = (): Failure => ({
   staleRevision: false,
   freshBotProof: false,
   requestId: null,
-});
-
-const clearPending = Effect.fn("Import.clearPending")(function* (
-  store: LocalStoreService,
-  key: string | null,
-  handle: string | null,
-) {
-  if (key === null) return;
-  if (handle === null) {
-    yield* store.keyValue.remove("local", key).pipe(Effect.ignore);
-    return;
-  }
-  const stored = yield* readPending(store, key);
-  if (stored === null || stored.handle === handle) {
-    yield* store.keyValue.remove("local", key).pipe(Effect.ignore);
-  }
 });
 
 type CallOutcome<A> =

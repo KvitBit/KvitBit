@@ -183,7 +183,13 @@ const executionOutcomeHandlers = (
   Executed: ({ result, handle }) => {
     if (state._tag !== "Running") return { model: state };
     if (isImportConfirmedComplete(result.outcome)) {
-      return { model: { _tag: "Done", result } };
+      const resolvedHandle = handle ?? state.handle;
+      return {
+        model:
+          resolvedHandle === undefined
+            ? { _tag: "Done", result }
+            : { _tag: "Done", result, handle: resolvedHandle },
+      };
     }
     const outcome = result.outcome ?? null;
     return {
@@ -321,12 +327,18 @@ const statusOutcomeHandlers = (
   StatusCheckFailed: ({ error, requestId }) => {
     if (state._tag !== "Outcome") return { model: state };
     if (error === "forbidden") return { model: forbiddenOutcome() };
+    // Withhold prior counts, reasons, warnings, and references while reauthorization is unavailable.
     return {
       model: {
         ...state,
+        status: null,
+        requestId,
+        delivery: null,
+        fallbackReason: null,
+        warnings: [],
         checking: false,
         statusLookupError: error,
-        requestId: requestId ?? state.requestId,
+        copyFeedback: "idle",
       },
     };
   },
@@ -347,6 +359,8 @@ const statusOutcomeHandlers = (
             dismissPendingImportCommand({
               storageKey: importRecoveryKey({ ctx, workspaceId }),
               handle: state.handle,
+              workspaceId,
+              restoreNext: true,
             }),
           ],
         }

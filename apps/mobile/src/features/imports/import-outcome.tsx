@@ -99,6 +99,7 @@ export interface MobileOutcomeProps {
   readonly canReturnToPreview: boolean;
   readonly canStartCorrection: boolean;
   readonly warnings: ImportResult["warnings"];
+  readonly dismissLabel?: string;
   readonly onCheckStatus: () => void;
   readonly onCopyReference: (reference: string) => void;
   readonly onReturnToPreview: () => void;
@@ -245,7 +246,11 @@ export function ImportOutcome(props: MobileOutcomeProps) {
           onPress={props.onReturnToPreview}
         />
       )}
-      <Button kind="text" label={outcomeCopy.dismiss} onPress={props.onDismiss} />
+      <Button
+        kind="text"
+        label={props.dismissLabel ?? outcomeCopy.dismiss}
+        onPress={props.onDismiss}
+      />
     </View>
   );
 }

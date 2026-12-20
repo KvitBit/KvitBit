@@ -1,10 +1,9 @@
 import {
   canImportData,
-  correctionPredecessorOf,
   type ImportResult,
   type ImportSelection,
+  type ImportStatusView,
   importCopy,
-  importOutcomeCopy,
   isSkippedImportItem,
 } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
@@ -17,10 +16,16 @@ import { navigate } from "../../navigation/routes";
 import { useSession } from "../../session/session-provider";
 import { Badge, Banner, Button, Card, LoadingIndicator, Text } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
-import { ImportOutcome, ImportReferenceCard } from "./import-outcome";
+import { ImportOutcome } from "./import-outcome";
 import { ImportPreview } from "./import-preview";
 import { ChooseImportProvider, ImportLossyDialog, ImportUpload } from "./import-upload";
-import { importCategories, type OutcomeStep, useImportWizard } from "./use-import";
+import {
+  canReturnToPreview,
+  eligibleCorrectionPredecessor,
+  importCategories,
+  type OutcomeStep,
+  useImportWizard,
+} from "./use-import";
 
 export function ImportWizard() {
   const { workspace } = useWorkspace();
@@ -73,8 +78,8 @@ function OutcomeStepView({
   readonly step: OutcomeStep;
   readonly wizard: ReturnType<typeof useImportWizard>;
 }) {
-  const allowed = step.statusLookupError !== "forbidden";
-  const predecessor = allowed ? correctionPredecessorOf(step.status) : null;
+  const predecessor =
+    step.statusLookupError === null ? eligibleCorrectionPredecessor(step.status) : null;
   const provider = step.provider;
   const canStartCorrection = predecessor !== null && provider !== null;
   const onStartCorrection = () => {
@@ -93,7 +98,7 @@ function OutcomeStepView({
       checking={wizard.busy === "status"}
       sharing={wizard.busy === "share"}
       copyFeedback={wizard.copyFeedback}
-      canReturnToPreview={allowed && step.preview !== null && step.status?.state !== "running"}
+      canReturnToPreview={canReturnToPreview(step)}
       canStartCorrection={canStartCorrection}
       warnings={step.warnings}
       onCheckStatus={() => wizard.checkStatus(step)}
@@ -133,7 +138,77 @@ function ImportProgress({ include }: { readonly include: ImportSelection }) {
   );
 }
 
+const noop = () => undefined;
+
+const doneWarnings = (result: ImportResult): ImportResult["warnings"] =>
+  result.outcome?.warnings !== undefined && result.outcome.warnings.length > 0
+    ? result.outcome.warnings
+    : result.warnings;
+
+const hasReportableIssues = (
+  outcome: ImportStatusView,
+  warnings: ImportResult["warnings"],
+): boolean => warnings.length > 0 || outcome.skipped > 0 || outcome.blocked > 0;
+
 function ImportDone({
+  result,
+  wizard,
+}: {
+  readonly result: ImportResult;
+  readonly wizard: ReturnType<typeof useImportWizard>;
+}) {
+  if (result.outcome !== undefined) {
+    return <CanonicalImportDone result={result} outcome={result.outcome} wizard={wizard} />;
+  }
+  return <LegacyImportDone result={result} wizard={wizard} />;
+}
+
+function CanonicalImportDone({
+  result,
+  outcome,
+  wizard,
+}: {
+  readonly result: ImportResult;
+  readonly outcome: ImportStatusView;
+  readonly wizard: ReturnType<typeof useImportWizard>;
+}) {
+  const { locale } = useI18n();
+  const copy = importCopy(locale);
+  const warnings = doneWarnings(result);
+  const donePredecessor = hasReportableIssues(outcome, warnings)
+    ? eligibleCorrectionPredecessor(outcome)
+    : null;
+  const onStartCorrection = () => {
+    if (donePredecessor === null) return;
+    wizard.startCorrection(result.provider, donePredecessor, null);
+  };
+  return (
+    <ImportOutcome
+      handle={null}
+      status={outcome}
+      requestId={null}
+      delivery={null}
+      statusLookupError={null}
+      fallbackReason={null}
+      recovered={false}
+      checking={false}
+      sharing={wizard.busy === "share"}
+      copyFeedback={wizard.copyFeedback}
+      canReturnToPreview={false}
+      canStartCorrection={donePredecessor !== null}
+      warnings={warnings}
+      dismissLabel={copy.restart}
+      onCheckStatus={noop}
+      onCopyReference={wizard.copyReference}
+      onReturnToPreview={noop}
+      onStartCorrection={onStartCorrection}
+      onShareWarnings={() => wizard.shareWarnings(warnings)}
+      onDismiss={wizard.restart}
+    />
+  );
+}
+
+function LegacyImportDone({
   result,
   wizard,
 }: {
@@ -143,10 +218,7 @@ function ImportDone({
   const { locale } = useI18n();
   const { workspace } = useWorkspace();
   const copy = importCopy(locale);
-  const outcomeCopy = importOutcomeCopy(locale);
   const skipped = Arr.filter(result.warnings, isSkippedImportItem).length;
-  const donePredecessor =
-    result.warnings.length > 0 ? correctionPredecessorOf(result.outcome ?? null) : null;
   return (
     <View className="gap-4">
       <View className="flex-row items-center justify-between gap-2">
@@ -183,25 +255,6 @@ function ImportDone({
             onPress={() => wizard.share(result)}
           />
         </View>
-      )}
-      {result.outcome !== undefined && result.outcome.reference !== "" && (
-        <ImportReferenceCard
-          reference={result.outcome.reference}
-          attemptId={
-            result.outcome.attemptId !== result.outcome.reference
-              ? result.outcome.attemptId
-              : undefined
-          }
-          copyFeedback={wizard.copyFeedback}
-          onCopy={wizard.copyReference}
-        />
-      )}
-      {donePredecessor !== null && (
-        <Button
-          kind="outlined"
-          label={outcomeCopy.startCorrection}
-          onPress={() => wizard.startCorrection(result.provider, donePredecessor, null)}
-        />
       )}
       <Button
         label={copy.invoices}
