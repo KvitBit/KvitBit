@@ -68,11 +68,28 @@ WHERE "paused_at" IS NOT NULL
 	AND "pause_reason_json" IS NULL
 	AND ("paused_reason" IS NOT NULL OR "paused_error" IS NOT NULL);--> statement-breakpoint
 -- ADR-0013 expand triggers: keep typed columns in sync with legacy writers during rolling deploy.
-CREATE OR REPLACE FUNCTION "public"."sync_schedules_pause_reason_json"() RETURNS trigger LANGUAGE plpgsql
+CREATE OR REPLACE FUNCTION "public"."mark_schedules_pause_reason_json_explicit"() RETURNS trigger LANGUAGE plpgsql
 SET search_path = pg_catalog, public AS $$
 BEGIN
+	PERFORM set_config('kvitbit.schedules_pause_json_explicit', '1', true);
+	RETURN NEW;
+END
+$$;--> statement-breakpoint
+CREATE OR REPLACE FUNCTION "public"."sync_schedules_pause_reason_json"() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public AS $$
+DECLARE
+	pause_json_explicit boolean := false;
+BEGIN
+	IF TG_OP = 'UPDATE' THEN
+		pause_json_explicit := coalesce(current_setting('kvitbit.schedules_pause_json_explicit', true), '') = '1';
+		IF pause_json_explicit THEN
+			PERFORM set_config('kvitbit.schedules_pause_json_explicit', '', true);
+			RETURN NEW;
+		END IF;
+	END IF;
+
 	IF NEW."paused_at" IS NULL THEN
-		IF TG_OP = 'UPDATE' AND NEW."pause_reason_json" IS NOT NULL AND NEW."pause_reason_json" IS NOT DISTINCT FROM OLD."pause_reason_json" THEN
+		IF TG_OP = 'UPDATE' AND NEW."pause_reason_json" IS NOT NULL THEN
 			NEW."pause_reason_json" := NULL;
 		END IF;
 		RETURN NEW;
@@ -81,7 +98,6 @@ BEGIN
 	IF (TG_OP = 'INSERT' AND NEW."pause_reason_json" IS NULL)
 		OR (
 			TG_OP = 'UPDATE'
-			AND NEW."pause_reason_json" IS NOT DISTINCT FROM OLD."pause_reason_json"
 			AND (
 				NEW."paused_at" IS DISTINCT FROM OLD."paused_at"
 				OR NEW."paused_reason" IS DISTINCT FROM OLD."paused_reason"
@@ -102,7 +118,11 @@ BEGIN
 	RETURN NEW;
 END
 $$;--> statement-breakpoint
-CREATE TRIGGER "schedules_sync_pause_reason_json"
+CREATE TRIGGER "schedules_01_mark_pause_reason_json_explicit"
+	BEFORE UPDATE OF "pause_reason_json" ON "public"."schedules"
+	FOR EACH ROW
+	EXECUTE FUNCTION "public"."mark_schedules_pause_reason_json_explicit"();--> statement-breakpoint
+CREATE TRIGGER "schedules_02_sync_pause_reason_json"
 	BEFORE INSERT OR UPDATE ON "public"."schedules"
 	FOR EACH ROW
 	EXECUTE FUNCTION "public"."sync_schedules_pause_reason_json"();--> statement-breakpoint

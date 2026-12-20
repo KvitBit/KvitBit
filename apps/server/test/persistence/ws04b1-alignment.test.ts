@@ -15,7 +15,10 @@ import {
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type * as SqlError from "effect/sql/SqlError";
 import { PgliteTestDatabase } from "../../src/persistence";
 import { CoreStoreSql } from "../../src/persistence/CoreStoreSql";
 import { NotificationsRepoSql } from "../../src/persistence/repos/notifications";
@@ -38,6 +41,18 @@ const NOW = "2026-12-01T09:00:00.000Z";
 const DUE_AT = "2026-12-01T10:00:00.000Z";
 const BEFORE_DUE = "2026-12-01T09:30:00.000Z";
 const AFTER_DUE = "2026-12-01T10:05:00.000Z";
+
+const decodePgConstraintFailure = Schema.decodeUnknownOption(
+  Schema.Struct({
+    code: Schema.String,
+    constraint: Schema.String,
+  }),
+);
+
+const constraintFailureOf = (error: SqlError.SqlError) => ({
+  tag: error.reason._tag,
+  details: Option.getOrNull(decodePgConstraintFailure(error.reason.cause)),
+});
 
 describe("WS-04B1 SQL persistence alignment", () => {
   test("RecurringRepoSql persists SchedulePauseReason JSONB, dual-writes legacy pause columns, and decodes legacy rows", async () => {
@@ -167,6 +182,20 @@ describe("WS-04B1 SQL persistence alignment", () => {
           }),
         );
 
+        // Explicit assignment of the existing pause_reason_json while clearing paused_at must still fail 23514.
+        const sameValueError = yield* Effect.flip(
+          sql`
+            UPDATE schedules
+            SET paused_at = NULL, paused_reason = NULL, paused_error = NULL,
+              pause_reason_json = '{"_tag":"Issue","code":"schedule.missed_occurrences"}'::jsonb
+            WHERE workspace_id = ${WS}::uuid AND id = ${SCHEDULE}::uuid
+          `,
+        );
+        expect(constraintFailureOf(sameValueError)).toEqual({
+          tag: "ConstraintError",
+          details: { code: "23514", constraint: "schedules_pause_json_needs_paused_at" },
+        });
+
         // Previous release resume clears only legacy pause columns without touching pause_reason_json.
         yield* sql`
           UPDATE schedules
@@ -183,15 +212,18 @@ describe("WS-04B1 SQL persistence alignment", () => {
         expect(resumed.pausedAt).toBeNull();
         expect(resumed.pause).toBeNull();
 
-        // Explicit constraint violations from new writers are still rejected by PostgreSQL.
-        const badWrite = yield* Effect.exit(
+        // Explicit constraint violations from new writers are still rejected with 23514.
+        const newValueError = yield* Effect.flip(
           sql`
             UPDATE schedules
             SET pause_reason_json = '{"_tag":"AddressBookDamaged"}'::jsonb
             WHERE id = ${SCHEDULE}::uuid
           `,
         );
-        expect(badWrite._tag).toBe("Failure");
+        expect(constraintFailureOf(newValueError)).toEqual({
+          tag: "ConstraintError",
+          details: { code: "23514", constraint: "schedules_pause_json_needs_paused_at" },
+        });
 
         // Previous release pause updates legacy columns without touching pause_reason_json.
         yield* sql`
