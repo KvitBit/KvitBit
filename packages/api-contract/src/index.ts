@@ -248,6 +248,7 @@ export {
   ImportIncludeSchema,
   ImportInspectResponse,
   ImportProviderIdSchema,
+  ImportStatus,
   InvitationsGroup,
   IssueDraftPayload,
   IssueFromInputPayload,

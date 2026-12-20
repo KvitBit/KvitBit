@@ -215,6 +215,8 @@ reports taxExport POST {ws}/tax-exports/:form bin -
 reports legacyTaxExportPreview GET {ws}/tax-exports/:form/preview 200 -
 reports legacyTaxExport GET {ws}/tax-exports/:form bin -
 imports inspect POST {ws}/imports/inspect 200 -
+imports prepare POST {ws}/imports/prepare 200 -
+imports status POST {ws}/imports/status 200 -
 imports execute POST {ws}/imports/execute 200 -
 `;
 
@@ -319,10 +321,10 @@ const hasError = (r: Reflected, status: number, sample: ErrorSample): boolean =>
   Arr.some(r.errors.get(status) ?? [], (schema) => Schema.is(schema)(sample));
 
 describe("Api definition integrity", () => {
-  test("has exactly the spec's 31 groups and 177 endpoints", () => {
+  test("has exactly the spec's 31 groups and 179 endpoints", () => {
     expect(new Set(Arr.map(reflected, (r) => r.group)).size).toBe(31);
-    expect(reflected.length).toBe(177);
-    expect(spec.length).toBe(177);
+    expect(reflected.length).toBe(179);
+    expect(spec.length).toBe(179);
   });
 
   test.each(Arr.map(spec, (row) => [`${row.group}.${row.name}`, row] as const))(
@@ -696,6 +698,8 @@ reports.taxExport Reports.taxExportFile Invalid,Unavailable,Forbidden
 reports.legacyTaxExportPreview Reports.taxExportPreview Invalid,Unavailable,Forbidden
 reports.legacyTaxExport Reports.taxExportFile Invalid,Unavailable,Forbidden
 imports.inspect Imports.inspect Invalid,NotFound,Conflict,Unavailable,Forbidden
+imports.prepare Imports.prepare Invalid,NotFound,Conflict,Unavailable,Forbidden
+imports.status Imports.status Invalid,NotFound,Conflict,Unavailable,Forbidden
 imports.execute Imports.execute Invalid,NotFound,Conflict,Unavailable,Forbidden
 `;
 

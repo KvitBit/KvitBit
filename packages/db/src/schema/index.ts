@@ -142,6 +142,7 @@ export {
   attachments,
   expenses,
 } from "./expenses";
+export { importAttempts, importEffects, importEvents } from "./imports";
 export {
   mcpResourceEvents,
   mcpSessions,
