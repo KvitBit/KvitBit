@@ -1058,8 +1058,8 @@ test("restores authorized warnings after restart without caching private reports
 function makeGate<A>() {
   const deferred = Deferred.makeUnsafe<A>();
   return {
-    wait: () => Effect.runPromise(Deferred.await(deferred)),
-    resolve: (value: A) => Deferred.succeedUnsafe(deferred, value),
+    wait: () => Deferred.await(deferred).pipe(Effect.runPromise),
+    resolve: (value: A) => Deferred.succeed(deferred, value).pipe(Effect.runSync),
   };
 }
 
@@ -1677,6 +1677,7 @@ test("renders canonical outcome UI on successful execute with matched/replayed/c
   expect(text).toContain(expectedView.actionText);
   expect(text).toContain("att-mob-canon-done");
   expect(text).toContain(outcomeCopy.counts.committed);
+  expect(text).toContain(outcomeCopy.counts.created);
   expect(text).toContain(outcomeCopy.counts.selected);
   expect(text).toContain(outcomeCopy.counts.fulfilled);
   expect(text).toContain(outcomeCopy.counts.matched);
