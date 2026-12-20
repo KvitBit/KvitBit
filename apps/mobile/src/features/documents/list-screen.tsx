@@ -34,6 +34,7 @@ import {
   Card,
   EmptyState,
   ListRow,
+  ListRowWithActions,
   ListSkeleton,
   RemoteView,
   Screen,
@@ -366,38 +367,34 @@ function DocumentRow({
     (doc.settlement === "unpaid" || doc.settlement === "partially_paid");
   const canCopyShareLink = !workspace.closed && isIssuedInvoice;
   return (
-    <View className="flex-row items-center">
-      <View className="min-w-0 flex-1">
-        <ListRow
-          testID={`document-row-${doc.id}`}
-          layout="stacked"
-          chevron={!canCopyShareLink}
-          title={row.title}
-          subtitle={row.meta}
-          trailing={formatMoney(locale, doc.total)}
-          {...(doc.locked ? { leading: Lock } : {})}
-          badge={
-            <View className="flex-row flex-wrap gap-1">
-              {doc.kind !== "invoice" && <Badge label={kind.label} tone={kind.tone} />}
-              <Badge label={status.label} tone={status.tone} />
-              {doc.status === "issued" && <Badge label={settlement.label} tone={settlement.tone} />}
-              {doc.locked && <Badge label={t("enum.badge.locked")} tone="neutral" />}
-            </View>
-          }
-          onPress={() =>
-            navigate({ _tag: "Document", ws: workspace.slug, id: doc.id, tab: "preview" })
-          }
+    <ListRowWithActions
+      testID={`document-row-${doc.id}`}
+      layout="stacked"
+      chevron={!canCopyShareLink}
+      title={row.title}
+      subtitle={row.meta}
+      trailing={formatMoney(locale, doc.total)}
+      {...(doc.locked ? { leading: Lock } : {})}
+      badge={
+        <View className="flex-row flex-wrap gap-1">
+          {doc.kind !== "invoice" && <Badge label={kind.label} tone={kind.tone} />}
+          <Badge label={status.label} tone={status.tone} />
+          {doc.status === "issued" && <Badge label={settlement.label} tone={settlement.tone} />}
+          {doc.locked && <Badge label={t("enum.badge.locked")} tone="neutral" />}
+        </View>
+      }
+      onPress={() => navigate({ _tag: "Document", ws: workspace.slug, id: doc.id, tab: "preview" })}
+      actions={
+        <DocumentQuickActions
+          documentId={doc.id}
+          workspace={workspace}
+          invoiceNumber={doc.number}
+          canRecordPayment={canRecordPayment}
+          canCopyShareLink={canCopyShareLink}
+          onActionComplete={onActionComplete}
+          testID={`document-quick-actions-${doc.id}`}
         />
-      </View>
-      <DocumentQuickActions
-        documentId={doc.id}
-        workspace={workspace}
-        invoiceNumber={doc.number}
-        canRecordPayment={canRecordPayment}
-        canCopyShareLink={canCopyShareLink}
-        onActionComplete={onActionComplete}
-        testID={`document-quick-actions-${doc.id}`}
-      />
-    </View>
+      }
+    />
   );
 }
