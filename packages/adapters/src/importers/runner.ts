@@ -2,7 +2,12 @@
  * Provider-agnostic ImportBundle preview & execution runner targeting @kvitbit/domain services.
  */
 
-import type { DocumentView, HistoricalDocumentInput, MemberCaller } from "@kvitbit/domain/contract";
+import type {
+  DocumentInput,
+  DocumentView,
+  HistoricalDocumentInput,
+  MemberCaller,
+} from "@kvitbit/domain/contract";
 import {
   type ContactId,
   Contacts,
@@ -204,14 +209,11 @@ const recordDocumentPayments = Effect.fn("recordDocumentPayments")(function* (
   return count;
 });
 
-const issueDocument = Effect.fn("issueDocument")(function* (
-  caller: MemberCaller,
+const documentInputs = (
   bundle: ImportBundle,
   doc: ImportedDocument,
   contactId: ContactId,
-) {
-  const documents = yield* Documents;
-
+): { readonly historical: HistoricalDocumentInput; readonly legacy: DocumentInput } | null => {
   const [firstLine, ...restLines] = EffectArray.map(doc.lines, (line) => ({
     description: line.description,
     quantity: BigDecimal.fromStringUnsafe(line.quantity),
@@ -219,13 +221,10 @@ const issueDocument = Effect.fn("issueDocument")(function* (
     unitPrice: BigDecimal.fromStringUnsafe(line.unitPrice),
     vat: line.vat,
   }));
-  if (firstLine === undefined) {
-    return null;
-  }
+  if (firstLine === undefined) return null;
 
-  const input: HistoricalDocumentInput = {
+  const legacy: DocumentInput = {
     kind: doc.kind,
-    number: doc.number,
     contact: contactId,
     lines: [firstLine, ...restLines],
     currency: doc.currency,
@@ -242,15 +241,70 @@ const issueDocument = Effect.fn("issueDocument")(function* (
       doc.manualFxRate !== undefined
         ? { manual: { rate: BigDecimal.fromStringUnsafe(doc.manualFxRate), quantity: 1 } }
         : undefined,
+  };
+  const historical: HistoricalDocumentInput = {
+    ...legacy,
+    number: doc.number,
     ...(doc.cancelled && {
       cancelled: true,
       cancellationReason: `Imported as cancelled from ${bundle.provider}`,
     }),
   };
+  return { historical, legacy };
+};
 
-  return yield* documents.importHistorical(caller, input, {
-    requestKey: makeRequestKey(bundle, "document", doc.externalId),
-  });
+const issueDocument = Effect.fn("issueDocument")(function* (
+  caller: MemberCaller,
+  bundle: ImportBundle,
+  doc: ImportedDocument,
+  contactId: ContactId,
+) {
+  const documents = yield* Documents;
+  const inputs = documentInputs(bundle, doc, contactId);
+  if (inputs === null) return null;
+
+  const requestKey = makeRequestKey(bundle, "document", doc.externalId);
+  // Pre-upgrade imports stored the same request key under `Documents.issue`.
+  // Fall back to ReplayOnly on mismatch so retries recover without double-issuing.
+  return yield* documents.importHistorical(caller, inputs.historical, { requestKey }).pipe(
+    Effect.map((document) => ({ document, legacy: false })),
+    Effect.catchTag("Conflict", (error) =>
+      error.reason === "idempotency_mismatch"
+        ? documents.issue(caller, { input: inputs.legacy }, { requestKey }).pipe(
+            Effect.provideService(ReplayOnly, true),
+            Effect.map((document) => ({ document, legacy: true })),
+            Effect.catchTag("Invalid", () => Effect.fail(error)),
+          )
+        : Effect.fail(error),
+    ),
+  );
+});
+
+const reconcileLegacyDocument = Effect.fn("reconcileLegacyDocument")(function* (
+  caller: MemberCaller,
+  bundle: ImportBundle,
+  doc: ImportedDocument,
+  id: DocumentView["id"],
+  includePayments: boolean,
+) {
+  const documents = yield* Documents;
+  let current = yield* documents.get(caller, id);
+  if (current.number !== doc.number) {
+    current = yield* documents.edit(caller, current.id, { number: doc.number }, current.revision);
+  }
+  const paymentsRecorded =
+    includePayments && current.status === "issued"
+      ? yield* recordDocumentPayments(caller, bundle, doc, current.id)
+      : 0;
+  if (doc.cancelled && current.status === "issued") {
+    yield* documents.cancel(
+      caller,
+      current.id,
+      { reason: `Imported as cancelled from ${bundle.provider}`, on: doc.issuedOn },
+      { requestKey: makeRequestKey(bundle, "cancel", doc.externalId) },
+    );
+  }
+  return paymentsRecorded;
 });
 
 const importDocument = Effect.fn("importDocument")(function* (
@@ -274,11 +328,21 @@ const importDocument = Effect.fn("importDocument")(function* (
   );
   if (imported === null) return null;
 
-  if (!includePayments || imported.status !== "issued") {
+  if (imported.legacy) {
+    return yield* reconcileLegacyDocument(
+      caller,
+      bundle,
+      doc,
+      imported.document.id,
+      includePayments,
+    );
+  }
+
+  if (!includePayments || imported.document.status !== "issued") {
     return 0;
   }
 
-  return yield* recordDocumentPayments(caller, bundle, doc, imported.id);
+  return yield* recordDocumentPayments(caller, bundle, doc, imported.document.id);
 });
 
 const recordExpensePayments = Effect.fn("recordExpensePayments")(function* (

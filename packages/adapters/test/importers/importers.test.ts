@@ -7,8 +7,16 @@ import {
   registry,
   runCore,
 } from "@kvitbit/core/testing/scenarios";
-import { Contacts, Documents, Expenses } from "@kvitbit/domain/contract";
+import {
+  Contacts,
+  CurrencyCode,
+  Documents,
+  Expenses,
+  IsoDate,
+  RequestKey,
+} from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
+import * as BigDecimal from "effect/BigDecimal";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -629,19 +637,53 @@ describe("export-only provider importers", () => {
                   ico: "27074358",
                   address: { country: "DE" },
                 });
-                // Recreate the old parser's IČO match, which left no contact request for b.
-                yield* executeImportBundle({
-                  caller: owner,
-                  bundle: {
-                    ...bundle,
-                    contacts: EffectArray.map(bundle.contacts, (contact) => ({
-                      ...contact,
-                      ico: "27074358",
-                    })),
-                    documents: previous === "invoice" ? bundle.documents : [],
-                    expenses: previous === "expense" ? bundle.expenses : [],
-                  },
-                });
+                // Recreate the pre-upgrade runner: IČO match without a contact request, and
+                // invoices persisted via `Documents.issue` before `Documents.importHistorical`.
+                if (previous === "invoice") {
+                  yield* documents.issue(
+                    owner,
+                    {
+                      input: {
+                        kind: "invoice",
+                        contact: original.id,
+                        lines: [
+                          {
+                            description: "Service",
+                            quantity: BigDecimal.fromStringUnsafe("1"),
+                            unit: undefined,
+                            unitPrice: BigDecimal.fromStringUnsafe("100"),
+                            vat: "standard",
+                          },
+                        ],
+                        currency: CurrencyCode.make("CZK"),
+                        issuedOn: IsoDate.make("2025-01-02"),
+                        taxableSupplyOn: undefined,
+                        due: { on: IsoDate.make("2025-01-02") },
+                        language: undefined,
+                        pricesIncludeVat: false,
+                        variableSymbol: undefined,
+                        orderNumber: undefined,
+                        note: undefined,
+                        paymentMethod: undefined,
+                        fx: undefined,
+                      },
+                    },
+                    { requestKey: RequestKey.make("import:fakturoid:document:101") },
+                  );
+                } else {
+                  yield* executeImportBundle({
+                    caller: owner,
+                    bundle: {
+                      ...bundle,
+                      contacts: EffectArray.map(bundle.contacts, (contact) => ({
+                        ...contact,
+                        ico: "27074358",
+                      })),
+                      documents: [],
+                      expenses: previous === "expense" ? bundle.expenses : [],
+                    },
+                  });
+                }
                 // Name collisions with the same digits must not hide the exact active IČO lookup.
                 for (let index = 0; index < 10; index += 1) {
                   yield* contacts.save(owner, { name: `A reference ${index} (27074358)` });
@@ -691,6 +733,7 @@ describe("export-only provider importers", () => {
         EffectArray.filter(result.contacts.items, (item) => item.address.country === "DE"),
       ).toHaveLength(previous === "neither" ? 2 : 1);
       expect(result.docs.items).toHaveLength(1);
+      expect(result.docs.items[0]?.number).toBe("2025-0001");
       expect(result.expenses.items).toHaveLength(1);
       expect(EffectArray.map(result.docs.items, (row) => row.id)).toEqual(
         expect.arrayContaining(EffectArray.map(result.beforeDocs.items, (row) => row.id)),
