@@ -1044,4 +1044,185 @@ describe("export-only provider importers", () => {
     });
     expect(outcome.cancelledAfter.status).toBe("cancelled");
   });
+
+  test("identical retry replays a saved alias contact, retains probed expense/document replays across expiry, and validates duplicate external IDs", async () => {
+    const contactFile = {
+      name: "contacts.xml",
+      content: `<subjects><subject><id>b</id><name>Trading Name</name>
+        <country>DE</country><registration_no>27074358</registration_no></subject></subjects>`,
+    };
+    const invoiceFile = (price: string) => ({
+      name: `invoices-${price}.xml`,
+      content: `<invoices><invoice><id>101</id><number>2025-0001</number><subject_id>b</subject_id>
+        <issued_on>2025-01-02</issued_on><currency>CZK</currency><lines><line><name>Service</name>
+        <quantity>1</quantity><unit_price>${price}</unit_price><vat_rate>21</vat_rate></line></lines>
+        </invoice></invoices>`,
+    });
+    const expenseFile = {
+      name: "expenses.xml",
+      content: `<expenses><expense><id>301</id><subject_id>b</subject_id>
+        <supplier_name>Trading Name</supplier_name><issued_on>2025-01-02</issued_on>
+        <currency>CZK</currency><total>100</total></expense></expenses>`,
+    };
+    const inspect = (...files: Array<typeof contactFile>) =>
+      inspectImportFiles({ provider: "fakturoid", files: [contactFile, ...files] }).bundle;
+    const assumePreviousIco = (bundle: ReturnType<typeof inspect>) => ({
+      ...bundle,
+      contacts: EffectArray.map(bundle.contacts, (row) => ({ ...row, ico: "27074358" })),
+    });
+
+    const aliasRetry = ok(
+      await runCore(
+        account(),
+        Effect.gen(function* () {
+          const { owner } = yield* onboard(account(), "vat_payer");
+          return yield* asCaller(
+            owner,
+            Effect.gen(function* () {
+              const original = yield* (yield* Contacts).save(owner, {
+                name: "Legal Name",
+                ico: "27074358",
+                address: { country: "DE" },
+              });
+              const bundle = inspect(invoiceFile("100"));
+              const first = yield* executeImportBundle({ caller: owner, bundle });
+              const retry = yield* executeImportBundle({ caller: owner, bundle });
+              const docs = yield* (yield* Documents).list(owner, {});
+              return { original, first, retry, docs };
+            }),
+          );
+        }),
+        { registry },
+      ),
+    );
+    expect(aliasRetry.first.contactIdMap.get("b")).not.toBe(aliasRetry.original.id);
+    expect(aliasRetry.retry.contactIdMap.get("b")).toBe(aliasRetry.first.contactIdMap.get("b"));
+    expect(aliasRetry.retry.documentsImported).toBe(1);
+    expect(aliasRetry.docs.items).toHaveLength(1);
+
+    const expenseExpiry = ok(
+      await runCore(
+        account(),
+        Effect.gen(function* () {
+          const { owner } = yield* onboard(account(), "vat_payer");
+          return yield* asCaller(
+            owner,
+            Effect.gen(function* () {
+              const original = yield* (yield* Contacts).save(owner, {
+                name: "Legal Name",
+                ico: "27074358",
+                address: { country: "DE" },
+              });
+              const bundle = inspect(expenseFile);
+              yield* executeImportBundle({ caller: owner, bundle: assumePreviousIco(bundle) });
+              const expenses = yield* Expenses;
+              const now = yield* Clock.currentTimeMillis;
+              let calls = 0;
+              const retry = yield* executeImportBundle({ caller: owner, bundle }).pipe(
+                Effect.provideService(Expenses, {
+                  ...expenses,
+                  record: (...args) =>
+                    expenses
+                      .record(...args)
+                      .pipe(
+                        Effect.tap(() =>
+                          ++calls === 1 ? TestClock.setTime(now + 86_400_000) : Effect.void,
+                        ),
+                      ),
+                }),
+              );
+              const rows = yield* expenses.list(owner, {});
+              return { original, retry, calls, rows };
+            }),
+          );
+        }),
+        { registry },
+      ),
+    );
+    expect(expenseExpiry.retry.contactIdMap.get("b")).toBe(expenseExpiry.original.id);
+    expect(expenseExpiry.retry.expensesImported).toBe(1);
+    expect(expenseExpiry.calls).toBe(1);
+    expect(expenseExpiry.rows.items).toHaveLength(1);
+
+    const duplicateExternalId = ok(
+      await runCore(
+        account(),
+        Effect.gen(function* () {
+          const { owner } = yield* onboard(account(), "vat_payer");
+          return yield* asCaller(
+            owner,
+            Effect.gen(function* () {
+              yield* (yield* Contacts).save(owner, {
+                name: "Legal Name",
+                ico: "27074358",
+                address: { country: "DE" },
+              });
+              yield* executeImportBundle({
+                caller: owner,
+                bundle: assumePreviousIco(inspect(invoiceFile("100"))),
+              });
+              return yield* Effect.flip(
+                executeImportBundle({
+                  caller: owner,
+                  bundle: inspect(invoiceFile("100"), invoiceFile("200")),
+                }),
+              );
+            }),
+          );
+        }),
+        { registry },
+      ),
+    );
+    expect(duplicateExternalId).toMatchObject({
+      _tag: "Conflict",
+      reason: "idempotency_mismatch",
+    });
+
+    const documentExpiry = ok(
+      await runCore(
+        account(),
+        Effect.gen(function* () {
+          const { owner } = yield* onboard(account(), "vat_payer");
+          return yield* asCaller(
+            owner,
+            Effect.gen(function* () {
+              const original = yield* (yield* Contacts).save(owner, {
+                name: "Legal Name",
+                ico: "27074358",
+                address: { country: "DE" },
+              });
+              const bundle = inspect(invoiceFile("100"));
+              yield* executeImportBundle({ caller: owner, bundle: assumePreviousIco(bundle) });
+              const documents = yield* Documents;
+              const before = yield* documents.list(owner, {});
+              const now = yield* Clock.currentTimeMillis;
+              let calls = 0;
+              const retry = yield* executeImportBundle({ caller: owner, bundle }).pipe(
+                Effect.provideService(Documents, {
+                  ...documents,
+                  importHistorical: (...args) =>
+                    documents
+                      .importHistorical(...args)
+                      .pipe(
+                        Effect.tap(() =>
+                          ++calls === 1 ? TestClock.setTime(now + 86_400_000) : Effect.void,
+                        ),
+                      ),
+                }),
+              );
+              const after = yield* documents.list(owner, {});
+              return { original, retry, calls, before, after };
+            }),
+          );
+        }),
+        { registry },
+      ),
+    );
+    expect(documentExpiry.retry.contactIdMap.get("b")).toBe(documentExpiry.original.id);
+    expect(documentExpiry.retry.documentsImported).toBe(1);
+    expect(documentExpiry.calls).toBe(1);
+    expect(EffectArray.map(documentExpiry.after.items, (row) => row.id)).toEqual(
+      EffectArray.map(documentExpiry.before.items, (row) => row.id),
+    );
+  });
 });

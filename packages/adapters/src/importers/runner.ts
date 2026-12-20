@@ -5,6 +5,7 @@
 import type {
   DocumentInput,
   DocumentView,
+  ExpenseView,
   HistoricalDocumentInput,
   MemberCaller,
 } from "@kvitbit/domain/contract";
@@ -45,6 +46,11 @@ const DEFAULT_INCLUDE: ImportInclude = {
 
 const makeRequestKey = (bundle: ImportBundle, entity: string, externalId: string): RequestKey =>
   RequestKey.make(`import:${bundle.provider}:${entity}:${externalId}`);
+
+const observeClaim = (onExisting: () => void) => (replayed: boolean) =>
+  Effect.sync(() => {
+    if (replayed) onExisting();
+  });
 
 const findContact = Effect.fn("findContact")(function* (
   caller: MemberCaller,
@@ -117,53 +123,105 @@ const skipInvalid =
       return null;
     });
 
+interface ReplayedRows {
+  readonly documents: WeakMap<
+    ImportedDocument,
+    { readonly contactId: ContactId; readonly issued: IssuedDocument }
+  >;
+  readonly expenses: WeakMap<
+    ImportedExpense,
+    { readonly supplierContactId: ContactId; readonly expense: ExpenseView }
+  >;
+}
+
+const contactInput = (contact: ImportedContact, fields: Pick<ImportedContact, "ico" | "note">) => ({
+  name: contact.name,
+  roles: contact.roles,
+  ico: fields.ico,
+  dic: contact.dic,
+  address: contact.address,
+  billingEmails: [...contact.billingEmails],
+  phone: contact.phone,
+  note: fields.note,
+  defaults: contact.defaults,
+});
+
+const replaySavedContact = Effect.fn("replaySavedContact")(function* (
+  caller: MemberCaller,
+  bundle: ImportBundle,
+  contact: ImportedContact,
+) {
+  const contacts = yield* Contacts;
+  let sawExisting = false;
+  const options = {
+    requestKey: makeRequestKey(bundle, "contact", contact.externalId),
+    onClaim: observeClaim(() => {
+      sawExisting = true;
+    }),
+  };
+  const replay = (fields: Pick<ImportedContact, "ico" | "note">) =>
+    contacts
+      .save(caller, contactInput(contact, fields), options)
+      .pipe(Effect.provideService(ReplayOnly, true));
+  const first = yield* replay(contact).pipe(Effect.result);
+  if (first._tag === "Success") return first.success;
+  if (first.failure._tag === "Invalid") return null;
+  if (first.failure._tag !== "Conflict") return yield* first.failure;
+  if (!sawExisting) return null;
+  if (contact.previousRegistration === undefined) return yield* first.failure;
+  return yield* replay(contact.previousRegistration).pipe(
+    Effect.catchTag("Invalid", () => Effect.fail(first.failure)),
+  );
+});
+
+const resolveExistingContact = Effect.fn("resolveExistingContact")(function* (
+  caller: MemberCaller,
+  bundle: ImportBundle,
+  contact: ImportedContact,
+  include: ImportInclude,
+  replayed: ReplayedRows,
+) {
+  const candidate = yield* findContact(caller, contact);
+  if (candidate === null) return null;
+  if (contact.ico !== null) return candidate.id;
+  // A previous parser stored foreign registrations as IČO. Require matching
+  // identity fields, the alias's own saved request, or a linked historical write.
+  if (
+    candidate.address.country === contact.address.country &&
+    candidate.name === contact.name &&
+    candidate.note === contact.previousRegistration?.note &&
+    candidate.dic === contact.dic
+  ) {
+    return candidate.id;
+  }
+  const saved = yield* replaySavedContact(caller, bundle, contact);
+  if (saved !== null) return saved.id;
+  const linked = yield* hasLinkedRequest(
+    caller,
+    bundle,
+    include,
+    contact.externalId,
+    candidate.id,
+    replayed,
+  );
+  return linked ? candidate.id : null;
+});
+
 const importContact = Effect.fn("importContact")(function* (
   caller: MemberCaller,
   bundle: ImportBundle,
   contact: ImportedContact,
   warnings: ImportWarning[],
   include: ImportInclude,
-  replayedDocuments: Map<string, IssuedDocument>,
+  replayed: ReplayedRows,
 ) {
-  const candidate = yield* findContact(caller, contact);
-  if (candidate !== null) {
-    if (contact.ico !== null) return candidate.id;
-    // A previous parser stored foreign registrations as IČO. Require matching
-    // identity fields or a historical request linking this alias to the contact.
-    if (
-      candidate.address.country === contact.address.country &&
-      candidate.name === contact.name &&
-      candidate.note === contact.previousRegistration?.note &&
-      candidate.dic === contact.dic
-    )
-      return candidate.id;
-    const linked = yield* hasLinkedRequest(
-      caller,
-      bundle,
-      include,
-      contact.externalId,
-      candidate.id,
-      replayedDocuments,
-    );
-    if (linked) return candidate.id;
-  }
+  const existing = yield* resolveExistingContact(caller, bundle, contact, include, replayed);
+  if (existing !== null) return existing;
   const contacts = yield* Contacts;
   const save = (fields: Pick<ImportedContact, "ico" | "note">) =>
-    contacts.save(
-      caller,
-      {
-        name: contact.name,
-        roles: [...contact.roles],
-        ico: fields.ico,
-        dic: contact.dic,
-        address: contact.address,
-        billingEmails: [...contact.billingEmails],
-        phone: contact.phone,
-        note: fields.note,
-        defaults: contact.defaults,
-      },
-      { requestKey: makeRequestKey(bundle, "contact", contact.externalId) },
-    );
+    contacts.save(caller, contactInput(contact, fields), {
+      requestKey: makeRequestKey(bundle, "contact", contact.externalId),
+    });
   const write = save(contact).pipe(
     Effect.catchTag("Conflict", (error) =>
       error.reason === "idempotency_mismatch" && contact.previousRegistration !== undefined
@@ -260,11 +318,6 @@ interface IssuedDocument {
   readonly document: DocumentView;
   readonly legacy: boolean;
 }
-
-const observeClaim = (onExisting: () => void) => (replayed: boolean) =>
-  Effect.sync(() => {
-    if (replayed) onExisting();
-  });
 
 const issueDocument = Effect.fn("issueDocument")(function* (
   caller: MemberCaller,
@@ -402,22 +455,15 @@ const importContacts = Effect.fn("importContacts")(function* (
 ) {
   const ids = new Map<string, ContactId>();
   const rejected = new Set<string>();
-  const replayedDocuments = new Map<string, IssuedDocument>();
+  const replayed: ReplayedRows = { documents: new WeakMap(), expenses: new WeakMap() };
   if (include.contacts) {
     for (const contact of bundle.contacts) {
-      const id = yield* importContact(
-        caller,
-        bundle,
-        contact,
-        warnings,
-        include,
-        replayedDocuments,
-      );
+      const id = yield* importContact(caller, bundle, contact, warnings, include, replayed);
       if (id === null) rejected.add(contact.externalId);
       else ids.set(contact.externalId, id);
     }
   }
-  return { ids, rejected, replayedDocuments };
+  return { ids, rejected, replayed };
 });
 
 interface ContactMatches {
@@ -535,7 +581,7 @@ const hasLinkedRequest = Effect.fn("hasLinkedRequest")(function* (
   include: ImportInclude,
   externalId: string,
   id: ContactId,
-  replayedDocuments: Map<string, IssuedDocument>,
+  replayed: ReplayedRows,
 ) {
   for (const doc of include.documents ? bundle.documents : []) {
     if (doc.contactExternalId !== externalId) continue;
@@ -549,7 +595,7 @@ const hasLinkedRequest = Effect.fn("hasLinkedRequest")(function* (
       ),
     );
     if (issued !== null) {
-      replayedDocuments.set(doc.externalId, issued);
+      replayed.documents.set(doc, { contactId: id, issued });
       return true;
     }
   }
@@ -565,7 +611,10 @@ const hasLinkedRequest = Effect.fn("hasLinkedRequest")(function* (
         sawExisting ? Effect.fail(error) : Effect.succeed(null),
       ),
     );
-    if (recorded !== null) return true;
+    if (recorded !== null) {
+      replayed.expenses.set(exp, { supplierContactId: id, expense: recorded });
+      return true;
+    }
   }
   return false;
 });
@@ -577,6 +626,7 @@ const importExpense = Effect.fn("importExpense")(function* (
   matches: ContactMatches,
   includePayments: boolean,
   warnings: ImportWarning[],
+  replayed?: { readonly supplierContactId: ContactId; readonly expense: ExpenseView },
 ) {
   const supplier = resolveSupplier(exp, matches);
   if (supplier === null) {
@@ -590,18 +640,27 @@ const importExpense = Effect.fn("importExpense")(function* (
     return null;
   }
 
-  const recorded = yield* recordExpense(caller, bundle, exp, matches).pipe(
-    Effect.catchTag(
-      "Invalid",
-      skipInvalid(warnings, {
-        entity: "expense",
-        externalId: exp.externalId,
-        documentNumber: exp.supplierDocumentNumber ?? undefined,
-        date: exp.issuedOn,
-        total: exp.total,
-      }),
-    ),
-  );
+  const reused =
+    replayed !== undefined &&
+    supplier !== undefined &&
+    "contact" in supplier &&
+    supplier.contact === replayed.supplierContactId
+      ? replayed.expense
+      : undefined;
+  const recorded =
+    reused ??
+    (yield* recordExpense(caller, bundle, exp, matches).pipe(
+      Effect.catchTag(
+        "Invalid",
+        skipInvalid(warnings, {
+          entity: "expense",
+          externalId: exp.externalId,
+          documentNumber: exp.supplierDocumentNumber ?? undefined,
+          date: exp.issuedOn,
+          total: exp.total,
+        }),
+      ),
+    ));
   if (recorded === null) return null;
 
   return includePayments ? yield* recordExpensePayments(caller, bundle, exp, recorded.id) : 0;
@@ -635,6 +694,9 @@ export const executeImportBundle = Effect.fn("executeImportBundle")(function* ({
       });
       continue;
     }
+    const cachedDoc = matches.replayed.documents.get(doc);
+    const replayedDoc =
+      cachedDoc !== undefined && cachedDoc.contactId === contactId ? cachedDoc.issued : undefined;
     const recorded = yield* importDocument(
       caller,
       bundle,
@@ -642,7 +704,7 @@ export const executeImportBundle = Effect.fn("executeImportBundle")(function* ({
       contactId,
       include.payments,
       warnings,
-      matches.replayedDocuments.get(doc.externalId),
+      replayedDoc,
     );
     if (recorded === null) continue;
     paymentsImported += recorded;
@@ -651,7 +713,15 @@ export const executeImportBundle = Effect.fn("executeImportBundle")(function* ({
 
   let expensesImported = 0;
   for (const exp of include.expenses ? bundle.expenses : []) {
-    const recorded = yield* importExpense(caller, bundle, exp, matches, include.payments, warnings);
+    const recorded = yield* importExpense(
+      caller,
+      bundle,
+      exp,
+      matches,
+      include.payments,
+      warnings,
+      matches.replayed.expenses.get(exp),
+    );
     if (recorded === null) continue;
     paymentsImported += recorded;
     expensesImported += 1;
