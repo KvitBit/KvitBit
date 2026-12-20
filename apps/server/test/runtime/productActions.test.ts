@@ -32,6 +32,8 @@ const handlerEvents = [
 
 // Challenges, polling, previews and theme resolution may run without user intent.
 const background = [
+  "imports.prepare",
+  "imports.status",
   "cliAuth.start",
   "cliAuth.poll",
   "themes.resolve",

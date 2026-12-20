@@ -1,10 +1,8 @@
 /** `imports` group handlers: export-only provider file inspection (dry-run) and execution. */
 
 import {
-  executeImportBundle,
   type ImportBundle,
   type ImportFileInput,
-  type ImportInclude,
   type ImportProviderId,
   importExecuteRequirements,
   importInspectRequirements,
@@ -12,20 +10,15 @@ import {
   previewImportBundle,
 } from "@kvitbit/adapters/importers";
 import { Api, RequestCaller } from "@kvitbit/api-contract";
-import { can, SuppressBusinessAlerts } from "@kvitbit/core";
-import {
-  type Action,
-  Contacts,
-  Documents,
-  Expenses,
-  Forbidden,
-  Payments,
-  Unavailable,
-} from "@kvitbit/domain/contract";
+import { can } from "@kvitbit/core";
+import { type Action, Contacts, Forbidden } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as Option from "effect/Option";
+import { rejection } from "../../imports/coordinator";
+import type { Input } from "../../imports/journal";
+import { importService } from "../../imports/service";
 
 const requireAdminOrOwner = Effect.fn("requireAdminOrOwner")(function* () {
   const caller = yield* RequestCaller;
@@ -64,10 +57,7 @@ const runInspect = Effect.fn("imports.runInspect")(function* (
   const preview = yield* previewImportBundle({
     caller,
     bundle: inspected.bundle,
-  }).pipe(
-    Effect.provideService(Contacts, contacts),
-    Effect.mapError(() => Unavailable.make({ dependency: "database" })),
-  );
+  }).pipe(Effect.provideService(Contacts, contacts));
   return {
     detectedFiles: inspected.detectedFiles,
     lossyWarnings: inspected.lossyWarnings,
@@ -75,62 +65,45 @@ const runInspect = Effect.fn("imports.runInspect")(function* (
   };
 });
 
-const runExecute = Effect.fn("imports.runExecute")(function* (
-  services: {
-    readonly contacts: Contacts["Service"];
-    readonly documents: Documents["Service"];
-    readonly payments: Payments["Service"];
-    readonly expenses: Expenses["Service"];
-  },
-  payload: {
-    readonly provider: ImportProviderId;
-    readonly files: ReadonlyArray<ImportFileInput>;
-    readonly include?: ImportInclude;
-  },
-) {
-  const inspected = inspectImportFiles({
-    provider: payload.provider,
-    files: payload.files,
-  });
-  const caller = yield* requireImportGrants(
-    (bundle) => importExecuteRequirements({ bundle, include: payload.include }),
-    inspected.bundle,
-  );
-  const execInput =
-    payload.include !== undefined
-      ? { caller, bundle: inspected.bundle, include: payload.include }
-      : { caller, bundle: inspected.bundle };
-  const result = yield* executeImportBundle(execInput).pipe(
-    Effect.provideService(SuppressBusinessAlerts, true),
-    Effect.provideService(Contacts, services.contacts),
-    Effect.provideService(Documents, services.documents),
-    Effect.provideService(Payments, services.payments),
-    Effect.provideService(Expenses, services.expenses),
-    Effect.mapError(() => Unavailable.make({ dependency: "database" })),
-  );
-  return {
-    provider: result.provider,
-    contactsImported: result.contactsImported,
-    documentsImported: result.documentsImported,
-    paymentsImported: result.paymentsImported,
-    expensesImported: result.expensesImported,
-    warnings: result.warnings,
-  };
+const authorize = Effect.fn("imports.authorize")(function* (payload: Input) {
+  const { bundle } = inspectImportFiles(payload);
+  const grants = importExecuteRequirements({ bundle, include: payload.include });
+  const caller = yield* requireImportGrants(() => grants, bundle);
+  return { caller, bundle, grants };
 });
 
 export const ImportsGroupLive = HttpApiBuilder.group(
   Api,
   "imports",
   Effect.fnUntraced(function* (handlers) {
-    const services = {
-      contacts: yield* Contacts,
-      documents: yield* Documents,
-      payments: yield* Payments,
-      expenses: yield* Expenses,
-    };
-
+    const services = yield* importService;
     return handlers
-      .handle("inspect", ({ payload }) => runInspect(services.contacts, payload))
-      .handle("execute", ({ payload }) => runExecute(services, payload));
+      .handle("inspect", ({ payload }) =>
+        runInspect(services.contacts, payload).pipe(
+          Effect.tapError(rejection({ operation: "imports.inspect", provider: payload.provider })),
+        ),
+      )
+      .handle("prepare", ({ payload }) =>
+        Effect.flatMap(authorize(payload), (authorized) =>
+          services.prepare(payload, authorized),
+        ).pipe(
+          Effect.tapError(rejection({ operation: "imports.prepare", provider: payload.provider })),
+        ),
+      )
+      .handle("status", ({ payload }) =>
+        Effect.flatMap(requireAdminOrOwner(), (caller) =>
+          services.status(caller, payload.reference),
+        ).pipe(Effect.tapError(rejection({ operation: "imports.status" }))),
+      )
+      .handle("execute", ({ payload }) =>
+        Effect.flatMap(
+          authorize(payload).pipe(
+            Effect.tapError(
+              rejection({ operation: "imports.execute", provider: payload.provider }),
+            ),
+          ),
+          (authorized) => services.execute(payload, authorized),
+        ),
+      );
   }),
 );

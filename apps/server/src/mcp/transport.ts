@@ -25,7 +25,7 @@ import * as Arr from "effect/Array";
 import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
-import type * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -34,7 +34,13 @@ import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import type { PrincipalResolver } from "../auth/PrincipalResolver";
 import { RateLimiter } from "../http/edge/RateLimiter";
-import { requestIdFor } from "../http/edge/requestId";
+import { withRequestLogging } from "../http/edge/requestId";
+import {
+  emitPreAdmissionOutcome,
+  type FailureClass,
+  type RecommendedAction,
+} from "../logging/diagnostics";
+import { freshRequestId, RequestLogContext } from "../logging/trace";
 import { type McpSessionRecord, McpSessionsRepo } from "../persistence/repos/mcpSessions";
 import { SyncBroadcaster } from "../runtime/syncBroadcaster";
 import {
@@ -120,6 +126,40 @@ export type McpTransportServices =
 type ResponseHeaders = Record<string, string>;
 type Response = HttpServerResponse.HttpServerResponse;
 
+const ALLOWED_MCP_METHODS: Readonly<Record<string, string>> = {
+  initialize: "mcp.initialize",
+  ping: "mcp.ping",
+  "tools/list": "mcp.tools/list",
+  "tools/call": "mcp.tools/call",
+  "resources/list": "mcp.resources/list",
+  "resources/templates/list": "mcp.resources/templates/list",
+  "resources/read": "mcp.resources/read",
+  "resources/subscribe": "mcp.resources/subscribe",
+  "resources/unsubscribe": "mcp.resources/unsubscribe",
+};
+
+const mcpOperationForMethod = (method: string): string =>
+  ALLOWED_MCP_METHODS[method] ?? "mcp.method_not_found";
+
+const mcpRecommendedAction = (status: number): RecommendedAction => {
+  if (status >= 500) return "contact_support";
+  if (status === 429) return "retry";
+  if (status === 401 || status === 403) return "none";
+  return "correct";
+};
+
+const emitMcpRejection = (status: number, failureClass: FailureClass, reason: string) =>
+  emitPreAdmissionOutcome({
+    status,
+    failureClass,
+    reason,
+    commitCertainty: status >= 500 ? "unknown" : "none",
+    recommendedAction: mcpRecommendedAction(status),
+    observationSource: "mcp_transport",
+    channel: "mcp",
+    route: "/mcp",
+  });
+
 const protocolHeaders = Effect.fnUntraced(function* (
   request: HttpServerRequest.HttpServerRequest,
   config: McpConfigValues,
@@ -130,6 +170,7 @@ const protocolHeaders = Effect.fnUntraced(function* (
   if (originHeader !== undefined) {
     const normalized = URL.parse(originHeader)?.origin;
     if (normalized === undefined || !config.trustedOrigins.has(normalized)) {
+      yield* emitMcpRejection(403, "origin_rejected", "origin_rejected");
       return yield* Effect.fail(
         jsonRpcError(null, -32000, `Invalid Origin: ${originHeader}`, 403, baseHeaders),
       );
@@ -138,6 +179,7 @@ const protocolHeaders = Effect.fnUntraced(function* (
 
   const requestedVersion = request.headers["mcp-protocol-version"];
   if (requestedVersion !== undefined && !SUPPORTED_VERSIONS.has(requestedVersion)) {
+    yield* emitMcpRejection(400, "bad_request", "unsupported_protocol_version");
     return yield* Effect.fail(
       jsonRpcError(
         null,
@@ -163,6 +205,7 @@ const authenticate = Effect.fnUntraced(function* (
   const authResult = yield* authenticateMcpRequest(config)(request).pipe(Effect.result);
   if (authResult._tag === "Failure") {
     const reason = authResult.failure.reason;
+    yield* emitMcpRejection(401, "unauthorized", reason);
     return yield* Effect.fail(
       HttpServerResponse.jsonUnsafe(
         {
@@ -192,6 +235,7 @@ const consumeGrantRateLimit = Effect.fnUntraced(function* (
     RATE_LIMITS.mcpGrant,
   );
   if (!rateDecision.allowed) {
+    yield* emitMcpRejection(429, "rate_limited", "rate_limited");
     return yield* Effect.fail(
       HttpServerResponse.jsonUnsafe(
         {
@@ -223,6 +267,7 @@ const readBody = Effect.fnUntraced(function* (
   responseHeaders: ResponseHeaders,
 ) {
   if (exceedsBodyLimit(request.headers["content-length"])) {
+    yield* emitMcpRejection(413, "payload_too_large", "payload_too_large");
     return yield* Effect.fail(bodyTooLarge(responseHeaders));
   }
   const rawBody = yield* request.arrayBuffer.pipe(
@@ -236,8 +281,10 @@ const readBody = Effect.fnUntraced(function* (
       reason.reason !== undefined &&
       reason.reason in oversizedBody
     ) {
+      yield* emitMcpRejection(413, "payload_too_large", "payload_too_large");
       return yield* Effect.fail(bodyTooLarge(responseHeaders));
     }
+    yield* emitMcpRejection(400, "bad_request", "body_read_failed");
     return yield* Effect.fail(
       jsonRpcError(null, -32700, "Failed to read request body", 400, responseHeaders),
     );
@@ -251,12 +298,14 @@ const parseRequest = Effect.fnUntraced(function* (
 ) {
   const parsed = yield* parseJson(new TextDecoder().decode(rawBytes)).pipe(Effect.result);
   if (parsed._tag === "Failure") {
+    yield* emitMcpRejection(400, "bad_request", "invalid_json");
     return yield* Effect.fail(
       jsonRpcError(null, -32700, "Parse error: invalid JSON", 400, responseHeaders),
     );
   }
 
   if (Arr.isArray(parsed.success)) {
+    yield* emitMcpRejection(400, "bad_request", "batch_not_supported");
     return yield* Effect.fail(
       jsonRpcError(
         null,
@@ -269,6 +318,7 @@ const parseRequest = Effect.fnUntraced(function* (
   }
   const envelope = decodeEnvelope(parsed.success);
   if (Option.isNone(envelope)) {
+    yield* emitMcpRejection(400, "bad_request", "invalid_envelope");
     return yield* Effect.fail(jsonRpcError(null, -32600, "Invalid Request", 400, responseHeaders));
   }
 
@@ -511,6 +561,7 @@ const resolveOptionalSession = Effect.fnUntraced(function* (
   }
   const active = yield* loadActiveSession(sessionId, auth).pipe(Effect.orDie);
   if (Option.isNone(active)) {
+    yield* emitMcpRejection(404, "not_found", "session_not_found");
     return yield* Effect.fail(
       jsonRpcError(null, -32001, "Session not found or expired", 404, responseHeaders),
     );
@@ -521,45 +572,99 @@ const resolveOptionalSession = Effect.fnUntraced(function* (
   };
 });
 
+const handleMcpDefect = Effect.fnUntraced(function* (
+  requestId: string,
+  baseHeaders: ResponseHeaders,
+) {
+  // Never log raw defect text or stack arguments across the privacy boundary.
+  const logContext = yield* RequestLogContext;
+  yield* Effect.logError("Unhandled MCP error").pipe(
+    Effect.annotateLogs({
+      event: "unhandled_mcp_defect",
+      failureClass: "internal_error",
+    }),
+  );
+  if (logContext?.admitted !== true) {
+    yield* emitMcpRejection(500, "internal_error", "internal_error");
+  }
+  return jsonRpcError(null, -32603, `Internal error (requestId: ${requestId})`, 500, baseHeaders);
+});
+
+const withMcpCorrelation = <R>(
+  request: HttpServerRequest.HttpServerRequest,
+  operation: string,
+  body: (
+    sanitized: HttpServerRequest.HttpServerRequest,
+    baseHeaders: ResponseHeaders,
+    requestId: string,
+  ) => Effect.Effect<Response, Response, R>,
+): Effect.Effect<Response, never, R> =>
+  withRequestLogging(
+    Effect.gen(function* () {
+      const sanitized = yield* HttpServerRequest.HttpServerRequest;
+      const logContext = yield* RequestLogContext;
+      const requestId = logContext?.requestId ?? freshRequestId();
+      if (logContext !== undefined) {
+        logContext.channel = "mcp";
+        logContext.route = "/mcp";
+        logContext.operation = operation;
+      }
+      yield* Effect.annotateCurrentSpan("http.request.id", requestId);
+      yield* Effect.annotateCurrentSpan("http.route", "/mcp");
+      yield* Effect.annotateCurrentSpan("kvitbit.channel", "mcp");
+      yield* Effect.annotateCurrentSpan("kvitbit.operation", operation);
+
+      const baseHeaders = {
+        "x-request-id": requestId,
+        "cache-control": "no-store",
+      };
+      const response = yield* body(sanitized, baseHeaders, requestId).pipe(
+        Effect.catch(Effect.succeed),
+        Effect.catchDefect(() => handleMcpDefect(requestId, baseHeaders)),
+      );
+      yield* Effect.annotateCurrentSpan("http.response.status_code", response.status);
+      return response;
+    }),
+  ).pipe(Effect.provideService(HttpServerRequest.HttpServerRequest, request));
+
+const executeMcpPostRequest = Effect.fnUntraced(function* (
+  sanitized: HttpServerRequest.HttpServerRequest,
+  config: McpConfigValues,
+  baseHeaders: ResponseHeaders,
+) {
+  const headers = yield* protocolHeaders(sanitized, config, baseHeaders);
+  const auth = yield* authenticate(sanitized, config, baseHeaders);
+  yield* consumeGrantRateLimit(auth, headers);
+  const bytes = yield* readBody(sanitized, headers);
+  const parsed = yield* parseRequest(bytes, headers).pipe(Effect.result);
+  if (parsed._tag === "Failure") {
+    // Validate session header on client notifications (202) too when present.
+    if (parsed.failure.status !== 202) return parsed.failure;
+    const resolved = yield* resolveOptionalSession(sanitized, auth, headers);
+    return HttpServerResponse.empty({ status: 202, headers: resolved.headers });
+  }
+  const operation = mcpOperationForMethod(parsed.success.method);
+  const logContext = yield* RequestLogContext;
+  if (logContext !== undefined) {
+    logContext.operation = operation;
+    logContext.admitted = true;
+  }
+  yield* Effect.annotateCurrentSpan("kvitbit.operation", operation);
+  if (parsed.success.method === "initialize") {
+    return yield* dispatch(parsed.success, auth, Option.none(), config, headers);
+  }
+  const resolved = yield* resolveOptionalSession(sanitized, auth, headers);
+  return yield* dispatch(parsed.success, auth, resolved.session, config, resolved.headers);
+});
+
 export const handleMcpPost = Effect.fn("handleMcpPost")(
   (
     request: HttpServerRequest.HttpServerRequest,
     config: McpConfigValues,
-  ): Effect.Effect<Response, never, McpTransportServices> => {
-    const requestId = requestIdFor(request.headers["x-request-id"]);
-    const baseHeaders = {
-      "x-request-id": requestId,
-      "cache-control": "no-store",
-    };
-
-    return Effect.gen(function* () {
-      const headers = yield* protocolHeaders(request, config, baseHeaders);
-      const auth = yield* authenticate(request, config, baseHeaders);
-      yield* consumeGrantRateLimit(auth, headers);
-      const bytes = yield* readBody(request, headers);
-      const parsed = yield* parseRequest(bytes, headers).pipe(Effect.result);
-      if (parsed._tag === "Failure") {
-        // Validate session header on client notifications (202) too when present.
-        if (parsed.failure.status === 202) {
-          const resolved = yield* resolveOptionalSession(request, auth, headers);
-          return HttpServerResponse.empty({ status: 202, headers: resolved.headers });
-        }
-        return parsed.failure;
-      }
-      if (parsed.success.method === "initialize") {
-        return yield* dispatch(parsed.success, auth, Option.none(), config, headers);
-      }
-      const resolved = yield* resolveOptionalSession(request, auth, headers);
-      return yield* dispatch(parsed.success, auth, resolved.session, config, resolved.headers);
-    }).pipe(
-      Effect.catch(Effect.succeed),
-      Effect.catchDefect(() =>
-        Effect.succeed(
-          jsonRpcError(null, -32603, `Internal error (requestId: ${requestId})`, 500, baseHeaders),
-        ),
-      ),
-    );
-  },
+  ): Effect.Effect<Response, never, McpTransportServices> =>
+    withMcpCorrelation(request, "mcp.post", (sanitized, baseHeaders) =>
+      executeMcpPostRequest(sanitized, config, baseHeaders),
+    ),
 );
 
 const acceptsEventStream = (request: HttpServerRequest.HttpServerRequest): boolean => {
@@ -572,6 +677,7 @@ const parseSseRequestParams = Effect.fnUntraced(function* (
   headers: ResponseHeaders,
 ) {
   if (!acceptsEventStream(request)) {
+    yield* emitMcpRejection(406, "not_acceptable", "not_acceptable");
     return yield* Effect.fail(
       jsonRpcError(
         null,
@@ -584,6 +690,7 @@ const parseSseRequestParams = Effect.fnUntraced(function* (
   }
   const sessionId = readSessionHeader(request);
   if (sessionId === undefined) {
+    yield* emitMcpRejection(400, "bad_request", "missing_session_id");
     return yield* Effect.fail(
       jsonRpcError(null, -32600, "MCP-Session-Id header is required", 400, headers),
     );
@@ -591,6 +698,7 @@ const parseSseRequestParams = Effect.fnUntraced(function* (
   const lastEventHeader = request.headers["last-event-id"];
   const parsedCursor = parseLastEventId(isString(lastEventHeader) ? lastEventHeader : undefined);
   if (!parsedCursor.valid) {
+    yield* emitMcpRejection(400, "bad_request", "invalid_last_event_id");
     return yield* Effect.fail(
       jsonRpcError(null, -32600, "Invalid Last-Event-ID header", 400, headers),
     );
@@ -605,6 +713,7 @@ const openSseSession = Effect.fnUntraced(function* (
 ) {
   const active = yield* loadActiveSession(sessionId, auth).pipe(Effect.orDie);
   if (Option.isNone(active)) {
+    yield* emitMcpRejection(404, "not_found", "session_not_found");
     return yield* Effect.fail(
       jsonRpcError(null, -32001, "Session not found or expired", 404, headers),
     );
@@ -614,6 +723,7 @@ const openSseSession = Effect.fnUntraced(function* (
   const { now, expiresAt } = yield* sessionTimestamps;
   const genOpt = yield* repo.openStream(sessionId, owner, now, expiresAt).pipe(Effect.orDie);
   if (Option.isNone(genOpt)) {
+    yield* emitMcpRejection(404, "not_found", "session_not_found");
     return yield* Effect.fail(
       jsonRpcError(null, -32001, "Session not found or expired", 404, headers),
     );
@@ -685,64 +795,46 @@ export const handleMcpGet = Effect.fn("handleMcpGet")(
   (
     request: HttpServerRequest.HttpServerRequest,
     config: McpConfigValues,
-  ): Effect.Effect<Response, never, McpTransportServices | Scope.Scope> => {
-    const requestId = requestIdFor(request.headers["x-request-id"]);
-    const baseHeaders = {
-      "x-request-id": requestId,
-      "cache-control": "no-store",
-    };
-
-    return Effect.gen(function* () {
-      const headers = yield* protocolHeaders(request, config, baseHeaders);
-      const auth = yield* authenticate(request, config, baseHeaders);
-      yield* consumeGrantRateLimit(auth, headers);
-      return yield* makeSseResponse(request, config, auth, headers);
-    }).pipe(
-      Effect.catch(Effect.succeed),
-      Effect.catchDefect(() =>
-        Effect.succeed(
-          jsonRpcError(null, -32603, `Internal error (requestId: ${requestId})`, 500, baseHeaders),
-        ),
-      ),
-    );
-  },
+  ): Effect.Effect<Response, never, McpTransportServices | Scope.Scope> =>
+    withMcpCorrelation(
+      request,
+      "mcp.get",
+      Effect.fnUntraced(function* (sanitized, baseHeaders) {
+        const headers = yield* protocolHeaders(sanitized, config, baseHeaders);
+        const auth = yield* authenticate(sanitized, config, baseHeaders);
+        yield* consumeGrantRateLimit(auth, headers);
+        return yield* makeSseResponse(sanitized, config, auth, headers);
+      }),
+    ),
 );
 
 export const handleMcpDelete = Effect.fn("handleMcpDelete")(
   (
     request: HttpServerRequest.HttpServerRequest,
     config: McpConfigValues,
-  ): Effect.Effect<Response, never, McpTransportServices> => {
-    const requestId = requestIdFor(request.headers["x-request-id"]);
-    const baseHeaders = {
-      "x-request-id": requestId,
-      "cache-control": "no-store",
-    };
-
-    return Effect.gen(function* () {
-      const headers = yield* protocolHeaders(request, config, baseHeaders);
-      const auth = yield* authenticate(request, config, baseHeaders);
-      yield* consumeGrantRateLimit(auth, headers);
-      const sessionId = readSessionHeader(request);
-      if (sessionId === undefined) {
-        return yield* Effect.fail(
-          jsonRpcError(null, -32600, "MCP-Session-Id header is required", 400, headers),
-        );
-      }
-      const closed = yield* terminateSession(sessionId, auth).pipe(Effect.orDie);
-      if (!closed) {
-        return yield* Effect.fail(
-          jsonRpcError(null, -32001, "Session not found or expired", 404, headers),
-        );
-      }
-      return HttpServerResponse.empty({ status: 204, headers });
-    }).pipe(
-      Effect.catch(Effect.succeed),
-      Effect.catchDefect(() =>
-        Effect.succeed(
-          jsonRpcError(null, -32603, `Internal error (requestId: ${requestId})`, 500, baseHeaders),
-        ),
-      ),
-    );
-  },
+  ): Effect.Effect<Response, never, McpTransportServices> =>
+    withMcpCorrelation(
+      request,
+      "mcp.delete",
+      Effect.fnUntraced(function* (sanitized, baseHeaders) {
+        const headers = yield* protocolHeaders(sanitized, config, baseHeaders);
+        const auth = yield* authenticate(sanitized, config, baseHeaders);
+        yield* consumeGrantRateLimit(auth, headers);
+        const sessionId = readSessionHeader(sanitized);
+        if (sessionId === undefined) {
+          yield* emitMcpRejection(400, "bad_request", "missing_session_id");
+          return yield* Effect.fail(
+            jsonRpcError(null, -32600, "MCP-Session-Id header is required", 400, headers),
+          );
+        }
+        const closed = yield* terminateSession(sessionId, auth).pipe(Effect.orDie);
+        if (!closed) {
+          yield* emitMcpRejection(404, "not_found", "session_not_found");
+          return yield* Effect.fail(
+            jsonRpcError(null, -32001, "Session not found or expired", 404, headers),
+          );
+        }
+        return HttpServerResponse.empty({ status: 204, headers });
+      }),
+    ),
 );
