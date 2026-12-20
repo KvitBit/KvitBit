@@ -1939,7 +1939,7 @@
       "tier": 1,
       "kind": "tlc",
       "turboSlug": "idempotency",
-      "syncCommit": "9680439dd",
+      "syncCommit": "0da635153",
       "spec": "formal/idempotency/RequestLogCas.tla",
       "config": "formal/idempotency/RequestLogCas.cfg",
       "wideConfig": "formal/idempotency/RequestLogCas_wide.cfg",
@@ -2009,7 +2009,7 @@
       "coveredFiles": [
         {
           "path": "packages/core/src/shared/idempotency.ts",
-          "sha256": "29f336726936e4d5511b805c831b6ab949a6888b8c66372ec45fc2fd47403839"
+          "sha256": "20637a48b13d0598e5a2b5c2352314c09363b1b18a1c1f625cf3debe40e6d24a"
         },
         {
           "path": "packages/core/src/shared/revision.ts",
@@ -2104,13 +2104,13 @@
       "kind": "replay",
       "turboSlug": "idempotency",
       "turboInputs": ["packages/core/src/**", "packages/domain/src/**"],
-      "syncCommit": "9680439dd",
+      "syncCommit": "0da635153",
       "replay": ["formal/idempotency/requestLogCas.replay.test.ts"],
       "timeoutSeconds": 120,
       "coveredFiles": [
         {
           "path": "packages/core/src/shared/idempotency.ts",
-          "sha256": "29f336726936e4d5511b805c831b6ab949a6888b8c66372ec45fc2fd47403839"
+          "sha256": "20637a48b13d0598e5a2b5c2352314c09363b1b18a1c1f625cf3debe40e6d24a"
         },
         {
           "path": "packages/core/src/shared/requestOutcome.ts",
@@ -2134,7 +2134,7 @@
         },
         {
           "path": "formal/idempotency/requestLogCas.replay.test.ts",
-          "sha256": "3edcb6765e6e33e825d633747d31bac93ef641bef402d30efc60f130d2fa0643"
+          "sha256": "48651df7e7881765548f9e231390d8cb6af9f9c4736841c8ddf9b8978addb2ee"
         }
       ],
       "guardedSymbols": [
