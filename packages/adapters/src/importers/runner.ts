@@ -825,6 +825,8 @@ const documentInputs = (
   return { historical, legacy };
 };
 
+type DocumentReplayMode = "historical" | "issue" | "issueImportNumber";
+
 const replayDocumentAttempt = Effect.fnUntraced(function* (
   documents: Documents["Service"],
   caller: MemberCaller,
@@ -832,7 +834,7 @@ const replayDocumentAttempt = Effect.fnUntraced(function* (
   doc: ImportedDocument,
   contactId: ContactId,
   options: DocumentRequestOptions,
-  mode: "historical" | "issue" | "issueImportNumber",
+  mode: DocumentReplayMode,
 ) {
   const inputs = documentInputs(bundle, doc, contactId);
   if (inputs === null) return null;
@@ -866,9 +868,7 @@ const replayDocumentFallback = Effect.fn("replayDocumentFallback")(function* (
   originalError: Conflict,
   legacyContactId: ContactId | undefined,
 ) {
-  const attempts: ReadonlyArray<
-    readonly [ContactId, "historical" | "issue" | "issueImportNumber"]
-  > =
+  const attempts: ReadonlyArray<readonly [ContactId, DocumentReplayMode]> =
     legacyContactId !== undefined
       ? [
           [legacyContactId, "historical"],
