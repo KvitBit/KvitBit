@@ -557,6 +557,10 @@ const protobufDefault = (value: Schema.Json | undefined) =>
 
 const isJsonArray = Schema.is(Schema.Array(Schema.Json));
 
+// Monitoring omits zero-valued double thresholds from protobuf JSON responses.
+const liveField = (current: JsonObject, key: string) =>
+  key === "thresholdValue" && current[key] === undefined ? 0 : current[key];
+
 const matches = (desired: Schema.Json | undefined, live: Schema.Json | undefined): boolean => {
   if (isJsonArray(desired)) {
     return isJsonArray(live)
@@ -568,7 +572,9 @@ const matches = (desired: Schema.Json | undefined, live: Schema.Json | undefined
     const expected = object(desired);
     const current = object(live);
     return (
-      Arr.every(EffectRecord.toEntries(expected), ([key, value]) => matches(value, current[key])) &&
+      Arr.every(EffectRecord.toEntries(expected), ([key, value]) =>
+        matches(value, liveField(current, key)),
+      ) &&
       Arr.every(
         EffectRecord.toEntries(current),
         ([key, value]) =>
