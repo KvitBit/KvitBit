@@ -8,6 +8,7 @@ import { compact } from "../http/conventions";
 type Status = typeof ImportStatus.Type;
 export type State = Status["state"];
 export interface Failure {
+  phase?: "finalization";
   failureClass: string;
   retryAfterSeconds?: number;
   reason: string;
@@ -54,6 +55,7 @@ const countItem = (counts: Counts, disposition: ImportEvent["disposition"]) => {
   counts[disposition === "in_progress" ? "inProgress" : disposition]++;
 };
 export interface Evidence extends ImportEvent {
+  readonly generated?: number;
   readonly proved?: boolean;
 }
 const guidance = (state: State, unknown: number, issues: number): Status["action"] => {
@@ -75,19 +77,22 @@ interface Effects {
   unknown: number;
   lastConfirmed?: string;
 }
-const confirm = (totals: Effects, operation: ImportEvent["operation"]) => {
+const confirm = (totals: Effects, event: Evidence, active?: Evidence) => {
+  const operation = event.operation ?? active?.operation;
   totals.committed++;
-  if (createsRecord(operation)) totals.created++;
+  const base = createsRecord(operation) ? 1 : 0;
+  totals.created +=
+    active?.proved === true ? base + (active.generated ?? 0) : (event.created ?? base);
   if (operation !== undefined) totals.lastConfirmed = operation;
 };
 const accountResult = (totals: Effects, event: Evidence, active?: Evidence) => {
   if (event.effect === "matched") totals.matched++;
   if (event.effect === "replayed") totals.replayed++;
-  if (event.effect === "unknown" && active?.proved !== true) totals.unknown++;
-  if (event.effect === "committed" || active?.proved === true)
-    confirm(totals, event.operation ?? active?.operation);
+  if (event.effect === "unknown" && active?.key !== undefined && active.proved !== true)
+    totals.unknown++;
+  if (event.effect === "committed" || active?.proved === true) confirm(totals, event, active);
 };
-const operationTotals = (events: readonly Evidence[]) => {
+const operationTotals = (events: readonly Evidence[], finalizing: boolean) => {
   const totals: Effects = { created: 0, committed: 0, matched: 0, replayed: 0, unknown: 0 };
   let active: Evidence | undefined;
   let step: Evidence | undefined;
@@ -101,11 +106,17 @@ const operationTotals = (events: readonly Evidence[]) => {
     accountResult(totals, event, active);
     active = undefined;
   }
-  if (active?.proved === true) confirm(totals, active.operation);
+  if (active?.proved === true) confirm(totals, active, active);
   else if (active?.key !== undefined) totals.unknown++;
   return {
     ...totals,
-    ...compact({ operation: step?.operation, itemKind: step?.kind, itemOrdinal: step?.ordinal }),
+    ...(finalizing
+      ? { operation: "import.finalize" }
+      : compact({
+          operation: step?.operation,
+          itemKind: step?.kind,
+          itemOrdinal: step?.ordinal,
+        })),
   };
 };
 export const summarize = ({
@@ -114,6 +125,8 @@ export const summarize = ({
 }: {
   meta: Pick<
     Status,
+    | "phase"
+    | "warnings"
     | "state"
     | "reference"
     | "attemptId"
@@ -130,7 +143,7 @@ export const summarize = ({
   const totals = empty();
   const items = new Map<string, Evidence>();
   for (const event of events) items.set(`${event.kind}:${event.ordinal}`, event);
-  const effects = operationTotals(events);
+  const effects = operationTotals(events, meta.phase === "finalization");
   const skips = new Map<string, number>();
   for (const item of items.values()) {
     if (item.disposition === "skipped" && item.reason !== undefined)

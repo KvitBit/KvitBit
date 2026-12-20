@@ -1,4 +1,8 @@
-import { executeImportBundle, type ImportBundle } from "@kvitbit/adapters/importers";
+import {
+  executeImportBundle,
+  type ImportBundle,
+  pendingImportItems,
+} from "@kvitbit/adapters/importers";
 import { SuppressBusinessAlerts } from "@kvitbit/core";
 import {
   type Action,
@@ -14,6 +18,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { coordinate } from "./coordinator";
 import { type Input, lookup, prepare } from "./journal";
 
+import { monitorImportLeases } from "./reconciliation";
+
 const rejected = new Set([
   "document.unsupported_type",
   "document.missing_date",
@@ -26,6 +32,7 @@ interface Authorized {
 }
 export const importService = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+  yield* monitorImportLeases(sql);
   const contacts = yield* Contacts;
   const documents = yield* Documents;
   const payments = yield* Payments;
@@ -40,7 +47,12 @@ export const importService = Effect.gen(function* () {
     const { value: result, outcome } = yield* coordinate(
       sql,
       caller,
-      { ...payload, parserRejections },
+      {
+        ...payload,
+        parserRejections,
+        selection: pendingImportItems(bundle, payload.include),
+        warnings: bundle.warnings,
+      },
       grants,
       (observe) =>
         executeImportBundle({ caller, bundle, include: payload.include, observe }).pipe(

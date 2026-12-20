@@ -267,6 +267,9 @@ export interface ImportEvent {
   readonly operation?: ImportOperation | undefined;
   readonly effect?: ImportEffect | undefined;
   readonly reason?: ImportReason | undefined;
+  readonly retryAfterSeconds?: number | undefined;
+  readonly created?: number | undefined;
+  readonly warning?: ImportWarning | undefined;
   readonly key?: string | undefined;
   readonly recordId?: string | undefined;
 }

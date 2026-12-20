@@ -4,12 +4,14 @@
  * request keys, payload hashes, RPC IDs, lookup handles, or warning text.
  */
 
-import { EdgeError } from "@kvitbit/api-contract";
+import { EdgeError, ImportProviderIdSchema } from "@kvitbit/api-contract";
 import { CoreError, type UnavailableDependency } from "@kvitbit/domain/contract";
+import * as Cause from "effect/Cause";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Metric from "effect/Metric";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as EffectRecord from "effect/Record";
@@ -30,6 +32,35 @@ const DiagnosticEventKind = Schema.Literals([
   "operation_failure",
 ]);
 export type DiagnosticEventKind = typeof DiagnosticEventKind.Type;
+
+export const DIAGNOSTIC_SIGNAL_EVENT = "diagnostic_signal" as const;
+
+const DiagnosticSignalKind = Schema.Literals([
+  "sink_delivery_failed",
+  "unknown_classification",
+  "attempt_unresolved",
+  "missing_terminal_evidence",
+]);
+type DiagnosticSignalKind = typeof DiagnosticSignalKind.Type;
+
+const SinkFailureKind = Schema.Literals([
+  "sink_error",
+  "sink_defect",
+  "sink_threw",
+  "sink_interrupted",
+]);
+type SinkFailureKind = typeof SinkFailureKind.Type;
+
+const DiagnosticPhase = Schema.Literals([
+  "prepared",
+  "running",
+  "finalization",
+  "completed",
+  "stopped",
+  "unresolved",
+  "none",
+  "unknown",
+]);
 
 const DiagnosticChannel = Schema.Literals(["web", "mobile", "api", "mcp", "http", "unknown"]);
 type DiagnosticChannel = typeof DiagnosticChannel.Type;
@@ -118,6 +149,9 @@ export interface FailureClassification {
 }
 
 const SAFE_TOKEN = /^[a-z0-9][a-z0-9._:/-]{0,95}$/i;
+const SAFE_METRIC_LABEL = /^[a-z][a-z0-9._-]{0,63}$/i;
+const UUID_FRAGMENT = /[0-9a-f]{8}-[0-9a-f]{4}-/i;
+const LONG_HEX = /[0-9a-f]{16,}/i;
 const SAFE_ROUTE = /^(?:<unmatched>|\/[a-z0-9._:/-]{0,160}\*?)$/i;
 const SAFE_OPAQUE_REF = /^[a-z0-9_-]{8,128}$/i;
 const SAFE_TRACE_ID = /^[0-9a-f]{32}$/;
@@ -128,6 +162,14 @@ const safeToken = (value: string | undefined, fallback: string): string =>
 
 const safeOptionalToken = (value: string | undefined): string | undefined =>
   value !== undefined && SAFE_TOKEN.test(value) ? value : undefined;
+
+const boundedMetricLabel = (value: string | undefined, fallback: string): string =>
+  value !== undefined &&
+  SAFE_METRIC_LABEL.test(value) &&
+  !UUID_FRAGMENT.test(value) &&
+  !LONG_HEX.test(value)
+    ? value
+    : fallback;
 
 const safeRoute = (value: string | undefined): string =>
   value !== undefined && SAFE_ROUTE.test(value) ? value : "<unmatched>";
@@ -496,6 +538,20 @@ const isFailureClass = Schema.is(FailureClass);
 const isCertainty = Schema.is(CommitCertainty);
 const isAction = Schema.is(RecommendedAction);
 const isSource = Schema.is(ObservationSource);
+const isSignalKind = Schema.is(DiagnosticSignalKind);
+const isSinkFailureKind = Schema.is(SinkFailureKind);
+const isImportProvider = Schema.is(ImportProviderIdSchema);
+const isDiagnosticPhase = Schema.is(DiagnosticPhase);
+
+const boundedProvider = (value: string | undefined): string => {
+  if (value === undefined) return "none";
+  return isImportProvider(value) ? value : "unknown";
+};
+
+const boundedPhase = (value: string | undefined): string => {
+  if (value === undefined) return "none";
+  return isDiagnosticPhase(value) ? value : "unknown";
+};
 
 type MutableDiagnosticRecord = {
   -readonly [K in keyof SerializedDiagnosticRecord]: SerializedDiagnosticRecord[K];
@@ -536,17 +592,18 @@ const copyOptionalProgress = (
   setField(target, "skipReasons", sanitizeSkipReasons(input.skipReasons));
 };
 
+const normalizeOptionalFailureClass = (
+  value: FailureClass | undefined,
+): FailureClass | undefined => {
+  if (value === undefined) return undefined;
+  return isFailureClass(value) ? value : "unknown";
+};
+
 const copyOptionalFailure = (
   target: MutableDiagnosticRecord,
   input: DiagnosticRecordInput,
 ): void => {
-  setField(
-    target,
-    "failureClass",
-    input.failureClass !== undefined && isFailureClass(input.failureClass)
-      ? input.failureClass
-      : undefined,
-  );
+  setField(target, "failureClass", normalizeOptionalFailureClass(input.failureClass));
   setField(target, "reason", safeOptionalToken(input.reason));
   setField(target, "dependency", input.dependency);
   setField(
@@ -617,12 +674,82 @@ export const metricLabelsForDiagnostic = (
 ): DiagnosticMetricLabels => ({
   eventKind: record.eventKind,
   channel: record.channel,
-  operation: record.operation,
+  operation: boundedMetricLabel(record.operation, "unknown"),
   observationSource: record.observationSource,
   failureClass: record.failureClass ?? "none",
-  reason: record.reason ?? "none",
+  reason: boundedMetricLabel(record.reason, "none"),
   dependency: record.dependency ?? "none",
   statusClass: statusClassOf(record.status),
+});
+
+interface DiagnosticSignalInput {
+  readonly signal: DiagnosticSignalKind;
+  readonly eventKind?: DiagnosticEventKind | undefined;
+  readonly channel?: DiagnosticChannel | undefined;
+  readonly operation?: string | undefined;
+  readonly provider?: string | undefined;
+  readonly phase?: string | undefined;
+  readonly observationSource?: ObservationSource | undefined;
+  readonly failureClass?: FailureClass | "none" | undefined;
+  readonly reason?: string | undefined;
+  readonly sinkFailure?: SinkFailureKind | undefined;
+}
+
+export interface DiagnosticSignal {
+  readonly signal: DiagnosticSignalKind;
+  readonly eventKind: DiagnosticEventKind;
+  readonly channel: DiagnosticChannel;
+  readonly operation: string;
+  readonly provider: string;
+  readonly phase: string;
+  readonly observationSource: ObservationSource;
+  readonly failureClass: FailureClass | "none";
+  readonly reason: string;
+  readonly sinkFailure?: SinkFailureKind;
+}
+
+const normalizeSignalFailureClass = (
+  value: FailureClass | "none" | undefined,
+): FailureClass | "none" => {
+  if (value === undefined || value === "none") return "none";
+  return isFailureClass(value) ? value : "unknown";
+};
+
+/**
+ * Privacy-boundary allowlist serializer for independent operational health signals.
+ * Copies only bounded low-cardinality dimensions and strips all references and extra properties.
+ */
+export const serializeDiagnosticSignal = (input: DiagnosticSignalInput): DiagnosticSignal => {
+  const base: DiagnosticSignal = {
+    signal: isSignalKind(input.signal) ? input.signal : "unknown_classification",
+    eventKind:
+      input.eventKind !== undefined && isEventKind(input.eventKind)
+        ? input.eventKind
+        : "request_outcome",
+    channel: input.channel !== undefined && isChannel(input.channel) ? input.channel : "unknown",
+    operation: boundedMetricLabel(input.operation, "unknown"),
+    provider: boundedProvider(input.provider),
+    phase: boundedPhase(input.phase),
+    observationSource:
+      input.observationSource !== undefined && isSource(input.observationSource)
+        ? input.observationSource
+        : "coordinator",
+    failureClass: normalizeSignalFailureClass(input.failureClass),
+    reason: boundedMetricLabel(input.reason, "none"),
+  };
+  return input.sinkFailure !== undefined && isSinkFailureKind(input.sinkFailure)
+    ? { ...base, sinkFailure: input.sinkFailure }
+    : base;
+};
+
+export const diagnosticEventsMetric = Metric.counter("kvitbit_diagnostic_events_total", {
+  description: "Bounded diagnostic events emitted by kind, channel, operation, and outcome",
+  incremental: true,
+});
+
+export const diagnosticSignalsMetric = Metric.counter("kvitbit_diagnostic_signals_total", {
+  description: "Independent bounded operational health signals for diagnostics and imports",
+  incremental: true,
 });
 
 export class DiagnosticSinkError extends Schema.TaggedError<
@@ -632,6 +759,10 @@ export class DiagnosticSinkError extends Schema.TaggedError<
 
 export interface DiagnosticSinkService {
   readonly emit: (record: SerializedDiagnosticRecord) => Effect.Effect<void, DiagnosticSinkError>;
+}
+
+interface DiagnosticSignalSinkService {
+  readonly emit: (signal: DiagnosticSignal) => Effect.Effect<void, DiagnosticSinkError>;
 }
 
 const MAX_DEDUPE_IDS = 4096;
@@ -653,7 +784,21 @@ export const makeDeduplicatingSink = ({
           const oldest = seen.values().next();
           if (oldest.done !== true) seen.delete(oldest.value);
         }
-        return inner.emit(record);
+        const attempt = Result.try({
+          try: () => inner.emit(record),
+          catch: () => "InnerSinkThrew" as const,
+        });
+        if (Result.isFailure(attempt)) {
+          seen.delete(record.eventId);
+          return Effect.die(attempt.failure);
+        }
+        return attempt.success.pipe(
+          Effect.onError(() =>
+            Effect.sync(() => {
+              seen.delete(record.eventId);
+            }),
+          ),
+        );
       }),
   };
 };
@@ -695,6 +840,192 @@ export const DiagnosticSink = Context.Reference<DiagnosticSinkService>(
   { defaultValue: () => defaultStructuredLogSink },
 );
 
+const emitSignalToLog = Effect.fnUntraced(function* (signal: DiagnosticSignal) {
+  const annotations = Object.assign(EffectRecord.empty<string, string>(), {
+    event: DIAGNOSTIC_SIGNAL_EVENT,
+    signal: signal.signal,
+    eventKind: signal.eventKind,
+    channel: signal.channel,
+    operation: signal.operation,
+    provider: signal.provider,
+    phase: signal.phase,
+    observationSource: signal.observationSource,
+    failureClass: signal.failureClass,
+    reason: signal.reason,
+  });
+  if (signal.sinkFailure !== undefined) {
+    annotations["sinkFailure"] = signal.sinkFailure;
+  }
+  yield* Effect.logError(`Diagnostic signal: ${signal.signal}`).pipe(
+    Effect.annotateLogs(annotations),
+  );
+});
+
+const defaultDiagnosticSignalSink: DiagnosticSignalSinkService = {
+  emit: emitSignalToLog,
+};
+
+export const DiagnosticSignalSink = Context.Reference<DiagnosticSignalSinkService>(
+  "kvitbit/server/DiagnosticSignalSink",
+  { defaultValue: () => defaultDiagnosticSignalSink },
+);
+
+const recordDiagnosticMetric = (record: SerializedDiagnosticRecord) => {
+  const labels = metricLabelsForDiagnostic(record);
+  return diagnosticEventsMetric.pipe(
+    Metric.withAttributes({
+      eventKind: labels.eventKind,
+      channel: labels.channel,
+      operation: labels.operation,
+      observationSource: labels.observationSource,
+      failureClass: labels.failureClass,
+      reason: labels.reason,
+      dependency: labels.dependency,
+      statusClass: labels.statusClass,
+    }),
+    Metric.update(1),
+    Effect.ignoreCause,
+  );
+};
+
+const recordSignalMetric = (signal: DiagnosticSignal) =>
+  diagnosticSignalsMetric.pipe(
+    Metric.withAttributes({
+      signal: signal.signal,
+      eventKind: signal.eventKind,
+      channel: signal.channel,
+      operation: signal.operation,
+      provider: signal.provider,
+      phase: signal.phase,
+      observationSource: signal.observationSource,
+      failureClass: signal.failureClass,
+      reason: signal.reason,
+      sinkFailure: signal.sinkFailure ?? "none",
+    }),
+    Metric.update(1),
+    Effect.ignoreCause,
+  );
+
+const classifySinkCause = (cause: Cause.Cause<DiagnosticSinkError>): SinkFailureKind => {
+  if (Cause.hasFails(cause)) return "sink_error";
+  if (Cause.hasDies(cause)) return "sink_defect";
+  if (Cause.hasInterrupts(cause)) return "sink_interrupted";
+  return "sink_defect";
+};
+
+const runSinkEmit = (
+  sink: DiagnosticSinkService,
+  record: SerializedDiagnosticRecord,
+): Effect.Effect<SinkFailureKind | undefined> =>
+  Effect.suspend(() => {
+    const attempt = Result.try({
+      try: () =>
+        sink.emit(record).pipe(
+          Effect.as(undefined),
+          Effect.catchCause((cause) => cause.pipe(classifySinkCause, Effect.succeed)),
+        ),
+      catch: () => "sink_threw" as const,
+    });
+    return Result.isFailure(attempt) ? Effect.succeed(attempt.failure) : attempt.success;
+  });
+
+const runSignalSinkEmit = (
+  sink: DiagnosticSignalSinkService,
+  signal: DiagnosticSignal,
+): Effect.Effect<void> =>
+  Effect.suspend(() => {
+    const attempt = Result.try({
+      try: () => sink.emit(signal),
+      catch: () => "DiagnosticSignalSinkThrew" as const,
+    });
+    return Result.isFailure(attempt) ? Effect.void : attempt.success;
+  }).pipe(Effect.ignoreCause);
+
+/**
+ * Emits a bounded, reference-free operational health signal independently of DiagnosticSink.
+ * Never exposes private fields and never fails the caller.
+ */
+export const emitDiagnosticSignal = Effect.fnUntraced(function* (input: DiagnosticSignalInput) {
+  const signal = serializeDiagnosticSignal(input);
+  yield* recordSignalMetric(signal);
+  const signalSink = yield* DiagnosticSignalSink;
+  yield* runSignalSinkEmit(signalSink, signal);
+  return signal;
+});
+
+interface MissingTerminalEvidenceInput {
+  readonly operation: string;
+  readonly provider?: string | undefined;
+  readonly channel?: DiagnosticChannel | undefined;
+  readonly phase?: string | undefined;
+  readonly observationSource: ObservationSource;
+  readonly failureClass?: FailureClass | undefined;
+  readonly reason?: string | undefined;
+}
+
+/** Emits a bounded missing_terminal_evidence signal independently of DiagnosticSink. */
+export const emitMissingTerminalEvidence = Effect.fnUntraced(function* (
+  input: MissingTerminalEvidenceInput,
+) {
+  return yield* emitDiagnosticSignal({
+    signal: "missing_terminal_evidence",
+    eventKind: "attempt_unresolved",
+    channel: input.channel,
+    operation: input.operation,
+    provider: input.provider,
+    phase: input.phase ?? "unresolved",
+    observationSource: input.observationSource,
+    failureClass: input.failureClass,
+    reason: input.reason ?? "missing_terminal",
+  });
+});
+
+const emitDerivedSignals = Effect.fnUntraced(function* (
+  record: SerializedDiagnosticRecord,
+  sinkFailure: SinkFailureKind | undefined,
+) {
+  if (sinkFailure !== undefined) {
+    yield* emitDiagnosticSignal({
+      signal: "sink_delivery_failed",
+      eventKind: record.eventKind,
+      channel: record.channel,
+      operation: record.operation,
+      provider: record.provider,
+      phase: record.phase,
+      observationSource: record.observationSource,
+      failureClass: record.failureClass,
+      reason: sinkFailure,
+      sinkFailure,
+    });
+  }
+  if (record.failureClass === "unknown" || record.reason === "unknown") {
+    yield* emitDiagnosticSignal({
+      signal: "unknown_classification",
+      eventKind: record.eventKind,
+      channel: record.channel,
+      operation: record.operation,
+      provider: record.provider,
+      phase: record.phase,
+      observationSource: record.observationSource,
+      failureClass: record.failureClass ?? "unknown",
+      reason: record.reason ?? "unknown",
+    });
+  }
+  if (record.eventKind === "attempt_unresolved") {
+    yield* emitDiagnosticSignal({
+      signal: "attempt_unresolved",
+      eventKind: record.eventKind,
+      channel: record.channel,
+      operation: record.operation,
+      provider: record.provider,
+      phase: record.phase ?? "unresolved",
+      observationSource: record.observationSource,
+      failureClass: record.failureClass,
+      reason: record.reason ?? "lease_expired",
+    });
+  }
+});
+
 const serviceRevisionConfig = Config.all({
   revision: Config.option(Config.String("K_REVISION")),
   version: Config.option(Config.String("KVITBIT_VERSION")),
@@ -712,8 +1043,8 @@ const readServiceRevision = serviceRevisionConfig.pipe(
 );
 
 /**
- * Emits an allowlist-serialized diagnostic record. Sink failures are swallowed so
- * diagnostic export failure can never reverse a commit or trigger a second write.
+ * Emits an allowlist-serialized diagnostic record. Sink failures never fail the caller,
+ * and instead trigger an independent bounded signal outside DiagnosticSink.
  */
 export const emitDiagnostic = Effect.fnUntraced(function* (
   input: Omit<DiagnosticRecordInput, "requestId" | "traceId" | "serviceRevision"> & {
@@ -735,14 +1066,10 @@ export const emitDiagnostic = Effect.fnUntraced(function* (
     route: input.route ?? correlation?.route,
     channel: input.channel ?? correlation?.channel ?? "unknown",
   });
+  yield* recordDiagnosticMetric(serialized);
   const sink = yield* DiagnosticSink;
-  yield* Effect.suspend(() => {
-    const attempt = Result.try({
-      try: () => sink.emit(serialized),
-      catch: () => "DiagnosticSinkThrew" as const,
-    });
-    return Result.getOrElse(attempt, () => Effect.void);
-  }).pipe(Effect.ignoreCause);
+  const sinkFailure = yield* runSinkEmit(sink, serialized);
+  yield* emitDerivedSignals(serialized, sinkFailure);
   return serialized;
 });
 

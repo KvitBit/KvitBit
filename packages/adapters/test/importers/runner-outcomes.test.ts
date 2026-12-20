@@ -30,6 +30,7 @@ import {
   type ImportBundle,
   type ImportEvent,
   inspectImportFiles,
+  pendingImportItems,
 } from "../../src/importers";
 
 const ok = <A, E>(exit: Exit.Exit<A, E>): A => {
@@ -263,13 +264,13 @@ describe("importer runner R2/R3 accounting and replay isolation", () => {
     ]);
 
     const committed = EffectArray.filter(outcome.events, (e) => e.effect === "committed");
-    expect(EffectArray.map(committed, (e) => [e.kind, e.ordinal, e.operation])).toEqual([
-      ["contact", 1, "contact.save"],
-      ["document", 0, "document.issue"],
-      ["document", 0, "document.edit"],
-      ["payment", 0, "payment.record"],
-      ["expense", 0, "expense.record"],
-      ["payment", 1, "payment.record"],
+    expect(EffectArray.map(committed, (e) => [e.kind, e.ordinal, e.operation, e.created])).toEqual([
+      ["contact", 1, "contact.save", 1],
+      ["document", 0, "document.issue", 1],
+      ["document", 0, "document.edit", 0],
+      ["payment", 0, "payment.record", 1],
+      ["expense", 0, "expense.record", 1],
+      ["payment", 1, "payment.record", 1],
     ]);
     for (const event of committed) {
       expect(event.key).toBeDefined();
@@ -541,6 +542,12 @@ describe("importer runner R2/R3 accounting and replay isolation", () => {
       effect: "rejected",
       reason: "ico.checksum",
       key: "import:fakturoid:contact:99",
+      warning: {
+        entity: "contact",
+        externalId: "99",
+        contactName: "Bad ICO",
+        code: "import.invalid",
+      },
     });
     expect(mixedFinal.get("contact:1")?.disposition).toBe("fulfilled");
     expect(mixedFinal.get("document:0")).toEqual({
@@ -548,31 +555,67 @@ describe("importer runner R2/R3 accounting and replay isolation", () => {
       ordinal: 0,
       disposition: "blocked",
       reason: "contact.rejected",
+      warning: {
+        entity: "document",
+        externalId: "1001",
+        documentNumber: "2025-0042",
+        code: "document.missing_contact",
+        message: "Skipped 2025-0042: contact not found.",
+      },
     });
     expect(mixedFinal.get("document:1")).toEqual({
       kind: "document",
       ordinal: 1,
       disposition: "blocked",
       reason: "document.missing_contact",
+      warning: {
+        entity: "document",
+        externalId: "1002",
+        documentNumber: "2025-0043",
+        code: "document.missing_contact",
+        message: "Skipped 2025-0043: contact not found.",
+      },
     });
     expect(mixedFinal.get("document:2")).toMatchObject({
       disposition: "skipped",
       operation: "document.issue",
       effect: "rejected",
       key: "import:fakturoid:document:1003",
+      warning: {
+        entity: "document",
+        externalId: "1003",
+        documentNumber: "2025-0044",
+        code: "import.invalid",
+      },
     });
     expect(mixedFinal.get("expense:0")).toEqual({
       kind: "expense",
       ordinal: 0,
       disposition: "blocked",
       reason: "contact.rejected",
+      warning: {
+        entity: "expense",
+        externalId: "3001",
+        documentNumber: "FV-2025-998",
+        code: "import.invalid",
+        message: "supplier (contact.invalid)",
+      },
     });
     expect(mixedFinal.get("expense:1")).toMatchObject({
       disposition: "skipped",
       operation: "expense.record",
       effect: "rejected",
       key: "import:fakturoid:expense:3002",
+      warning: {
+        entity: "expense",
+        externalId: "3002",
+        documentNumber: "FV-2025-998",
+        code: "import.invalid",
+      },
     });
+    expect(
+      EffectArray.flatMap(outcome.mixed, (e) => (e.warning !== undefined ? [e.warning] : [])),
+    ).toEqual(outcome.mixedResult.warnings);
     // All 5 nested payments are blocked with their parent reason.
     expect(mixedFinal.get("payment:0")).toMatchObject({
       disposition: "blocked",
@@ -731,6 +774,7 @@ describe("importer runner R2/R3 accounting and replay isolation", () => {
       disposition: "fulfilled",
       operation: "document.edit",
       effect: "committed",
+      created: 0,
       key: "import:fakturoid:edit:1001",
       recordId: issuedId,
     });
@@ -742,6 +786,7 @@ describe("importer runner R2/R3 accounting and replay isolation", () => {
       disposition: "fulfilled",
       operation: "payment.record",
       effect: "committed",
+      created: 1,
       key: "import:fakturoid:payment:1001:5001",
     });
   });
@@ -890,6 +935,7 @@ describe("importer runner R2/R3 accounting and replay isolation", () => {
       operation: "document.issue",
       effect: "unknown",
       reason: "unavailable.exchange_rates",
+      retryAfterSeconds: 45,
       key: "import:fakturoid:document:1001",
     });
 
@@ -1032,8 +1078,10 @@ describe("importer runner R2/R3 accounting and replay isolation", () => {
       ),
     );
 
+    // Mixed run: alias probe + replayed invoice + fresh expense -> not a request replay.
     expect(outcome.mixedOuterReplayed).toBe(false);
-    expect(outcome.replayOuterReplayed).toBe(true);
+    // Alias probe (matched) + noop document.edit lack full-request replay proof -> not marked replayed.
+    expect(outcome.replayOuterReplayed).toBe(false);
     expect(outcome.lookupOuterReplayed).toBe(false);
 
     // Mixed run cleanly separates lookup match, invoice replay, and fresh expense commit.
@@ -1194,7 +1242,7 @@ describe("importer runner R2/R3 accounting and replay isolation", () => {
       ),
     );
 
-    // VAT-payer cancelled invoice stays issued (credited), so run 2 replays document.cancel.
+    // VAT-payer cancelled invoice generates a credit note (created: 1) and stays issued, so run 2 replays document.cancel.
     expect(EffectArray.filter(outcome.u1, (e) => e.operation === "document.cancel")).toEqual([
       expect.objectContaining({
         kind: "document",
@@ -1210,6 +1258,7 @@ describe("importer runner R2/R3 accounting and replay isolation", () => {
         disposition: "fulfilled",
         operation: "document.cancel",
         effect: "committed",
+        created: 1,
         key: "import:fakturoid:cancel:1001",
       }),
     ]);
@@ -1231,14 +1280,19 @@ describe("importer runner R2/R3 accounting and replay isolation", () => {
         key: "import:fakturoid:cancel:1001",
       }),
     ]);
-    expect(outcome.u2Replayed).toBe(true);
+    expect(
+      EffectArray.filter(outcome.u2, (e) => e.operation === "document.cancel").at(-1)?.created,
+    ).toBeUndefined();
+    // Lookup-matched contacts and noop edits are not whole-request replay proof.
+    expect(outcome.u2Replayed).toBe(false);
 
-    // Cancelled proforma transitions to status "cancelled", so run 2 records document.cancel as noop.
+    // Cancelled proforma generates no credit note (created: 0) and transitions to status "cancelled", so run 2 is noop.
     expect(
       EffectArray.filter(outcome.pf1, (e) => e.operation === "document.cancel").at(-1),
     ).toMatchObject({
       disposition: "fulfilled",
       effect: "committed",
+      created: 0,
       key: "import:fakturoid:cancel:1003",
     });
     expect(EffectArray.filter(outcome.pf2, (e) => e.operation === "document.cancel")).toEqual([
@@ -1251,7 +1305,7 @@ describe("importer runner R2/R3 accounting and replay isolation", () => {
         key: "import:fakturoid:cancel:1003",
       }),
     ]);
-    expect(outcome.pf2Replayed).toBe(true);
+    expect(outcome.pf2Replayed).toBe(false);
 
     // Core rejects cancelling a paid invoice: payment already fulfilled, document stops on document.cancel.
     expect(outcome.p1Err).toMatchObject({ _tag: "Conflict", reason: "illegal_transition" });
@@ -1322,5 +1376,575 @@ describe("importer runner R2/R3 accounting and replay isolation", () => {
         expect(event.reason ?? "").not.toContain(sentinel);
       }
     }
+  });
+
+  test("pendingImportItems returns the exact ordered pending selection for default, partial, and piped calls", () => {
+    const { bundle } = inspectImportFiles({
+      provider: "fakturoid",
+      files: [
+        { name: "contacts.xml", content: SUBJECTS_XML },
+        { name: "invoices.xml", content: INVOICE_XML },
+        { name: "expenses.xml", content: EXPENSE_XML },
+      ],
+    });
+
+    expect(pendingImportItems(bundle)).toEqual([
+      { kind: "contact", ordinal: 0, disposition: "pending" },
+      { kind: "contact", ordinal: 1, disposition: "pending" },
+      { kind: "document", ordinal: 0, disposition: "pending" },
+      { kind: "expense", ordinal: 0, disposition: "pending" },
+      { kind: "payment", ordinal: 0, disposition: "pending" },
+      { kind: "payment", ordinal: 1, disposition: "pending" },
+    ]);
+
+    const withoutDocs = { contacts: true, documents: false, expenses: true, payments: true };
+    const expectedWithoutDocs: ReadonlyArray<ImportEvent> = [
+      { kind: "contact", ordinal: 0, disposition: "pending" },
+      { kind: "contact", ordinal: 1, disposition: "pending" },
+      { kind: "expense", ordinal: 0, disposition: "pending" },
+      { kind: "payment", ordinal: 0, disposition: "pending" },
+    ];
+    expect(pendingImportItems(bundle, withoutDocs)).toEqual(expectedWithoutDocs);
+    expect(Fn.pipe(bundle, pendingImportItems(withoutDocs))).toEqual(expectedWithoutDocs);
+    expect(pendingImportItems(bundle, undefined)).toEqual(pendingImportItems(bundle));
+  });
+
+  test("read and replay-only probe outages report rejected (not unknown) and preserve retryAfterSeconds", async () => {
+    const { bundle } = inspectImportFiles({
+      provider: "fakturoid",
+      files: [
+        { name: "contacts.xml", content: SUBJECTS_XML },
+        { name: "invoices.xml", content: INVOICE_XML },
+      ],
+    });
+    const aliasBundle = inspectImportFiles({
+      provider: "fakturoid",
+      files: [
+        {
+          name: "contacts.xml",
+          content: `<subjects><subject><id>b</id><name>Trading Name</name>
+            <country>DE</country><registration_no>27074358</registration_no></subject></subjects>`,
+        },
+        {
+          name: "invoices.xml",
+          content: `<invoices><invoice><id>101</id><number>2025-0001</number>
+            <subject_id>b</subject_id><issued_on>2025-01-02</issued_on><currency>CZK</currency>
+            <lines><line><name>Service</name><quantity>1</quantity><unit_price>100</unit_price>
+            <vat_rate>21</vat_rate></line></lines></invoice></invoices>`,
+        },
+      ],
+    }).bundle;
+
+    const outcome = ok(
+      await runCore(
+        account(),
+        Effect.gen(function* () {
+          const { owner } = yield* onboard(account(), "vat_payer");
+          return yield* asCaller(
+            owner,
+            Effect.gen(function* () {
+              const contacts = yield* Contacts;
+              const documents = yield* Documents;
+              const expenses = yield* Expenses;
+
+              // 1. contact.lookup Unavailable -> effect: "rejected" with retryAfterSeconds.
+              const lookupObs = collectObserver();
+              const lookupErr = yield* Effect.flip(
+                executeImportBundle({
+                  caller: owner,
+                  bundle,
+                  include: { contacts: true, documents: false, expenses: false, payments: false },
+                  observe: lookupObs.observe,
+                }).pipe(
+                  Effect.provideService(Contacts, {
+                    ...contacts,
+                    search: () =>
+                      Effect.fail(
+                        Unavailable.make({ dependency: "database", retryAfterSeconds: 12 }),
+                      ),
+                  }),
+                ),
+              );
+
+              // 2. contact.probe Unavailable -> effect: "rejected" with retryAfterSeconds.
+              yield* contacts.save(owner, {
+                name: "Legal Name",
+                ico: "27074358",
+                address: { country: "DE" },
+              });
+              const probeObs = collectObserver();
+              const probeErr = yield* Effect.flip(
+                executeImportBundle({
+                  caller: owner,
+                  bundle: aliasBundle,
+                  observe: probeObs.observe,
+                }).pipe(
+                  Effect.provideService(Documents, {
+                    ...documents,
+                    issue: () =>
+                      Effect.fail(
+                        Unavailable.make({ dependency: "database", retryAfterSeconds: 15 }),
+                      ),
+                  }),
+                ),
+              );
+
+              // 3. document.get Unavailable -> effect: "rejected" with retryAfterSeconds.
+              const getObs = collectObserver();
+              const getErr = yield* Effect.flip(
+                executeImportBundle({
+                  caller: owner,
+                  bundle,
+                  include: { contacts: true, documents: true, expenses: false, payments: false },
+                  observe: getObs.observe,
+                }).pipe(
+                  Effect.provideService(Documents, {
+                    ...documents,
+                    get: () =>
+                      Effect.fail(
+                        Unavailable.make({ dependency: "database", retryAfterSeconds: 20 }),
+                      ),
+                  }),
+                ),
+              );
+
+              // 4. Replay-only fallback on contact.save Unavailable -> effect: "rejected".
+              const fallbackContactBundle = inspectImportFiles({
+                provider: "fakturoid",
+                files: [
+                  {
+                    name: "contacts.xml",
+                    content: `<subjects><subject><id>c-fb</id><name>Fallback GmbH</name>
+                      <country>DE</country><registration_no>27082440</registration_no></subject></subjects>`,
+                  },
+                ],
+              }).bundle;
+              yield* executeImportBundle({
+                caller: owner,
+                bundle: {
+                  ...fallbackContactBundle,
+                  contacts: EffectArray.map(fallbackContactBundle.contacts, (c) => ({
+                    ...c,
+                    ico: "27082440",
+                    note: "old-mismatch",
+                  })),
+                },
+              });
+              let contactSaveCalls = 0;
+              const contactFallbackObs = collectObserver();
+              const contactFallbackErr = yield* Effect.flip(
+                executeImportBundle({
+                  caller: owner,
+                  bundle: {
+                    ...fallbackContactBundle,
+                    contacts: EffectArray.map(fallbackContactBundle.contacts, (c) => ({
+                      ...c,
+                      previousRegistration: { ico: "27082440", note: "old-mismatch" },
+                    })),
+                  },
+                  observe: contactFallbackObs.observe,
+                }).pipe(
+                  Effect.provideService(Contacts, {
+                    ...contacts,
+                    search: () => Effect.succeed({ items: [], nextCursor: null }),
+                    save: (...args) => {
+                      contactSaveCalls += 1;
+                      return contactSaveCalls === 2
+                        ? Effect.fail(
+                            Unavailable.make({ dependency: "database", retryAfterSeconds: 7 }),
+                          )
+                        : contacts.save(...args);
+                    },
+                  }),
+                ),
+              );
+
+              // 5. Replay-only fallback on expense.record Unavailable -> effect: "rejected".
+              const fallbackExpenseBundle = inspectImportFiles({
+                provider: "fakturoid",
+                files: [
+                  {
+                    name: "expenses.xml",
+                    content: `<expenses><expense><id>e-fb</id><supplier_name>Fallback GmbH</supplier_name>
+                      <supplier_registration_no>27074358</supplier_registration_no>
+                      <supplier_country>DE</supplier_country><issued_on>2025-01-02</issued_on>
+                      <total>100</total></expense></expenses>`,
+                  },
+                ],
+              }).bundle;
+              yield* executeImportBundle({
+                caller: owner,
+                bundle: {
+                  ...fallbackExpenseBundle,
+                  expenses: EffectArray.map(fallbackExpenseBundle.expenses, (e) => ({
+                    ...e,
+                    supplierManual:
+                      e.supplierManual !== undefined
+                        ? { ...e.supplierManual, ico: "27074358" }
+                        : undefined,
+                    note: null,
+                  })),
+                },
+              });
+              let expenseRecordCalls = 0;
+              const expenseFallbackObs = collectObserver();
+              const expenseFallbackErr = yield* Effect.flip(
+                executeImportBundle({
+                  caller: owner,
+                  bundle: fallbackExpenseBundle,
+                  observe: expenseFallbackObs.observe,
+                }).pipe(
+                  Effect.provideService(Expenses, {
+                    ...expenses,
+                    record: (...args) => {
+                      expenseRecordCalls += 1;
+                      return expenseRecordCalls === 2
+                        ? Effect.fail(
+                            Unavailable.make({ dependency: "database", retryAfterSeconds: 9 }),
+                          )
+                        : expenses.record(...args);
+                    },
+                  }),
+                ),
+              );
+
+              return {
+                lookupErr,
+                lookupEvents: lookupObs.events,
+                probeErr,
+                probeEvents: probeObs.events,
+                getErr,
+                getEvents: getObs.events,
+                contactFallbackErr,
+                contactFallbackEvents: contactFallbackObs.events,
+                expenseFallbackErr,
+                expenseFallbackEvents: expenseFallbackObs.events,
+              };
+            }),
+          );
+        }),
+        { registry },
+      ),
+    );
+
+    expect(outcome.lookupErr).toMatchObject({ _tag: "Unavailable", retryAfterSeconds: 12 });
+    expect(outcome.lookupEvents.at(-1)).toEqual({
+      kind: "contact",
+      ordinal: 0,
+      disposition: "stopped",
+      operation: "contact.lookup",
+      effect: "rejected",
+      reason: "unavailable.database",
+      retryAfterSeconds: 12,
+    });
+
+    expect(outcome.probeErr).toMatchObject({ _tag: "Unavailable", retryAfterSeconds: 15 });
+    expect(outcome.probeEvents.at(-1)).toMatchObject({
+      kind: "contact",
+      ordinal: 0,
+      disposition: "stopped",
+      operation: "contact.probe",
+      effect: "rejected",
+      reason: "unavailable.database",
+      retryAfterSeconds: 15,
+    });
+
+    expect(outcome.getErr).toMatchObject({ _tag: "Unavailable", retryAfterSeconds: 20 });
+    expect(outcome.getEvents.at(-1)).toMatchObject({
+      kind: "document",
+      ordinal: 0,
+      disposition: "stopped",
+      operation: "document.get",
+      effect: "rejected",
+      reason: "unavailable.database",
+      retryAfterSeconds: 20,
+    });
+
+    expect(outcome.contactFallbackErr).toMatchObject({ _tag: "Unavailable", retryAfterSeconds: 7 });
+    expect(outcome.contactFallbackEvents.at(-1)).toEqual({
+      kind: "contact",
+      ordinal: 0,
+      disposition: "stopped",
+      operation: "contact.save",
+      effect: "rejected",
+      reason: "unavailable.database",
+      retryAfterSeconds: 7,
+      key: "import:fakturoid:contact:c-fb",
+    });
+
+    expect(outcome.expenseFallbackErr).toMatchObject({ _tag: "Unavailable", retryAfterSeconds: 9 });
+    expect(outcome.expenseFallbackEvents.at(-1)).toEqual({
+      kind: "expense",
+      ordinal: 0,
+      disposition: "stopped",
+      operation: "expense.record",
+      effect: "rejected",
+      reason: "unavailable.database",
+      retryAfterSeconds: 9,
+      key: "import:fakturoid:expense:e-fb",
+    });
+  });
+
+  test("accounts for auto-issued payment tax documents in created count on paid VAT proforma", async () => {
+    const proformaXml = Str.replace(
+      INVOICE_XML,
+      "<document_type>invoice</document_type>",
+      "<document_type>proforma</document_type>",
+    );
+    const { bundle } = inspectImportFiles({
+      provider: "fakturoid",
+      files: [
+        {
+          name: "subjects.xml",
+          content: `<subjects><subject>
+            <id>101</id><type>customer</type><name>Fresh Buyer s.r.o.</name>
+            <street>Vodičkova 12</street><city>Praha</city><zip>11000</zip>
+            <country>CZ</country><registration_no>27074358</registration_no>
+            <vat_no>CZ27074358</vat_no><email>fakturace@freshbuyer.cz</email>
+          </subject></subjects>`,
+        },
+        { name: "proformas.xml", content: proformaXml },
+      ],
+    });
+
+    const outcome = ok(
+      await runCore(
+        account(),
+        Effect.gen(function* () {
+          const { owner } = yield* onboard(account(), "vat_payer");
+          return yield* asCaller(
+            owner,
+            Effect.gen(function* () {
+              const documents = yield* Documents;
+              const obs = collectObserver();
+              const result = yield* executeImportBundle({
+                caller: owner,
+                bundle,
+                observe: obs.observe,
+              });
+              const docs = yield* documents.list(owner, {});
+              return { result, events: obs.events, docs };
+            }),
+          );
+        }),
+        { registry },
+      ),
+    );
+
+    expect(outcome.docs.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: "proforma" }),
+        expect.objectContaining({ kind: "payment_tax_document" }),
+      ]),
+    );
+    const committed = EffectArray.filter(outcome.events, (e) => e.effect === "committed");
+    expect(EffectArray.map(committed, (e) => [e.operation, e.created])).toEqual([
+      ["contact.save", 1],
+      ["document.issue", 1],
+      ["document.edit", 0],
+      ["payment.record", 2],
+    ]);
+    const totalCreated = EffectArray.reduce(committed, 0, (sum, e) => sum + (e.created ?? 0));
+    expect(totalCreated).toBe(4);
+  });
+
+  test("restricts whole-request replay to proven full replays and excludes warnings, skipped, blocked, matched, and mixed rows", async () => {
+    const csvContacts = inspectImportFiles({
+      provider: "other",
+      files: [
+        {
+          name: "rows.csv",
+          content: "name;email\nFirst;first@example.test\nSecond;second@example.test",
+        },
+      ],
+    }).bundle;
+    const oneCsvContact = { ...csvContacts, contacts: csvContacts.contacts.slice(0, 1) };
+
+    const outcome = ok(
+      await runCore(
+        account(),
+        Effect.gen(function* () {
+          const { owner } = yield* onboard(account(), "vat_payer");
+          return yield* asCaller(
+            owner,
+            Effect.gen(function* () {
+              const runReplayCheck = (bundle: ImportBundle) =>
+                Effect.gen(function* () {
+                  const outer = yield* makeRequestOutcome;
+                  yield* executeImportBundle({ caller: owner, bundle }).pipe(
+                    Effect.provideService(RequestOutcome, outer),
+                  );
+                  return yield* outer.replayed;
+                });
+
+              // Seed the two CSV contacts.
+              const initialReplayed = yield* runReplayCheck(csvContacts);
+              // 1. Pure proven replay of all selected items -> true.
+              const fullReplay = yield* runReplayCheck(csvContacts);
+
+              // 2. Replayed contact + parser warning -> false.
+              const withParserWarning = yield* runReplayCheck({
+                ...oneCsvContact,
+                warnings: [
+                  {
+                    entity: "document",
+                    externalId: "bad-isdoc",
+                    code: "document.unsupported_type",
+                    message: "Unsupported document type",
+                  },
+                ],
+              });
+
+              // 3. Replayed contact + skipped invalid contact -> false.
+              const badContact = inspectImportFiles({
+                provider: "fakturoid",
+                files: [
+                  {
+                    name: "contacts.xml",
+                    content:
+                      "<subjects><subject><id>bad-1</id><name>Bad</name><registration_no>GB123</registration_no></subject></subjects>",
+                  },
+                ],
+              }).bundle.contacts[0];
+              if (badContact === undefined) return yield* Effect.die("expected bad contact");
+              const withSkipped = yield* runReplayCheck({
+                ...oneCsvContact,
+                contacts: [...oneCsvContact.contacts, badContact],
+              });
+
+              // 4. Replayed contact + blocked document (missing contact) -> false.
+              const missingContactDoc = inspectImportFiles({
+                provider: "fakturoid",
+                files: [{ name: "invoices.xml", content: INVOICE_XML }],
+              }).bundle.documents[0];
+              if (missingContactDoc === undefined) return yield* Effect.die("expected doc");
+              const withBlocked = yield* runReplayCheck({
+                ...oneCsvContact,
+                documents: [{ ...missingContactDoc, contactExternalId: "missing-999" }],
+              });
+
+              // 5. Replayed contact + lookup-matched existing workspace contact -> false.
+              const existingIcoContact = inspectImportFiles({
+                provider: "fakturoid",
+                files: [{ name: "contacts.xml", content: SUBJECTS_XML }],
+              }).bundle.contacts[0];
+              if (existingIcoContact === undefined) return yield* Effect.die("expected contact");
+              const withLookupMatched = yield* runReplayCheck({
+                ...oneCsvContact,
+                contacts: [...oneCsvContact.contacts, existingIcoContact],
+              });
+
+              // 6. Pure proven replay of manual-supplier expense + expense payment -> true.
+              const expenseWithPayment = inspectImportFiles({
+                provider: "fakturoid",
+                files: [
+                  {
+                    name: "expenses.xml",
+                    content: Str.replace(
+                      EXPENSE_XML,
+                      "<subject_id>202</subject_id>",
+                      "<supplier_name>Cloud Hosting a.s.</supplier_name>",
+                    ),
+                  },
+                ],
+              }).bundle;
+              const expInitial = yield* runReplayCheck(expenseWithPayment);
+              const expFullReplay = yield* runReplayCheck(expenseWithPayment);
+
+              return {
+                initialReplayed,
+                fullReplay,
+                withParserWarning,
+                withSkipped,
+                withBlocked,
+                withLookupMatched,
+                expInitial,
+                expFullReplay,
+              };
+            }),
+          );
+        }),
+        { registry },
+      ),
+    );
+
+    expect(outcome.initialReplayed).toBe(false);
+    expect(outcome.fullReplay).toBe(true);
+    expect(outcome.withParserWarning).toBe(false);
+    expect(outcome.withSkipped).toBe(false);
+    expect(outcome.withBlocked).toBe(false);
+    expect(outcome.withLookupMatched).toBe(false);
+    expect(outcome.expInitial).toBe(false);
+    expect(outcome.expFullReplay).toBe(true);
+  });
+
+  test("emits runtime warning on ImportEvent before a subsequent fatal stop", async () => {
+    const { bundle } = inspectImportFiles({
+      provider: "fakturoid",
+      files: [
+        {
+          name: "contacts.xml",
+          content: `<subjects>
+            <subject><id>99</id><name>Bad ICO</name><registration_no>GB12345</registration_no></subject>
+            <subject><id>101</id><name>Valid Buyer</name><registration_no>25596641</registration_no><country>CZ</country></subject>
+          </subjects>`,
+        },
+        { name: "invoices.xml", content: INVOICE_XML },
+      ],
+    });
+
+    const outcome = ok(
+      await runCore(
+        account(),
+        Effect.gen(function* () {
+          const { owner } = yield* onboard(account(), "vat_payer");
+          return yield* asCaller(
+            owner,
+            Effect.gen(function* () {
+              const documents = yield* Documents;
+              const obs = collectObserver();
+              const err = yield* Effect.flip(
+                executeImportBundle({
+                  caller: owner,
+                  bundle,
+                  observe: obs.observe,
+                }).pipe(
+                  Effect.provideService(Documents, {
+                    ...documents,
+                    issue: () =>
+                      Effect.fail(
+                        Unavailable.make({ dependency: "database", retryAfterSeconds: 5 }),
+                      ),
+                  }),
+                ),
+              );
+              return { err, events: obs.events };
+            }),
+          );
+        }),
+        { registry },
+      ),
+    );
+
+    expect(outcome.err).toMatchObject({ _tag: "Unavailable", dependency: "database" });
+    expect(
+      EffectArray.flatMap(outcome.events, (e) => (e.warning !== undefined ? [e.warning] : [])),
+    ).toEqual([
+      expect.objectContaining({
+        entity: "contact",
+        externalId: "99",
+        contactName: "Bad ICO",
+        code: "import.invalid",
+      }),
+    ]);
+    expect(outcome.events.at(-1)).toMatchObject({
+      kind: "document",
+      ordinal: 0,
+      disposition: "stopped",
+      operation: "document.issue",
+      effect: "unknown",
+      reason: "unavailable.database",
+      retryAfterSeconds: 5,
+    });
   });
 });

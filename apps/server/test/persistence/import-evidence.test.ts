@@ -3,9 +3,12 @@ import { Conflict, type MemberCaller, Unavailable, UserId } from "@kvitbit/domai
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
 import { ImportWrite, witnessCommit } from "../../src/imports/commit";
 import { coordinate } from "../../src/imports/coordinator";
 import { admit, journal, lookup, prepare } from "../../src/imports/journal";
+import { monitorImportLeases } from "../../src/imports/reconciliation";
+import { DiagnosticSignalSink } from "../../src/logging/diagnostics";
 import { runStore, seedWorkspace } from "./support";
 
 const fixture = Effect.gen(function* () {
@@ -263,6 +266,278 @@ test(
         });
         const evidence = yield* sql`select public.import_diagnostics(${status.reference})`;
         expect(JSON.stringify([status, evidence])).not.toContain("private");
+      }),
+    ),
+  30000,
+);
+
+test(
+  "selected items survive process loss before the first operation starts",
+  () =>
+    runStore(
+      Effect.gen(function* () {
+        const { sql, caller, input } = yield* fixture;
+        const { id } = yield* admit(sql, caller, input, ["document.issue"]);
+        const log = journal({ sql, caller, id });
+        yield* log.observe({ kind: "document", ordinal: 1, disposition: "pending" });
+        yield* sql`update import_attempts set lease=now()-interval '1 minute' where id=${id}`;
+        const status = yield* lookup(sql, caller, input.handle);
+        expect(status).toMatchObject({ state: "unresolved", selected: 1, pending: 1 });
+      }),
+    ),
+  30000,
+);
+
+test(
+  "expiry reconciliation preserves the reported dependency retry delay",
+  () =>
+    runStore(
+      Effect.gen(function* () {
+        const { sql, caller, input } = yield* fixture;
+        const { id } = yield* admit(sql, caller, input, ["document.issue"]);
+        const log = journal({ sql, caller, id });
+        yield* log.observe(started);
+        // This is the persisted shape produced by reportFatalFailure when Core
+        // returns Unavailable with dependency=exchange_rates and retryAfterSeconds=7.
+        yield* log.observe({
+          ...started,
+          disposition: "stopped",
+          effect: "unknown",
+          reason: "unavailable.exchange_rates",
+          retryAfterSeconds: 7,
+        });
+        yield* sql`update import_attempts set lease=now()-interval '1 minute' where id=${id}`;
+        const status = yield* lookup(sql, caller, input.handle);
+        expect(status).toMatchObject({
+          state: "stopped",
+          reason: "exchange_rates",
+          retryAfterSeconds: 7,
+        });
+      }),
+    ),
+  30000,
+);
+
+test(
+  "failed finalization reports finalization as the failure phase after all rows succeed",
+  () =>
+    runStore(
+      Effect.gen(function* () {
+        const { sql, caller, input } = yield* fixture;
+        yield* sql`alter table import_attempts add constraint review_finalization_failure check (state <> 'completed')`;
+        const error = yield* Effect.flip(
+          coordinate(sql, caller, input, ["document.issue"], (observe) =>
+            Effect.gen(function* () {
+              yield* observe(started);
+              yield* observe({ ...started, effect: "committed", disposition: "fulfilled" });
+            }),
+          ),
+        );
+        const status = yield* lookup(sql, caller, input.handle);
+        expect(error).toMatchObject({ _tag: "Unavailable", dependency: "database" });
+        expect(status.lastConfirmed).toBe("document.issue");
+        expect(status).toMatchObject({
+          state: "stopped",
+          phase: "finalization",
+          operation: "import.finalize",
+        });
+        expect(status.itemKind).toBeUndefined();
+        expect(status.itemOrdinal).toBeUndefined();
+        const [operator] =
+          yield* sql`select public.import_diagnostics(${status.reference}) as evidence`;
+        expect(operator).toMatchObject({
+          evidence: { state: "stopped", phase: "finalization", reason: "database" },
+        });
+      }),
+    ),
+  30000,
+);
+
+test(
+  "a deliberate correction records its verified predecessor",
+  () =>
+    runStore(
+      Effect.gen(function* () {
+        const { sql, caller, input } = yield* fixture;
+        const failure = yield* Effect.flip(
+          coordinate(sql, caller, input, ["document.issue"], () =>
+            Effect.fail(Conflict.make({ reason: "duplicate" })),
+          ),
+        );
+        expect(failure).toMatchObject({ reason: "duplicate" });
+        const previous = yield* lookup(sql, caller, input.handle);
+        expect(previous.state).toBe("stopped");
+        if (previous.attemptId === undefined) throw new Error("Missing attempt");
+        const corrected = {
+          ...input,
+          predecessor: previous.attemptId,
+          files: [{ name: "same.xml", content: "corrected input" }],
+        };
+        const denied = yield* Effect.flip(
+          prepare(sql, { ...caller, userId: UserId.make(SecureRandom.uuidV7Unsafe()) }, corrected, [
+            "document.issue",
+          ]),
+        );
+        expect(denied._tag).toBe("Conflict");
+        const { handle } = yield* prepare(sql, caller, corrected, ["document.issue"]);
+        const admitted = yield* admit(sql, caller, { ...corrected, handle }, ["document.issue"]);
+        expect(admitted.predecessor).toBe(previous.attemptId);
+      }),
+    ),
+  30000,
+);
+
+test(
+  "admission persists the full plan even if the worker never starts",
+  () =>
+    runStore(
+      Effect.gen(function* () {
+        const { sql, caller, input } = yield* fixture;
+        const { id } = yield* admit(
+          sql,
+          caller,
+          {
+            ...input,
+            selection: [
+              { kind: "document", ordinal: 0, disposition: "pending" },
+              { kind: "payment", ordinal: 0, disposition: "pending" },
+            ],
+          },
+          ["document.issue"],
+        );
+        yield* sql`update import_attempts set lease=now()-interval '1 minute' where id=${id}`;
+        const recovered = yield* lookup(sql, caller, input.handle);
+        expect(recovered).toMatchObject({
+          state: "unresolved",
+          selected: 2,
+          pending: 2,
+        });
+      }),
+    ),
+  30000,
+);
+
+test(
+  "transaction proof counts generated documents even before acknowledgement",
+  () =>
+    runStore(
+      Effect.gen(function* () {
+        const { sql, caller, input } = yield* fixture;
+        const { id } = yield* admit(sql, caller, input, ["document.issue"]);
+        const log = journal({ sql, caller, id });
+        const payment = { ...started, kind: "payment", operation: "payment.record" } as const;
+        yield* log.observe(payment);
+        yield* sql
+          .withTransaction(
+            Effect.all(
+              [
+                witnessCommit(sql, caller.workspaceId, "payment.record"),
+                witnessCommit(sql, caller.workspaceId, "document.issue"),
+                witnessCommit(sql, caller.workspaceId, "document.taxDocument"),
+              ],
+              { concurrency: 1 },
+            ),
+          )
+          .pipe(Effect.provideService(ImportWrite, log.write));
+        const recovered = yield* lookup(sql, caller, input.handle);
+        expect(recovered).toMatchObject({
+          committed: 1,
+          created: 2,
+        });
+        yield* log.observe({
+          ...payment,
+          disposition: "fulfilled",
+          effect: "committed",
+          created: 2,
+        });
+        const complete = yield* log.finish();
+        expect(complete).toMatchObject({ committed: 1, created: 2 });
+      }),
+    ),
+  30000,
+);
+
+test(
+  "a stopped attempt retains its private row report outside diagnostic evidence",
+  () =>
+    runStore(
+      Effect.gen(function* () {
+        const { sql, caller, input } = yield* fixture;
+        const { id } = yield* admit(sql, caller, input, ["document.issue"]);
+        const log = journal({ sql, caller, id });
+        const warning = {
+          entity: "document",
+          externalId: "private-id",
+          message: "private-message",
+          code: "document.invalid",
+        } as const;
+        yield* log.observe(started);
+        yield* log.observe({ ...started, disposition: "skipped", effect: "rejected", warning });
+        const stopped = yield* log.finish({ failureClass: "Unavailable", reason: "database" });
+        expect(stopped.warnings).toEqual([warning]);
+        const denied = yield* Effect.flip(lookup(sql, { ...caller, scopes: [] }, input.handle));
+        expect(denied._tag).toBe("Forbidden");
+        const diagnostic = yield* sql`select public.import_diagnostics(${id}) as evidence`;
+        const events = yield* sql`select event from import_events where attempt=${id}`;
+        expect(JSON.stringify([diagnostic, events])).not.toContain("private");
+      }),
+    ),
+  30000,
+);
+
+test(
+  "failed terminal persistence signals missing evidence without replacing the original failure",
+  () =>
+    runStore(
+      Effect.gen(function* () {
+        const { sql, caller, input } = yield* fixture;
+        yield* sql`alter table import_attempts add constraint reject_stop check (state <> 'stopped')`;
+        const signals: string[] = [];
+        const error = yield* coordinate(sql, caller, input, [], () =>
+          Effect.fail(Conflict.make({ reason: "duplicate" })),
+        ).pipe(
+          Effect.provideService(DiagnosticSignalSink, {
+            emit: ({ signal }) =>
+              Effect.sync(() => {
+                signals.push(signal);
+              }),
+          }),
+          Effect.flip,
+        );
+        expect(error).toMatchObject({ _tag: "Conflict", reason: "duplicate" });
+        expect(signals).toContain("missing_terminal_evidence");
+        const status = yield* lookup(sql, caller, input.handle);
+        expect(status.state).toBe("running");
+      }),
+    ),
+  30000,
+);
+
+test(
+  "the API sweep flags a missing terminal once without a status request",
+  () =>
+    runStore(
+      Effect.gen(function* () {
+        const { sql, caller, input } = yield* fixture;
+        const { id } = yield* admit(sql, caller, input, []);
+        yield* sql`update import_attempts set lease=now()-interval '1 minute' where id=${id}`;
+        const signals: string[] = [];
+        yield* Effect.gen(function* () {
+          yield* monitorImportLeases(sql);
+          yield* TestClock.adjust("2 minutes");
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(TestClock.layer()),
+          Effect.provideService(DiagnosticSignalSink, {
+            emit: ({ signal }) =>
+              Effect.sync(() => {
+                signals.push(signal);
+              }),
+          }),
+        );
+        expect(signals).toEqual(["attempt_unresolved"]);
+        const rows = yield* sql`select state from import_attempts where id=${id}`;
+        expect(rows).toEqual([{ state: "unresolved" }]);
       }),
     ),
   30000,

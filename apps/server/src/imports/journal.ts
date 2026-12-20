@@ -1,4 +1,5 @@
 import type {
+  ImportBundle,
   ImportEvent,
   ImportFileInput,
   ImportInclude,
@@ -32,6 +33,9 @@ export interface Input {
   include?: ImportInclude;
   handle?: string;
   parserRejections?: number;
+  predecessor?: string;
+  selection?: readonly ImportEvent[];
+  warnings?: ImportBundle["warnings"];
 }
 type Sql = SqlClient.SqlClient;
 const uuid = SecureRandom.uuidV4Unsafe;
@@ -48,6 +52,24 @@ const fingerprint = (input: Input) =>
       input.include ?? { contacts: true, documents: true, payments: true, expenses: true },
     ]),
   );
+const decodeGrants = parseJson(Schema.Array(Action));
+const correction = Effect.fn("Import.correction")(function* (
+  sql: Sql,
+  caller: MemberCaller,
+  input: Input,
+) {
+  const previous = input.predecessor;
+  if (previous === undefined) return null;
+  if (!valid(previous)) return yield* conflict();
+  const [row] = yield* db(sql<{
+    grants: Action[];
+  }>`select grants from import_attempts where id=${previous}
+    and user_id=${caller.userId} and workspace_id=${caller.workspaceId} and provider=${input.provider}
+    and state in ('stopped','completed') and updated_at>now()-interval '30 days'`);
+  if (row === undefined || Arr.some(decodeGrants(row.grants), (a) => !can(caller, a)))
+    return yield* conflict();
+  return previous;
+});
 export const prepare = Effect.fn("Import.prepare")(function* (
   sql: Sql,
   caller: MemberCaller,
@@ -55,8 +77,9 @@ export const prepare = Effect.fn("Import.prepare")(function* (
   grants: readonly Action[],
 ) {
   const handle = uuid();
-  yield* db(sql`insert into import_attempts(id,workspace_id,user_id,handle,fingerprint,grants,provider,channel,state)
- values(${uuid()},${caller.workspaceId},${caller.userId},${handle},${fingerprint(input)},${encodeJson(grants)}::jsonb,${input.provider},${caller.channel},'prepared')`);
+  const previous = yield* correction(sql, caller, input);
+  yield* db(sql`insert into import_attempts(id,workspace_id,user_id,handle,fingerprint,grants,provider,channel,state,predecessor)
+ values(${uuid()},${caller.workspaceId},${caller.userId},${handle},${fingerprint(input)},${encodeJson(grants)}::jsonb,${input.provider},${caller.channel},'prepared',${previous})`);
   return { handle };
 });
 export const admit = Effect.fn("Import.admit")(function* (
@@ -67,25 +90,29 @@ export const admit = Effect.fn("Import.admit")(function* (
 ) {
   const handle = input.handle ?? (yield* prepare(sql, caller, input, grants)).handle;
   if (!valid(handle)) return yield* conflict();
+  const previous = yield* correction(sql, caller, input);
   const requestId = (yield* RequestLogContext)?.requestId ?? uuid();
   yield* db(expireAttempts(sql, caller.workspaceId));
   const [row] = yield* sql<{
     id: string;
     predecessor: string | null;
-  }>`update import_attempts a set request_id=${requestId},state='running',parser_rejections=${input.parserRejections ?? 0},
+  }>`with admitted as (update import_attempts a set report=${encodeJson(input.warnings ?? [])}::jsonb,request_id=${requestId},state='running',parser_rejections=${input.parserRejections ?? 0},
  generation=1,lease=now()+interval '5 minutes',updated_at=now(),channel=${caller.channel},
- predecessor=(select id from import_attempts b where b.workspace_id=a.workspace_id and b.user_id=a.user_id
- and b.fingerprint=a.fingerprint and b.state in ('stopped','completed') order by updated_at desc limit 1)
+ predecessor=coalesce(a.predecessor,(select id from import_attempts b where b.workspace_id=a.workspace_id and b.user_id=a.user_id
+ and b.fingerprint=a.fingerprint and b.state in ('stopped','completed') and b.updated_at>now()-interval '30 days' order by updated_at desc limit 1))
  where handle=${handle} and workspace_id=${caller.workspaceId} and user_id=${caller.userId} and state='prepared'
- and fingerprint=${fingerprint(input)} and created_at>now()-interval '30 days'
- returning id,predecessor`.pipe(
+ and predecessor is not distinct from ${previous}::uuid and fingerprint=${fingerprint(input)} and created_at>now()-interval '30 days'
+ returning id,predecessor,workspace_id), selected as (
+ insert into import_events(workspace_id,attempt,sequence,event)
+ select workspace_id,id,position::int,step from admitted cross join
+ jsonb_array_elements(${encodeJson(input.selection ?? [])}::jsonb) with ordinality as plan(step,position))
+ select id,predecessor from admitted`.pipe(
     Effect.mapError((e) => (e.reason._tag === "UniqueViolation" ? conflict() : database())),
   );
   if (row === undefined) return yield* conflict();
   return { id: row.id, requestId, predecessor: row.predecessor };
 });
 
-const decodeGrants = parseJson(Schema.Array(Action));
 interface Row {
   id: string;
   state: State;
@@ -94,6 +121,7 @@ interface Row {
   grants: Action[];
   parser_rejections: number;
   updated_at: string;
+  report: ImportBundle["warnings"] | null;
   failure: Failure | null;
 }
 export const lookup = Effect.fn("Import.lookup")(function* (
@@ -105,7 +133,7 @@ export const lookup = Effect.fn("Import.lookup")(function* (
   if (!valid(reference)) return yield* denied;
   yield* db(expireAttempts(sql, caller.workspaceId));
   const [row] =
-    yield* db(sql<Row>`select id,state,request_id,predecessor,parser_rejections,grants,${sql.unsafe(col.instant("updated_at"))},failure
+    yield* db(sql<Row>`select id,state,request_id,predecessor,parser_rejections,report,grants,${sql.unsafe(col.instant("updated_at"))},failure
  from import_attempts where workspace_id=${caller.workspaceId} and user_id=${caller.userId}
  and updated_at>now()-interval '30 days' and (handle=${reference} or id=${reference} or request_id=${reference})`);
   if (row === undefined || Arr.some(decodeGrants(row.grants), (action) => !can(caller, action)))
@@ -129,6 +157,7 @@ export const lookup = Effect.fn("Import.lookup")(function* (
       state: current.state,
       reference: supportReference,
       parserRejections: row.parser_rejections,
+      warnings: row.report ?? [],
       updatedAt: current.updated_at,
       ...compact({
         attemptId: row.request_id !== null ? row.id : undefined,
@@ -146,47 +175,48 @@ interface JournalOptions {
   sql: Sql;
   caller: MemberCaller;
   id: string;
+  selected?: number;
 }
-export const journal = ({ sql, caller, id }: JournalOptions) => {
-  let sequence = 0;
+export const journal = ({ sql, caller, id, selected }: JournalOptions) => {
+  let sequence = selected ?? 0;
   const write = new ActiveWrite();
-  // Persist the entire selection with the first operation, before any mutation.
-  const pending: ImportEvent[] = [];
   const observe = Effect.fn("Import.observe")(function* (event: ImportEvent) {
-    const { kind, ordinal, disposition, operation, key, reason } = event;
-    if (disposition === "pending") {
-      pending.push({ kind, ordinal, disposition });
-      return;
-    }
+    const { kind, ordinal, disposition, operation, key, reason, retryAfterSeconds, created } =
+      event;
+    if (selected !== undefined && disposition === "pending") return;
     const identity = key !== undefined ? digest(key) : undefined;
     const effect = write.current?.fenced === true ? "rejected" : event.effect;
-    const batch = [
-      ...pending,
-      { kind, ordinal, disposition, operation, reason, effect, key: identity },
-    ];
-    yield* appendBatch(sql, id, sequence, batch);
-    sequence += batch.length;
-    pending.length = 0;
+    sequence++;
+    yield* append(
+      sql,
+      id,
+      sequence,
+      {
+        kind,
+        ordinal,
+        disposition,
+        operation,
+        reason,
+        effect,
+        key: identity,
+        retryAfterSeconds,
+        created,
+      },
+      event.warning,
+    );
     if (event.effect === "started" && identity !== undefined)
-      write.current = { attempt: id, sequence, identity, fenced: false };
+      write.current = { attempt: id, sequence, identity, operation, fenced: false };
     else if (write.current?.fenced !== true) write.current = undefined;
   });
-  const finish = makeFinish({ sql, caller, id }, pending);
+  const finish = makeFinish({ sql, caller, id });
   return { observe, write, finish };
 };
 
-const makeFinish = ({ sql, caller, id }: JournalOptions, pending: readonly ImportEvent[]) =>
+const makeFinish = ({ sql, caller, id }: JournalOptions) =>
   Effect.fn("Import.finish")(function* (failure?: Failure) {
     if (failure === undefined) {
       const progress = yield* lookup(sql, caller, id);
-      if (
-        pending.length +
-          progress.pending +
-          progress.inProgress +
-          progress.stopped +
-          progress.unknown >
-        0
-      )
+      if (progress.pending + progress.inProgress + progress.stopped + progress.unknown > 0)
         return yield* conflict();
     }
     const rows =
@@ -197,17 +227,21 @@ const makeFinish = ({ sql, caller, id }: JournalOptions, pending: readonly Impor
     return yield* lookup(sql, caller, id);
   });
 
-const appendBatch = Effect.fn("Import.appendBatch")(function* (
+const append = Effect.fn("Import.append")(function* (
   sql: Sql,
   id: string,
   sequence: number,
-  batch: readonly ImportEvent[],
+  event: ImportEvent,
+  warning?: ImportBundle["warnings"][number],
 ) {
+  const update =
+    warning === undefined
+      ? sql``
+      : sql`,report=coalesce(report,'[]'::jsonb)||${encodeJson([warning])}::jsonb`;
   const rows =
-    yield* db(sql`with live as (update import_attempts set updated_at=now(),lease=now()+interval '5 minutes'
+    yield* db(sql`with live as (update import_attempts set updated_at=now(),lease=now()+interval '5 minutes' ${update}
  where id=${id} and generation=1 and state='running' and lease>clock_timestamp() returning workspace_id)
  insert into import_events(workspace_id,attempt,sequence,event)
- select workspace_id,${id},${sequence}::int+position::int,step from live
- cross join jsonb_array_elements(${encodeJson(batch)}::jsonb) with ordinality as batch(step,position) returning sequence`);
+ select workspace_id,${id},${sequence},${encodeJson(event)}::jsonb from live returning sequence`);
   if (rows.length === 0) return yield* Effect.die("import_lease_lost");
 });

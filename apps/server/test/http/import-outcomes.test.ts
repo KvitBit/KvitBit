@@ -1,5 +1,9 @@
 import { expect, test } from "bun:test";
 import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpBody from "effect/http/HttpBody";
+import * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Schema from "effect/Schema";
@@ -226,6 +230,145 @@ test("the last invoice commits before a duplicate number stops the edit with HTT
           Str.includes("diagnostic.attempt_started")(line),
       ),
     ).toHaveLength(0);
+  } finally {
+    await h.dispose();
+  }
+}, 30000);
+
+test("a replayed contact plus a newly rejected source row is not a request replay", async () => {
+  const h = makeHarness();
+  try {
+    const owner = h.addUser("Olga");
+    const caller = await h.createWorkspace(owner);
+    const post = (body: Schema.JsonObject) =>
+      h.fetch(`/api/v1/workspaces/${caller.workspaceId}/imports/execute`, {
+        ...json(body),
+        method: "POST",
+        headers: { ...as.mobile(owner), "content-type": "application/json" },
+      });
+    const row = { name: "rows.csv", content: "name;email\nFirst;first@example.test" };
+    expect((await post({ provider: "other", files: [row] })).status).toBe(200);
+    const mixed = await post({
+      provider: "other",
+      files: [
+        row,
+        {
+          name: "rejected.isdoc",
+          content: Str.replace("<DocumentType>1", "<DocumentType>9")(ISDOC_XML),
+        },
+      ],
+    });
+    expect(mixed.status).toBe(200);
+    expect(await mixed.json()).toMatchObject({
+      outcome: { replayed: 1, parserRejections: 1, committed: 0 },
+    });
+    expect(mixed.headers.get("idempotent-replayed")).toBeNull();
+  } finally {
+    await h.dispose();
+  }
+}, 30000);
+
+test("a lost response retains the authorized row report for a completed import", async () => {
+  const h = makeHarness();
+  try {
+    const owner = h.addUser("Olga");
+    const caller = await h.createWorkspace(owner);
+    const post = (path: string, body: Schema.JsonObject) =>
+      h.fetch(`/api/v1/workspaces/${caller.workspaceId}/imports/${path}`, {
+        ...json(body),
+        method: "POST",
+        headers: { ...as.mobile(owner), "content-type": "application/json" },
+      });
+    const input = {
+      provider: "other",
+      files: [
+        {
+          name: "reject.isdoc",
+          content: Str.replace("<DocumentType>1", "<DocumentType>9")(ISDOC_XML),
+        },
+      ],
+    };
+    const { handle } = await prepared(await (await post("prepare", input)).json());
+    // Disconnect a real HTTP client after the handler has committed but before
+    // the response reaches the socket.
+    const controller = new AbortController();
+    let executionStatus: number | undefined;
+    const listener = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        const response = await h.fetch(new URL(request.url).pathname, {
+          method: "POST",
+          headers: { ...as.mobile(owner), "content-type": "application/json" },
+          body: await request.text(),
+        });
+        executionStatus = response.status;
+        controller.abort();
+        return response;
+      },
+    });
+    try {
+      const url = new URL(`/api/v1/workspaces/${caller.workspaceId}/imports/execute`, listener.url);
+      await expect(
+        Effect.runPromise(
+          HttpClient.post(url, {
+            body: HttpBody.text(encodeJson({ ...input, handle }), "application/json"),
+          }).pipe(Effect.provide(FetchHttpClient.layer)),
+          { signal: controller.signal },
+        ),
+      ).rejects.toThrow();
+      expect(executionStatus).toBe(200);
+    } finally {
+      await listener.stop(true);
+    }
+    const retrieved = await post("status", { reference: handle });
+    expect(retrieved.status).toBe(200);
+    expect(await retrieved.json()).toMatchObject({
+      warnings: [{ code: "document.unsupported_type" }],
+    });
+  } finally {
+    await h.dispose();
+  }
+}, 30000);
+
+test("created record count includes the payment tax document from a paid VAT proforma", async () => {
+  const h = makeHarness();
+  try {
+    const owner = h.addUser("Olga");
+    const caller = await h.createWorkspace(owner, { name: "VAT", taxRegime: "vat_payer" });
+    const files = [
+      {
+        name: "subjects.xml",
+        content:
+          "<subjects><subject>\n    <id>101</id>\n    <type>customer</type>\n    <name>Odb\u011bratel Fakturoid s.r.o.</name>\n    <street>Vodi\u010dkova 12</street>\n    <city>Praha</city>\n    <zip>11000</zip>\n    <country>CZ</country>\n    <registration_no>25596641</registration_no>\n    <vat_no>CZ25596641</vat_no>\n    <email>fakturace@odberatel.cz</email>\n  </subject></subjects>",
+      },
+      {
+        name: "proformas.xml",
+        content:
+          '<?xml version="1.0" encoding="UTF-8"?>\n<invoices>\n  <invoice>\n    <id>1001</id>\n    <document_type>proforma</document_type>\n    <number>2025-0042</number>\n    <status>paid</status>\n    <subject_id>101</subject_id>\n    <issued_on>2025-05-10</issued_on>\n    <taxable_fulfillment_due>2025-05-10</taxable_fulfillment_due>\n    <due_on>2025-05-24</due_on>\n    <currency>CZK</currency>\n    <language>cz</language>\n    <vat_price_mode>without_vat</vat_price_mode>\n    <payment_method>bank</payment_method>\n    <variable_symbol>20250042</variable_symbol>\n    <lines>\n      <line>\n        <name>V\u00fdvoj software</name>\n        <quantity>10</quantity>\n        <unit_name>hod</unit_name>\n        <unit_price>1500</unit_price>\n        <vat_rate>21</vat_rate>\n      </line>\n    </lines>\n    <payments>\n      <payment>\n        <id>5001</id>\n        <paid_on>2025-05-15</paid_on>\n        <amount>18150</amount>\n        <currency>CZK</currency>\n      </payment>\n    </payments>\n  </invoice>\n</invoices>',
+      },
+    ];
+    const execute = await h.fetch(`/api/v1/workspaces/${caller.workspaceId}/imports/execute`, {
+      ...json({ provider: "fakturoid", files }),
+      method: "POST",
+      headers: { ...as.mobile(owner), "content-type": "application/json" },
+    });
+    expect(execute.status).toBe(200);
+    const docs = await h.fetch(`/api/v1/workspaces/${caller.workspaceId}/documents`, {
+      headers: as.mobile(owner),
+    });
+    expect(await docs.json()).toMatchObject({
+      items: expect.arrayContaining([
+        expect.objectContaining({ kind: "proforma" }),
+        expect.objectContaining({ kind: "payment_tax_document" }),
+      ]),
+    });
+    expect(await execute.json()).toMatchObject({
+      contactsImported: 1,
+      documentsImported: 1,
+      paymentsImported: 1,
+      outcome: { created: 4, fulfilled: 3 },
+    });
   } finally {
     await h.dispose();
   }

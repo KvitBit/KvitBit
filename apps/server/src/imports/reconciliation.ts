@@ -6,11 +6,13 @@ import {
   Unavailable,
   UnavailableDependency,
 } from "@kvitbit/domain/contract";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type * as SqlClient from "effect/sql/SqlClient";
-import { emitDiagnostic } from "../logging/diagnostics";
+import { compact } from "../http/conventions";
+import { emitDiagnostic, emitMissingTerminalEvidence } from "../logging/diagnostics";
 import { encodeJson } from "../persistence/codec";
 import { col } from "../persistence/table";
 import type { Failure } from "./evidence";
@@ -27,7 +29,11 @@ const recordedStop = (step: ImportEvent): Failure => {
   if (Str.startsWith("conflict.")(reason) && isConflict(code))
     return { failureClass: "Conflict", reason: code };
   if (Str.startsWith("unavailable.")(reason) && isDependency(code))
-    return { failureClass: "Unavailable", reason: code };
+    return {
+      failureClass: "Unavailable",
+      reason: code,
+      ...compact({ retryAfterSeconds: step.retryAfterSeconds }),
+    };
   if (isIssue(reason)) return { failureClass: "Invalid", reason };
   if (reason === "forbidden") return { failureClass: "Forbidden", reason };
   if (reason === "not_found") return { failureClass: "NotFound", reason };
@@ -99,3 +105,20 @@ export const maintainImports = Effect.fn("Import.maintain")(function* (sql: SqlC
   yield* expireAttempts(sql);
   yield* sql`delete from import_attempts where updated_at<now()-interval '30 days' and state<>'running'`;
 });
+
+// Run on the API fleet so the Cloud Run alert sees expired workers even when
+// nobody checks status. The conditional update elects a single reporter.
+export const monitorImportLeases = (sql: SqlClient.SqlClient) =>
+  expireAttempts(sql).pipe(
+    Effect.catch(() =>
+      emitMissingTerminalEvidence({
+        operation: "imports.execute",
+        observationSource: "reconciliation",
+        failureClass: "unavailable",
+        reason: "database",
+      }),
+    ),
+    Effect.delay(Duration.minutes(1)),
+    Effect.forever,
+    Effect.forkScoped,
+  );

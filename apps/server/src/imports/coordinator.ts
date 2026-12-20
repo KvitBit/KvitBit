@@ -14,12 +14,14 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Rec from "effect/Record";
+import * as Struct from "effect/Struct";
 import type * as SqlClient from "effect/sql/SqlClient";
 import { compact } from "../http/conventions";
 import {
   classifyDeclaredFailure,
   type DiagnosticEventKind,
   emitDiagnostic,
+  emitMissingTerminalEvidence,
   emitPreAdmissionOutcome,
   type FailureClassification,
 } from "../logging/diagnostics";
@@ -63,7 +65,14 @@ const diagnostic = Effect.fn("Import.log")(function* (
       ? undefined
       : {
           selectedCount: status.selected,
-          dispositions: status,
+          dispositions: Struct.pick(status, [
+            "pending",
+            "inProgress",
+            "fulfilled",
+            "skipped",
+            "blocked",
+            "stopped",
+          ]),
           confirmedEffects: status.committed,
           unknownEffects: status.unknown,
           skipReasons: Rec.fromEntries(
@@ -81,7 +90,7 @@ const diagnostic = Effect.fn("Import.log")(function* (
     attemptId: fields.attemptId,
     observationSource: "coordinator",
     elapsedMs: now - fields.started,
-    phase: status?.state ?? "running",
+    phase: status === undefined ? "running" : (status.phase ?? status.state),
     ...progress,
     ...compact({
       predecessorAttemptId: fields.predecessor ?? undefined,
@@ -151,7 +160,13 @@ export const coordinate = Effect.fn("Import.coordinate")(function* <A, R>(
     provider: input.provider,
     channel: caller.channel,
   };
-  const log = journal({ sql, caller, id: attempt.id });
+  const log = journal({
+    sql,
+    caller,
+    id: attempt.id,
+    ...compact({ selected: input.selection?.length }),
+  });
+  let finalizing = false;
   yield* diagnostic(fields, "attempt_started");
   const result = yield* Effect.gen(function* () {
     const value = yield* work(log.observe).pipe(
@@ -162,14 +177,26 @@ export const coordinate = Effect.fn("Import.coordinate")(function* <A, R>(
           : error,
       ),
     );
+    finalizing = true;
     const outcome = yield* log.finish();
     return { value, outcome };
   }).pipe(
     Effect.onError((cause) =>
-      log.finish(failureOf(cause)).pipe(
-        Effect.flatMap((status) => stopped(fields, status, cause)),
-        Effect.ignoreCause,
-      ),
+      log
+        .finish(finalizing ? { ...failureOf(cause), phase: "finalization" } : failureOf(cause))
+        .pipe(
+          Effect.onError(() =>
+            emitMissingTerminalEvidence({
+              operation: "imports.execute",
+              provider: fields.provider,
+              channel: fields.channel,
+              observationSource: "coordinator",
+              phase: finalizing ? "finalization" : "running",
+            }).pipe(Effect.ignoreCause),
+          ),
+          Effect.flatMap((status) => stopped(fields, status, cause)),
+          Effect.ignoreCause,
+        ),
     ),
   );
   yield* diagnostic(fields, "attempt_terminal", result.outcome);

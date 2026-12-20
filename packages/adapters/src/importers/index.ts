@@ -7,7 +7,7 @@ export {
   importExecuteRequirements,
   importInspectRequirements,
 } from "./requirements";
-export { executeImportBundle, previewImportBundle } from "./runner";
+export { executeImportBundle, pendingImportItems, previewImportBundle } from "./runner";
 export { inspectImportFiles } from "./sniffer";
 export type {
   ImportBundle,

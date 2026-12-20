@@ -18,7 +18,9 @@ import { ReplayOnly, RequestOutcome } from "@kvitbit/domain/ports";
 import * as EffectArray from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
+import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import * as Ref from "effect/Ref";
 import type {
   ImportBlockReason,
@@ -80,6 +82,7 @@ interface RunAccounting {
   readonly emit: ImportObserver;
   committedMutations: number;
   replayedMutations: number;
+  nonReplayOutcomes: number;
 }
 
 interface OperationBase {
@@ -98,6 +101,8 @@ interface MutationSpec<A, R> {
   readonly recordId?: string;
   readonly finalDisposition: "in_progress" | "fulfilled";
   readonly resultId: (value: A) => string;
+  readonly created: (value: A) => number;
+  readonly isReplayProbe?: () => boolean;
   readonly execute: Effect.Effect<A, CoreError, R>;
 }
 
@@ -123,9 +128,6 @@ const runWithIsolatedOutcome = Effect.fn("runWithIsolatedOutcome")(function* <A,
   return { value, replayed };
 });
 
-const coreErrorEffect = (error: CoreError): "rejected" | "unknown" =>
-  error._tag === "Unavailable" ? "unknown" : "rejected";
-
 const coreErrorReason = (error: CoreError): ImportReason => {
   switch (error._tag) {
     case "Invalid":
@@ -141,15 +143,24 @@ const coreErrorReason = (error: CoreError): ImportReason => {
   }
 };
 
-const reportFatalFailure = (emit: ImportObserver, base: OperationBase, error: CoreError) =>
-  Effect.ignore(
-    emit({
-      ...base,
-      disposition: "stopped",
-      effect: coreErrorEffect(error),
-      reason: coreErrorReason(error),
-    }),
-  );
+const reportFatalFailure = (
+  emit: ImportObserver,
+  base: OperationBase,
+  error: CoreError,
+  mutating: boolean,
+) => {
+  const common: ImportEvent = {
+    ...base,
+    disposition: "stopped",
+    effect: mutating && error._tag === "Unavailable" ? "unknown" : "rejected",
+    reason: coreErrorReason(error),
+  };
+  const event: ImportEvent =
+    error._tag === "Unavailable" && error.retryAfterSeconds !== undefined
+      ? { ...common, retryAfterSeconds: error.retryAfterSeconds }
+      : common;
+  return Effect.ignore(emit(event));
+};
 
 const selectPayments = (
   payments: ReadonlyArray<ImportedPayment>,
@@ -185,21 +196,41 @@ const buildSelection = (bundle: ImportBundle, include: ImportInclude): ImportSel
   return { contacts, documents, expenses, paymentCount: paymentOrdinal };
 };
 
+const selectionPendingEvents = (selection: ImportSelection): ReadonlyArray<ImportEvent> => {
+  const events: Array<ImportEvent> = [];
+  for (const item of selection.contacts) {
+    events.push({ kind: "contact", ordinal: item.ordinal, disposition: "pending" });
+  }
+  for (const item of selection.documents) {
+    events.push({ kind: "document", ordinal: item.ordinal, disposition: "pending" });
+  }
+  for (const item of selection.expenses) {
+    events.push({ kind: "expense", ordinal: item.ordinal, disposition: "pending" });
+  }
+  for (let ordinal = 0; ordinal < selection.paymentCount; ordinal += 1) {
+    events.push({ kind: "payment", ordinal, disposition: "pending" });
+  }
+  return events;
+};
+
+/** Computes the ordered initial pending events for all selected items in a bundle. */
+export const pendingImportItems: {
+  (include?: ImportInclude | undefined): (bundle: ImportBundle) => ReadonlyArray<ImportEvent>;
+  (bundle: ImportBundle, include?: ImportInclude | undefined): ReadonlyArray<ImportEvent>;
+} = Fn.dual(
+  (args) => args.length >= 2 || (Predicate.isObject(args[0]) && "provider" in args[0]),
+  (
+    bundle: ImportBundle,
+    include: ImportInclude | undefined = DEFAULT_INCLUDE,
+  ): ReadonlyArray<ImportEvent> => selectionPendingEvents(buildSelection(bundle, include)),
+);
+
 const emitPending = Effect.fn("emitPending")(function* (
   emit: ImportObserver,
   selection: ImportSelection,
 ) {
-  for (const item of selection.contacts) {
-    yield* emit({ kind: "contact", ordinal: item.ordinal, disposition: "pending" });
-  }
-  for (const item of selection.documents) {
-    yield* emit({ kind: "document", ordinal: item.ordinal, disposition: "pending" });
-  }
-  for (const item of selection.expenses) {
-    yield* emit({ kind: "expense", ordinal: item.ordinal, disposition: "pending" });
-  }
-  for (let ordinal = 0; ordinal < selection.paymentCount; ordinal += 1) {
-    yield* emit({ kind: "payment", ordinal, disposition: "pending" });
+  for (const event of selectionPendingEvents(selection)) {
+    yield* emit(event);
   }
 });
 
@@ -245,18 +276,21 @@ const recordMutationOutcome = Effect.fn("recordMutationOutcome")(function* (
   },
   replayed: boolean,
   recordId: string,
+  created: number,
 ) {
   if (replayed) accounting.replayedMutations += 1;
   else accounting.committedMutations += 1;
-  yield* accounting.emit({
+  const common = {
     kind: spec.kind,
     ordinal: spec.ordinal,
     disposition: spec.finalDisposition,
     operation: spec.operation,
-    effect: replayed ? "replayed" : "committed",
     key: spec.key,
     recordId,
-  });
+  };
+  yield* accounting.emit(
+    replayed ? { ...common, effect: "replayed" } : { ...common, effect: "committed", created },
+  );
 });
 
 const runMutation = Effect.fn("runMutation")(function* <A, R>(
@@ -266,9 +300,17 @@ const runMutation = Effect.fn("runMutation")(function* <A, R>(
   const base = mutationBase(spec);
   yield* accounting.emit({ ...base, disposition: "in_progress", effect: "started" });
   const { value, replayed } = yield* runWithIsolatedOutcome(spec.execute).pipe(
-    Effect.tapError((error) => reportFatalFailure(accounting.emit, base, error)),
+    Effect.tapError((error) =>
+      reportFatalFailure(accounting.emit, base, error, !(spec.isReplayProbe?.() ?? false)),
+    ),
   );
-  yield* recordMutationOutcome(accounting, spec, replayed, spec.resultId(value));
+  yield* recordMutationOutcome(
+    accounting,
+    spec,
+    replayed,
+    spec.resultId(value),
+    spec.created(value),
+  );
   return value;
 });
 
@@ -343,12 +385,13 @@ const skipInvalid =
   (warnings: ImportWarning[], row: Omit<ImportWarning, "message" | "code">) => (error: Invalid) =>
     Effect.sync(() => {
       const [issue] = error.issues;
-      warnings.push({
+      const warning: ImportWarning = {
         ...row,
         code: "import.invalid",
         message: `${EffectArray.join(EffectArray.map(issue.path, String), ".")} (${issue.params?.["reason"] ?? issue.code})`,
-      });
-      return null;
+      };
+      warnings.push(warning);
+      return warning;
     });
 
 const runSkippableMutation = Effect.fn("runSkippableMutation")(function* <A, R>(
@@ -365,20 +408,36 @@ const runSkippableMutation = Effect.fn("runSkippableMutation")(function* <A, R>(
       skipInvalid(
         warnings,
         warningRow,
-      )(error).pipe(Effect.as({ _tag: "skipped" as const, reason: error.issues[0].code })),
+      )(error).pipe(
+        Effect.map((warning) => ({
+          _tag: "skipped" as const,
+          reason: error.issues[0].code,
+          warning,
+        })),
+      ),
     ),
-    Effect.tapError((error) => reportFatalFailure(accounting.emit, base, error)),
+    Effect.tapError((error) =>
+      reportFatalFailure(accounting.emit, base, error, !(spec.isReplayProbe?.() ?? false)),
+    ),
   );
   if (outcome._tag === "skipped") {
+    accounting.nonReplayOutcomes += 1;
     yield* accounting.emit({
       ...base,
       disposition: "skipped",
       effect: "rejected",
       reason: outcome.reason,
+      warning: outcome.warning,
     });
     return null;
   }
-  yield* recordMutationOutcome(accounting, spec, outcome.replayed, spec.resultId(outcome.value));
+  yield* recordMutationOutcome(
+    accounting,
+    spec,
+    outcome.replayed,
+    spec.resultId(outcome.value),
+    spec.created(outcome.value),
+  );
   return outcome.value;
 });
 
@@ -416,9 +475,10 @@ const lookupExistingContact = Effect.fn("lookupExistingContact")(function* (
   const lookupBase: OperationBase = { kind: "contact", ordinal, operation: "contact.lookup" };
   yield* accounting.emit({ ...lookupBase, disposition: "in_progress", effect: "started" });
   const candidate = yield* findContact(caller, contact).pipe(
-    Effect.tapError((error) => reportFatalFailure(accounting.emit, lookupBase, error)),
+    Effect.tapError((error) => reportFatalFailure(accounting.emit, lookupBase, error, false)),
   );
   if (candidate !== null && isDirectContactMatch(contact, candidate)) {
+    accounting.nonReplayOutcomes += 1;
     yield* accounting.emit({
       ...lookupBase,
       disposition: "fulfilled",
@@ -443,8 +503,9 @@ const lookupExistingContact = Effect.fn("lookupExistingContact")(function* (
     include,
     contact.externalId,
     candidate.id,
-  ).pipe(Effect.tapError((error) => reportFatalFailure(accounting.emit, probeBase, error)));
+  ).pipe(Effect.tapError((error) => reportFatalFailure(accounting.emit, probeBase, error, false)));
   if (linked) {
+    accounting.nonReplayOutcomes += 1;
     yield* accounting.emit({ ...probeBase, disposition: "fulfilled", effect: "matched" });
     return candidate.id;
   }
@@ -482,12 +543,19 @@ const importContact = Effect.fn("importContact")(function* (
       },
       { requestKey: key },
     );
+  let replayFallback = false;
   const write = save(contact).pipe(
     Effect.catchTag("Conflict", (error) =>
       error.reason === "idempotency_mismatch" && contact.previousRegistration !== undefined
-        ? save(contact.previousRegistration).pipe(
-            Effect.provideService(ReplayOnly, true),
-            Effect.catchTag("Invalid", () => Effect.fail(error)),
+        ? Effect.sync(() => {
+            replayFallback = true;
+          }).pipe(
+            Effect.andThen(
+              save(contact.previousRegistration).pipe(
+                Effect.provideService(ReplayOnly, true),
+                Effect.catchTag("Invalid", () => Effect.fail(error)),
+              ),
+            ),
           )
         : Effect.fail(error),
     ),
@@ -501,6 +569,8 @@ const importContact = Effect.fn("importContact")(function* (
       key,
       finalDisposition: "fulfilled",
       resultId: (view) => view.id,
+      created: () => 1,
+      isReplayProbe: () => replayFallback,
       execute: write,
     },
     warnings,
@@ -538,6 +608,7 @@ const recordDocumentPayments = Effect.fn("recordDocumentPayments")(function* (
       key,
       finalDisposition: "fulfilled",
       resultId: (res) => res.payment.id,
+      created: (res) => 1 + res.issued.length,
       execute: payments.record(caller, input, { requestKey: key }),
     });
     count += 1;
@@ -608,7 +679,7 @@ const fetchAndRenumberDocument = Effect.fn("fetchAndRenumberDocument")(function*
   yield* accounting.emit({ ...getBase, disposition: "in_progress", effect: "started" });
   const fetched = yield* documents
     .get(caller, issuedId)
-    .pipe(Effect.tapError((error) => reportFatalFailure(accounting.emit, getBase, error)));
+    .pipe(Effect.tapError((error) => reportFatalFailure(accounting.emit, getBase, error, false)));
   yield* accounting.emit({
     kind: "document",
     ordinal,
@@ -629,9 +700,11 @@ const fetchAndRenumberDocument = Effect.fn("fetchAndRenumberDocument")(function*
       recordId: fetched.id,
       finalDisposition: afterEditDisposition,
       resultId: (view) => view.id,
+      created: () => 0,
       execute: documents.edit(caller, fetched.id, { number: doc.number }, fetched.revision),
     });
   }
+  accounting.nonReplayOutcomes += 1;
   yield* accounting.emit({
     kind: "document",
     ordinal,
@@ -663,6 +736,7 @@ const cancelImportedDocument = Effect.fn("cancelImportedDocument")(function* (
       recordId: current.id,
       finalDisposition: "fulfilled",
       resultId: (res) => res.document.id,
+      created: (res) => (res.creditNote !== null ? 1 : 0),
       execute: documents.cancel(
         caller,
         current.id,
@@ -672,6 +746,7 @@ const cancelImportedDocument = Effect.fn("cancelImportedDocument")(function* (
     });
     return;
   }
+  accounting.nonReplayOutcomes += 1;
   yield* accounting.emit({
     kind: "document",
     ordinal,
@@ -694,6 +769,7 @@ const importDocument = Effect.fn("importDocument")(function* (
   const { doc, ordinal } = item;
   const input = buildDocumentInput(doc, contactId);
   if (input === null) {
+    accounting.nonReplayOutcomes += 1;
     yield* accounting.emit({
       kind: "document",
       ordinal,
@@ -714,6 +790,7 @@ const importDocument = Effect.fn("importDocument")(function* (
       key: issueKey,
       finalDisposition: "in_progress",
       resultId: (view) => view.id,
+      created: () => 1,
       execute: issueDocument(caller, bundle, doc, input),
     },
     warnings,
@@ -761,6 +838,7 @@ const recordExpensePayments = Effect.fn("recordExpensePayments")(function* (
       key,
       finalDisposition: "fulfilled",
       resultId: (res) => res.payment.id,
+      created: (res) => 1 + res.issued.length,
       execute: payments.record(
         caller,
         {
@@ -852,6 +930,7 @@ const recordExpense = Effect.fn("recordExpense")(function* (
   bundle: ImportBundle,
   exp: ImportedExpense,
   matches: ContactMatches,
+  onReplayFallback?: () => void,
 ) {
   const expenses = yield* Expenses;
   const supplier = resolveSupplier(exp, matches);
@@ -885,9 +964,15 @@ const recordExpense = Effect.fn("recordExpense")(function* (
       error.reason === "idempotency_mismatch" &&
       exp.previousFields !== undefined &&
       sameVat(exp.vatLines, exp.previousFields.vatLines)
-        ? record(previousExpense(exp, exp.previousFields)).pipe(
-            Effect.provideService(ReplayOnly, true),
-            Effect.catchTag("Invalid", () => Effect.fail(error)),
+        ? Effect.sync(() => {
+            onReplayFallback?.();
+          }).pipe(
+            Effect.andThen(
+              record(previousExpense(exp, exp.previousFields)).pipe(
+                Effect.provideService(ReplayOnly, true),
+                Effect.catchTag("Invalid", () => Effect.fail(error)),
+              ),
+            ),
           )
         : Effect.fail(error),
     ),
@@ -939,23 +1024,27 @@ const importExpense = Effect.fn("importExpense")(function* (
   const { exp, ordinal } = item;
   const supplier = resolveSupplier(exp, matches);
   if (supplier === null) {
-    warnings.push({
+    const warning: ImportWarning = {
       entity: "expense",
       externalId: exp.externalId,
       documentNumber: exp.supplierDocumentNumber ?? undefined,
       code: "import.invalid",
       message: "supplier (contact.invalid)",
-    });
+    };
+    warnings.push(warning);
+    accounting.nonReplayOutcomes += 1;
     yield* accounting.emit({
       kind: "expense",
       ordinal,
       disposition: "blocked",
       reason: "contact.rejected",
+      warning,
     });
     yield* blockPayments(accounting.emit, item.payments, "expense.blocked");
     return null;
   }
 
+  let replayFallback = false;
   const key = makeRequestKey(bundle, "expense", exp.externalId);
   const recorded = yield* runSkippableMutation(
     accounting,
@@ -966,7 +1055,11 @@ const importExpense = Effect.fn("importExpense")(function* (
       key,
       finalDisposition: "fulfilled",
       resultId: (view) => view.id,
-      execute: recordExpense(caller, bundle, exp, matches),
+      created: () => 1,
+      isReplayProbe: () => replayFallback,
+      execute: recordExpense(caller, bundle, exp, matches, () => {
+        replayFallback = true;
+      }),
     },
     warnings,
     {
@@ -998,21 +1091,24 @@ const importDocuments = Effect.fn("importDocuments")(function* (
   for (const item of documents) {
     const contactId = matches.ids.get(item.doc.contactExternalId);
     if (contactId === undefined) {
-      warnings.push({
+      const warning: ImportWarning = {
         entity: "document",
         externalId: item.doc.externalId,
         documentNumber: item.doc.number,
         code: "document.missing_contact",
         message: `Skipped ${item.doc.number}: contact not found.`,
-      });
+      };
+      warnings.push(warning);
       const reason: ImportBlockReason = matches.rejected.has(item.doc.contactExternalId)
         ? "contact.rejected"
         : "document.missing_contact";
+      accounting.nonReplayOutcomes += 1;
       yield* accounting.emit({
         kind: "document",
         ordinal: item.ordinal,
         disposition: "blocked",
         reason,
+        warning,
       });
       yield* blockPayments(accounting.emit, item.payments, "document.blocked");
       continue;
@@ -1046,8 +1142,16 @@ const importExpenses = Effect.fn("importExpenses")(function* (
 
 const markOuterReplayIfPure = Effect.fn("markOuterReplayIfPure")(function* (
   accounting: RunAccounting,
+  warnings: ReadonlyArray<ImportWarning>,
 ) {
-  if (accounting.committedMutations > 0 || accounting.replayedMutations === 0) return;
+  if (
+    accounting.committedMutations > 0 ||
+    accounting.replayedMutations === 0 ||
+    accounting.nonReplayOutcomes > 0 ||
+    warnings.length > 0
+  ) {
+    return;
+  }
   const outer = yield* Effect.serviceOption(RequestOutcome);
   if (Option.isSome(outer)) yield* outer.value.markReplayed;
 });
@@ -1068,6 +1172,7 @@ export const executeImportBundle = Effect.fn("executeImportBundle")(function* ({
     emit: observe ?? noopObserver,
     committedMutations: 0,
     replayedMutations: 0,
+    nonReplayOutcomes: 0,
   };
   const selection = buildSelection(bundle, include);
   yield* emitPending(accounting.emit, selection);
@@ -1098,7 +1203,7 @@ export const executeImportBundle = Effect.fn("executeImportBundle")(function* ({
     accounting,
   );
 
-  yield* markOuterReplayIfPure(accounting);
+  yield* markOuterReplayIfPure(accounting, warnings);
 
   return {
     provider: bundle.provider,

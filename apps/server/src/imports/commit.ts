@@ -9,6 +9,7 @@ export interface WriteWitness {
   attempt: string;
   sequence: number;
   identity: string;
+  operation?: string | undefined;
   fenced: boolean;
 }
 export const ImportWrite = Context.Reference<{ current: WriteWitness | undefined }>(
@@ -23,6 +24,7 @@ export const ImportWrite = Context.Reference<{ current: WriteWitness | undefined
 export const witnessCommit = Effect.fn("Import.witnessCommit")(function* (
   sql: SqlClient.SqlClient,
   workspace: string,
+  action?: string,
 ) {
   const write = (yield* ImportWrite).current;
   if (write === undefined) return;
@@ -34,6 +36,12 @@ export const witnessCommit = Effect.fn("Import.witnessCommit")(function* (
  on conflict(workspace_id,identity) do update set identity=excluded.identity
  where import_effects.attempt=excluded.attempt and import_effects.sequence=excluded.sequence
  returning sequence`);
+  // Payment tax documents and cancellation credit notes each have their own
+  // document.issue audit, committed alongside the initiating mutation.
+  if (rows.length > 0 && action === "document.issue" && write.operation !== "document.issue") {
+    yield* unavailable(sql`update import_events set event=event||jsonb_build_object('generated',coalesce((event->>'generated')::integer,0)+1)
+    where attempt=${write.attempt} and sequence=${write.sequence} and workspace_id=${workspace}`);
+  }
   if (rows.length === 0) {
     write.fenced = true;
     return yield* StoreUnavailable.make({ cause: "import_fenced" });
