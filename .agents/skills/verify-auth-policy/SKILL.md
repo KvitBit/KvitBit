@@ -88,6 +88,8 @@ When the policy or the spec changes on purpose: edit `SPEC`, `AREA_OF_NOUN`, `RE
 
 ## Coverage record
 
+- In sync at `24d6b0531` (merge of `#874`). `docs/design/http-mcp-contracts.md` updates endpoint count (`178` → `180`), adds `imports.prepare`/`imports.status`, and notes import preparation/status grant checks; the role matrix, Action vocabulary (60 Actions), and MCP tool scope oracle are unchanged. Standard (`80` pass, `0` fail) and wide (`KVITBIT_FORMAL_WIDE=1`, all `3^12` normalized grants × 4 roles × 60 Actions, `1` pass, `0` fail in `41.64s`) enumerations passed on Bun 1.4.4.
+
 - In sync at `6ba796c29`. Import preparation and status reuse existing write grants. The role matrix, Action vocabulary and MCP tool scope oracle are unchanged. Standard and wide enumeration passed.
 
 - Sync commit `335892723` (updated, ADR-0016): 60 Actions, 12 scope areas (`notifications`, `webhooks` added), 24 scopes. `webhook.manage` moved out of session-only to `webhooks:write` (owner/admin); added `webhook.read` (`webhooks:read`, owner/admin), `notification.read` (`notifications:read`, all roles + System), and `notification.write` (`notifications:write`, all roles). PR-time check (6+6 factored halves + 324 cross-half pairs + 36 single-area perturbations + 2,114 raw lists) and wide check (`KVITBIT_FORMAL_WIDE=1`, `3^12 = 531,441` normalized grants × 4 roles × 60 Actions = 127,545,840 calls, 47.4 s) both passed on Bun 1.4.4.

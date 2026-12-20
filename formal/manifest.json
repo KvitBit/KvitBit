@@ -3844,7 +3844,7 @@
       "skill": "verify-auth-policy",
       "tier": 1,
       "kind": "exhaustive",
-      "syncCommit": "9680439dd",
+      "syncCommit": "24d6b0531",
       "command": "bun test --cwd packages/core ./test/policy/can.property.test.ts ./test/store.test.ts ./test/modules/contacts/contacts.test.ts",
       "coveredFiles": [
         {
@@ -3901,7 +3901,7 @@
         },
         {
           "path": "docs/design/http-mcp-contracts.md",
-          "sha256": "880744edb7395bec7951714a8cc006941ef45770d210f90971c553b0b3886a22"
+          "sha256": "da0f0de19031c594c48497bbc6dc552b83a75dcb8d02584d3d7ad8295bfb4894"
         }
       ],
       "guardedSymbols": [
@@ -5240,7 +5240,7 @@
       "coveredFiles": [
         {
           "path": "apps/server/src/mcp/routes.ts",
-          "sha256": "e182929ff2a378bebbaacb88549eb5504893de5775a96dd126a7c50633aaefce"
+          "sha256": "3c21ec1d85159d53120d189f85b98f0ea4e64edf66b86a53b052c4633bb24242"
         },
         {
           "path": "apps/server/src/mcp/transport.ts",
@@ -5327,7 +5327,7 @@
         "tla2tools": "1.7.4",
         "java": "17"
       },
-      "syncCommit": "9680439dd",
+      "syncCommit": "24d6b0531",
       "turboSlug": "mcp-subscriptions",
       "turboInputs": [
         "formal/mcp-webhooks/McpSubscriptions*.tla",
@@ -5527,7 +5527,7 @@
       "coveredFiles": [
         {
           "path": "apps/server/src/mcp/routes.ts",
-          "sha256": "e182929ff2a378bebbaacb88549eb5504893de5775a96dd126a7c50633aaefce"
+          "sha256": "3c21ec1d85159d53120d189f85b98f0ea4e64edf66b86a53b052c4633bb24242"
         },
         {
           "path": "apps/server/src/mcp/transport.ts",
@@ -5602,7 +5602,7 @@
       "toolVersions": {
         "bun": "1.4.2"
       },
-      "syncCommit": "9680439dd",
+      "syncCommit": "24d6b0531",
       "turboSlug": "mcp-webhooks",
       "turboInputs": [
         "formal/mcp-webhooks/mcpWebhooks.replay.test.ts",
