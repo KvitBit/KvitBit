@@ -90,6 +90,8 @@ Mutant `no-proforma-lock` (the PTD's Proforma read without its lock) breaks `Ded
 
 ## Coverage record
 
+- Sync commit `cc169fccf`. Lifecycle model and replay in sync. Imported issues now apply a number-only edit inside the transaction before payment or cancellation can occur. The numbering replay covers the combined transaction. No dependent lines, settlements or lifecycle guards change.
+
 - Sync commit: `d8f312f54` (in sync: `transitions.ts`, `compose.ts`, and `store/memory.ts` only refactored nested ternaries without altering lifecycle transitions or guards; model, mutants, and replay rerun green).
 - In sync at `31f06a998` for the model and replay. Recording a workspace view change at commit does not alter document transitions or payment guards.
 

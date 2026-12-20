@@ -592,3 +592,31 @@ describe("sampled serial traces (property test, not exhaustive)", () => {
     expect(results).toHaveLength(seeds.length);
   }, 60_000);
 });
+
+// Additional serial trace beyond the TLC model, which schedules overrides separately.
+test("an import rolls back allocation on collision and retains both numbers on success", async () => {
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const fixtures = yield* DocumentFixtures;
+      yield* fixtures.putIssuer(issuer);
+      yield* fixtures.putContact(WS, buyer);
+      const numbering = yield* NumberingSeries;
+      yield* numbering.ensureDefaults(WS, ["invoice"]);
+      const documents = yield* Documents;
+      const from = { input: input("2026"), importNumber: "2026-0003" };
+      const denied = yield* Effect.flip(documents.issue({ ...OWNER, role: "member" }, from));
+      expect(denied).toMatchObject({ _tag: "Forbidden", action: "document.overrideNumber" });
+      const issued = yield* documents.issue(OWNER, from);
+      expect(issued.number).toBe("2026-0003");
+      for (const importNumber of ["2026-0001", "2026-0003"]) {
+        const conflict = yield* Effect.flip(documents.issue(OWNER, { ...from, importNumber }));
+        expect(conflict).toMatchObject({ _tag: "Conflict", reason: "duplicate" });
+      }
+      const next = yield* documents.issue(OWNER, { ...from, importNumber: "2026-0002" });
+      expect(next.number).toBe("2026-0002");
+      expect(next.revision).toBe(2);
+      const skipped = yield* documents.issue(OWNER, { input: input("2026") });
+      expect(skipped.number).toBe("2026-0004");
+    }).pipe(Effect.provide(World)),
+  );
+});

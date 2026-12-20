@@ -14,7 +14,9 @@ A prepared result identifies a reservation only. The support reference stays val
 
 Read steps in sequence. For each kind and ordinal, use the latest disposition. On a fatal stop, unfinished active items are stopped. Count a proved start and its matching committed result once. A proved start records the mutation in the same transaction as the core audit entry. A matched read, lookup or replay creates nothing. An unfinished mutation without proof or an unknown acknowledgement needs reconciliation. Record the last confirmed operation, first unresolved operation, failure class and reason. A dependency retry delay gives no assurance that a repeated mutation is safe.
 
-For example, a proved issuance followed by an edit rejected with duplicate leaves a saved document and a stopped import. Have the member review the saved record and numbering conflict. Do not issue it again. When a running lease expires, review the evidence with the workspace owner. Leave the attempt unresolved in the absence of terminal proof. Escalate ambiguous matches or changed source accounts to engineering. Do not delete claims, edit attempt rows or replay the export to diagnose the failure.
+For new imports, issuance and the source number override commit together. A duplicate at `document.issue` rolls back that invoice, including its generated number. Earlier items can still be saved. Check existing documents before correcting a number. The conflicting number may belong to a prior import, even after a later edit moved that document to another number.
+
+Older importers committed issuance before applying the source number. A proved issuance followed by an edit rejected with duplicate leaves a saved document and a stopped import. Have the member review the saved record and numbering conflict. Do not issue it again. When a running lease expires, review the evidence with the workspace owner. Leave the attempt unresolved in the absence of terminal proof. Escalate ambiguous matches or changed source accounts to engineering. Do not delete claims, edit attempt rows or replay the export to diagnose the failure.
 
 ## Operating defaults
 

@@ -229,15 +229,6 @@ describe("importer runner R2/R3 accounting and replay isolation", () => {
         key: "import:fakturoid:document:1001",
       },
       {
-        kind: "document",
-        ordinal: 0,
-        disposition: "in_progress",
-        operation: "document.edit",
-        effect: "started",
-        key: "import:fakturoid:edit:1001",
-        recordId: outcome.docs.items[0]?.id,
-      },
-      {
         kind: "payment",
         ordinal: 0,
         disposition: "in_progress",
@@ -267,7 +258,6 @@ describe("importer runner R2/R3 accounting and replay isolation", () => {
     expect(EffectArray.map(committed, (e) => [e.kind, e.ordinal, e.operation, e.created])).toEqual([
       ["contact", 1, "contact.save", 1],
       ["document", 0, "document.issue", 1],
-      ["document", 0, "document.edit", 0],
       ["payment", 0, "payment.record", 1],
       ["expense", 0, "expense.record", 1],
       ["payment", 1, "payment.record", 1],
@@ -650,7 +640,7 @@ describe("importer runner R2/R3 accounting and replay isolation", () => {
     }
   });
 
-  test("post-issue number edit conflict stops document without skipping, leaves untouched payments pending, and resume never re-issues", async () => {
+  test("legacy post-issue number edit conflict stops document without skipping, leaves untouched payments pending, and resume never re-issues", async () => {
     const { bundle } = inspectImportFiles({
       provider: "fakturoid",
       files: [
@@ -688,7 +678,15 @@ describe("importer runner R2/R3 accounting and replay isolation", () => {
                   bundle,
                   include: { contacts: true, documents: true, expenses: false, payments: true },
                   observe: firstObs.observe,
-                }).pipe(Effect.provideService(RequestOutcome, firstOuter)),
+                }).pipe(
+                  // Recreate a pre-upgrade request that committed before its separate edit.
+                  Effect.provideService(Documents, {
+                    ...documents,
+                    issue: (caller, from, opts) =>
+                      documents.issue(caller, "input" in from ? { input: from.input } : from, opts),
+                  }),
+                  Effect.provideService(RequestOutcome, firstOuter),
+                ),
               );
               const firstOuterReplayed = yield* firstOuter.replayed;
 
@@ -1741,7 +1739,6 @@ describe("importer runner R2/R3 accounting and replay isolation", () => {
     expect(EffectArray.map(committed, (e) => [e.operation, e.created])).toEqual([
       ["contact.save", 1],
       ["document.issue", 1],
-      ["document.edit", 0],
       ["payment.record", 2],
     ]);
     const totalCreated = EffectArray.reduce(committed, 0, (sum, e) => sum + (e.created ?? 0));

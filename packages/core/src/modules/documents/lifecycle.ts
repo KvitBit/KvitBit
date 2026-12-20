@@ -134,14 +134,14 @@ const SendOptionsSchema = Schema.Struct({
 const IssuePayload = Schema.Struct({
   from: Schema.Union([
     Schema.Struct({ draft: DocumentIdSchema, expectedRevision: Schema.Finite }),
-    Schema.Struct({ input: DocumentInput }),
+    Schema.Struct({ input: DocumentInput, importNumber: Schema.optionalKey(Schema.String) }),
   ]),
   send: Schema.optional(SendOptionsSchema),
 });
 
 export type IssueFrom =
   | { readonly draft: DocumentId; readonly expectedRevision: number }
-  | { readonly input: DocumentInput };
+  | { readonly input: DocumentInput; readonly importNumber?: string };
 
 const numberTaken = () => Conflict.make({ reason: "duplicate" });
 
@@ -193,6 +193,29 @@ const issueFromInput = Effect.fn("issueFromInput")(function* (
   );
 });
 
+// Keep D1 allocation and D4 audit in the issue transaction. A rejected
+// source number must also roll back the generated number and document.
+const applyImportNumber = Effect.fn("applyImportNumber")(function* (
+  caller: Caller,
+  row: DocumentRecord,
+  number: string | undefined,
+) {
+  if (number === undefined || EffectString.trim(number) === row.number) return row;
+  yield* guard(row, "edit");
+  yield* editIssued(caller, row, { number });
+  return yield* (yield* DocumentsRepo).get(row.workspaceId, row.id);
+});
+
+const authorizeImportNumber = Effect.fn("authorizeImportNumber")(function* (
+  caller: Caller,
+  from: IssueFrom,
+) {
+  if (!("input" in from) || from.importNumber === undefined) return;
+  yield* authorizeInWorkspace(caller, "document.edit");
+  yield* authorizeInWorkspace(caller, "document.overrideNumber");
+  return from.importNumber;
+});
+
 /**
  * Issue (D1, D10): from a draft (row-locked; a document that is no longer a draft fails with
  * `Conflict{illegal_transition}` before the revision check, so a blind retry never numbers
@@ -210,6 +233,7 @@ export const issue = Effect.fn("issue")(
       caller,
       "document.issue",
     );
+    const importNumber = yield* authorizeImportNumber(workspaceCaller, from);
     // R1a: every policy check runs before a replay (`send` queues a delivery).
     if (opts?.send !== undefined) yield* authorizeInWorkspace(workspaceCaller, "document.send");
     return yield* withIdempotency(
@@ -237,14 +261,15 @@ export const issue = Effect.fn("issue")(
           revision: row.revision,
           changes: [{ path: "number", before: null, after: row.number }],
         });
-        yield* emitDocumentIssued(workspaceCaller, row);
+        const issued = yield* applyImportNumber(workspaceCaller, row, importNumber);
+        yield* emitDocumentIssued(workspaceCaller, issued);
         if (opts?.send !== undefined) {
           yield* (yield* DocumentSender).send(workspaceCaller, row.id, opts.send);
           // The sender may have written the document (reminder choice, revision).
           const sent = yield* repo.get(workspaceId, row.id);
           return yield* viewOf(sent);
         }
-        return yield* viewOf(row);
+        return yield* viewOf(issued);
       }),
     );
   },
