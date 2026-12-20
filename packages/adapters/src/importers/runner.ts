@@ -22,6 +22,7 @@ import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Ref from "effect/Ref";
+import * as Str from "effect/String";
 import type {
   ImportBlockReason,
   ImportBundle,
@@ -654,11 +655,18 @@ const issueDocument = Effect.fn("issueDocument")(function* (
   input: DocumentInput,
 ) {
   const documents = yield* Documents;
-  return yield* documents.issue(
-    caller,
-    { input },
-    { requestKey: makeRequestKey(bundle, "document", doc.externalId) },
-  );
+  const opts = { requestKey: makeRequestKey(bundle, "document", doc.externalId) };
+  // Older imports issued first and numbered separately. Only an exact replay
+  // can use the legacy payload, even if the request expires during this call.
+  return yield* documents
+    .issue(caller, { input, importNumber: doc.number }, opts)
+    .pipe(
+      Effect.catchTag("Conflict", (error) =>
+        error.reason === "idempotency_mismatch"
+          ? documents.issue(caller, { input }, opts).pipe(Effect.provideService(ReplayOnly, true))
+          : Effect.fail(error),
+      ),
+    );
 });
 
 const fetchAndRenumberDocument = Effect.fn("fetchAndRenumberDocument")(function* (
@@ -691,7 +699,7 @@ const fetchAndRenumberDocument = Effect.fn("fetchAndRenumberDocument")(function*
 
   const editKey = makeWriteKey(bundle, "edit", doc.externalId);
   const afterEditDisposition = doc.cancelled ? "in_progress" : "fulfilled";
-  if (fetched.number !== doc.number) {
+  if (fetched.number !== Str.trim(doc.number)) {
     return yield* runMutation(accounting, {
       kind: "document",
       ordinal,

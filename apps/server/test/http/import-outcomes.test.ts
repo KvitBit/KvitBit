@@ -95,7 +95,7 @@ test("a lost import response is recoverable only in the authorized workspace", a
   }
 }, 30000);
 
-test("the last invoice commits before a duplicate number stops the edit with HTTP 409", async () => {
+test("a duplicate number rolls back invoice issuance and returns HTTP 409", async () => {
   const sentinel = "0195a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
   const traceId = Str.replaceAll("-", "")(sentinel);
   const logs: string[] = [];
@@ -173,11 +173,11 @@ test("the last invoice commits before a duplicate number stops the edit with HTT
     const status = await (await post("status", { reference })).json();
     expect(status).toMatchObject({
       state: "stopped",
-      operation: "document.edit",
-      lastConfirmed: "document.issue",
+      operation: "document.issue",
       reason: "duplicate",
       action: "review",
-      committed: 1,
+      committed: 0,
+      unknown: 0,
       skipped: 0,
       byKind: { document: { stopped: 1 } },
     });
