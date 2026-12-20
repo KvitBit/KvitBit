@@ -22,7 +22,7 @@ Covered files and guarded symbols:
 - `packages/core/src/internal/system.ts`: `systemCaller`, `isSealedSystem`
 - `packages/domain/src/action.ts` (`Action`), `packages/domain/src/scope.ts` (`SCOPE_AREAS`, `Scope`), `packages/domain/src/caller.ts` (`Caller`, `SystemJob`), `packages/domain/src/vocabulary.ts` (`Role`)
 - Through the existing example tests in the same command: `packages/core/src/store/**` Workspace-scoped repository reads and writes (`test/store.test.ts`, "another Workspace's row is NotFound for every operation") and `packages/core/src/modules/contacts/live.ts` (`test/modules/contacts/contacts.test.ts`, "another Workspace's Contact is NotFound for get, save and archive", next to the own-Workspace cases). These are example tests, not enumeration.
-- Oracle source: `docs/design/core-ports.md` lines 157-301 (2.1 Caller, 2.3 table rows 272-286, rules R1-R5) and the MCP tool scope column in `docs/design/http-mcp-contracts.md` lines 1474-1503 (the 6.5 tool catalog table).
+- Oracle source: `docs/design/core-ports.md` lines 157-301 (2.1 Caller, 2.3 table rows 272-286, rules R1-R5) and the MCP tool scope column in `docs/design/http-mcp-contracts.md` section 6.5 (the tool catalog table).
 
 If `git diff 31215281c -- <those paths>` is non-empty, run the check.
 
@@ -87,6 +87,8 @@ A failure prints up to five `role [scopes] action: can=…` lines (or `expected 
 When the policy or the spec changes on purpose: edit `SPEC`, `AREA_OF_NOUN`, `READS` or `isSessionOnly` in `packages/core/test/policy/can.property.test.ts` from the spec text, never from `table.ts`; update the asserted counts; run the check; break the change once (for example grant `contact.write` to `accountant` in `table.ts`) to see it fail; revert; then move the sync commit below.
 
 ## Coverage record
+
+- In sync at `6ba796c29`. Import preparation and status reuse existing write grants. The role matrix, Action vocabulary and MCP tool scope oracle are unchanged. Standard and wide enumeration passed.
 
 - Sync commit `335892723` (updated, ADR-0016): 60 Actions, 12 scope areas (`notifications`, `webhooks` added), 24 scopes. `webhook.manage` moved out of session-only to `webhooks:write` (owner/admin); added `webhook.read` (`webhooks:read`, owner/admin), `notification.read` (`notifications:read`, all roles + System), and `notification.write` (`notifications:write`, all roles). PR-time check (6+6 factored halves + 324 cross-half pairs + 36 single-area perturbations + 2,114 raw lists) and wide check (`KVITBIT_FORMAL_WIDE=1`, `3^12 = 531,441` normalized grants × 4 roles × 60 Actions = 127,545,840 calls, 47.4 s) both passed on Bun 1.4.4.
 

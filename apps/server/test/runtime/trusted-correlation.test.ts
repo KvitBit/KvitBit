@@ -29,6 +29,7 @@ import * as EffectRecord from "effect/Record";
 import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
 import * as Tracer from "effect/Tracer";
 import { CorsLive } from "../../src/http/edge/cors";
 import { MobileVersionLive } from "../../src/http/edge/mobileVersion";
@@ -138,7 +139,7 @@ const captureTelemetry = (projectId = "example-project") => {
     const leaks: Array<{ readonly sink: string; readonly sentinel: string }> = [];
     for (const [sinkName, blob] of sinks) {
       for (const sentinel of forbidden) {
-        if (blob.includes(sentinel)) leaks.push({ sink: sinkName, sentinel });
+        if (Str.includes(sentinel)(blob)) leaks.push({ sink: sinkName, sentinel });
       }
     }
     return leaks;
@@ -537,7 +538,7 @@ describe("R5 trusted correlation across ingress, HTTP, MCP, logs, spans, and dia
       requestId: responseRequestId,
       annotations: { "http.route": "/api/v1/items/:itemId" },
     });
-    telemetry.assertAbsentEverywhere([ISDOC_UUID, ISDOC_COMPACT]);
+    expect(telemetry.findLeakedSentinels([ISDOC_UUID, ISDOC_COMPACT])).toEqual([]);
   });
 
   test("exhaustively classifies every declared CoreError and EdgeError and falls back safely at the boundary", () => {
