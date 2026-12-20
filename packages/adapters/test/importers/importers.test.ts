@@ -1419,4 +1419,186 @@ describe("export-only provider importers", () => {
       reason: "idempotency_mismatch",
     });
   });
+
+  test("scoped callers replay historical documents after alias save, duplicate contact IDs clear stale candidates, and changed/expired legacy expenses fail safely", async () => {
+    const contactFile = {
+      name: "contacts.xml",
+      content: `<subjects><subject><id>b</id><name>Trading Name</name>
+        <country>DE</country><registration_no>27074358</registration_no></subject></subjects>`,
+    };
+    const invoiceFile = {
+      name: "invoices.xml",
+      content: `<invoices><invoice><id>101</id><number>2025-0001</number><subject_id>b</subject_id>
+        <issued_on>2025-01-02</issued_on><currency>CZK</currency><lines><line><name>Service</name>
+        <quantity>1</quantity><unit_price>100</unit_price><vat_rate>21</vat_rate></line></lines>
+        </invoice></invoices>`,
+    };
+    const expenseFile = (total: string) => ({
+      name: "expenses.xml",
+      content: `<expenses><expense><id>301</id><subject_id>b</subject_id>
+        <supplier_name>Trading Name</supplier_name><issued_on>2025-01-02</issued_on>
+        <currency>CZK</currency><total>${total}</total></expense></expenses>`,
+    });
+    const inspect = (...files: Array<typeof contactFile>) =>
+      inspectImportFiles({ provider: "fakturoid", files: [contactFile, ...files] }).bundle;
+
+    const scopedOutcome = ok(
+      await runCore(
+        account(),
+        Effect.gen(function* () {
+          const { owner } = yield* onboard(account(), "vat_payer");
+          return yield* asCaller(
+            owner,
+            Effect.gen(function* () {
+              const contacts = yield* Contacts;
+              const documents = yield* Documents;
+              const original = yield* contacts.save(owner, {
+                name: "Trading Name",
+                ico: "27074358",
+                address: { country: "DE" },
+              });
+              const baseBundle = inspect(invoiceFile);
+              const legacyBundle = {
+                ...baseBundle,
+                contacts: EffectArray.map(baseBundle.contacts, (row) => ({
+                  ...row,
+                  ...row.previousRegistration,
+                })),
+              };
+              yield* executeImportBundle({ caller: owner, bundle: legacyBundle });
+              const renamed = yield* contacts.save(owner, {
+                id: original.id,
+                expectedRevision: original.revision,
+                name: "Legal Name",
+              });
+              yield* executeImportBundle({
+                caller: owner,
+                bundle: baseBundle,
+                include: { contacts: true, documents: false, expenses: false, payments: false },
+              });
+              yield* contacts.save(owner, {
+                id: original.id,
+                expectedRevision: renamed.revision,
+                name: "Trading Name",
+              });
+
+              const scopedCaller = {
+                ...owner,
+                channel: "api" as const,
+                scopes: ["workspace:write" as const, "contacts:write" as const],
+              };
+              const scopedRetry = yield* executeImportBundle({
+                caller: scopedCaller,
+                bundle: baseBundle,
+              });
+
+              // A later contact row with the same external ID selecting a different Czech contact
+              // must clear the stale legacy candidate and reject the invoice replay.
+              const corrected = yield* contacts.save(owner, {
+                name: "Corrected Czech Contact",
+                ico: "45274649",
+                address: { country: "CZ" },
+              });
+              const duplicateContactBundle = inspect(invoiceFile, {
+                name: "contacts-later.xml",
+                content: `<subjects><subject><id>b</id><name>Corrected Czech Contact</name>
+                  <country>CZ</country><registration_no>45274649</registration_no></subject></subjects>`,
+              });
+              const duplicateContactConflict = yield* Effect.flip(
+                executeImportBundle({ caller: owner, bundle: duplicateContactBundle }),
+              );
+              const docs = yield* documents.list(owner, {});
+              return { scopedRetry, corrected, duplicateContactConflict, docs };
+            }),
+          );
+        }),
+        { registry },
+      ),
+    );
+    expect(scopedOutcome.scopedRetry.documentsImported).toBe(1);
+    expect(scopedOutcome.duplicateContactConflict).toMatchObject({
+      _tag: "Conflict",
+      reason: "idempotency_mismatch",
+    });
+    expect(scopedOutcome.docs.items).toHaveLength(1);
+
+    const expenseOutcome = ok(
+      await runCore(
+        account(),
+        Effect.gen(function* () {
+          const { owner } = yield* onboard(account(), "vat_payer");
+          return yield* asCaller(
+            owner,
+            Effect.gen(function* () {
+              const contacts = yield* Contacts;
+              const expenses = yield* Expenses;
+              const original = yield* contacts.save(owner, {
+                name: "Trading Name",
+                ico: "27074358",
+                address: { country: "DE" },
+              });
+              const baseBundle = inspect(expenseFile("100"));
+              const legacyBundle = {
+                ...baseBundle,
+                contacts: EffectArray.map(baseBundle.contacts, (row) => ({
+                  ...row,
+                  ...row.previousRegistration,
+                })),
+              };
+              yield* executeImportBundle({ caller: owner, bundle: legacyBundle });
+              const renamed = yield* contacts.save(owner, {
+                id: original.id,
+                expectedRevision: original.revision,
+                name: "Legal Name",
+              });
+              yield* executeImportBundle({
+                caller: owner,
+                bundle: baseBundle,
+                include: { contacts: true, documents: false, expenses: false, payments: false },
+              });
+              yield* contacts.save(owner, {
+                id: original.id,
+                expectedRevision: renamed.revision,
+                name: "Trading Name",
+              });
+
+              const changedTotal = yield* Effect.flip(
+                executeImportBundle({ caller: owner, bundle: inspect(expenseFile("200")) }),
+              );
+
+              const now = yield* Clock.currentTimeMillis;
+              let calls = 0;
+              const expiredBetween = yield* Effect.flip(
+                executeImportBundle({ caller: owner, bundle: baseBundle }).pipe(
+                  Effect.provideService(Expenses, {
+                    ...expenses,
+                    record: (...args) =>
+                      expenses
+                        .record(...args)
+                        .pipe(
+                          Effect.tapError(() =>
+                            ++calls === 1 ? TestClock.setTime(now + 86_400_000) : Effect.void,
+                          ),
+                        ),
+                  }),
+                ),
+              );
+              const rows = yield* expenses.list(owner, {});
+              return { changedTotal, expiredBetween, rows };
+            }),
+          );
+        }),
+        { registry },
+      ),
+    );
+    expect(expenseOutcome.changedTotal).toMatchObject({
+      _tag: "Conflict",
+      reason: "idempotency_mismatch",
+    });
+    expect(expenseOutcome.expiredBetween).toMatchObject({
+      _tag: "Conflict",
+      reason: "idempotency_mismatch",
+    });
+    expect(expenseOutcome.rows.items).toHaveLength(1);
+  });
 });

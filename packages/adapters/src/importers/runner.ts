@@ -132,7 +132,10 @@ interface ReplayedRows {
     ImportedExpense,
     { readonly supplierContactId: ContactId; readonly expense: ExpenseView }
   >;
-  readonly legacyContacts: Map<string, ContactId>;
+  readonly legacyContacts: Map<
+    string,
+    { readonly aliasId: ContactId; readonly legacyId: ContactId }
+  >;
 }
 
 const contactInput = (contact: ImportedContact, fields: Pick<ImportedContact, "ico" | "note">) => ({
@@ -188,7 +191,12 @@ const resolveExistingContact = Effect.fn("resolveExistingContact")(function* (
   // Prefer an exact saved alias replay before falling back to legacy IČO heuristics.
   const saved = yield* replaySavedContact(caller, bundle, contact);
   if (saved !== null) {
-    if (candidate.id !== saved.id) replayed.legacyContacts.set(contact.externalId, candidate.id);
+    if (candidate.id !== saved.id) {
+      replayed.legacyContacts.set(contact.externalId, {
+        aliasId: saved.id,
+        legacyId: candidate.id,
+      });
+    }
     return saved.id;
   }
   // A previous parser stored foreign registrations as IČO. Require matching
@@ -324,29 +332,104 @@ interface IssuedDocument {
   readonly legacy: boolean;
 }
 
+interface DocumentRequestOptions {
+  readonly requestKey: RequestKey;
+  readonly onClaim: ReturnType<typeof observeClaim> | undefined;
+}
+
+const replayDocumentAttempt = Effect.fnUntraced(function* (
+  documents: Documents["Service"],
+  caller: MemberCaller,
+  bundle: ImportBundle,
+  doc: ImportedDocument,
+  contactId: ContactId,
+  options: DocumentRequestOptions,
+  mode: "historical" | "issue",
+) {
+  const inputs = documentInputs(bundle, doc, contactId);
+  if (inputs === null) return null;
+  if (mode === "historical") {
+    const document = yield* documents
+      .importHistorical(caller, inputs.historical, options)
+      .pipe(Effect.provideService(ReplayOnly, true));
+    return { document, legacy: false } satisfies IssuedDocument;
+  }
+  const document = yield* documents
+    .issue(caller, { input: inputs.legacy }, options)
+    .pipe(Effect.provideService(ReplayOnly, true));
+  return { document, legacy: true } satisfies IssuedDocument;
+});
+
+// Probe historical ReplayOnly against the legacy IČO contact before Documents.issue so
+// workspace:write callers without document.issue still recover historical replays.
+const replayDocumentFallback = Effect.fn("replayDocumentFallback")(function* (
+  documents: Documents["Service"],
+  caller: MemberCaller,
+  bundle: ImportBundle,
+  doc: ImportedDocument,
+  contactId: ContactId,
+  options: DocumentRequestOptions,
+  originalError: Conflict,
+  legacyContactId: ContactId | undefined,
+) {
+  const attempts: ReadonlyArray<readonly [ContactId, "historical" | "issue"]> =
+    legacyContactId !== undefined
+      ? [
+          [legacyContactId, "historical"],
+          [contactId, "issue"],
+          [legacyContactId, "issue"],
+        ]
+      : [[contactId, "issue"]];
+  let lastError = originalError;
+  for (const [targetContactId, mode] of attempts) {
+    const res = yield* replayDocumentAttempt(
+      documents,
+      caller,
+      bundle,
+      doc,
+      targetContactId,
+      options,
+      mode,
+    ).pipe(Effect.result);
+    if (res._tag === "Success") return res.success;
+    if (res.failure._tag === "Invalid") return yield* lastError;
+    if (res.failure._tag !== "Conflict" || res.failure.reason !== "idempotency_mismatch") {
+      return yield* res.failure;
+    }
+    lastError = res.failure;
+  }
+  return yield* lastError;
+});
+
 const issueDocument = Effect.fn("issueDocument")(function* (
   caller: MemberCaller,
   bundle: ImportBundle,
   doc: ImportedDocument,
   contactId: ContactId,
   onExisting?: () => void,
+  legacyContactId?: ContactId,
 ) {
   const documents = yield* Documents;
   const inputs = documentInputs(bundle, doc, contactId);
   if (inputs === null) return null;
 
-  const requestKey = makeRequestKey(bundle, "document", doc.externalId);
-  const onClaim = onExisting !== undefined ? observeClaim(onExisting) : undefined;
-  // Pre-upgrade imports stored the same request key under `Documents.issue`.
-  // Fall back to ReplayOnly on mismatch so retries recover without double-issuing.
-  return yield* documents.importHistorical(caller, inputs.historical, { requestKey, onClaim }).pipe(
-    Effect.map((document) => ({ document, legacy: false })),
+  const options: DocumentRequestOptions = {
+    requestKey: makeRequestKey(bundle, "document", doc.externalId),
+    onClaim: onExisting !== undefined ? observeClaim(onExisting) : undefined,
+  };
+  return yield* documents.importHistorical(caller, inputs.historical, options).pipe(
+    Effect.map((document): IssuedDocument => ({ document, legacy: false })),
     Effect.catchTag("Conflict", (error) =>
       error.reason === "idempotency_mismatch"
-        ? documents.issue(caller, { input: inputs.legacy }, { requestKey, onClaim }).pipe(
-            Effect.provideService(ReplayOnly, true),
-            Effect.map((document) => ({ document, legacy: true })),
-            Effect.catchTag("Invalid", () => Effect.fail(error)),
+        ? replayDocumentFallback(
+            documents,
+            caller,
+            bundle,
+            doc,
+            contactId,
+            options,
+            error,
+            legacyContactId,
           )
         : Effect.fail(error),
     ),
@@ -393,24 +476,6 @@ const reconcileLegacyDocument = Effect.fn("reconcileLegacyDocument")(function* (
   return paymentsRecorded;
 });
 
-const issueWithLegacyFallback = (
-  caller: MemberCaller,
-  bundle: ImportBundle,
-  doc: ImportedDocument,
-  contactId: ContactId,
-  legacyContactId: ContactId | undefined,
-) =>
-  issueDocument(caller, bundle, doc, contactId).pipe(
-    Effect.catchTag("Conflict", (error) =>
-      error.reason === "idempotency_mismatch" && legacyContactId !== undefined
-        ? issueDocument(caller, bundle, doc, legacyContactId).pipe(
-            Effect.provideService(ReplayOnly, true),
-            Effect.catchTag("Invalid", () => Effect.fail(error)),
-          )
-        : Effect.fail(error),
-    ),
-  );
-
 const importDocument = Effect.fn("importDocument")(function* (
   caller: MemberCaller,
   bundle: ImportBundle,
@@ -423,7 +488,7 @@ const importDocument = Effect.fn("importDocument")(function* (
 ) {
   const imported =
     replayed ??
-    (yield* issueWithLegacyFallback(caller, bundle, doc, contactId, legacyContactId).pipe(
+    (yield* issueDocument(caller, bundle, doc, contactId, undefined, legacyContactId).pipe(
       Effect.catchTag(
         "Invalid",
         skipInvalid(warnings, {
@@ -486,6 +551,7 @@ const importContacts = Effect.fn("importContacts")(function* (
   };
   if (include.contacts) {
     for (const contact of bundle.contacts) {
+      replayed.legacyContacts.delete(contact.externalId);
       const id = yield* importContact(caller, bundle, contact, warnings, include, replayed);
       if (id === null) rejected.add(contact.externalId);
       else ids.set(contact.externalId, id);
@@ -730,8 +796,9 @@ const legacyContactFor = (
   externalId: string | undefined,
 ): ContactId | undefined => {
   if (externalId === undefined) return undefined;
-  const legacy = matches.replayed.legacyContacts.get(externalId);
-  return legacy !== undefined && legacy !== matches.ids.get(externalId) ? legacy : undefined;
+  const entry = matches.replayed.legacyContacts.get(externalId);
+  if (entry === undefined) return undefined;
+  return matches.ids.get(externalId) === entry.aliasId ? entry.legacyId : undefined;
 };
 
 /** Executes a canonical ImportBundle idempotently against Kvitbit Core services. */
