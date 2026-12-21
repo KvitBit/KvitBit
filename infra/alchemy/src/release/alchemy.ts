@@ -71,11 +71,10 @@ const RELEASE_INPUT_KEYS: ReadonlyArray<string> = [
 
 const releaseInputs = new Set<string>(RELEASE_INPUT_KEYS);
 const sealKey = "configSha256";
-// Only releases sealed before the foundation/workload stack split record this key. Current code
-// cannot replay their graph, so no rollback can restore their runners, mail ingress and state.
-// Delete it with `restorable` once no lkgManifest, candidateManifest or history entry in the
-// ledger (release/prod.json) records it, or every such history entry is below
-// minRollbackSourceSha. `commit` never prunes history; a later contraction raises the floor.
+// Only releases sealed before the stack split record this key; current code cannot replay them.
+// Delete it with `restorable` once no lkgManifest, candidateManifest or history entry in
+// release/prod.json records it, or each such entry is below minRollbackSourceSha. History is
+// never pruned, so in practice a later contraction raising the floor ends it.
 const preSplitKey = "replayInputsVersion";
 const digestPattern = /^sha256:[a-f0-9]{64}$/;
 const revisionPattern = /^[a-z][a-z0-9-]{0,62}$/;

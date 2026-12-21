@@ -467,6 +467,18 @@ test.each([
   });
 });
 
+test("staging pins the serving edge provider, not the candidate's", async () => {
+  const serving = sealedRelease("serving", {
+    KVITBIT_EDGE_PROVIDER: "cloudflare",
+    CLOUDFLARE_ACCOUNT_ID: "account",
+  });
+  const run = await runWithRecordedShell((alchemy) => alchemy.stage(current, serving));
+  expect(run.result).toMatchObject({ _tag: "Success" });
+  expect(run.spawned.at(-1)?.env).toMatchObject({
+    KVITBIT_STAGED_SERVING_EDGE_PROVIDER: "cloudflare",
+  });
+});
+
 const preSplitReplays = {
   verify: (alchemy: AlchemyRelease) => alchemy.verify(preSplit),
   preflight: (alchemy: AlchemyRelease) => alchemy.preflight(current, preSplit),
