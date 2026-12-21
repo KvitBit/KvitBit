@@ -87,7 +87,10 @@ export const findStaleOverrideIncludes = Effect.fn("ConfigPaths.findStaleOverrid
   },
 );
 
-/** Baseline keys are `<path>::<unit>`; each path must still be a file. */
+/**
+ * Baseline keys are `<path>::<unit>`; each path must still be a file. The paths are literal,
+ * not globs: Expo route files such as `app/w/[ws]/index.tsx` contain brackets.
+ */
 export const findStaleBaselinePaths = Effect.fn("ConfigPaths.findStaleBaselinePaths")(function* (
   root: string,
 ) {
@@ -98,7 +101,16 @@ export const findStaleBaselinePaths = Effect.fn("ConfigPaths.findStaleBaselinePa
   const files = Arr.dedupe(
     Arr.map(EffectRecord.keys(baseline.entries), (key) => Str.split("::")(key)[0] ?? key),
   );
-  return yield* reportUnmatched(root, `${CRAP_BASELINE}: entry file`, files);
+  const missing = yield* Effect.filter(
+    files,
+    (file) =>
+      fs.stat(path.join(root, file)).pipe(
+        Effect.map((info) => info.type !== "File"),
+        Effect.orElseSucceed(() => true),
+      ),
+    { concurrency: "unbounded" },
+  );
+  return Arr.map(missing, (file) => `${CRAP_BASELINE}: entry file "${file}" matches no file`);
 });
 
 export const checkConfigPaths = Effect.fn("ConfigPaths.check")(function* (root: string) {
