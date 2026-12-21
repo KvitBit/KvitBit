@@ -77,8 +77,8 @@ bun run verify:formal --only local-outbox.model --only local-outbox.replay --onl
 
 Exit 0 means:
 
-- The six base models passed (LocalOutbox, LocalCache, and LocalSession under its session, retention, resume and sign-ins configs).
-- Each of the 11 outbox, 20 cache, 18 session, 5 retention, 2 resume and 1 sign-ins mutants failed with its declared violation.
+- The seven base models passed (LocalOutbox, LocalCache under its base and single-tab two-intent reader configs, and LocalSession under its session, retention, resume and sign-ins configs).
+- Each of the 11 outbox, 20 cache, 1 cache-reader, 18 session, 5 retention, 2 resume and 1 sign-ins mutants failed with its declared violation.
 - The outbox, cache and session replays matched the model at the observation points described below.
 
 `LocalSession_wide.cfg` fails `LiveSessionUnstamped` on an open product counterexample (see the coverage record), so `bun run verify:formal --wide` and the nightly fail on `local-session.model` until the product is fixed. The invariant stays strict. The nightly's next step, `bun run test` with `KVITBIT_FORMAL_WIDE=1` (`.github/workflows/nightly.yml`), has no `if:`, so GitHub skips it after that failure, and the wide property tests (such as the full `can()` enumeration) do not run in the meantime.
