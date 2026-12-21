@@ -16,12 +16,10 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { expectedNeonDatabase, productionNeonIdentity } from "../resources/neon";
 import {
-  isPreSplitManifest,
   makeAlchemyRelease,
   releaseEdgeProvider,
   releaseReplayConfig,
   validateManifest,
-  withPreSplitRollback,
 } from "./alchemy";
 import { makeCloudRun } from "./cloud-run";
 import { makeConvergence } from "./convergence";
@@ -134,16 +132,9 @@ const loadRelease = Effect.fn(function* (fs: FileSystem.FileSystem) {
   const convergence = yield* makeConvergence(target);
   const migrations = yield* makeMigrations(fs);
   const driftCheck = makeDriftCheck({ target, alchemy, cloudRun, http, spawner });
-  const recovery = withPreSplitRollback({
-    alchemy,
-    convergence: {
-      verify: (manifest) => convergence.verify(manifest).pipe(withReleaseConfig(manifest)),
-    },
-    restoreTraffic: cloudRun.restoreTraffic,
-  });
   const release = makeReleaseOrchestrator({
     ledger,
-    alchemy: recovery.alchemy,
+    alchemy,
     snapshots: {
       create: (candidate) =>
         createSnapshot(candidate).pipe(Effect.provideService(HttpClient.HttpClient, http)),
@@ -153,7 +144,9 @@ const loadRelease = Effect.fn(function* (fs: FileSystem.FileSystem) {
       isSourceAncestor(ancestor, descendant).pipe(
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
       ),
-    convergence: recovery.convergence,
+    convergence: {
+      verify: (manifest) => convergence.verify(manifest).pipe(withReleaseConfig(manifest)),
+    },
     health: {
       candidate: cloudRun.candidate,
       active: (manifest) => cloudRun.active(manifest).pipe(withReleaseConfig(manifest)),
@@ -161,10 +154,6 @@ const loadRelease = Effect.fn(function* (fs: FileSystem.FileSystem) {
     drift: { check: driftCheck },
   });
   const adoptActive = Effect.fn(function* (manifest: ReleaseManifest) {
-    // Verification skips pre-split manifests, and seeding the ledger before adopt fails would strand it.
-    if (isPreSplitManifest(manifest)) {
-      return yield* failure("Adopt the serving release with a manifest sealed by current code");
-    }
     yield* alchemy.verify(manifest);
     yield* seedAdoption(
       ledger,
