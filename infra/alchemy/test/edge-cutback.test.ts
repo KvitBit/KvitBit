@@ -201,10 +201,9 @@ const deletions = (plan: Pick<NativeDeploymentPlan, "deletions">) =>
   Arr.filter(Record.keys(plan.deletions), (fqn) => plan.deletions[fqn] !== undefined);
 
 const handBack = (rows: Rows, config: KvitbitStackConfig) =>
-  Effect.runPromise(
-    Effect.flatMap(State.InMemoryService(rows), (state) =>
-      handBackWorkloadRows(state, "prod", workloadEdgeFqns(config)),
-    ),
+  State.InMemoryService(rows).pipe(
+    Effect.flatMap((state) => handBackWorkloadRows(state, "prod", workloadEdgeFqns(config))),
+    Effect.runPromise,
   );
 
 const compileWorkload = (config: KvitbitStackConfig, servingEdge: KvitbitStackConfig["edge"]) =>
@@ -216,7 +215,7 @@ const compileWorkload = (config: KvitbitStackConfig, servingEdge: KvitbitStackCo
 
 describe("Cloudflare -> GCP edge cutback", () => {
   test("the foundation plan removes the grant until the deploy hands its row back", async () => {
-    const config = await Effect.runPromise(withEnv(loadFoundationStackConfig));
+    const config = await loadFoundationStackConfig.pipe(withEnv, Effect.runPromise);
     const rows = productionRows(config);
 
     const blocked = await planFoundation(config, rows);
@@ -234,7 +233,7 @@ describe("Cloudflare -> GCP edge cutback", () => {
   });
 
   test("the foundation gate still refuses a genuine foundation deletion", async () => {
-    const config = await Effect.runPromise(withEnv(loadFoundationStackConfig));
+    const config = await loadFoundationStackConfig.pipe(withEnv, Effect.runPromise);
     const retired = "Secret-kvitbit-prod-retired";
     const rows = productionRows(config, {
       [retired]: resourceRow(retired, "GCP.SecretManager.Secret", {
@@ -251,7 +250,7 @@ describe("Cloudflare -> GCP edge cutback", () => {
   });
 
   test("the workload declares the grant while Cloudflare serves and drops it at GCP activation", async () => {
-    const config = await Effect.runPromise(withEnv(loadStackConfig));
+    const config = await loadStackConfig.pipe(withEnv, Effect.runPromise);
     const target = Option.getOrThrow(Option.fromNullishOr(config.edge));
     const staged = await compileWorkload(config, { ...target, provider: "cloudflare" });
     expect(staged.resources[GRANT]).toBeDefined();
@@ -263,7 +262,7 @@ describe("Cloudflare -> GCP edge cutback", () => {
   });
 
   test("the handed-back grant plans as a no-op while staged and a gated removal at activation", async () => {
-    const config = await Effect.runPromise(withEnv(loadStackConfig));
+    const config = await loadStackConfig.pipe(withEnv, Effect.runPromise);
     const target = Option.getOrThrow(Option.fromNullishOr(config.edge));
     const rows = productionRows(config);
     await handBack(rows, config);

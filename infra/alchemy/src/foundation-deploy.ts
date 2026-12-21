@@ -214,7 +214,7 @@ const planOnly = Effect.fn("Foundation.plan")(function* (
   const pending = yield* withState((state) => pendingHandBack(state, stage, edgeFqns));
   if (pending.length > 0) {
     return yield* Console.log(
-      `KvitbitFoundation still holds workload rows (${pending.join(", ")}); a deploy hands them back to Kvitbit before planning.`,
+      `KvitbitFoundation still holds workload rows (${Arr.join(pending, ", ")}); a deploy hands them back to Kvitbit before planning.`,
     );
   }
   return yield* planAndApply(stage, false);
