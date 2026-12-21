@@ -10,6 +10,10 @@
  * the event the model chose (Land(t, e)). A send applies on the server when it goes out and its
  * reply waits for DrainLand. A sign-out waits at its first database drop until SignOutDrop.
  * The other tab's "session" or "signedOut" notice is delivered when the model hears it (Hear).
+ * An online write-through (ADR-0018) is a real `LocalStore.online` call to `contacts.fromIco` on
+ * the typed contract client: it applies on the server when it goes out (OnlineWriteStart) and its
+ * reply waits for OnlineWriteLand. The two-step collection read (ReadBegin, ReadEnd) changes no
+ * state; the comparison after each of its steps checks that.
  */
 
 import { expect, test } from "bun:test";
@@ -18,6 +22,9 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as HttpApiClient from "effect/http-api/HttpApiClient";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
@@ -26,10 +33,13 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import * as Str from "effect/String";
 import * as VirtualClock from "effect/testing/TestClock";
+import { Api } from "../../packages/api-contract/src/index";
 import { NotFound } from "../../packages/domain/src/contract";
 
 import { UiError } from "../../packages/ui-port/src/api/errors";
+import { stringifyJson } from "../../packages/ui-port/src/json";
 import {
   type CachedList,
   CachePlanner,
@@ -45,7 +55,9 @@ import {
   LocalPersistence,
   type LocalPersistenceService,
   LocalRemote,
+  type LocalRemoteService,
   type Origin,
+  onlineClient,
   type RemotePushEvent,
   type Reply,
   type SendResult,
@@ -108,6 +120,12 @@ interface Sent {
   readonly answer: Deferred.Deferred<SendResult>;
 }
 
+/** An online write-through the server already applied; its reply waits for OnlineWriteLand. */
+interface Online {
+  readonly tab: TabName;
+  readonly answer: Deferred.Deferred<void>;
+}
+
 /** The server as the model's variables describe it: x at revision 1 before the first change. */
 interface Server {
   clock: number;
@@ -129,6 +147,11 @@ interface Tab {
   readonly name: TabName;
   readonly engine: Effect.Success<typeof LocalEngineTesting.makeEngine>;
   readonly store: ReturnType<typeof LocalEngineTesting.makeStore>;
+  /**
+   * The same engine for `LocalStore.online`, without the reconciliation sync it forks afterwards
+   * (its background scope is closed): the model's SyncStart stands for that sync.
+   */
+  readonly onlineStore: ReturnType<typeof LocalEngineTesting.makeStore>;
   readonly session: ReturnType<typeof LocalEngineTesting.makeSession>;
   readonly scope: Scope.Closeable;
   readonly calls: Queue.Queue<Call>;
@@ -149,6 +172,9 @@ interface World {
   readonly sends: Queue.Queue<Sent>;
   sent: Sent | null;
   drain: Fiber.Fiber<void> | null;
+  readonly onlines: Queue.Queue<Online>;
+  /** The write-through waiting for its reply, and the `LocalStore.online` call awaiting it. */
+  online: { readonly sent: Online; readonly fiber: Fiber.Fiber<unknown, unknown> } | null;
   /** Model intent names (i1, i2, in queue order) by real intent id. */
   readonly names: Map<string, string>;
 }
@@ -244,6 +270,46 @@ const apply = (s: Server): SendResult => {
   return { reply: { _tag: "Ok", id: X, revision: rev + 1, body: body(rev + 1) }, error: null };
 };
 
+/** OnlineWriteStart: the write-through applies on the server when it goes out. */
+const applyOnline = (s: Server) => {
+  const rev = srvAt(s, s.clock) + 1;
+  s.clock += 1;
+  s.feed.push({ op: "upsert", rev, at: s.clock });
+  return rev;
+};
+
+const jsonReply = (
+  request: Parameters<Parameters<typeof HttpClient.make>[0]>[0],
+  status: number,
+  value: Schema.Json,
+) =>
+  HttpClientResponse.fromWeb(
+    request,
+    new Response(stringifyJson(value), {
+      status,
+      headers: { "content-type": "application/json" },
+    }),
+  );
+
+/** The typed contract client of tab `name`: only `contacts.fromIco` answers, and only at OnlineWriteLand. */
+const contractClient = (world: World, name: TabName) =>
+  HttpApiClient.make(Api, { baseUrl: "http://replay" }).pipe(
+    Effect.provideService(
+      HttpClient.HttpClient,
+      HttpClient.make((request) =>
+        Effect.gen(function* () {
+          if (!Str.endsWith("/contacts/from-ico")(new URL(request.url).pathname))
+            return jsonReply(request, 404, {});
+          const rev = applyOnline(world.server);
+          const answer = yield* Deferred.make<void>();
+          yield* Queue.offer(world.onlines, { tab: name, answer });
+          yield* Deferred.await(answer);
+          return jsonReply(request, 200, body(rev));
+        }),
+      ),
+    ),
+  );
+
 /** A read the model lands later: queued on the tab, answered from the server at event e. */
 const held = <A>(
   calls: Queue.Queue<Call>,
@@ -283,7 +349,8 @@ const makeTab = (world: World, name: TabName, clock: TestClock) =>
     const inner = yield* LocalPersistence.pipe(Effect.service, Effect.provide(ports));
     const base = yield* remoteOf(supportServer());
     const s = world.server;
-    const remote = {
+    const client = yield* contractClient(world, name);
+    const remote: LocalRemoteService = {
       ...base,
       changes: (_ws: string, cursor: string | null) =>
         held(calls, cursor === null ? "head" : "feed", cursor, (e) => changesAt(s, cursor, e)),
@@ -298,6 +365,7 @@ const makeTab = (world: World, name: TabName, clock: TestClock) =>
           yield* Queue.offer(world.sends, { tab: name, result: apply(s), answer });
           return yield* Deferred.await(answer);
         }),
+      online: (guard, intercept) => onlineClient(guard)(client, intercept),
     };
     const lookup = () => world.tabs.get(name) ?? tab;
     const layer = Layer.mergeAll(
@@ -317,10 +385,13 @@ const makeTab = (world: World, name: TabName, clock: TestClock) =>
       Stream.runForEach((notice) => Queue.offer(inbox, notice)),
       Effect.forkIn(scope),
     );
+    const closed = yield* Scope.make();
+    yield* Scope.close(closed, Exit.void);
     const tab: Tab = {
       name,
       engine,
       store: LocalEngineTesting.makeStore(engine),
+      onlineStore: LocalEngineTesting.makeStore({ ...engine, fibers: closed }),
       session: LocalEngineTesting.makeSession(engine),
       scope,
       calls,
@@ -352,6 +423,8 @@ const makeWorld = Effect.gen(function* () {
     sends: yield* Queue.unbounded<Sent>(),
     sent: null,
     drain: null,
+    onlines: yield* Queue.unbounded<Online>(),
+    online: null,
     names: new Map(),
   };
   for (const name of TABS) {
@@ -447,6 +520,30 @@ const drainLand = (world: World) =>
     yield* settleDrain(world);
   });
 
+const onlineWriteStart = (world: World, tab: Tab) =>
+  Effect.gen(function* () {
+    const fiber = yield* Effect.forkChild(
+      tab.onlineStore.online((api) =>
+        api.contacts.fromIco({ params: { workspaceId: WS }, payload: { ico: "12345678" } }),
+      ),
+    );
+    const sent = yield* settle(world.onlines, fiber);
+    if (Option.isNone(sent))
+      return yield* diverged(`${tab.name}: the write-through never went out`);
+    world.online = { sent: sent.value, fiber };
+  });
+
+const onlineWriteLand = (world: World) =>
+  Effect.gen(function* () {
+    const waiting = world.online;
+    if (waiting === null) return yield* diverged("OnlineWriteLand with no write-through in flight");
+    world.online = null;
+    yield* Deferred.succeed(waiting.sent.answer, undefined);
+    const exit = yield* Fiber.await(waiting.fiber);
+    if (Exit.isFailure(exit))
+      return yield* diverged(`${waiting.sent.tab}: the write-through failed: ${exit.cause}`);
+  });
+
 const signOutCount = (tab: Tab, mode: string) =>
   Effect.gen(function* () {
     const gate = { dropping: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() };
@@ -499,6 +596,8 @@ const hear = (tab: Tab) =>
   );
 
 const SERVER_STEPS = new Set(["OtherUpsert", "OtherDelete", "Compact", "LoseCookie"]);
+/** The two steps of a collection read, which commit nothing (ADR-0018 OverlayMonotone). */
+const READ_STEPS = new Set(["ReadBegin", "ReadEnd"]);
 
 /** Plays one model step (act = <<step, tab, detail, event>>) on the real engine. */
 const play = (world: World, act: ReadonlyArray<TlaValue>) =>
@@ -506,7 +605,9 @@ const play = (world: World, act: ReadonlyArray<TlaValue>) =>
     const step = text(act[0]) ?? "";
     yield* Ref.set(world.origin.online, step === "DrainSend" || step === "DrainLand");
     if (SERVER_STEPS.has(step)) return yield* serverEvent(world.server, step);
+    if (READ_STEPS.has(step)) return;
     if (step === "DrainLand") return yield* drainLand(world);
+    if (step === "OnlineWriteLand") return yield* onlineWriteLand(world);
     const tab = yield* tabOf(world, text(act[1]));
     if (step in LAND_KIND) return yield* land(tab, step, int(act[3]) ?? -1);
     switch (step) {
@@ -516,6 +617,8 @@ const play = (world: World, act: ReadonlyArray<TlaValue>) =>
         return yield* enqueue(world, tab);
       case "DrainSend":
         return yield* drainSend(world, tab);
+      case "OnlineWriteStart":
+        return yield* onlineWriteStart(world, tab);
       case "SessionLost":
         return yield* tab.session.onSessionLost;
       case "Hear":
@@ -535,6 +638,7 @@ interface Observed {
   readonly cache: {
     readonly rec: number;
     readonly stale: boolean;
+    readonly raced: boolean;
     readonly list: number;
     readonly cp: number;
   };
@@ -544,6 +648,7 @@ interface Observed {
   readonly paused: ReadonlyArray<boolean>;
   readonly sy: ReadonlyArray<string>;
   readonly dr: string;
+  readonly ow: string;
   readonly so: string;
   readonly server: {
     readonly clock: number;
@@ -599,6 +704,7 @@ const observe = (world: World) =>
       cache: {
         rec: record?.revision ?? 0,
         stale: record?.stale ?? false,
+        raced: record?.raced === true,
         list: listRevision(lists),
         cp: Option.match(cache.checkpoint, { onNone: () => -1, onSome: (c) => Number(c.cursor) }),
       },
@@ -614,6 +720,7 @@ const observe = (world: World) =>
       paused: Arr.map(tabs, (t) => t.paused),
       sy: Arr.map(tabs, (t) => t.sy),
       dr: world.sent === null ? "idle" : `sent:${world.sent.tab}`,
+      ow: world.online === null ? "idle" : `sent:${world.online.sent.tab}`,
       so: Option.match(waiting, { onNone: () => "idle", onSome: (t) => `drop:${t.name}` }),
       server: {
         clock: s.clock,
@@ -640,12 +747,14 @@ const expected = (vars: ReadonlyMap<string, TlaValue>): Observed => {
   const outbox = names(vars.get("outbox"));
   const blocked = new Set(names(vars.get("blocked")));
   const dr = vars.get("dr");
+  const ow = vars.get("ow");
   const so = vars.get("so");
   const forgot = vars.get("forgot");
   return {
     cache: {
       rec: int(field(cache, "rec")) ?? -9,
       stale: bool(field(cache, "stale")) ?? false,
+      raced: bool(field(cache, "raced")) ?? false,
       list: int(field(cache, "list")) ?? -9,
       cp: int(field(cache, "cp")) ?? -9,
     },
@@ -658,6 +767,7 @@ const expected = (vars: ReadonlyMap<string, TlaValue>): Observed => {
     paused: Arr.map(modelFn(vars, "paused"), (v) => bool(v) ?? false),
     sy: Arr.map(modelFn(vars, "sy"), modelSy),
     dr: text(field(dr, "pc")) === "sent" ? `sent:${text(field(dr, "tab"))}` : "idle",
+    ow: text(field(ow, "pc")) === "sent" ? `sent:${text(field(ow, "tab"))}` : "idle",
     so: text(field(so, "pc")) === "drop" ? `drop:${text(field(so, "tab"))}` : "idle",
     server: {
       clock: int(vars.get("clock")) ?? -9,
@@ -736,6 +846,9 @@ const WITNESSES: ReadonlyArray<readonly [string, string]> = [
   ["SignOutDiscard", "a discarding sign-out drops the outbox it counted"],
   ["EnqueueAfterSignOut", "the other tab still queues once the first tab signed out"],
   ["HearSignedOut", "the other tab hears the sign-out, pauses, wipes and forgets the user"],
+  ["WriteThroughFresh", "a LocalStore.online write-through lands its confirmed record fresh"],
+  ["WriteThroughStale", "a write-through overtaken by a feed page since its sentAt lands stale"],
+  ["WriteThroughDropped", "a write-through reply after the session was lost writes no cache"],
 ];
 
 for (const [name, what] of WITNESSES) {
