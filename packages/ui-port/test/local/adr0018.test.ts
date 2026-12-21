@@ -25,6 +25,7 @@ import type * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Str from "effect/String";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as TestClock from "effect/testing/TestClock";
 
 import { Paged } from "../../src/api/remote";
 import { ok } from "../../src/api/result";
@@ -1124,33 +1125,41 @@ describe("ADR-0018 Decision 3: awaited lease, deferred counts, and pure presenta
 
         const first = yield* Effect.forkScoped(store.write("contacts.create", input));
         yield* Deferred.await(sendEntered);
+        // Offset the second caller by 4 s so the first caller's 10 s INTERACTIVE_WAIT expires first.
+        yield* TestClock.adjust("4 seconds");
         const second = yield* Effect.forkScoped(store.write("contacts.create", input));
-        yield* Effect.sleep("10 millis");
+        yield* Effect.yieldNow;
         const countDuringBoth = yield* Ref.get(engine.awaited);
         const setDuringBoth = yield* store.awaited;
 
-        yield* Deferred.succeed(releaseSend, undefined);
+        // First waiter times out at 10 s and releases its count; second waiter must keep the lease held.
+        yield* TestClock.adjust("7 seconds");
         const r1 = yield* Fiber.join(first);
+        const countBetween = yield* Ref.get(engine.awaited);
+        const setBetween = yield* store.awaited;
+
+        yield* Deferred.succeed(releaseSend, undefined);
         const r2 = yield* Fiber.join(second);
         const setAfterBoth = yield* store.awaited;
         return {
           r1Tag: r1._tag,
           r2Tag: r2._tag,
-          sameIntent:
-            r1._tag === "Confirmed" && r2._tag === "Confirmed" && r1.intentId === r2.intentId,
-          refCount: Math.max(0, ...countDuringBoth.values()),
+          refCountBoth: Math.max(0, ...countDuringBoth.values()),
           setDuringBothSize: setDuringBoth.size,
+          refCountBetween: Math.max(0, ...countBetween.values()),
+          setBetweenSize: setBetween.size,
           setAfterBothSize: setAfterBoth.size,
         };
-      }).pipe(Effect.scoped),
+      }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
     );
 
     expect(result).toEqual({
-      r1Tag: "Confirmed",
+      r1Tag: "Queued",
       r2Tag: "Confirmed",
-      sameIntent: true,
-      refCount: 2,
+      refCountBoth: 2,
       setDuringBothSize: 1,
+      refCountBetween: 1,
+      setBetweenSize: 1,
       setAfterBothSize: 0,
     });
   });
@@ -1231,8 +1240,9 @@ describe("ADR-0018 Decision 3: awaited lease, deferred counts, and pure presenta
         };
         const engine = { ...tab.engine, remote: paged };
         const store = LocalEngineTesting.makeStore(engine);
-        const session = LocalEngineTesting.makeSession(engine);
-        yield* session.sync(WS);
+        const storage = yield* tab.engine.persistence.open(SCOPE);
+        // Anchor directly without session.sync so no background backfill emits competing Cache notices.
+        yield* storage.commitCache(CachePlanner.planCheckpoint("0", null, T0));
 
         yield* store.write("contacts.create", {
           workspaceId: WS,
@@ -1247,13 +1257,13 @@ describe("ADR-0018 Decision 3: awaited lease, deferred counts, and pure presenta
           policy: "networkFirst",
         });
         const notices = yield* PubSub.takeAll(events);
-        return Arr.some(
+        return Arr.filter(
           notices,
           (notice) => notice._tag === "Cache" && Arr.contains(notice.collections ?? [], "contacts"),
-        );
+        ).length;
       }).pipe(Effect.scoped),
     );
 
-    expect(published).toBe(true);
+    expect(published).toBe(1);
   });
 });

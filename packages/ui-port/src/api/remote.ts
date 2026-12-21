@@ -135,10 +135,6 @@ const loadMore = <A, Q extends object>(paged: Paged<A, Q>, limit = PAGE_LIMIT): 
   return { paged: next, fetch: fetchOf(next, paged.nextCursor, limit) };
 };
 
-/**
- * Apply a page result. A result for an older `seq` is ignored. `Invalid{page.cursor_mismatch}`
- * means the list is stale: drop the cursor and reload from the first page without an error.
- */
 const itemId = <A>(item: A): string | null =>
   Predicate.isReadonlyObject(item) && Predicate.isString(Reflect.get(item, "id"))
     ? String(Reflect.get(item, "id"))
@@ -164,6 +160,10 @@ const appendUnique = <A>(
   return [...existing, ...added];
 };
 
+/**
+ * Apply a page result. A result for an older `seq` is ignored. `Invalid{page.cursor_mismatch}`
+ * means the list is stale: drop the cursor and reload from the first page without an error.
+ */
 const receive = <A, Q extends object>(
   paged: Paged<A, Q>,
   seq: number,
