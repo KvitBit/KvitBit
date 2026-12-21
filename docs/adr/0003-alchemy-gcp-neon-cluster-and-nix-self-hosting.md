@@ -18,6 +18,14 @@ Re-bootstrapped on 2026-11-24 and transferred on 2026-11-27 to GitHub org repo `
 
 - **GCP**: project `kvitbit-prod` (`449188423567`, display name `Kvitbit Prod`), region `europe-west3`, zone `europe-west3-a`, Alchemy state bucket `alchemy-state-kvitbit-prod` (uniform access, public access prevention, versioning), WIF provider `projects/449188423567/locations/global/workloadIdentityPools/github/providers/github` (bound to immutable `repository_id == '1467990305'` and `repository_owner_id == '362044117'`), deployer `kvitbit-deployer@kvitbit-prod.iam.gserviceaccount.com`.
 - **Release ledger reader** (added 2026-12-21, outside Alchemy): `kvitbit-release-ledger-reader@kvitbit-prod.iam.gserviceaccount.com`, impersonable through the WIF provider by any workflow in the repository. Its only grant is `roles/storage.objectViewer` on `alchemy-state-kvitbit-prod` with an IAM condition limiting it to `release/prod.json`. The contraction soak workflow uses it through `GCP_RELEASE_LEDGER_READER_SERVICE_ACCOUNT` with a `devstorage.read_only` token; its `ledger-probe` job reads the ledger on every scheduled or dispatched run, so a broken grant fails that run. If the ledger object moves, update the IAM condition's object path to the new location; do not remove the condition.
+- **Release drift checker** (added 2026-12-21, outside Alchemy): `kvitbit-release-drift@kvitbit-prod.iam.gserviceaccount.com`, used by the nightly `release-drift` job through `GCP_DRIFT_SERVICE_ACCOUNT`. Unlike the accounts above, only workflows running on `refs/heads/main` can impersonate it: `roles/iam.workloadIdentityUser` is granted to the single WIF subject `repo:KvitBit@362044117/KvitBit@1467990305:ref:refs/heads/main`. All its grants are read-only:
+  - `roles/storage.objectViewer` on the state bucket, with an IAM condition limiting it to `release/prod.json`.
+  - `roles/secretmanager.secretAccessor` on `kvitbit-prod-neon-api-key`, `kvitbit-prod-resend-api-key` and `kvitbit-prod-github-access-token`. These are the deploy credentials. Neon and Resend offer no read-only key that covers these checks, and the deployer already holds all three.
+  - `roles/secretmanager.viewer` (metadata only) on the Google, GitHub and GitLab OAuth client ID and secret.
+  - `roles/run.viewer` on the `kvitbit-prod-server` service.
+  - Project `roles/dns.reader`.
+
+  When the drift check starts reading another resource or enabling another OAuth provider, grant it here first.
 - **Neon**: project `hidden-hall-00717862` (display name `invoicarr`; bootstrapped infra ID, kept) in `aws-eu-central-1`, PostgreSQL 17, default branch `main`.
 - **GitHub Actions variables set**: `GCP_PROJECT_ID`, `GCP_PROJECT_NUMBER`, `GCP_REGION`, `GCP_ZONE`, `GCP_WORKLOAD_IDENTITY_PROVIDER`, `GCP_DEPLOYER_SERVICE_ACCOUNT`, `ALCHEMY_STATE_BUCKET`.
 - **GitHub Actions secrets set**: `DATABASE_URL` (pooled), `DATABASE_DIRECT_URL` (direct).
