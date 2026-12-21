@@ -27,10 +27,14 @@ The T3 server reloads the workflow file when it changes. It loads a changed help
 server restart. If a changed file fails to load, the last good version keeps running and the
 Workflows page shows the error.
 
-Register a workflow under a higher `version`, and keep the old version until its runs finish, when
-a change renames, reorders, adds or removes a step, or narrows the schema of a journaled result. A
-change inside a step whose earlier results still decode needs no new version: a replay takes
-completed steps from the journal and runs the rest with the new code. To check that the deployed copies match this folder:
+Every named primitive (`step`, `agent`, `ask`, `title`, `tags`, `subject`) is a journal key, and a
+replay reruns the body code between them. Register a workflow under a higher `version`, and keep
+the old version until its runs finish, when a change renames, reorders, adds or removes a
+primitive, changes the body code that decides which primitives run, or narrows the schema of a
+journaled result. A change inside a `step` whose earlier results still decode needs no new version:
+a replay takes completed steps from the journal and runs the rest with the new code.
+
+To check that the deployed copies match this folder:
 
 ```sh
 diff -r ~/.t3/workflows/kvitbit-alert-inbox-lib scripts/alert-inbox/workflow/kvitbit-alert-inbox-lib
