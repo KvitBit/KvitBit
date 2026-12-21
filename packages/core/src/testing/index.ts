@@ -62,7 +62,6 @@ export { FxFixingsMemory } from "../shared/fx";
 export { IdGeneratorTest } from "../shared/ids";
 export { makeMemoryStore } from "../store/memory";
 export { defineCollection, MemoryTables } from "../store/tables";
-export type { InMemoryPortsOptions } from "./inMemoryPorts";
 export { InMemoryCorePorts, InMemoryPortsLive } from "./inMemoryPorts";
 export {
   ContactsTestLayer,

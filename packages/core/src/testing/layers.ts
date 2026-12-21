@@ -16,7 +16,6 @@ import { DocumentDeliveryReadsLive } from "../modules/documents/delivery";
 import { DocumentFakesLive } from "../modules/documents/fakes";
 import { DocumentPaymentsLive } from "../modules/documents/payments";
 import { DocumentsRepoMemory } from "../modules/documents/repo";
-import { DocumentSenderStub } from "../modules/documents/sender";
 import { DocumentsLive } from "../modules/documents/service";
 import { ExpensePayablesLive } from "../modules/expenses/payables";
 import { ExpenseRecordsLive } from "../modules/expenses/records";
@@ -24,8 +23,6 @@ import { ExpensesRepoMemory } from "../modules/expenses/repo";
 import { ExpensesLive } from "../modules/expenses/service";
 import { FakeExpenseSuppliers } from "../modules/expenses/suppliers";
 import { AlertsTestLayer } from "../modules/notifications/emit";
-import { NumberingSeriesRepoMemory } from "../modules/numbering/repo";
-import { NumberingSeriesLive } from "../modules/numbering/service";
 import { PaymentDocumentsLive } from "../modules/payments/documentReads";
 import { PaymentFakesLive } from "../modules/payments/fakes";
 import { PaymentsRepoMemory } from "../modules/payments/repo";
@@ -61,6 +58,9 @@ import { RegistryLookup } from "../modules/workspaces/registry";
 import { WorkspacesRepoMemory } from "../modules/workspaces/repo";
 import { WorkspaceSnapshotsLive } from "../modules/workspaces/snapshots";
 import { FxFixingsLive } from "../shared/fx";
+import { DocumentsTestLayer, NumberingTestLayer } from "./documentsLayers";
+
+export { DocumentsTestLayer, NumberingTestLayer };
 
 /**
  * Contacts on the in-memory repository, with `ContactSnapshots`, the memory repo and the
@@ -71,34 +71,6 @@ import { FxFixingsLive } from "../shared/fx";
 export const ContactsTestLayer = Layer.mergeAll(ContactsLive, ContactSnapshotsLive).pipe(
   Layer.provideMerge(Layer.mergeAll(ContactsRepoMemory, FakeContactSeries.layer, AlertsTestLayer)),
   Layer.provide(RegistryLookup.layer),
-);
-
-/** `NumberingSeries` on the in-memory repo; needs `InMemoryPortsLive` (CoreStore, MemoryTables, IdGenerator). */
-export const NumberingTestLayer = NumberingSeriesLive.pipe(
-  Layer.provide(NumberingSeriesRepoMemory),
-);
-
-/**
- * `Documents` plus both stage-2 seams (`DocumentPayments`, `DocumentDeliveryReads`) on the
- * memory repo, the in-memory numbering module, the port fakes and the sender stub, exposing
- * `DocumentsRepo`, `NumberingSeries` and `DocumentFixtures` for seeding.
- * Requires `InMemoryPortsLive` (CoreStore, MemoryTables, IdGenerator, ExchangeRates).
- */
-export const DocumentsTestLayer = Layer.mergeAll(
-  DocumentsLive,
-  DocumentPaymentsLive,
-  DocumentDeliveryReadsLive,
-).pipe(
-  Layer.provideMerge(
-    Layer.mergeAll(
-      DocumentsRepoMemory,
-      NumberingTestLayer,
-      DocumentFakesLive,
-      DocumentSenderStub,
-      DocumentActivityNone,
-      AlertsTestLayer,
-    ),
-  ),
 );
 
 /**
