@@ -7,6 +7,11 @@ name: Kvitbit Contraction Soak
 # Runs on `pull_request` (public repos restrict `pull_request_target` by default). Fork PRs never
 # reach the job, and it runs the trusted script from the default branch, never PR code; the
 # script reads PR migrations through git.
+#
+# The GCS release ledger is read as GCP_RELEASE_LEDGER_READER_SERVICE_ACCOUNT, whose only grant is
+# storage.objects.get on the ledger object. Auth failure is non-fatal: the script reads the ledger
+# only for PRs with resolvable `kvitbit:contract-after` prerequisites, so other PRs still get a
+# status.
 on:
   pull_request:
     types: [opened, reopened, synchronize, ready_for_review, edited]
@@ -35,6 +40,7 @@ jobs:
       issues: write
       pull-requests: write
       statuses: write
+      id-token: write
     steps:
       # Full history: prerequisite ancestry is checked with git merge-base.
       - name: Checkout trusted soak script from the default branch (never PR code)
@@ -64,10 +70,25 @@ jobs:
             ${{ runner.os }}-bun-
       - if: steps.script.outputs.present == 'true'
         run: bun install --frozen-lockfile
+      # Token only: no credentials file in the workspace, no gcloud configuration.
+      - id: gcp
+        name: Authenticate to Google Cloud as the release ledger reader
+        if: steps.script.outputs.present == 'true' && vars.GCP_RELEASE_LEDGER_READER_SERVICE_ACCOUNT != ''
+        continue-on-error: true
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_RELEASE_LEDGER_READER_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_lifetime: 900s
+          access_token_scopes: https://www.googleapis.com/auth/devstorage.read_only
+          create_credentials_file: false
+          export_environment_variables: false
       - name: Publish contraction soak status
         if: steps.script.outputs.present == 'true'
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          GOOGLE_ACCESS_TOKEN: ${{ steps.gcp.outputs.access_token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           # The script resolves this eagerly; it reads the release ledger only for PRs that
           # declare kvitbit:contract-after prerequisites.

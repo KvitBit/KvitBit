@@ -22,6 +22,7 @@ import {
   type RunContext,
   run,
   runUrl,
+  SoakError,
   type SoakPorts,
   soakingLabel,
   statusContext,
@@ -157,6 +158,16 @@ function fake(fixture: Fixture) {
   };
   return { ports, requests, gitCalls };
 }
+
+// The soak job before GCP auth: every ledger read fails as token acquisition did in CI.
+const withoutLedgerAccess = <T extends { readonly ports: SoakPorts }>(harness: T) => {
+  let reads = 0;
+  const readLedger = Effect.suspend(() => {
+    reads += 1;
+    return Effect.fail(SoakError.make({ message: "Could not obtain GCS access token: denied" }));
+  });
+  return { ...harness, ports: { ...harness.ports, readLedger }, ledgerReads: () => reads };
+};
 
 const contracting = (fixture: Fixture = {}) =>
   fake({
@@ -458,6 +469,41 @@ describe("pull request evaluation against authoritative GCS ledger", () => {
   test("GitHub and git errors are reported per PR", async () => {
     expect(await execute(fake({}).ports)).toBe(1);
     expect(await execute(contracting({ fetchFails: true }).ports)).toBe(1);
+  });
+});
+
+describe("lazy ledger reads", () => {
+  test("a PR without contractions publishes success without reading the ledger", async () => {
+    const { ports, requests, ledgerReads } = withoutLedgerAccess(fake({ pr: pullRequest() }));
+    expect(await execute(ports)).toBe(0);
+    expect(ledgerReads()).toBe(0);
+    expect(statusBody(requests)).toMatchObject({
+      state: "success",
+      description: "No schema contractions",
+    });
+  });
+
+  test("an unresolved prerequisite publishes failure without reading the ledger", async () => {
+    const { ports, requests, ledgerReads } = withoutLedgerAccess(contracting({ refs: {} }));
+    expect(await execute(ports)).toBe(0);
+    expect(ledgerReads()).toBe(0);
+    expect(statusBody(requests)).toMatchObject({
+      state: "failure",
+      description: `Unknown contraction prerequisite ${prerequisiteRef}`,
+    });
+  });
+
+  test("an empty sweep never reads the ledger", async () => {
+    const { ports, ledgerReads } = withoutLedgerAccess(fake({}));
+    expect(await execute(ports, { kind: "sweep" })).toBe(0);
+    expect(ledgerReads()).toBe(0);
+  });
+
+  test("a resolved prerequisite reads the ledger once and publishes nothing when it fails", async () => {
+    const { ports, requests, ledgerReads } = withoutLedgerAccess(contracting());
+    expect(await execute(ports)).toBe(1);
+    expect(ledgerReads()).toBe(1);
+    expect(touches(requests, "/statuses/")).toEqual([]);
   });
 });
 
