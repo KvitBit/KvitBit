@@ -1,11 +1,31 @@
 import { describe, expect, test } from "bun:test";
+import * as BunServices from "@effect/platform-bun/BunServices";
+import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import {
   buildLeafArgs,
   buildLeafEnv,
   decodeExcludes,
+  HASHED_LEAF_ENV_KEYS,
+  PASSTHROUGH_LEAF_ENV_KEYS,
   parseMutantsInvocation,
   SUMMARY_REL_PATH,
 } from "./plan";
+
+const TurboMutantsTaskConfig = Schema.Struct({
+  tasks: Schema.Struct({
+    mutants: Schema.Struct({
+      env: Schema.Array(Schema.String),
+      passThroughEnv: Schema.Array(Schema.String),
+      outputs: Schema.Array(Schema.String),
+    }),
+  }),
+});
+
+const decodeTurboConfig = Schema.decodeEffect(Schema.fromJsonString(TurboMutantsTaskConfig));
 
 describe("run-mutants plan", () => {
   test("parses cacheable CI invocation and canonicalizes exclude order", () => {
@@ -135,5 +155,25 @@ describe("run-mutants plan", () => {
     expect(decodeExcludes(undefined)).toEqual([]);
     expect(decodeExcludes("")).toEqual([]);
     expect(decodeExcludes("**/fakes.ts\n**/testing/**")).toEqual(["**/fakes.ts", "**/testing/**"]);
+  });
+
+  test("packages/{domain,core}/turbo.json env and passThroughEnv match plan leaf keys", async () => {
+    await Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const repoRoot = path.resolve(import.meta.dir, "../..");
+
+      for (const relPath of ["packages/domain/turbo.json", "packages/core/turbo.json"]) {
+        const raw = yield* fs.readFileString(path.join(repoRoot, relPath));
+        const parsed = yield* decodeTurboConfig(raw);
+        const task = parsed.tasks.mutants;
+
+        expect(Arr.filter(task.env, (k) => k !== "TZ")).toEqual([...HASHED_LEAF_ENV_KEYS]);
+        expect(Arr.filter(task.passThroughEnv, (k) => k !== "CI")).toEqual([
+          ...PASSTHROUGH_LEAF_ENV_KEYS,
+        ]);
+        expect(task.outputs).toEqual([SUMMARY_REL_PATH]);
+      }
+    }).pipe(Effect.provide(BunServices.layer), Effect.runPromise);
   });
 });

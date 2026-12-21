@@ -3,23 +3,20 @@ import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-import { buildLeafArgs, SUMMARY_REL_PATH } from "./plan";
+import * as Rec from "effect/Record";
+import { ALL_LEAF_ENV_KEYS, buildLeafArgs, SUMMARY_REL_PATH } from "./plan";
 
 const readOptional = (name: string) => Config.String(name).pipe(Config.withDefault(""));
 
 const main = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const leafEnv = {
-    KVITBIT_MUTANTS_DIFF_SHA: yield* readOptional("KVITBIT_MUTANTS_DIFF_SHA"),
-    KVITBIT_MUTANTS_RANGE: yield* readOptional("KVITBIT_MUTANTS_RANGE"),
-    KVITBIT_MUTANTS_MAX: yield* readOptional("KVITBIT_MUTANTS_MAX"),
-    KVITBIT_MUTANTS_ADVISORY: yield* readOptional("KVITBIT_MUTANTS_ADVISORY"),
-    KVITBIT_MUTANTS_FORMAT: yield* readOptional("KVITBIT_MUTANTS_FORMAT"),
-    KVITBIT_MUTANTS_EXCLUDES: yield* readOptional("KVITBIT_MUTANTS_EXCLUDES"),
-    KVITBIT_MUTANTS_EXPORTED_ONLY: yield* readOptional("KVITBIT_MUTANTS_EXPORTED_ONLY"),
-    KVITBIT_MUTANTS_JOBS: yield* readOptional("KVITBIT_MUTANTS_JOBS"),
-  };
+  const envEntries = yield* Effect.forEach(
+    ALL_LEAF_ENV_KEYS,
+    (key) => readOptional(key).pipe(Effect.map((value) => [key, value] as const)),
+    { concurrency: 1 },
+  );
+  const leafEnv = Rec.fromEntries(envEntries);
   const summaryPath = path.resolve(process.cwd(), SUMMARY_REL_PATH);
   yield* fs.makeDirectory(path.dirname(summaryPath), { recursive: true }).pipe(Effect.ignore);
 
@@ -39,8 +36,9 @@ const main = Effect.gen(function* () {
     catch: () => 1,
   }).pipe(Effect.orElseSucceed(() => 1));
 
+  const format = Rec.get(leafEnv, "KVITBIT_MUTANTS_FORMAT");
   // Keep Turbo's declared summary artifact present in text mode without altering mutant-cafe's console output.
-  if (exitCode === 0 && leafEnv.KVITBIT_MUTANTS_FORMAT !== "github") {
+  if (exitCode === 0 && (format._tag === "None" || format.value !== "github")) {
     yield* fs.writeFileString(summaryPath, "").pipe(Effect.ignore);
   }
 

@@ -1409,7 +1409,13 @@
       "outputs": []
     },
     "//#test:run-mutants": {
-      "inputs": ["scripts/run-mutants.ts", "scripts/run-mutants/**", "scripts/turbo-run/**"],
+      "inputs": [
+        "scripts/run-mutants.ts",
+        "scripts/run-mutants/**",
+        "scripts/turbo-run/**",
+        "packages/domain/turbo.json",
+        "packages/core/turbo.json"
+      ],
       "outputs": []
     },
     "//#test:verify-formal": {

@@ -4,13 +4,14 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import * as Str from "effect/String";
+import { computePackageDiffSha } from "./run-mutants/diff";
 import {
   buildLeafEnv,
   type MutantsTarget,
   parseMutantsInvocation,
   SUMMARY_REL_PATH,
 } from "./run-mutants/plan";
+import { appendStepSummary } from "./run-mutants/summary";
 import { runTurbo } from "./turbo-run/runner";
 
 const runDirectUncached = (
@@ -40,37 +41,6 @@ const runDirectUncached = (
     catch: () => 1,
   }).pipe(Effect.orElseSucceed(() => 1));
 
-const computePackageDiffSha = (
-  repoRoot: string,
-  target: MutantsTarget,
-  range: string,
-): Effect.Effect<Option.Option<string>> =>
-  Effect.tryPromise({
-    try: () => {
-      const proc = Bun.spawn(
-        ["git", "diff", "--no-ext-diff", "--no-color", range, "--", target.packageDir],
-        { cwd: repoRoot, stdin: "ignore", stdout: "pipe", stderr: "ignore" },
-      );
-      return Promise.all([proc.exited, new Response(proc.stdout).text()]).then(([code, stdout]) =>
-        code === 0 ? Option.some(Bun.CryptoHasher.hash("sha256", stdout, "hex")) : Option.none(),
-      );
-    },
-    catch: () => Option.none<string>(),
-  }).pipe(Effect.orElseSucceed(() => Option.none<string>()));
-
-const appendStepSummary = Effect.fn("RunMutants.appendStepSummary")(function* (
-  summaryPath: string,
-  stepSummaryPath: string,
-) {
-  const fs = yield* FileSystem.FileSystem;
-  const exists = yield* fs.exists(summaryPath);
-  if (!exists) return;
-  const content = yield* fs.readFileString(summaryPath);
-  if (content === "") return;
-  const payload = Str.endsWith("\n")(content) ? content : `${content}\n`;
-  yield* fs.writeFileString(stepSummaryPath, payload, { flag: "a" });
-});
-
 const main = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -89,7 +59,11 @@ const main = Effect.gen(function* () {
   const diffSha =
     plan.range === undefined
       ? Option.some("full")
-      : yield* computePackageDiffSha(repoRoot, plan.target, plan.range);
+      : yield* computePackageDiffSha({
+          repoRoot,
+          packageDir: plan.target.packageDir,
+          range: plan.range,
+        });
 
   if (Option.isNone(diffSha)) {
     return yield* runDirectUncached(repoRoot, plan.target, plan.rawArgs);
@@ -107,7 +81,7 @@ const main = Effect.gen(function* () {
 
   const stepSummaryPath = yield* Config.String("GITHUB_STEP_SUMMARY").pipe(Config.withDefault(""));
   if (plan.format === "github" && stepSummaryPath !== "") {
-    yield* appendStepSummary(summaryPath, stepSummaryPath).pipe(Effect.ignore);
+    yield* appendStepSummary({ summaryPath, stepSummaryPath }).pipe(Effect.ignore);
   }
 
   return exitCode;
