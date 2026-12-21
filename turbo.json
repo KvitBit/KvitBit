@@ -442,6 +442,7 @@
         "formal/release/ReleaseRollback_mutant_skip-runner-converge.cfg",
         "formal/release/ReleaseRollback_mutant_split-brain-rollback.cfg",
         "formal/release/ReleaseRollback_mutant_stale-heal.cfg",
+        "formal/release/ReleaseRollback_mutant_rollback-to-unreplayable.cfg",
         "formal/release/ReleaseRollback_mutant_ignore-default-rollback-order.cfg"
       ],
       "passThroughEnv": ["JAVA_HOME"],
@@ -1058,6 +1059,7 @@
         "formal/release/ReleaseRollback_mutant_skip-runner-converge.cfg",
         "formal/release/ReleaseRollback_mutant_split-brain-rollback.cfg",
         "formal/release/ReleaseRollback_mutant_stale-heal.cfg",
+        "formal/release/ReleaseRollback_mutant_rollback-to-unreplayable.cfg",
         "formal/release/ReleaseRollback_mutant_ignore-default-rollback-order.cfg"
       ],
       "passThroughEnv": ["JAVA_HOME"],
