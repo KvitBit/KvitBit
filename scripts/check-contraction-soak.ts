@@ -4,6 +4,10 @@
  *
  *   bun scripts/check-contraction-soak.ts --pr <number>
  *   bun scripts/check-contraction-soak.ts --sweep
+ *   bun scripts/check-contraction-soak.ts --check-ledger
+ *
+ * `--check-ledger` reads and decodes the ledger, prints what the soak check would see, and
+ * publishes nothing; it needs no GitHub token.
  *
  * Reads production promotion history directly from the authoritative GCS release ledger
  * (`gs://<KVITBIT_ALCHEMY_STATE_BUCKET>/<KVITBIT_RELEASE_LEDGER_OBJECT:-release/prod.json>`),
@@ -30,6 +34,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as Option from "effect/Option";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { runCommand } from "./check-migration-compat";
@@ -44,7 +49,8 @@ export const soakingLabel = "contraction:soaking";
 const soakMillis = 24 * 60 * 60 * 1000;
 const descriptionLimit = 140;
 const migrationPath = /^packages\/db\/drizzle\/[^/]+\/migration\.sql$/;
-const usage = "Usage: bun scripts/check-contraction-soak.ts (--pr <number> | --sweep)";
+const usage =
+  "Usage: bun scripts/check-contraction-soak.ts (--pr <number> | --sweep | --check-ledger)";
 
 const fail = (message: string) => Effect.fail(SoakError.make({ message }));
 
@@ -116,6 +122,7 @@ export interface Decision {
 }
 
 export type Mode = { readonly kind: "pr"; readonly number: number } | { readonly kind: "sweep" };
+export type Command = Mode | { readonly kind: "check-ledger" };
 
 export const migrationPaths = (diff: string) =>
   Arr.filter(Str.split(diff, "\0"), (path) => migrationPath.test(path));
@@ -205,13 +212,23 @@ export const parseMode = (args: readonly string[]) =>
     try: () =>
       parseArgs({
         args: [...args],
-        options: { pr: { type: "string" }, sweep: { type: "boolean" } },
+        options: {
+          pr: { type: "string" },
+          sweep: { type: "boolean" },
+          "check-ledger": { type: "boolean" },
+        },
       }).values,
     catch: (error) => SoakError.make({ message: `${String(error)}\n${usage}` }),
   }).pipe(
-    Effect.flatMap((values): Effect.Effect<Mode, SoakError> => {
-      if ((values.pr === undefined) === (values.sweep !== true)) return fail(usage);
+    Effect.flatMap((values): Effect.Effect<Command, SoakError> => {
+      const selected = [
+        values.pr !== undefined,
+        values.sweep === true,
+        values["check-ledger"] === true,
+      ];
+      if (Arr.filter(selected, Boolean).length !== 1) return fail(usage);
       if (values.sweep === true) return Effect.succeed({ kind: "sweep" });
+      if (values["check-ledger"] === true) return Effect.succeed({ kind: "check-ledger" });
       const number = Number(values.pr);
       return Number.isSafeInteger(number) && number > 0
         ? Effect.succeed({ kind: "pr", number })
@@ -533,6 +550,38 @@ export const run = Effect.fn("ContractionSoak.run")(function* (
   return Arr.reduce(failures, 0, (total, failed) => total + failed);
 });
 
+/** What the soak check would see in a ledger, one line each, for `--check-ledger`. */
+export const ledgerSummary = (ledger: LedgerState): readonly string[] => {
+  const serving = ledger.lkgManifest;
+  const servedSince = ledger.promotedAt?.[serving.releaseId];
+  const dated = Arr.filter(
+    promotionsFromLedger(ledger),
+    (entry) => entry.promotedAt !== undefined && entry.manifest.sourceSha !== undefined,
+  );
+  return [
+    `Phase: ${ledger.phase}`,
+    `Serving release: ${serving.releaseId}`,
+    `Serving source: ${serving.sourceSha ?? "unrecorded"}`,
+    `Serving since: ${servedSince === undefined ? "unrecorded" : formatInstant(servedSince)}`,
+    `Recorded promotions: ${Rec.size(ledger.promotedAt ?? {})}`,
+    `Releases the soak check can date: ${dated.length} of ${ledger.history.length + 1}`,
+  ];
+};
+
+export interface LedgerReader {
+  readonly location: string;
+  readonly read: Effect.Effect<LedgerState | undefined, SoakError>;
+}
+
+// A missing object fails the probe: the soak check would read it as "nothing promoted".
+export const checkLedger = Effect.fn("ContractionSoak.checkLedger")(function* (
+  reader: LedgerReader,
+) {
+  const ledger = yield* reader.read;
+  if (ledger === undefined) return yield* fail(`Release ledger ${reader.location} does not exist`);
+  return [`Read release ledger ${reader.location}`, ...ledgerSummary(ledger)];
+});
+
 const loadLedgerBucket = Config.option(Config.String("KVITBIT_ALCHEMY_STATE_BUCKET")).pipe(
   Effect.flatMap((primary) =>
     Option.isSome(primary) && Str.trim(primary.value) !== ""
@@ -541,44 +590,12 @@ const loadLedgerBucket = Config.option(Config.String("KVITBIT_ALCHEMY_STATE_BUCK
   ),
 );
 
-const livePorts = Effect.gen(function* () {
-  const token = yield* Config.Redacted("GITHUB_TOKEN");
-  const api = yield* Config.String("GITHUB_API_URL").pipe(
-    Config.withDefault("https://api.github.com"),
-  );
+const liveLedger = Effect.gen(function* () {
   const bucket = yield* loadLedgerBucket;
   const object = yield* Config.String("KVITBIT_RELEASE_LEDGER_OBJECT").pipe(
     Config.withDefault("release/prod.json"),
   );
-  const client = yield* HttpClient.HttpClient;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
-  const github = Effect.fn("ContractionSoak.github")(function* (request: GitHubRequest) {
-    const base = HttpClientRequest.make(request.method)(`${api}/${request.path}`).pipe(
-      HttpClientRequest.bearerToken(token),
-      HttpClientRequest.setHeaders({
-        accept: "application/vnd.github+json",
-        "user-agent": "kvitbit-contraction-soak",
-        "x-github-api-version": "2022-11-28",
-      }),
-    );
-    const outgoing =
-      request.body === undefined ? base : HttpClientRequest.bodyJsonUnsafe(base, request.body);
-    const failed = () =>
-      SoakError.make({ message: `GitHub ${request.method} ${request.path} failed` });
-    const response = yield* client
-      .execute(outgoing)
-      .pipe(Effect.timeout("30 seconds"), Effect.mapError(failed));
-    const text = yield* Effect.mapError(response.text, failed);
-    const body: unknown =
-      text === "" ? undefined : yield* Effect.mapError(decodeJson(text), failed);
-    return { status: response.status, body } satisfies GitHubResponse;
-  });
-  const git = (args: readonly string[]) =>
-    runCommand("git", [...args]).pipe(
-      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-      Effect.mapError(() => SoakError.make({ message: `Could not run git ${args[0]}` })),
-    );
   const gcsToken = Config.option(Config.String("GOOGLE_ACCESS_TOKEN")).pipe(
     Effect.orElseSucceed(() => Option.none<string>()),
     Effect.flatMap((opt) =>
@@ -608,14 +625,52 @@ const livePorts = Effect.gen(function* () {
       Effect.mapError((err) => ReleaseError.make({ message: err.message })),
     ),
   });
-  const readLedger: Effect.Effect<LedgerState | undefined, SoakError> = gcsLedger.read.pipe(
+  const read: Effect.Effect<LedgerState | undefined, SoakError> = gcsLedger.read.pipe(
     Effect.catchIf(
       (error) => error.message === "GCS release ledger request returned 404",
       () => Effect.undefined,
     ),
     Effect.mapError((error) => SoakError.make({ message: error.message })),
   );
-  return { git, github, readLedger } satisfies SoakPorts;
+  return { location: `gs://${bucket}/${object}`, read } satisfies LedgerReader;
+});
+
+const livePorts = Effect.gen(function* () {
+  const token = yield* Config.Redacted("GITHUB_TOKEN");
+  const api = yield* Config.String("GITHUB_API_URL").pipe(
+    Config.withDefault("https://api.github.com"),
+  );
+  const ledger = yield* liveLedger;
+  const client = yield* HttpClient.HttpClient;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const git = (args: readonly string[]) =>
+    runCommand("git", [...args]).pipe(
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      Effect.mapError(() => SoakError.make({ message: `Could not run git ${args[0]}` })),
+    );
+  const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
+  const github = Effect.fn("ContractionSoak.github")(function* (request: GitHubRequest) {
+    const base = HttpClientRequest.make(request.method)(`${api}/${request.path}`).pipe(
+      HttpClientRequest.bearerToken(token),
+      HttpClientRequest.setHeaders({
+        accept: "application/vnd.github+json",
+        "user-agent": "kvitbit-contraction-soak",
+        "x-github-api-version": "2022-11-28",
+      }),
+    );
+    const outgoing =
+      request.body === undefined ? base : HttpClientRequest.bodyJsonUnsafe(base, request.body);
+    const failed = () =>
+      SoakError.make({ message: `GitHub ${request.method} ${request.path} failed` });
+    const response = yield* client
+      .execute(outgoing)
+      .pipe(Effect.timeout("30 seconds"), Effect.mapError(failed));
+    const text = yield* Effect.mapError(response.text, failed);
+    const body: unknown =
+      text === "" ? undefined : yield* Effect.mapError(decodeJson(text), failed);
+    return { status: response.status, body } satisfies GitHubResponse;
+  });
+  return { git, github, readLedger: ledger.read } satisfies SoakPorts;
 });
 
 const liveContext = Effect.gen(function* () {
@@ -629,6 +684,12 @@ const liveContext = Effect.gen(function* () {
 
 const main = Effect.fn("ContractionSoak.main")(function* (args: readonly string[]) {
   const mode = yield* parseMode(args);
+  if (mode.kind === "check-ledger") {
+    const reader = yield* liveLedger;
+    const lines = yield* checkLedger(reader);
+    yield* Console.log(Arr.join(lines, "\n"));
+    return 0;
+  }
   const ports = yield* livePorts;
   const context = yield* liveContext;
   const failed = yield* run(ports, context, mode);
