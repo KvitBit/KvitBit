@@ -554,7 +554,8 @@ export const run = Effect.fn("ContractionSoak.run")(function* (
 export const ledgerSummary = (ledger: LedgerState): readonly string[] => {
   const serving = ledger.lkgManifest;
   const servedSince = ledger.promotedAt?.[serving.releaseId];
-  const dated = Arr.filter(
+  // servingSince stops at the first entry without a promotion time or source commit.
+  const dated = Arr.takeWhile(
     promotionsFromLedger(ledger),
     (entry) => entry.promotedAt !== undefined && entry.manifest.sourceSha !== undefined,
   );
@@ -564,7 +565,7 @@ export const ledgerSummary = (ledger: LedgerState): readonly string[] => {
     `Serving source: ${serving.sourceSha ?? "unrecorded"}`,
     `Serving since: ${servedSince === undefined ? "unrecorded" : formatInstant(servedSince)}`,
     `Recorded promotions: ${Rec.size(ledger.promotedAt ?? {})}`,
-    `Releases the soak check can date: ${dated.length} of ${ledger.history.length + 1}`,
+    `Releases the soak check can date (newest unbroken run): ${dated.length} of ${ledger.history.length + 1}`,
   ];
 };
 

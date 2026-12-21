@@ -551,8 +551,16 @@ describe("ledger probe", () => {
       "Serving source: unrecorded",
       `Serving since: ${formatInstant(now)}`,
       "Recorded promotions: 2",
-      "Releases the soak check can date: 1 of 3",
+      "Releases the soak check can date (newest unbroken run): 0 of 3",
     ]);
+  });
+
+  test("counts only the newest unbroken run of dated releases, as the soak walk does", () => {
+    const r0 = manifest("r0", older);
+    const lines = ledgerSummary(
+      idleLedger(r2, [r1, r3, r0], { r2: now, r1: now - day, r0: now - 2 * day }),
+    );
+    expect(lines).toContain("Releases the soak check can date (newest unbroken run): 2 of 4");
   });
 
   test("reports a mid-release ledger as undatable without failing", () => {
@@ -567,7 +575,7 @@ describe("ledger probe", () => {
       `Serving source: ${descendant}`,
       `Serving since: ${formatInstant(now)}`,
       "Recorded promotions: 1",
-      "Releases the soak check can date: 0 of 2",
+      "Releases the soak check can date (newest unbroken run): 0 of 2",
     ]);
   });
 
@@ -577,6 +585,19 @@ describe("ledger probe", () => {
     );
     expect(lines[0]).toBe(`Read release ledger ${location}`);
     expect(lines).toContain("Serving release: r2");
+  });
+
+  test("the probe needs no GitHub token", async () => {
+    const script = `${import.meta.dir}/check-contraction-soak.ts`;
+    const probe = Bun.spawn([process.execPath, script, "--check-ledger"], {
+      env: {},
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const stderr = await new Response(probe.stderr).text();
+    expect(await probe.exited).toBe(2);
+    expect(stderr).toContain("ALCHEMY_STATE_BUCKET");
+    expect(stderr).not.toContain("GITHUB_TOKEN");
   });
 
   test("fails when the ledger is missing or unreadable", async () => {
