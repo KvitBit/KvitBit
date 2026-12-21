@@ -74,7 +74,8 @@ const sealKey = "configSha256";
 // Only releases sealed before the foundation/workload stack split record this key. Current code
 // cannot replay their graph, so no rollback can restore their runners, mail ingress and state.
 // Delete it with `restorable` once no lkgManifest, candidateManifest or history entry in the
-// ledger (release/prod.json) records it; `commit` never prunes history, so prune that first.
+// ledger (release/prod.json) records it, or every such history entry is below
+// minRollbackSourceSha. `commit` never prunes history; a later contraction raises the floor.
 const preSplitKey = "replayInputsVersion";
 const digestPattern = /^sha256:[a-f0-9]{64}$/;
 const revisionPattern = /^[a-z][a-z0-9-]{0,62}$/;
@@ -154,7 +155,6 @@ export const makeAlchemyRelease = Effect.fn(function* (stage: string) {
 
   const port: AlchemyPort & {
     readonly preflight: AlchemyPort["stage"];
-    readonly restorable: NonNullable<AlchemyPort["restorable"]>;
     readonly seal: (release: ReleaseManifest) => Effect.Effect<ReleaseManifest, ReleaseError>;
     readonly verify: (release: ReleaseManifest) => Effect.Effect<void, ReleaseError>;
   } = {

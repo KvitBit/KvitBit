@@ -35,7 +35,7 @@ export interface AlchemyPort {
   readonly adopt?: (release: ReleaseManifest) => Operation;
   // Fails when the current graph cannot restore every service to the release. Rollback then
   // skips the entry by default and refuses it as an explicit target, before claiming the ledger.
-  readonly restorable?: (release: ReleaseManifest) => Operation;
+  readonly restorable: (release: ReleaseManifest) => Operation;
   readonly stage: (candidate: ReleaseManifest, active: ReleaseManifest) => Operation;
   readonly activate: (release: ReleaseManifest) => Operation;
 }
@@ -184,7 +184,7 @@ const rollback = Effect.fn(function* (ports: ReleasePorts, targetReleaseId?: str
         ? !Arr.contains(ledger.rollbackExclusions ?? [], entry.releaseId)
         : entry.releaseId === targetReleaseId;
     if (!requested) continue;
-    const restorable = yield* Effect.result(ports.alchemy.restorable?.(entry) ?? Effect.void);
+    const restorable = yield* Effect.result(ports.alchemy.restorable(entry));
     if (Result.isFailure(restorable)) {
       refusal ??= restorable.failure;
     } else if (yield* meetsRollbackFloor(ports, entry, ledger.minRollbackSourceSha)) {

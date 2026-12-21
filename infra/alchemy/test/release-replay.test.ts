@@ -446,6 +446,27 @@ test("a pre-split release is not restorable, and says why without running a comm
   expect(restorable.actions).toEqual([]);
 });
 
+// The staged environment pins the serving release's revision and edge settings.
+test.each([
+  ["preflight", ["verify", "plan"]],
+  ["stage", ["apply"]],
+] as const)("%s replays a candidate against the serving release", async (operation, actions) => {
+  const serving = sealedRelease("serving", { KVITBIT_EDGE_RESTRICT_DIRECT_INGRESS: "false" });
+  const run = await runWithRecordedShell((alchemy) => alchemy[operation](current, serving));
+  expect(run.result).toMatchObject({ _tag: "Success" });
+  expect(run.actions).toEqual([...actions]);
+  const replay = run.spawned.at(-1);
+  expect(replay?.args.slice(4, 6)).toEqual(["production", fingerprint]);
+  expect(replay?.env).toMatchObject({
+    KVITBIT_APP_ORIGIN: "https://example.test",
+    KVITBIT_SERVER_REVISION: current.revision,
+    KVITBIT_SERVER_STAGED_REVISION: current.revision,
+    KVITBIT_SERVER_ACTIVE_REVISION: serving.revision,
+    KVITBIT_STAGED_SERVING_EDGE_PROVIDER: "gcp",
+    KVITBIT_STAGED_RESTRICT_DIRECT_INGRESS: "false",
+  });
+});
+
 const preSplitReplays = {
   verify: (alchemy: AlchemyRelease) => alchemy.verify(preSplit),
   preflight: (alchemy: AlchemyRelease) => alchemy.preflight(current, preSplit),
