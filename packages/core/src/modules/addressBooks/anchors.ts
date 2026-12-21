@@ -1,7 +1,7 @@
 /**
  * BYO anchors (carddav-design §2-§4): adopt inserts the anchor of a card read live outside the
  * transaction; refresh fetches conditionally outside it and then writes particulars in a short
- * transaction with `overwrite`, which never bumps `revision`.
+ * transaction through `contact_sync_state`, which never bumps `revision`.
  */
 import type { Caller, ContactId, WorkspaceId } from "@kvitbit/domain/contract";
 import { Conflict, ContactId as ContactIdSchema, NotFound } from "@kvitbit/domain/contract";
@@ -19,6 +19,7 @@ import { normalizeDefaults, toContactView, uniqueRoles } from "../contacts/model
 import {
   CONTACTS_ACTIVE_ICO_UNIQUE,
   CONTACTS_REMOTE_UID_UNIQUE,
+  type ContactRemoteRefreshPatch,
   ContactsRepo,
 } from "../contacts/repo";
 import { validateIco } from "../workspaces/registry";
@@ -157,28 +158,40 @@ const onAnchorViolation = (
 const sameCard = (row: ContactRow, fetch: CardFetch): CardFetch =>
   fetch._tag === "Fresh" && fetch.card.uid !== row.remote?.uid ? { _tag: "Missing" } : fetch;
 
-/** The anchor after one refresh outcome; `revision` is kept by `overwrite`. */
-const refreshed = (row: ContactRow, fetch: CardFetch, now: string): ContactRow => {
+/** Refresh patch for `contact_sync_state` (`contacts.revision` stays unchanged). */
+const refreshPatch = (
+  row: ContactRow,
+  fetch: CardFetch,
+  now: string,
+): ContactRemoteRefreshPatch | null => {
   const remote = row.remote;
-  if (remote === undefined) return row;
+  if (remote === undefined) return null;
   // A repeated 404 keeps the time the card first went missing.
   if (fetch._tag === "Missing") {
-    return { ...row, remote: { ...remote, missingAt: remote.missingAt ?? now } };
+    return {
+      href: remote.href,
+      etag: remote.etag,
+      particularsAt: remote.particularsAt,
+      missingAt: remote.missingAt ?? now,
+      updatedAt: row.updatedAt,
+    };
   }
   if (fetch._tag === "NotModified") {
-    return { ...row, remote: { ...remote, particularsAt: now, missingAt: null } };
-  }
-  return {
-    ...row,
-    ...cardParticulars({ card: fetch.card, fallbackCountry: row.address.country }),
-    remote: {
-      ...remote,
-      href: fetch.card.href,
-      etag: fetch.card.etag,
+    return {
+      href: remote.href,
+      etag: remote.etag,
       particularsAt: now,
       missingAt: null,
-    },
+      updatedAt: row.updatedAt,
+    };
+  }
+  return {
+    href: fetch.card.href,
+    etag: fetch.card.etag,
+    particularsAt: now,
+    missingAt: null,
     updatedAt: now,
+    particulars: cardParticulars({ card: fetch.card, fallbackCountry: row.address.country }),
   };
 };
 
@@ -188,7 +201,7 @@ const OUTCOME = {
   Missing: "missing",
 } as const satisfies Record<CardFetch["_tag"], RefreshOutcome>;
 
-/** Writes one fetch result onto the anchor in a short transaction. */
+/** Writes one fetch result onto `contact_sync_state` in a short transaction. */
 export const applyFetch = Effect.fn("AddressBooks.applyFetch")(function* (
   workspaceId: WorkspaceId,
   contactId: ContactId,
@@ -201,9 +214,9 @@ export const applyFetch = Effect.fn("AddressBooks.applyFetch")(function* (
       const current = yield* repo.lock(workspaceId, contactId);
       const now = yield* nowIso;
       const effective = sameCard(current, fetch);
-      const stored = yield* repo
-        .overwrite(refreshed(current, effective, now))
-        .pipe(Effect.catchTag("UniqueViolation", (v) => Effect.die(v)));
+      const patch = refreshPatch(current, effective, now);
+      const stored =
+        patch === null ? current : yield* repo.applyRemoteRefresh(workspaceId, contactId, patch);
       return { stored, outcome: OUTCOME[effective._tag] };
     }),
   );

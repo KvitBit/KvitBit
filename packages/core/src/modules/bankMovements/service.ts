@@ -47,7 +47,7 @@ import { DocumentsRepo } from "../documents/repo";
 import { ExpensesRepo } from "../expenses/repo";
 import { Alerts } from "../notifications/emit";
 import { PaymentDocuments } from "../payments/documentReads";
-import { ExpensePayables, PaymentSettings } from "../payments/ports";
+import { BankMovementPayments, ExpensePayables, PaymentSettings } from "../payments/ports";
 import { PaymentsRepo } from "../payments/repo";
 import { type PaymentsDeps, recordForBankMovement } from "../payments/service";
 import { WorkspacesRepo } from "../workspaces/repo";
@@ -210,6 +210,7 @@ const allocate = Effect.fn("BankMovements.allocate")(
       {
         scope: { _tag: "Workspace", workspaceId },
         key: opts?.requestKey,
+        onClaim: opts?.onClaim,
         method: "BankMovements.allocate",
         payload: {
           schema: AllocateBankMovementInputSchema,
@@ -472,6 +473,7 @@ const make = Effect.gen(function* () {
     DocumentSender,
     ExpensePayables,
     PaymentSettings,
+    BankMovementPayments,
   )(buildContext);
   const run = <A, E>(effect: Effect.Effect<A, E, BankMovementsDeps>) =>
     Effect.flatMap(Effect.context<never>(), (callSite) =>

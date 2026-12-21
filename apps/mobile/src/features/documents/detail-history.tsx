@@ -47,11 +47,13 @@ function HistoryRow({
   const actorText = formatActorText(entry.actor, t);
   const changesText = Arr.join(
     Arr.map(entry.changes, (c) =>
-      t("documents.history.changed", {
-        field: c.path,
-        before: String(c.before ?? "—"),
-        after: String(c.after ?? "—"),
-      }),
+      c.redacted === true
+        ? c.path
+        : t("documents.history.changed", {
+            field: c.path,
+            before: String(c.before ?? "—"),
+            after: String(c.after ?? "—"),
+          }),
     ),
     "; ",
   );

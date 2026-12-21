@@ -8,9 +8,10 @@ import {
   BankAccountId,
   BankAccountInput,
   BankAccountView as BankAccountViewFields,
-  WorkspaceBranding as Branding,
   CurrencyCode,
   EmailTexts,
+  Hex,
+  ImageRef,
   InvitationId,
   IssuingEntity,
   IssuingEntityPatch as IssuingEntityPatchFields,
@@ -18,23 +19,55 @@ import {
   PaymentMethod,
   PaymentRounding,
   PdfTemplate,
+  type WorkspaceBranding as PublicBranding,
   ReminderSchedule,
   Role,
   SeriesByKind,
   TaxRegime,
   TaxRegimePeriod,
+  ThemeSource,
   UserId,
   WorkspaceDefaults,
   WorkspaceId,
   WorkspaceSlug,
   WorkspaceView as WorkspaceViewFields,
 } from "@kvitbit/domain/contract";
+import { BlobKey } from "@kvitbit/domain/ports";
 import * as Schema from "effect/Schema";
+
+/** Stored branding image reference: keeps `blobKey` alongside the public `ImageRef` fields. */
+export const StoredImageRef = Schema.Struct({
+  ...ImageRef.fields,
+  blobKey: Schema.optional(BlobKey),
+});
+export type StoredImageRef = typeof StoredImageRef.Type;
+
+export const toPublicImageRef = (ref: StoredImageRef): ImageRef => ({
+  sha256: ref.sha256,
+  contentType: ref.contentType,
+  bytes: ref.bytes,
+  updatedAt: ref.updatedAt,
+});
+
+export const toPublicBranding = (branding: Branding): PublicBranding => ({
+  ...branding,
+  logo: branding.logo === null ? null : toPublicImageRef(branding.logo),
+  stamp: branding.stamp === null ? null : toPublicImageRef(branding.stamp),
+});
+
+export const Branding = Schema.Struct({
+  pdfTemplate: PdfTemplate,
+  accentColor: Hex,
+  footerText: Schema.NullOr(Schema.String),
+  theme: Schema.NullOr(ThemeSource),
+  logo: Schema.NullOr(StoredImageRef),
+  stamp: Schema.NullOr(StoredImageRef),
+});
+export type Branding = typeof Branding.Type;
 
 export {
   Address,
   BankAccountViewFields,
-  Branding,
   IssuingEntity,
   IssuingEntityPatchFields,
   PaymentRounding,
@@ -143,7 +176,7 @@ export const BankAccountRow = Schema.Struct({
   iban: Schema.String,
   bic: Schema.NullOr(Schema.String),
   currency: CurrencyCode,
-  archived: Schema.Boolean,
+  archivedAt: Schema.NullOr(Schema.String),
   createdAt: Schema.String,
 });
 export type BankAccountRow = typeof BankAccountRow.Type;
@@ -174,10 +207,9 @@ export const SettingsPatchFields = Schema.Struct({
   branding: Schema.optional(
     Schema.Struct({
       pdfTemplate: Schema.optional(PdfTemplate),
-      accentColor: Schema.optional(Schema.String),
+      accentColor: Schema.optional(Hex),
       footerText: Schema.String.pipe(Schema.NullOr, Schema.optional),
-      /** Checked by the module (theme.* issue codes), so it decodes as any value here. */
-      theme: Schema.Unknown.pipe(Schema.NullOr, Schema.optional),
+      theme: ThemeSource.pipe(Schema.NullOr, Schema.optional),
     }),
   ),
   defaults: Schema.optional(

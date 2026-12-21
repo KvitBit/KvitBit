@@ -75,17 +75,19 @@ const countRows = (
       switch (table) {
         case "oauth_consent":
           rows = yield* sql<{ count: string }>`
-            select count(*)::text as count from auth.oauth_consent where id = ${id}
+            select count(*)::text as count from mcp_workspace_grants where id = ${id}
           `;
           break;
         case "oauth_access_token":
           rows = yield* sql<{ count: string }>`
-            select count(*)::text as count from auth.oauth_access_token where consent_id = ${id}
+            select count(*)::text as count from auth.oauth_access_token
+            where reference_id = ${id} or consent_id = ${id}
           `;
           break;
         case "oauth_refresh_token":
           rows = yield* sql<{ count: string }>`
-            select count(*)::text as count from auth.oauth_refresh_token where consent_id = ${id}
+            select count(*)::text as count from auth.oauth_refresh_token
+            where reference_id = ${id} or consent_id = ${id}
           `;
           break;
       }

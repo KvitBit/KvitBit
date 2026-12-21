@@ -3,7 +3,7 @@
  * the `UserDirectory` over Better Auth's user table. Everything requires only `SqlClient`;
  * provide `PgDatabaseLive` in production and `PgliteTestDatabase` in tests.
  */
-import type { CoreRepos, UserDirectory } from "@kvitbit/core";
+import type { CoreRepos, SystemNoticesRepo, UserDirectory } from "@kvitbit/core";
 import type { CoreStore } from "@kvitbit/core/ports";
 import * as Layer from "effect/Layer";
 import type * as SqlClient from "effect/sql/SqlClient";
@@ -15,6 +15,7 @@ import { CoreStoreSql } from "./CoreStoreSql";
 import { AddressBooksRepoSql, ContactsBackendRepoSql } from "./repos/addressBooks";
 import { BankMovementsRepoSql } from "./repos/bankMovements";
 import { ContactsRepoSql } from "./repos/contacts";
+import { CredentialsRepoSql } from "./repos/credentials";
 import { DeliveriesRepoSql } from "./repos/deliveries";
 import { DocumentsRepoSql } from "./repos/documents";
 import { ExpensesRepoSql } from "./repos/expenses";
@@ -30,6 +31,7 @@ import { PriceListRepoSql } from "./repos/pricelist";
 import { PushDevicesRepoSql } from "./repos/pushDevices";
 import { RecurringRepoSql } from "./repos/recurring";
 import { ShareLinksRepoSql } from "./repos/sharelinks";
+import { SystemNoticesRepoSql } from "./repos/systemNotices";
 import { TaxProfilesRepoSql } from "./repos/taxProfiles";
 import { UserDirectorySql } from "./repos/userDirectory";
 import { WorkspacesRepoSql } from "./repos/workspaces";
@@ -60,20 +62,29 @@ const CoreReposSql: Layer.Layer<CoreRepos, never, SqlClient.SqlClient> = Layer.m
   ContactsBackendRepoSql,
   TaxProfilesRepoSql,
   BankMovementsRepoSql,
+  CredentialsRepoSql,
 );
 
+export { CredentialsRepoSql } from "./repos/credentials";
 export { McpSessionsRepo, McpSessionsRepoSql } from "./repos/mcpSessions";
 export { PersonalWebhooksRepoSql } from "./repos/personalWebhooks";
 export { PushDevicesRepoSql } from "./repos/pushDevices";
+export { SystemNoticesRepoSql } from "./repos/systemNotices";
 
 /** The SQL `CoreStore`, every repository port, MCP sessions, `UserDirectory`, and document projection replay. */
 export const PersistenceLive: Layer.Layer<
-  CoreStore | CoreRepos | McpSessionsRepo | UserDirectory | DocumentProjectionReplay,
+  | CoreStore
+  | CoreRepos
+  | SystemNoticesRepo
+  | McpSessionsRepo
+  | UserDirectory
+  | DocumentProjectionReplay,
   never,
   SqlClient.SqlClient
 > = Layer.mergeAll(
   CoreStoreSql,
   CoreReposSql,
+  SystemNoticesRepoSql,
   McpSessionsRepoSql,
   UserDirectorySql,
   DocumentProjectionReplaySql,

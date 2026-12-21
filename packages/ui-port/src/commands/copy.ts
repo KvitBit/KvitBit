@@ -1,9 +1,9 @@
 /**
- * Palette copy lookup. The palette ships Czech and English: Slovak reads Czech, every other
- * locale reads English. Search uses both languages whatever the UI locale.
+ * Palette copy lookup across all 6 UI locales (`cs`, `en`, `pl`, `sk`, `uk`, `vi`).
+ * Search matches the active locale plus English and Czech fallback keywords.
  */
 
-import type { Locale } from "@kvitbit/domain/contract";
+import type { Locale, Localized } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
 import * as Rec from "effect/Record";
@@ -15,35 +15,47 @@ import {
   commands as enCommands,
   palette as enPalette,
 } from "../i18n/catalog/en/commands";
+import { commands as plCommands, palette as plPalette } from "../i18n/catalog/pl/commands";
+import { commands as skCommands, palette as skPalette } from "../i18n/catalog/sk/commands";
+import { commands as ukCommands, palette as ukPalette } from "../i18n/catalog/uk/commands";
+import { commands as viCommands, palette as viPalette } from "../i18n/catalog/vi/commands";
 import type { CommandId } from "./types";
 
-export type CopyLocale = "cs" | "en";
 export type PaletteTextKey = keyof typeof enPalette;
 
-export const copyLocale = (locale: Locale): CopyLocale =>
-  locale === "cs" || locale === "sk" ? "cs" : "en";
-
-/** The other palette language, searched as an alternative title. */
-export const otherCopyLocale = (locale: CopyLocale): CopyLocale => (locale === "cs" ? "en" : "cs");
-
-const COMMAND_COPY: Readonly<Record<CopyLocale, Readonly<Record<CommandId, CommandCopy>>>> = {
-  cs: csCommands,
-  en: enCommands,
+/** Secondary languages searched alongside the active UI locale for cross-language discovery. */
+export const fallbackCopyLocales = (locale: Locale): ReadonlyArray<Locale> => {
+  if (locale === "cs") return ["en"];
+  if (locale === "en") return ["cs"];
+  return ["en", "cs"];
 };
 
-const PALETTE_TEXT: Readonly<Record<CopyLocale, Readonly<Record<PaletteTextKey, string>>>> = {
+export const COMMAND_COPY: Localized<Readonly<Record<CommandId, CommandCopy>>> = {
+  cs: csCommands,
+  en: enCommands,
+  pl: plCommands,
+  sk: skCommands,
+  uk: ukCommands,
+  vi: viCommands,
+};
+
+export const PALETTE_TEXT: Localized<Readonly<Record<PaletteTextKey, string>>> = {
   cs: csPalette,
   en: enPalette,
+  pl: plPalette,
+  sk: skPalette,
+  uk: ukPalette,
+  vi: viPalette,
 };
 
 export const commandCopy: {
-  (locale: CopyLocale): (id: CommandId) => CommandCopy;
-  (id: CommandId, locale: CopyLocale): CommandCopy;
-} = Fn.dual(2, (id: CommandId, locale: CopyLocale): CommandCopy => COMMAND_COPY[locale][id]);
+  (locale: Locale): (id: CommandId) => CommandCopy;
+  (id: CommandId, locale: Locale): CommandCopy;
+} = Fn.dual(2, (id: CommandId, locale: Locale): CommandCopy => COMMAND_COPY[locale][id]);
 
 /** Palette text with `{name}` placeholders filled in. */
 export const paletteText = (
-  locale: CopyLocale,
+  locale: Locale,
 ): ((key: PaletteTextKey, params?: Readonly<Record<string, string>>) => string) => {
   const text = PALETTE_TEXT[locale];
   return (key, params = {}) =>

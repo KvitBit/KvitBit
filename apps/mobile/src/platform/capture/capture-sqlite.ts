@@ -2,11 +2,10 @@ import type { StorageError } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
-import { checkVersion, statement, transaction } from "../../local/sqlite-store";
+import { checkVersion, initialize, statement, transaction } from "../../local/sqlite-store";
 import { fromMobilePromise, runMobileEffect } from "../../runtime/request-intent";
 import type { SqliteLocks } from "../sqlite-lock-factory";
-import { bindCapture, type CaptureBinding } from "./capture-binding";
-import { type CaptureSource, importCaptures } from "./capture-import";
+import type { CaptureBinding } from "./capture-binding";
 import { lost } from "./capture-keys";
 import { captureLock } from "./capture-lock";
 import { captureRows, invalidCapture, parseSlot, setValue, valueAt } from "./capture-rows";
@@ -14,14 +13,16 @@ import { activeCaptureUserId, isCaptureEphemeral } from "./capture-session";
 
 type Database = SqlClient.SqlClient;
 type Run = <A>(work: Effect.Effect<A, StorageError>) => Effect.Effect<A, StorageError>;
-interface Options {
-  readonly source: CaptureSource;
+
+export interface OpenCaptureOptions {
   readonly locks: SqliteLocks;
   readonly valid: Parameters<typeof captureRows>[0]["valid"];
   readonly collect: (user: string, refs: ReadonlySet<string>) => Promise<void>;
   readonly run: Run;
 }
+
 const current = "active";
+
 const guard = Effect.fn("Capture.guard")(function* (sql: Database, owner: string) {
   const active = activeCaptureUserId();
   if (
@@ -76,7 +77,7 @@ const rejected = Effect.fn("Capture.rejected")(function* (
 const cleanup = Effect.fn("Capture.cleanup")(function* (
   sql: Database,
   atomic: Run,
-  collect: Options["collect"],
+  collect: OpenCaptureOptions["collect"],
   keep: string | null,
   shared: boolean,
 ) {
@@ -86,13 +87,16 @@ const cleanup = Effect.fn("Capture.cleanup")(function* (
   yield* fromMobilePromise(() => collect(keep, refs));
 });
 
-export const openCapture = Effect.fn("Capture.open")(function* (sql: Database, options: Options) {
-  const { valid, source, run, locks, collect } = options;
+export const openCapture = Effect.fn("Capture.open")(function* (
+  sql: Database,
+  options: OpenCaptureOptions,
+) {
+  const { valid, run, locks, collect } = options;
   const rows = captureRows({ sql, valid });
   const exclusive = captureLock(locks);
   const atomic = <A>(work: Effect.Effect<A, StorageError>) =>
     run(transaction(sql)(checkVersion(sql).pipe(Effect.andThen(work))));
-  yield* exclusive(run(importCaptures(sql, source, rows.insert, rows.verify)));
+  yield* exclusive(run(initialize(sql)));
 
   const access = <A>(owner: string, work: Effect.Effect<A, StorageError>) =>
     guard(sql, owner).pipe(Effect.andThen(work), atomic, runMobileEffect);
@@ -118,6 +122,5 @@ export const openCapture = Effect.fn("Capture.open")(function* (sql: Database, o
         rejected(sql, slot, { value, previous }).pipe(atomic, Effect.asVoid, runMobileEffect),
     },
   };
-  yield* bindCapture(binding);
   return binding;
 });

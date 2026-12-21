@@ -14,6 +14,7 @@ import {
   parseIsoDate,
   parseLocale,
   parsePaymentMethod,
+  type WarningSink,
 } from "./normalize";
 import type {
   ImportedContact,
@@ -44,8 +45,8 @@ const mapRoles = (type: string | null): readonly [ContactRole, ...Array<ContactR
 };
 
 // Only Czech registration numbers are IČOs and eligible for duplicate matching.
-const registration = (block: string, prefix: "" | "supplier_") => {
-  const country = parseCountry(findTag({ xml: block, tag: `${prefix}country` }));
+const registration = (block: string, prefix: "" | "supplier_", sink: WarningSink) => {
+  const country = parseCountry(findTag({ xml: block, tag: `${prefix}country` }), sink);
   const number = findTag({ xml: block, tag: `${prefix}registration_no` });
   const note = findTag({ xml: block, tag: "private_note" });
   if (country === "CZ" || number === null)
@@ -59,7 +60,11 @@ const registration = (block: string, prefix: "" | "supplier_") => {
   };
 };
 
-const parseSubjectBlock = (block: string, index: number): ImportedContact | null => {
+const parseSubjectBlock = (
+  block: string,
+  index: number,
+  warnings: Array<ImportWarning>,
+): ImportedContact | null => {
   const name = findTag({ xml: block, tag: "name" });
   if (name === null) {
     return null;
@@ -69,7 +74,8 @@ const parseSubjectBlock = (block: string, index: number): ImportedContact | null
   const dueDays = dueRaw !== null ? Number.parseInt(dueRaw, 10) : Number.NaN;
   const currency = findTag({ xml: block, tag: "currency" });
   const language = parseLocale(findTag({ xml: block, tag: "language" }));
-  const { country, ico, note, previousRegistration } = registration(block, "");
+  const sink: WarningSink = { entity: "contact", externalId, contactName: name, warnings };
+  const { country, ico, note, previousRegistration } = registration(block, "", sink);
   const hasDue = Number.isFinite(dueDays) && dueDays > 0;
 
   return {
@@ -94,7 +100,7 @@ const parseSubjectBlock = (block: string, index: number): ImportedContact | null
     defaults:
       currency !== null || language !== undefined || hasDue
         ? {
-            currency: currency !== null ? parseCurrency(currency) : undefined,
+            currency: currency !== null ? parseCurrency(currency, sink) : undefined,
             language,
             dueDays: hasDue ? dueDays : undefined,
           }
@@ -130,6 +136,7 @@ const parsePayments = (
   prefix: string,
   currency: CurrencyCode,
   methodRaw: string | null,
+  warnings: Array<ImportWarning>,
 ): ReadonlyArray<ImportedPayment> => {
   const out: Array<ImportedPayment> = [];
   const blocks = findBlocks({ xml: block, tag: "payment" });
@@ -145,10 +152,14 @@ const parsePayments = (
     }
     const method = parsePaymentMethod(methodRaw);
     const payCurrency = findTag({ xml: p, tag: "currency" });
+    const externalId = `${prefix}:${findTag({ xml: p, tag: "id" }) ?? i}`;
     out.push({
-      externalId: `${prefix}:${findTag({ xml: p, tag: "id" }) ?? i}`,
+      externalId,
       amount,
-      currency: payCurrency !== null ? parseCurrency(payCurrency) : currency,
+      currency:
+        payCurrency !== null
+          ? parseCurrency(payCurrency, { entity: "payment", externalId, warnings })
+          : currency,
       paidOn,
       method,
     });
@@ -206,7 +217,12 @@ const parseInvoiceBlock = (
     return null;
   }
 
-  const currency = parseCurrency(findTag({ xml: block, tag: "currency" }));
+  const currency = parseCurrency(findTag({ xml: block, tag: "currency" }), {
+    entity: "document",
+    externalId,
+    documentNumber: number,
+    warnings,
+  });
   const fxRate = findTag({ xml: block, tag: "exchange_rate" });
   const taxableSupplyOn = parseIsoDate(findTag({ xml: block, tag: "taxable_fulfillment_due" }));
   const language = parseLocale(findTag({ xml: block, tag: "language" }));
@@ -234,7 +250,7 @@ const parseInvoiceBlock = (
     manualFxRate: currency !== CurrencyCode.make("CZK") && fxRate !== null ? fxRate : undefined,
     cancelled: findTag({ xml: block, tag: "status" }) === "cancelled",
     lines: [firstLine, ...restLines],
-    payments: parsePayments(block, externalId, currency, paymentMethodRaw),
+    payments: parsePayments(block, externalId, currency, paymentMethodRaw, warnings),
   };
 };
 
@@ -270,7 +286,11 @@ const expenseVat = (
 };
 
 const expenseFields = (block: string, externalId: string, warnings: ImportWarning[]) => {
-  const { ico, note, previousRegistration } = registration(block, "supplier_");
+  const { ico, note, previousRegistration } = registration(block, "supplier_", {
+    entity: "expense",
+    externalId,
+    warnings: [],
+  });
   const lines = findBlocks({ xml: block, tag: "line" });
   // Fakturoid's summary includes quantities and rounding. Older exports use line totals.
   const items = EffectArray.flatMap(findBlocks({ xml: block, tag: "vat_summary" }), (xml) =>
@@ -300,7 +320,11 @@ const parseExpenseBlock = (
     return null;
   }
 
-  const currency = parseCurrency(findTag({ xml: block, tag: "currency" }));
+  const currency = parseCurrency(findTag({ xml: block, tag: "currency" }), {
+    entity: "expense",
+    externalId,
+    warnings,
+  });
   const { ico, note, vatLines, previousFields } = expenseFields(block, externalId, warnings);
   const subjectId = findTag({ xml: block, tag: "subject_id" });
   const supplierName = findTag({ xml: block, tag: "supplier_name" });
@@ -330,7 +354,7 @@ const parseExpenseBlock = (
     vatLines,
     tags,
     note,
-    payments: parsePayments(block, `exp:${externalId}`, currency, null),
+    payments: parsePayments(block, `exp:${externalId}`, currency, null, warnings),
   };
 };
 
@@ -346,7 +370,7 @@ export const parseFakturoidXml = (xml: string): ParsedFragment => {
     if (block === undefined) {
       continue;
     }
-    const contact = parseSubjectBlock(block, i);
+    const contact = parseSubjectBlock(block, i, warnings);
     if (contact !== null) {
       contacts.push(contact);
     }

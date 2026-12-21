@@ -2,10 +2,14 @@ import { describe, expect, test } from "bun:test";
 import type { Action, Caller, Role, Scope, ScopeArea } from "@kvitbit/domain/contract";
 import {
   Action as ActionSchema,
+  AddressBookId,
+  BankAccountId,
   DocumentId,
   ExportId,
   Forbidden,
+  IsoDate,
   SCOPE_AREAS,
+  ScheduleId,
 } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -49,13 +53,11 @@ const GROUPS: ReadonlyArray<{
     allowed: ["owner", "admin", "member", "accountant"],
   },
   {
-    actions: [
-      "contact.write",
-      "priceList.write",
-      "template.write",
-      "schedule.write",
-      "expense.write",
-    ],
+    actions: ["contact.write", "priceList.write", "template.write", "expense.write"],
+    allowed: ["owner", "admin", "member"],
+  },
+  {
+    actions: ["schedule.write"],
     allowed: ["owner", "admin", "member"],
   },
   {
@@ -71,12 +73,16 @@ const GROUPS: ReadonlyArray<{
     allowed: ["owner", "admin", "member"],
   },
   {
-    actions: ["document.issue", "document.send", "payment.write"],
+    actions: ["document.issue", "payment.write"],
+    allowed: ["owner", "admin", "member"],
+  },
+  {
+    actions: ["document.send"],
     allowed: ["owner", "admin", "member", "System"],
   },
   { actions: ["document.unlock", "document.overrideNumber"], allowed: ["owner", "admin"] },
   {
-    actions: ["workspace.settings", "webhook.read", "webhook.manage"],
+    actions: ["workspace.settings", "import.run", "webhook.read", "webhook.manage"],
     allowed: ["owner", "admin"],
   },
   { actions: ["member.invite", "member.setRole", "invitation.read"], allowed: ["owner", "admin"] },
@@ -254,6 +260,7 @@ const SCOPES: Readonly<Record<Action, string>> = {
   "document.unlock": "documents:write",
   "document.overrideNumber": "documents:write",
   "workspace.settings": "workspace:write",
+  "import.run": "workspace:write",
   "webhook.read": "webhooks:read",
   "webhook.manage": "webhooks:write",
   "member.invite": "members:write",
@@ -313,25 +320,52 @@ describe("can: special rules", () => {
     ]);
   });
 
-  test("System writes only issue, send, and payment.write; DataExport only reads (R4, R5)", () => {
-    const delivery = system();
-    const writes = EffectArray.filter(
-      ACTIONS,
-      (a) => can(delivery, a) && actionScope(a).level === "write",
-    );
-    expect(EffectArray.sort(writes, Order.String)).toEqual([
-      "document.issue",
-      "document.send",
-      "payment.write",
-    ]);
+  test("System writes follow explicit per-SystemJob allowlists; DataExport only reads (R4, R5)", () => {
+    const writesFor = (caller: Caller) =>
+      EffectArray.sort(
+        EffectArray.filter(ACTIONS, (a) => can(caller, a) && actionScope(a).level === "write"),
+        Order.String,
+      );
+    expect(writesFor(system())).toEqual(["document.send"]);
+    expect(
+      writesFor(
+        system({
+          _tag: "RecurringIssuance",
+          scheduleId: ScheduleId.make("01900000-0000-7000-8000-000000000001"),
+          occurrence: IsoDate.make("2026-12-01"),
+        }),
+      ),
+    ).toEqual(["document.issue", "document.send"]);
+    expect(
+      writesFor(
+        system({
+          _tag: "PaymentReminders",
+          documentId: DocumentId.make("01900000-0000-7000-8000-000000000002"),
+        }),
+      ),
+    ).toEqual(["document.send"]);
+    expect(
+      writesFor(
+        system({
+          _tag: "BankMailFeed",
+          bankAccountId: BankAccountId.make("01900000-0000-7000-8000-000000000003"),
+        }),
+      ),
+    ).toEqual(["payment.write"]);
+    expect(
+      writesFor(
+        system({
+          _tag: "AddressBookHealth",
+          addressBookId: AddressBookId.make("01900000-0000-7000-8000-000000000004"),
+        }),
+      ),
+    ).toEqual(["schedule.write"]);
     const exporter = system({
       _tag: "DataExport",
       exportId: ExportId.make("01900000-0000-7000-8000-00000000000e"),
     });
     expect(can(exporter, "document.read")).toBe(true);
-    expect(can(exporter, "document.issue")).toBe(false);
-    expect(can(exporter, "document.send")).toBe(false);
-    expect(can(exporter, "payment.write")).toBe(false);
+    expect(writesFor(exporter)).toEqual([]);
   });
 
   test("a sealed System caller's job cannot be changed afterwards", () => {

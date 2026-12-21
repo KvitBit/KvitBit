@@ -11,6 +11,10 @@ import {
   Authentication,
   CurrentPrincipal,
   EdgeGuard,
+  EndpointBodyLimit,
+  type EndpointBodyLimitKind,
+  EndpointRateLimit,
+  type EndpointRateLimitKind,
   FreshSession,
   OriginRejected,
   PayloadTooLarge,
@@ -33,6 +37,7 @@ import {
 } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as ByteSize from "effect/ByteSize";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
@@ -50,7 +55,6 @@ import { PrincipalResolver } from "../../auth/PrincipalResolver";
 import { Analytics } from "../../runtime/analytics";
 import { HttpConfig } from "../config";
 import { requireFreshSession } from "../groups/workspace/freshSession";
-import { internalApiCaller } from "./internalCaller";
 import { captureOperation } from "./productAnalytics";
 import { RateLimiter, type RateLimiterService } from "./RateLimiter";
 import {
@@ -87,26 +91,9 @@ const AuthenticationLive = Layer.effect(
   Effect.gen(function* () {
     const resolver = yield* PrincipalResolver;
     const config = yield* HttpConfig;
-    const authenticate = Effect.fnUntraced(function* <A, E, R>(
-      handler: Effect.Effect<A, E, R>,
-      {
-        group,
-        endpoint,
-      }: {
-        readonly group: { readonly identifier: string };
-        readonly endpoint: { readonly identifier: string };
-      },
-    ) {
+    const authenticate = Effect.fnUntraced(function* <A, E, R>(handler: Effect.Effect<A, E, R>) {
       const request = yield* HttpServerRequest.HttpServerRequest;
-      const internal = yield* internalApiCaller;
-      const principal = yield* Option.match(internal, {
-        onNone: () => resolver.fromApiRequest(headersRequest(request, config.appOrigin)),
-        onSome: ({ operationId, principal: verified }) =>
-          operationId === `${group.identifier}.${endpoint.identifier}` &&
-          verified.credential._tag === "McpGrant"
-            ? Effect.succeed(verified)
-            : Effect.fail(Unauthorized.make({ reason: "invalid" })),
-      });
+      const principal = yield* resolver.fromApiRequest(headersRequest(request, config.appOrigin));
       return yield* handler.pipe(
         Effect.provideService(CurrentPrincipal, principal),
         Effect.provideService(RequestCaller, principalCaller(principal)),
@@ -128,46 +115,40 @@ const MULTIPART_BODY_MAX_BYTES = ATTACHMENT_MAX_BYTES + 64 * 1024;
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
-/** Endpoint-specific limits of section 2.5, keyed `group.endpoint`, counted per user. */
-const ENDPOINT_LIMITS: Readonly<Record<string, RatePolicy>> = {
-  "registry.lookupCompany": { name: "registry", rule: RATE_LIMITS.registry },
-  "contacts.fromIco": { name: "registry", rule: RATE_LIMITS.registry },
-  "themes.resolve": { name: "theme-resolve", rule: RATE_LIMITS.themeResolve },
-  "branding.previewPdf": { name: "preview-pdf", rule: RATE_LIMITS.previewPdf },
+/** Endpoint-specific rate limits of section 2.5, counted per user. */
+const RATE_POLICY_BY_KIND: Readonly<Record<EndpointRateLimitKind, RatePolicy>> = {
+  registry: { name: "registry", rule: RATE_LIMITS.registry },
+  themeResolve: { name: "theme-resolve", rule: RATE_LIMITS.themeResolve },
+  previewPdf: { name: "preview-pdf", rule: RATE_LIMITS.previewPdf },
 };
-
-/** Endpoints whose JSON body is a theme document (64 KB, section 1). */
-const THEME_BODY_ENDPOINTS = new Set([
-  "themes.resolve",
-  "branding.updateBranding",
-  "me.updatePreferences",
-]);
 
 /**
  * Tax export requests carry up to 12 earlier EPO files of 512 KiB each (core rejects more), so
  * their JSON body may reach 8 MB with escaping (section 1).
  */
-const TAX_EXPORT_BODY_ENDPOINTS = new Set(["reports.taxExportPreview", "reports.taxExport"]);
 const TAX_EXPORT_BODY_MAX_BYTES = 8 * 1024 * 1024;
 
-const jsonLimitFor = (endpointKey: string): number => {
-  if (THEME_BODY_ENDPOINTS.has(endpointKey)) return THEME_JSON_MAX_BYTES + 4 * 1024;
-  if (TAX_EXPORT_BODY_ENDPOINTS.has(endpointKey)) return TAX_EXPORT_BODY_MAX_BYTES;
-  return JSON_BODY_MAX_BYTES;
+const JSON_BODY_LIMIT_BY_KIND: Readonly<Record<EndpointBodyLimitKind, number>> = {
+  default: JSON_BODY_MAX_BYTES,
+  theme: THEME_JSON_MAX_BYTES + 4 * 1024,
+  taxExport: TAX_EXPORT_BODY_MAX_BYTES,
 };
 
-const bodyLimitFor = (endpointKey: string, contentType: string | undefined): number =>
+const bodyLimitFor = (
+  bodyLimitKind: EndpointBodyLimitKind,
+  contentType: string | undefined,
+): number =>
   Str.startsWith("multipart/")(Str.toLowerCase(contentType ?? ""))
     ? MULTIPART_BODY_MAX_BYTES
-    : jsonLimitFor(endpointKey);
+    : JSON_BODY_LIMIT_BY_KIND[bodyLimitKind];
 
 const readOrigin = Option.liftThrowable((value: string) => new URL(value).origin);
 const originOf = (value: string | undefined): string | undefined =>
   value === undefined ? undefined : Option.getOrUndefined(readOrigin(value));
 
-/** Rule A5 applies to cookie sessions only; bearer callers (mobile, API Key) skip it. */
+/** Rule A5 / ADR-0017: CSRF check is transport-driven (`transport === "cookie"`), not channel-driven. */
 const isCookieSession = (principal: Principal) =>
-  principal.credential._tag === "Session" && principal.channel === "web";
+  principal.credential._tag === "Session" && principal.credential.transport === "cookie";
 
 const checkWriteOrigin = (
   request: HttpServerRequest.HttpServerRequest,
@@ -219,7 +200,7 @@ const tighterRatePolicy = (
 const checkRateLimits = Effect.fnUntraced(function* (
   limiter: RateLimiterService,
   principal: Principal,
-  endpointKey: string,
+  rateLimitKind: EndpointRateLimitKind | undefined,
 ) {
   const credential = yield* checkCredentialRateLimit(limiter, principal);
   if (credential?.decision.allowed === false) {
@@ -227,7 +208,7 @@ const checkRateLimits = Effect.fnUntraced(function* (
     return yield* RateLimited.make({ retryAfterSeconds: credential.decision.retryAfterSeconds });
   }
 
-  const special = ENDPOINT_LIMITS[endpointKey];
+  const special = rateLimitKind === undefined ? undefined : RATE_POLICY_BY_KIND[rateLimitKind];
   if (special === undefined) {
     if (credential !== undefined) yield* publishRateLimit(credential);
     return;
@@ -245,10 +226,10 @@ const checkRateLimits = Effect.fnUntraced(function* (
 const withBodyLimit = <A, E, R>(
   handler: Effect.Effect<A, E, R>,
   request: HttpServerRequest.HttpServerRequest,
-  endpointKey: string,
+  bodyLimitKind: EndpointBodyLimitKind,
 ) => {
   // Section 1: declared bodies over the limit get 413 before the handler runs.
-  const limitBytes = bodyLimitFor(endpointKey, request.headers["content-type"]);
+  const limitBytes = bodyLimitFor(bodyLimitKind, request.headers["content-type"]);
   const declared = request.headers["content-length"];
   if (declared !== undefined && Number(declared) > limitBytes) {
     return Effect.fail(PayloadTooLarge.make({ limitBytes }));
@@ -278,11 +259,13 @@ const EdgeGuardLive = Layer.effect(
         const principal = yield* CurrentPrincipal;
         const request = yield* HttpServerRequest.HttpServerRequest;
         const endpointKey = `${group.identifier}.${endpoint.identifier}`;
+        const rateLimitKind = Context.get(endpoint.annotations, EndpointRateLimit);
+        const bodyLimitKind = Context.get(endpoint.annotations, EndpointBodyLimit);
 
         yield* checkWriteOrigin(request, principal, config.trustedOrigins);
-        yield* checkRateLimits(limiter, principal, endpointKey);
+        yield* checkRateLimits(limiter, principal, rateLimitKind);
         const activity = { committed: false };
-        const response = yield* withBodyLimit(handler, request, endpointKey).pipe(
+        const response = yield* withBodyLimit(handler, request, bodyLimitKind).pipe(
           Effect.provideService(ImportActivity, activity),
         );
         yield* captureOperation(endpointKey, principal, response.status).pipe(

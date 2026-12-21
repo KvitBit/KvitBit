@@ -11,6 +11,7 @@
 import type { DocumentKind as DocumentKindType } from "@kvitbit/domain/contract";
 import {
   DocumentAddress as AddressRecord,
+  AdvanceDeduction,
   BankAccountId,
   IssuerBankAccount as BankAccountRecord,
   ContactId,
@@ -37,8 +38,11 @@ import {
   WorkspaceId,
 } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
+import * as BigDecimal from "effect/BigDecimal";
 import * as Fn from "effect/Function";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
+import { ZERO } from "../../engines/decimal";
 import { defineCollection } from "../../store/tables";
 
 export { AddressRecord, BankAccountRecord, ContactSnapshotRecord, IssuerSnapshotRecord };
@@ -111,6 +115,18 @@ export type PaymentRounding = "none" | "whole_unit";
 export const LinkRecord = Schema.Struct({ relation: DocumentRelation, id: DocumentId });
 export type LinkRecord = typeof LinkRecord.Type;
 
+/**
+ * Operational reminder-arming state persisted on the Document (rule D16), replacing full
+ * delivery-history scans in `reminders/eligibility.ts` and `deliveries/send.ts`.
+ */
+export const ReminderArmRecord = Schema.Struct({
+  /** Monotonic arm counter (0 = never armed; matches `ReminderStepRecord.armedBy`). */
+  epoch: Schema.Int,
+  /** The document's `dueOn` at the last `purpose: "document"` send (null if never sent). */
+  armedDueOn: Schema.NullOr(IsoDate),
+});
+export type ReminderArmRecord = typeof ReminderArmRecord.Type;
+
 export const DocumentRecord = Schema.Struct({
   id: DocumentId,
   workspaceId: WorkspaceId,
@@ -145,6 +161,8 @@ export const DocumentRecord = Schema.Struct({
   orderNumber: Text,
 
   lines: Schema.Array(LineRecord),
+  /** Typed advance deductions on a Final Invoice (kind `"invoice"`, rule D8 / §37a). */
+  advanceDeductions: AdvanceDeduction.pipe(Schema.Array, Schema.optional),
   totals: VatBreakdown,
   fx: Schema.NullOr(FxRecord),
   /** The manual rate as given (decision Q4); survives tax point changes (D11). */
@@ -157,6 +175,8 @@ export const DocumentRecord = Schema.Struct({
   remindersChoice: Schema.Literals(["on", "off", "inherit"]),
   /** Outcome of the last arm (rule D16); written by stage 2. */
   remindersOn: Schema.Boolean,
+  /** Persisted reminder arm state (epoch + dueOn at last document send, rule D16). */
+  reminderArm: ReminderArmRecord,
 
   links: Schema.Array(LinkRecord),
   /** Sum of the document's live payments, document currency (Payments seam, P3). */
@@ -165,7 +185,7 @@ export const DocumentRecord = Schema.Struct({
   /** Stored settlement, kept current by every write that changes payments or credits. */
   settlement: DocumentSettlement,
 
-  /** Recurring issuance link (board #450, `RecurringDocumentLink`); null otherwise. */
+  /** Recurring issuance origin stamped on `Documents.issue`; null otherwise. */
   scheduleId: Schema.NullOr(ScheduleId),
   occurrence: Schema.NullOr(IsoDate),
 
@@ -177,6 +197,8 @@ export const DocumentRecord = Schema.Struct({
   createdAt: Schema.String,
   updatedAt: Schema.String,
   issuedAt: Text,
+  /** ISO instant of the last `document.edit` after issue; null when never edited post-issue. */
+  lastEditedAt: Text,
 });
 export type DocumentRecord = typeof DocumentRecord.Type;
 
@@ -237,4 +259,66 @@ export const isOverdue: {
     row.status === "issued" &&
     (row.settlement === "unpaid" || row.settlement === "partially_paid") &&
     row.dueOn < today,
+);
+
+/**
+ * Derives typed `AdvanceDeduction` entries from a Final Invoice's deduction lines (`deducts !== null`).
+ * Returns `undefined` when `row` is not a Final Invoice.
+ */
+export const advanceDeductionsOf = (
+  row: Pick<DocumentRecord, "kind" | "lines" | "currency" | "pricesIncludeVat">,
+): ReadonlyArray<AdvanceDeduction> | undefined => {
+  if (row.kind !== "invoice") return undefined;
+  const deductions = EffectArray.filter(
+    row.lines,
+    (l): l is LineRecord & { readonly deducts: DocumentId } => l.deducts !== null,
+  );
+  if (deductions.length === 0) return undefined;
+  return EffectArray.map(deductions, (l) => {
+    const vat = BigDecimal.normalize(l.deductedVat ?? ZERO);
+    const base = row.pricesIncludeVat
+      ? l.amount.pipe(BigDecimal.subtract(vat), BigDecimal.normalize)
+      : BigDecimal.normalize(l.amount);
+    return {
+      documentId: l.deducts,
+      treatment: l.treatment,
+      ratePercent: l.ratePercent,
+      base,
+      vat,
+      gross: base.pipe(BigDecimal.sum(vat), BigDecimal.normalize),
+      vatCzk: row.currency === "CZK" ? null : l.deductedVatCzk,
+    };
+  });
+};
+
+/** Open amount due for a document given its `corrected_by` credit notes (drafts: gross if payable). */
+export const amountDueOf: {
+  (
+    creditNotes?: ReadonlyArray<Pick<DocumentRecord, "totals">>,
+  ): (
+    row: Pick<DocumentRecord, "kind" | "status" | "currency" | "totals" | "paidAmount" | "links">,
+  ) => BigDecimal.BigDecimal;
+  (
+    row: Pick<DocumentRecord, "kind" | "status" | "currency" | "totals" | "paidAmount" | "links">,
+    creditNotes?: ReadonlyArray<Pick<DocumentRecord, "totals">>,
+  ): BigDecimal.BigDecimal;
+} = Fn.dual(
+  (args) => Predicate.hasProperty(args[0], "totals"),
+  (
+    row: Pick<DocumentRecord, "kind" | "status" | "currency" | "totals" | "paidAmount" | "links">,
+    creditNotes: ReadonlyArray<Pick<DocumentRecord, "totals">> = [],
+  ): BigDecimal.BigDecimal => {
+    if (row.kind !== "invoice" && row.kind !== "proforma") return ZERO;
+    if (row.status === "draft") return BigDecimal.normalize(row.totals.gross.amount);
+    if (row.status !== "issued") return ZERO;
+    if (EffectArray.some(row.links, (l) => l.relation === "final_invoice_for")) return ZERO;
+    const credited = EffectArray.reduce(creditNotes, ZERO, (sum, c) =>
+      BigDecimal.sum(sum, c.totals.gross.amount),
+    );
+    const open = row.totals.gross.amount.pipe(
+      BigDecimal.sum(credited),
+      BigDecimal.subtract(row.paidAmount),
+    );
+    return BigDecimal.isNegative(open) ? ZERO : BigDecimal.normalize(open);
+  },
 );

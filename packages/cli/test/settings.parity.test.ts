@@ -48,7 +48,7 @@ describe("settings parity", () => {
   );
 
   test("config set writes CLI_CONFIG_FILE at its mode", async () => {
-    const set = await runCli(["config", "set", "--workspace", WORKSPACE]);
+    const set = await runCli(["config", "set", "--api-key", API_KEY, "--workspace", WORKSPACE]);
     const file = `${set.configDir}/${CLI_CONFIG_FILE.directory}/${CLI_CONFIG_FILE.file}`;
     expect(set.code).toBe(0);
     expect(await files.mode(file)).toBe(CLI_CONFIG_FILE.mode);

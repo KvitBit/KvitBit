@@ -59,6 +59,10 @@ describe("committed migration", () => {
       "public.altcha_replays",
       "public.audit_entries",
       "public.mcp_confirmations",
+      "public.workspace_api_keys",
+      "public.mcp_workspace_grants",
+      "public.auth_ceremonies",
+      "public.rate_limit_events",
       "public.user_preferences",
       "auth.user",
       "auth.session",
@@ -129,6 +133,8 @@ describe("schema invariants", () => {
       "notification_settings",
       "system_notices",
       "altcha_replays",
+      "auth_ceremonies",
+      "rate_limit_events",
       "fx_fixings",
       "fx_fixing_requests",
       "request_log",
@@ -369,6 +375,7 @@ describe("council follow-up constraints", () => {
       "contact_preferred_series_contact_fk",
       "contact_preferred_series_series_fk",
       "expenses_contact_fk",
+      "mcp_confirmations_grant_fk",
     ]) {
       expect(names).toContain(fk);
     }
@@ -591,6 +598,145 @@ describe("review round 1 regressions", () => {
       "update workspaces set contacts_backend = 'builtin', address_book_id = null where id = $1",
       [ws],
     );
+  });
+});
+
+describe("persistence bookkeeping and alignment migration (WS-02A)", () => {
+  const ws = "0190a000-0000-7000-8000-0000000002a0";
+
+  beforeAll(async () => {
+    await client.exec(`
+      insert into auth."user" (id, name, email) values ('u-ws02a', 'Former', 'former@example.test');
+      insert into workspaces (id, slug, name) values ('${ws}', 'ws02a', 'WS02A');
+      insert into memberships (workspace_id, user_id, role, removed_at)
+        values ('${ws}', 'u-ws02a', 'member', now());
+    `);
+    await client.query(
+      `insert into sync_watermarks (workspace_id, seq, view_seq) values ($1, 0, 10)
+       on conflict (workspace_id) do update set view_seq = 10`,
+      [ws],
+    );
+  });
+
+  test("number_reservations_document_fk is deferrable initially deferred", async () => {
+    const [fk] = await rows<{ condeferrable: boolean; condeferred: boolean }>(
+      `select condeferrable, condeferred from pg_constraint
+       where conname = 'number_reservations_document_fk'`,
+    );
+    expect(fk).toEqual({ condeferrable: true, condeferred: true });
+  });
+
+  test("soft-deleted memberships do not trigger view invalidations on user profile or preference updates", async () => {
+    await client.query(`update auth."user" set name = 'Renamed' where id = 'u-ws02a'`);
+    await client.query(
+      `insert into notification_preferences (user_id, topic, channel, enabled)
+       values ('u-ws02a', 'document.delivery_failed', 'email', false)`,
+    );
+    const [wm] = await rows<{ view_seq: string }>(
+      "select view_seq::text as view_seq from sync_watermarks where workspace_id = $1",
+      [ws],
+    );
+    expect(Number(wm?.view_seq)).toBe(10);
+  });
+
+  test("request_log status defaults to completed and rejects invalid values", async () => {
+    await client.query(
+      `insert into request_log (workspace_id, request_key, method, payload_hash, result)
+       values ($1, 'k-default', 'M', 'h', 'null'::jsonb)`,
+      [ws],
+    );
+    const [row] = await rows<{ status: string }>(
+      `select status from request_log where workspace_id = $1 and request_key = 'k-default'`,
+      [ws],
+    );
+    expect(row?.status).toBe("completed");
+    await expect(
+      client.query(
+        `insert into request_log (workspace_id, request_key, status, method, payload_hash, result)
+         values ($1, 'k-bad', 'invalid', 'M', 'h', 'null'::jsonb)`,
+        [ws],
+      ),
+    ).rejects.toThrow("request_log_status_values");
+  });
+
+  test("bank_accounts rejects rows without IBAN and bookkeeping tables exist", async () => {
+    await expect(
+      client.query(
+        `insert into bank_accounts (id, workspace_id, currency, account_number, bank_code)
+         values (gen_random_uuid(), $1, 'CZK', '123', '0800')`,
+        [ws],
+      ),
+    ).rejects.toThrow("bank_accounts_iban_not_null");
+    const tables = Arr.map(
+      await rows<{ table_name: string }>(
+        `select table_name from information_schema.tables
+         where table_schema = 'public' and table_type = 'BASE TABLE'`,
+      ),
+      (r) => r.table_name,
+    );
+    for (const name of [
+      "address_book_health_states",
+      "contact_sync_state",
+      "workspace_contacts_backend",
+      "workspace_default_bank_accounts",
+    ]) {
+      expect(tables).toContain(name);
+    }
+  });
+});
+
+describe("auth boundary and credentials migration (WS-05A)", () => {
+  const ws = "0190a000-0000-7000-8000-0000000005a0";
+  const other = "0190a000-0000-7000-8000-0000000005a9";
+
+  beforeAll(async () => {
+    await client.exec(`
+      insert into auth."user" (id, name, email) values ('u-ws05a', 'Auth', 'auth@example.test');
+      insert into workspaces (id, slug, name) values ('${ws}', 'ws05a', 'WS05A'), ('${other}', 'ws05a-other', 'Other');
+      insert into auth.oauth_client (id, client_id, redirect_uris) values ('oc-ws05a', 'client-ws05a', '{https://a.test/cb}');
+      insert into auth.oauth_consent (id, reference_id, client_id, user_id, scopes)
+        values ('grant-ws05a', 'grant-ws05a', 'client-ws05a', 'u-ws05a', '{kvitbit:read}');
+      insert into mcp_workspace_grants (id, workspace_id, user_id, client_id, access, scopes, wire_scopes)
+        values ('grant-ws05a', '${ws}', 'u-ws05a', 'client-ws05a', 'read', '{documents:read}', '{kvitbit:read}');
+    `);
+  });
+
+  test("system_job enum accepts AddressBookHealth", async () => {
+    const inserted = await client.query<{ actor_system_job: string }>(
+      `insert into audit_entries (id, workspace_id, actor_system_job, actor_job, subject_entity, subject_id, action)
+       values (gen_random_uuid(), $1, 'AddressBookHealth', '{"addressBookId":"ab-1"}'::jsonb, 'Schedule', 's1', 'schedule.pause')
+       returning actor_system_job`,
+      [ws],
+    );
+    expect(inserted.rows).toEqual([{ actor_system_job: "AddressBookHealth" }]);
+  });
+
+  test("mcp_confirmations_grant_fk enforces workspace-scoped grant ownership", async () => {
+    await expect(
+      client.query(
+        `insert into mcp_confirmations (id, token_hash, grant_id, user_id, workspace_id, tool, args_hash, expires_at)
+         values (gen_random_uuid(), 'h-cross', 'grant-ws05a', 'u-ws05a', $1, 'issue', 'a1', now() + interval '5 minutes')`,
+        [other],
+      ),
+    ).rejects.toThrow("mcp_confirmations_grant_fk");
+    await client.query(
+      `insert into mcp_confirmations (id, token_hash, grant_id, user_id, workspace_id, tool, args_hash, expires_at)
+       values (gen_random_uuid(), 'h-own', 'grant-ws05a', 'u-ws05a', $1, 'issue', 'a1', now() + interval '5 minutes')`,
+      [ws],
+    );
+  });
+
+  test("auth_ceremonies and rate_limit_events enforce check constraints", async () => {
+    await expect(
+      client.query(
+        `insert into auth_ceremonies (id, kind, expires_at) values ('bad-1', 'unknown', now() + interval '5 minutes')`,
+      ),
+    ).rejects.toThrow("auth_ceremonies_kind_values");
+    await expect(
+      client.query(
+        `insert into rate_limit_events (scope, bucket, count, window_start_ms) values ('other', 'b1', 1, 1000)`,
+      ),
+    ).rejects.toThrow("rate_limit_events_scope_values");
   });
 });
 

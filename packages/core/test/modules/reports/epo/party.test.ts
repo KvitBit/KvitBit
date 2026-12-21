@@ -8,6 +8,7 @@ import {
   parseVatId,
   splitPersonName,
   splitStreet,
+  structureTaxpayer,
   subjectTypeOf,
   taxpayerDic,
   vatTaxpayerAttrs,
@@ -171,5 +172,24 @@ describe("taxpayer block (VetaP)", () => {
       ),
     );
     expect(attrs.get("psc")).toBe("811 01");
+  });
+
+  test("structureTaxpayer separates NaturalPerson vs LegalEntity identity, address, and contact", () => {
+    const natural = structureTaxpayer(TAXPAYER, "F");
+    expect(natural).toEqual({
+      dic: "8012311234",
+      identity: { _tag: "NaturalPerson", title: "Ing.", first: "Jan", last: "Novák" },
+      address: {
+        street: "Dlouhá",
+        houseNumber: "1234",
+        orientationNumber: "5a",
+        city: "Praha 1",
+        postalCode: "11000",
+        country: "CZ",
+      },
+      contact: { email: "jan@example.cz", phone: "+420777123456" },
+    });
+    const legal = structureTaxpayer({ ...TAXPAYER, name: "Acme s.r.o." }, "P");
+    expect(legal.identity).toEqual({ _tag: "LegalEntity", name: "Acme s.r.o." });
   });
 });

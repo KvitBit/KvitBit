@@ -50,9 +50,9 @@ import {
   type WorkspacesImpl,
 } from "./support";
 
-type WorkspaceBankServices = Pick<WorkspaceServices, "repo" | "references">;
+export type WorkspaceBankServices = Pick<WorkspaceServices, "repo" | "references">;
 
-const bankIdentifiers = Effect.fnUntraced(function* (fields: BankAccountFields) {
+export const bankIdentifiers = Effect.fnUntraced(function* (fields: BankAccountFields) {
   const iban = normalizeIban(fields.iban);
   const bic =
     fields.bic === undefined || fields.bic === null
@@ -122,7 +122,7 @@ const insertBankAccount = Effect.fnUntraced(function* (
       workspaceId,
       revision: 1,
       ...details,
-      archived: false,
+      archivedAt: null,
       createdAt: now,
     }),
   );
@@ -165,7 +165,7 @@ const lockBankAccountForSave = Effect.fnUntraced(function* (
 ) {
   if (id === undefined) return null;
   const account = yield* services.repo.lockBankAccount(workspaceId, id);
-  if (account.archived) return yield* NotFound.make({ entity: "BankAccount", id });
+  if (account.archivedAt !== null) return yield* NotFound.make({ entity: "BankAccount", id });
   // An edit without expectedRevision is stale by definition (rule C2): report the current one.
   if (expectedRevision === undefined || account.revision !== expectedRevision) {
     return yield* Conflict.make({ reason: "revision_changed", currentRevision: account.revision });
@@ -216,7 +216,7 @@ const lockBankAccountWorkspace = Effect.fnUntraced(function* (
   return workspace;
 });
 
-const saveBankAccountLocked = Effect.fnUntraced(function* (
+export const saveBankAccountLocked = Effect.fnUntraced(function* (
   services: WorkspaceBankServices,
   caller: Caller,
   workspaceCaller: Caller,
@@ -266,6 +266,7 @@ export const saveBankAccount = Effect.fnUntraced(function* (
       // C6: replacing an existing account is idempotent by state and applies to the
       // current state; only a create (no id) is replayed from the request log.
       key: fields.id === undefined ? opts?.requestKey : undefined,
+      onClaim: fields.id === undefined ? opts?.onClaim : undefined,
       method: "Workspaces.saveBankAccount",
       payload: { schema: BankAccountFields, value: fields },
       result: BankAccountViewFields,
@@ -285,7 +286,7 @@ const replacementBankAccount = Effect.fnUntraced(function* (
   // Scope the fetch first: a foreign or unknown id is NotFound (R2).
   const candidate = yield* services.repo.getBankAccount(account.workspaceId, replacement);
   if (
-    candidate.archived ||
+    candidate.archivedAt !== null ||
     candidate.id === account.id ||
     candidate.currency !== account.currency
   ) {
@@ -306,7 +307,7 @@ export const removeBankAccount = Effect.fnUntraced(function* (
     Effect.gen(function* () {
       const workspace = yield* lockBankAccountWorkspace(services, workspaceCaller, workspaceId);
       const account = yield* services.repo.lockBankAccount(workspaceId, id);
-      if (account.archived) return; // idempotent by state (C6)
+      if (account.archivedAt !== null) return; // idempotent by state (C6)
       // A removal without expectedRevision is stale by definition (rule C2): report the current one.
       if (expectedRevision === undefined || account.revision !== expectedRevision) {
         return yield* Conflict.make({
@@ -332,8 +333,9 @@ export const removeBankAccount = Effect.fnUntraced(function* (
         ...workspace.bankAccountByCurrency,
       };
       if (isDefault && substitute !== undefined) byCurrency[account.currency] = substitute.id;
+      const archivedAt = yield* nowIso;
       yield* storeOnly(
-        services.repo.updateBankAccount({ ...account, archived: true }, account.revision),
+        services.repo.updateBankAccount({ ...account, archivedAt }, account.revision),
       );
       if (Option.isSome(services.feedRevoker)) {
         yield* services.feedRevoker.value.disableForBankAccount(workspaceId, id);

@@ -26,6 +26,7 @@ import { deliveryJob } from "@kvitbit/core/runtime";
 import {
   AddressBookProbeJobsMemory,
   AlertJobsMemory,
+  ApiKeyGeneratorFake,
   BankMailTokensFake,
   CaptureEmailSender,
   CaptureInvitationDelivery,
@@ -151,6 +152,7 @@ const makeLivePdfCore = (
         );
   const otherFakes = Layer.mergeAll(
     UserDirectoryFake.layer([{ userId, name: "Eva", email: "eva@example.cz" }]),
+    ApiKeyGeneratorFake.pipe(Layer.provide(IdGeneratorTest)),
     CaptureInvitationDelivery.layer,
     InvitationTokensFake,
     BankMailTokensFake(),
@@ -1052,6 +1054,7 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
     );
 
     const otherPorts = Layer.mergeAll(
+      ApiKeyGeneratorFake.pipe(Layer.provide(IdGeneratorTest)),
       CaptureInvitationDelivery.layer,
       InvitationTokensFake,
       BankMailTokensFake(),
@@ -1493,6 +1496,7 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
     const spyRepos = Layer.mergeAll(baseRepos, spyWorkspacesRepo, spyDocumentsRepo, spyCoreStore);
     const spyFakes = Layer.mergeAll(
       UserDirectoryFake.layer([{ userId, name: "Eva", email: "eva@example.cz" }]),
+      ApiKeyGeneratorFake.pipe(Layer.provide(IdGeneratorTest)),
       CaptureInvitationDelivery.layer,
       InvitationTokensFake,
       BankMailTokensFake(),
@@ -1628,8 +1632,10 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
         expect(replayedDuringAuditOutage.revision).toBe(inv2.revision);
         expect(replayedDuringAuditOutage.paymentQr).toEqual(inv2.paymentQr);
 
+        // DocumentSnapshot carries variableSymbol/orderNumber/note/amountDue directly,
+        // so rendering succeeds without scanning audit history.
         const spyRenderer = yield* DocumentRenderer;
-        const auditFailExit = yield* spyRenderer
+        const auditOutageRenderExit = yield* spyRenderer
           .render(
             { ...inv2, paymentQr: null },
             { template: "classic", language: "cs" },
@@ -1637,7 +1643,7 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
           )
           .pipe(Effect.exit);
         failAudit = false;
-        expect(auditFailExit._tag).toBe("Failure");
+        expect(auditOutageRenderExit._tag).toBe("Success");
 
         // USD invoice (valid paymentQr: null) replayed after note edit succeeds even when audit is unavailable
         const usdInput = {
@@ -1815,7 +1821,7 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
       template: "classic",
       language: "cs",
     });
-    expect(PDF_RENDERER_VERSION).toBe("v3");
+    expect(PDF_RENDERER_VERSION).toBe("v4");
     expect(String(key)).toContain(`/${PDF_RENDERER_VERSION}/cs.pdf`);
 
     const capturedHtml: Array<string> = [];

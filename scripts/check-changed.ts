@@ -22,8 +22,7 @@ class CheckError extends Schema.TaggedError<CheckError, { readonly brand: unique
   },
 ) {}
 
-const codeFile = /\.(?:[cm]?[jt]sx?|etsx)$/;
-const etsxFile = /\.etsx$/;
+const codeFile = /\.[cm]?[jt]sx?$/;
 const testFile = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 const workspacePath = /^(?<workspace>(?:apps|infra|packages)\/[^/]+)\//;
 const workspaceManifest = /^(?:apps|infra|packages)\/[^/]+\/package\.json$/;
@@ -32,10 +31,16 @@ const sharedTypecheckInput = /^(?:package\.json|bun\.lock|tsconfig[^/]*\.json|tu
 const knipInput =
   /\.(?:jsonc?|sh)$|(?:^|\/)(?:\.gitignore|bunfig\.toml)$|^bun\.lock$|^\.github\/(?:workflows\/[^/]+\.ya?ml$|actions\/)/;
 const formalManifest = "formal/manifest.json";
+const formalTasksInputs = new Set([
+  formalManifest,
+  "turbo.json",
+  "package.json",
+  "scripts/generate-formal-tasks.ts",
+]);
 const formalDependencies = /^packages\/(?:api-contract|core|db|domain)\//;
 const scriptsDependencies =
-  /^(?:(?:lint|scripts|apps\/mobile\/release)\/|(?:issue-pool|knip)\.config\.ts$|packages\/effect-ui-jsx\/(?:package\.json|transform\.d\.mts)$)/;
-const craploadSource = /^(?:apps|packages|infra)\/.*\.(?:[cm]ts|tsx?|etsx)$/s;
+  /^(?:(?:lint|scripts|apps\/mobile\/release)\/|(?:issue-pool|knip)\.config\.ts$)/;
+const craploadSource = /^(?:apps|packages|infra)\/.*\.(?:[cm]ts|tsx?)$/s;
 const lintRuleInput = /(?:^|\/)biome\.jsonc?$|^lint\/.*\.grit$|^(?:bun\.lock|package\.json)$/;
 const lintRuleTest = "lint/lint-rules.test.ts";
 const directory = Str.replace(/\/?[^/]*$/, "");
@@ -181,27 +186,14 @@ export const planChecks = (input: {
   readonly covered: ReadonlySet<string>;
 }) => {
   const checks: Check[] = [];
-  const etsx = Arr.filter(input.present, (file) => etsxFile.test(file));
-  const other = Arr.filter(input.present, (file) => !etsxFile.test(file));
-  if (other.length > 0) {
-    const files = ["--error-on-warnings", "--no-errors-on-unmatched", "--", ...other];
+  if (input.present.length > 0) {
+    const files = ["--error-on-warnings", "--no-errors-on-unmatched", "--", ...input.present];
     checks.push(
       { name: "Biome format", args: ["run", "biome", "format", ...files] },
       {
         name: "Biome lint",
         args: ["run", "biome", "check", "--formatter-enabled=false", ...files],
       },
-    );
-  }
-  const mirrorChanged = Arr.some(
-    input.files,
-    (file) => file === "scripts/biome-etsx.mjs" || lintRuleInput.test(file),
-  );
-  if (etsx.length > 0 || mirrorChanged) {
-    const paths = mirrorChanged ? ["."] : etsx;
-    checks.push(
-      { name: "Biome .etsx format", args: ["scripts/biome-etsx.mjs", "format", ...paths] },
-      { name: "Biome .etsx lint", args: ["scripts/biome-etsx.mjs", "check", ...paths] },
     );
   }
   const codeChanged = Arr.some(input.files, (file) => codeFile.test(file));
@@ -276,6 +268,9 @@ export const planChecks = (input: {
         ),
       ],
     });
+  }
+  if (Arr.some(input.files, (file) => formalTasksInputs.has(file))) {
+    checks.push({ name: "Formal tasks sync", args: ["run", "check:formal-tasks"] });
   }
   if (
     Arr.some(

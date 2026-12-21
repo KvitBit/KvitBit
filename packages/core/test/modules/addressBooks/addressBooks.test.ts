@@ -232,7 +232,7 @@ describe("AddressBooks manage", () => {
       }),
     );
     const { missing, incomplete } = successOf(exit);
-    expect(missing).toEqual(NotFound.make({ entity: "Workspace", id: "bad-id" }));
+    expect(missing).toEqual(NotFound.make({ entity: "AddressBook", id: "bad-id" }));
     expect(incomplete._tag).toBe("Invalid");
   });
 
@@ -639,7 +639,7 @@ describe("Contacts.save on a BYO anchor", () => {
     const { name, sameName, anchor } = successOf(exit);
     expect(name).toMatchObject({
       _tag: "Invalid",
-      issues: [{ params: { reason: "particulars_read_only" } }],
+      issues: [{ code: "contact.particulars_read_only" }],
     });
     expect(sameName).toMatchObject({ billingEmails: ["billing@acme.cz"] });
     expect(sameName.revision).toBe(anchor.revision + 1);
@@ -673,7 +673,7 @@ describe("AddressBooks.refresh", () => {
     for (const error of [adoption, refresh]) {
       expect(error).toMatchObject({
         _tag: "Invalid",
-        issues: [{ path: ["url"], params: { reason: "url_refused" } }],
+        issues: [{ path: ["url"], code: "address_book.url_refused" }],
       });
     }
     expect(outage).toEqual(Unavailable.make({ dependency: "address_book" }));
@@ -1008,7 +1008,7 @@ describe("remote reads run outside every transaction", () => {
     );
     expect(exit.pipe(successOf)).toMatchObject({
       _tag: "Invalid",
-      issues: [{ params: { reason: "in_use" } }],
+      issues: [{ code: "address_book.in_use" }],
     });
   });
 });

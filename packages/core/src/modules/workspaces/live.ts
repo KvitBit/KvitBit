@@ -23,7 +23,15 @@ import {
   removeBrandingImage,
   setBrandingImage,
 } from "./branding";
-import { close, create, enter, listMine, lookupCompany, recordAccessEvent } from "./lifecycle";
+import {
+  close,
+  create,
+  enter,
+  listMine,
+  lookupCompany,
+  provision,
+  recordAccessEvent,
+} from "./lifecycle";
 import {
   acceptInvitation,
   invitations,
@@ -42,6 +50,7 @@ import {
   BrandingPreview,
   InvitationDelivery,
   InvitationTokens,
+  MemberCredentialsRevoker,
   UserDirectory,
 } from "./ports";
 import { RegistryLookup } from "./registry";
@@ -74,6 +83,7 @@ export const makeWorkspaces = Effect.gen(function* () {
   const preview = yield* BrandingPreview;
   const references = yield* BankAccountReferences;
   const feedRevoker = yield* Effect.serviceOption(BankMailFeedRevoker);
+  const credentialsRevoker = yield* Effect.serviceOption(MemberCredentialsRevoker);
   const alerts = yield* Alerts;
   const store = yield* CoreStore;
   // Only the store and ids: the build-time context may hold per-request services, and providing
@@ -81,7 +91,7 @@ export const makeWorkspaces = Effect.gen(function* () {
   const buildContext = yield* Effect.context<CoreStore | IdGenerator>();
   const context = Context.pick(CoreStore, IdGenerator)(buildContext);
 
-  const bind = bindWorkspaceOperation({
+  const services: WorkspaceServices = {
     repo,
     series,
     directory,
@@ -92,12 +102,23 @@ export const makeWorkspaces = Effect.gen(function* () {
     preview,
     references,
     feedRevoker,
+    credentialsRevoker,
     alerts,
     store,
     context,
-  });
+  };
+  const bind = bindWorkspaceOperation(services);
   const impl: WorkspacesImpl = {
-    create: bind(create),
+    create: (caller, input, opts) =>
+      create(services, caller, input, opts).pipe(
+        Effect.provideContext(services.context),
+        orUnavailable,
+      ),
+    provision: (caller, input, opts) =>
+      provision(services, caller, input, opts).pipe(
+        Effect.provideContext(services.context),
+        orUnavailable,
+      ),
     listMine: bind(listMine),
     enter: bind(enter),
     acceptInvitation: bind(acceptInvitation),
@@ -110,18 +131,30 @@ export const makeWorkspaces = Effect.gen(function* () {
     removeBankAccount: bind(removeBankAccount),
     configureSeries: bind(configureSeries),
     listSeries: bind(listSeries),
-    setBrandingImage: bind(setBrandingImage),
+    setBrandingImage: (caller, image, file) =>
+      setBrandingImage(services, caller, image, file).pipe(
+        Effect.provideContext(services.context),
+        orUnavailable,
+      ),
     brandingImage: bind(brandingImage),
     removeBrandingImage: bind(removeBrandingImage),
     previewBranding: bind(previewBranding),
     members: bind(members),
     invitations: bind(invitations),
-    invite: bind(invite),
+    invite: (caller, email, role, opts) =>
+      invite(services, caller, email, role, opts).pipe(
+        Effect.provideContext(services.context),
+        orUnavailable,
+      ),
     resendInvitation: bind(resendInvitation),
     revokeInvitation: bind(revokeInvitation),
     setRole: bind(setRole),
     leave: bind(leave),
-    transferOwnership: bind(transferOwnership),
+    transferOwnership: (caller, to, opts) =>
+      transferOwnership(services, caller, to, opts).pipe(
+        Effect.provideContext(services.context),
+        orUnavailable,
+      ),
     close: bind(close),
     recordAccessEvent: bind(recordAccessEvent),
   };

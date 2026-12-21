@@ -478,7 +478,7 @@ describe("IndexedDB persistence: connection lifecycle", () => {
   test("SCOPE_VERSION matches the known INTENT_KINDS vocabulary (ADR-0014 invariant 2)", () => {
     // Adding an IntentKind must bump SCOPE_VERSION in both apps/web and apps/mobile so older tabs
     // receive versionchange instead of failing to decode the new outbox row.
-    expect(SCOPE_VERSION).toBe(5);
+    expect(SCOPE_VERSION).toBe(6);
     expect([...INTENT_KINDS]).toEqual([
       "priceList.create",
       "priceList.update",

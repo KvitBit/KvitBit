@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
 import * as BunServices from "@effect/platform-bun/BunServices";
-import { transformEtsx } from "@kvitbit/effect-ui-jsx";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -10,9 +9,8 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import * as Str from "effect/String";
 
-import { checkPinnedBunVersion, isFileRecord, mapEtsxLineHits, pinnedBunVersion } from "./coverage";
+import { checkPinnedBunVersion, isFileRecord, pinnedBunVersion } from "./coverage";
 import { applyMissingCoverage, findRegressions } from "./crapload-crap";
 
 const readReport = Schema.decodeUnknownEffect(
@@ -32,7 +30,7 @@ test("Crapload scores production units and skips colocated test support", () =>
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const root = path.resolve(import.meta.dir, "..");
     const production = "apps/mobile/src/features/expenses/model.ts";
-    const jsxProduction = "apps/web/src/app/shell.etsx";
+    const jsxProduction = "apps/web/src/app/shell.tsx";
     const fixtures = [
       "apps/mobile/src/testing/test-ui-shim.tsx",
       "apps/mobile/src/features/expenses/capture-shell-fixture.tsx",
@@ -113,46 +111,6 @@ test("coverage enforces the pinned Bun version from packageManager", () => {
   expect(mismatch.message).toContain("Bun 1.4.2");
   expect(mismatch.message).toContain("Bun 1.4.4");
 });
-
-test("projects Bun's generated JSX coverage onto the original source lines", () => {
-  const file = "view.etsx";
-  const source = Arr.join(
-    [
-      "const render = (h: unknown) => <div",
-      '  class="panel"',
-      "/>;",
-      "",
-      "export const measured = () => 42;",
-      "export const missed = () => 0;",
-    ],
-    "\n",
-  );
-  const lines = Str.split("\n")(transformEtsx(source, { fileName: file }).text);
-  const first =
-    Option.getOrElse(Arr.findFirstIndex(lines, Str.includes("export const measured")), () => -1) +
-    1;
-  const second =
-    Option.getOrElse(Arr.findFirstIndex(lines, Str.includes("export const missed")), () => -1) + 1;
-  expect(first).toBeGreaterThan(0);
-  expect(first).not.toBe(5);
-  expect(second).toBeGreaterThan(0);
-  expect(
-    mapEtsxLineHits({
-      source,
-      fileName: file,
-      hits: new Map([
-        [first, 2],
-        [second, 0],
-      ]),
-    }),
-  ).toEqual(
-    new Map([
-      [5, 2],
-      [6, 0],
-    ]),
-  );
-});
-
 test("Crapload scores sources absent from LCOV at zero coverage and rejects any regression", () => {
   const unit = {
     id: "apps/example.ts::plan",

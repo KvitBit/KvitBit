@@ -563,10 +563,10 @@ const syncLabel = (call: Tab["pending"]) => {
 const observeTab = (tab: Tab) =>
   Effect.gen(function* () {
     const call = tab.pending;
-    const user = yield* Ref.get(tab.engine.user);
+    const state = yield* Ref.get(tab.engine.session);
     return {
-      user: Option.isSome(user),
-      paused: yield* Ref.get(tab.engine.paused),
+      user: state._tag === "Active",
+      paused: state.paused,
       sy: syncLabel(call),
     };
   });
@@ -997,7 +997,7 @@ test("lookup reply after workspace revocation is neither returned nor stored", a
       const result = yield* Effect.flip(store.lookup({ workspaceId: WS, kind: "templates" }));
       expect(result._tag).toBe("Forbidden");
       const storage = yield* tab.engine.persistence.open(SCOPE);
-      const row = yield* storage.readRecord("lookups", "v1");
+      const row = yield* storage.readLookup("v1");
       expect(Option.isNone(row)).toBe(true);
     }),
   );
@@ -1104,7 +1104,7 @@ const checkPush = Effect.fn("Replay.checkPush")(function* (world: PushWorld, sta
     const record = yield* world.storage.readRecord("contacts", X);
     const sibling = yield* world.sibling.readCheckpoint;
     const active = yield* Ref.get(tab.engine.active);
-    const paused = yield* Ref.get(tab.engine.paused);
+    const paused = (yield* Ref.get(tab.engine.session)).paused;
     const outbox = yield* world.storage.readOutbox;
     yield* checkObservation(
       state,
@@ -1260,9 +1260,7 @@ for (const invalidation of ["advance", "partial", "wipe", "deny"] as const) {
       const view = { cursor: "a", tag: "1", value: { key: "roster", savedAt: 1, body: [] } };
       const save = { ...emptyPlan, view };
       const before = order === "before" ? commitPlan(start, save) : start;
-      expect(Option.getOrThrow(before.checkpoint).views).toEqual(
-        order === "before" ? [view.value] : undefined,
-      );
+      expect([...before.views.values()]).toEqual(order === "before" ? [view.value] : []);
       const advance = CachePlanner.planChanges(
         {
           _tag: "Page",
@@ -1282,7 +1280,7 @@ for (const invalidation of ["advance", "partial", "wipe", "deny"] as const) {
           : commitPlan(before, invalidation === "deny" ? deny : advance);
       const result = order === "before" ? after : commitPlan(after, save);
       const cp = Option.getOrNull(result.checkpoint);
-      expect(cp?.views).toBeUndefined();
+      expect(result.views.size).toBe(0);
       expect(cp?.viewTag).toBe(invalidation === "advance" ? "2" : undefined);
       let expectedCursor: string | undefined = "b";
       if (invalidation === "wipe") expectedCursor = undefined;
@@ -1349,11 +1347,10 @@ for (const phase of ["before", "after"] as const) {
         );
         expect(repairs).toBe(1);
         expect(retry).toBe(true);
-        for (const page of [key, CachePlanner.backfillKey]) {
-          const found = yield* storage.readList("contacts", page);
-          const saved = Option.getOrThrow(found);
-          expect(saved.stale).toBe(true);
-        }
+        const foundList = yield* storage.readList("contacts", key);
+        expect(Option.getOrThrow(foundList).stale).toBe(true);
+        const foundProgress = yield* storage.readProgress("contacts");
+        expect(Option.getOrThrow(foundProgress).stale).toBe(true);
       }),
     );
   });

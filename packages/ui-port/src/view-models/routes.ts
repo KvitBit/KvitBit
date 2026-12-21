@@ -28,6 +28,7 @@ import {
 } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
+import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
@@ -187,17 +188,26 @@ export const Route = Schema.Union([
     dialog: opt(DocumentDialog),
   }),
   Schema.TaggedStruct("Templates", { ws: WorkspaceSlug }),
+  Schema.TaggedStruct("TemplateNew", {
+    ws: WorkspaceSlug,
+    tab: Schema.Literals(["template", "schedule"]),
+    from: opt(DocumentId), // new template prefilled from this document
+  }),
   Schema.TaggedStruct("Template", {
     ws: WorkspaceSlug,
-    id: Schema.Union([TemplateId, Schema.Literal("new")]),
+    id: TemplateId,
     tab: Schema.Literals(["template", "schedule", "runs"]),
-    from: opt(DocumentId), // new template prefilled from this document
   }),
   Schema.TaggedStruct("Expenses", { ws: WorkspaceSlug, query: ExpenseListQuery }),
   Schema.TaggedStruct("ExpenseCapture", { ws: WorkspaceSlug }),
+  Schema.TaggedStruct("ExpenseNew", {
+    ws: WorkspaceSlug,
+    attachment: opt(AttachmentId),
+    job: opt(Schema.String),
+  }),
   Schema.TaggedStruct("Expense", {
     ws: WorkspaceSlug,
-    id: Schema.Union([ExpenseId, Schema.Literal("new")]),
+    id: ExpenseId,
     mode: Schema.Literals(["view", "edit"]),
     attachment: opt(AttachmentId),
     job: opt(Schema.String),
@@ -205,18 +215,24 @@ export const Route = Schema.Union([
   Schema.TaggedStruct("BankMovements", { ws: WorkspaceSlug, query: BankMovementListQuery }),
   Schema.TaggedStruct("BankMovement", { ws: WorkspaceSlug, id: BankMovementId }),
   Schema.TaggedStruct("Contacts", { ws: WorkspaceSlug, query: ContactListQuery }),
+  Schema.TaggedStruct("ContactNew", { ws: WorkspaceSlug }),
   Schema.TaggedStruct("Contact", {
     ws: WorkspaceSlug,
-    id: Schema.Union([ContactId, Schema.Literal("new")]),
+    id: ContactId,
     mode: Schema.Literals(["view", "edit"]),
   }),
   Schema.TaggedStruct("PriceList", { ws: WorkspaceSlug, text: opt(Schema.String) }),
   Schema.TaggedStruct("Reports", { ws: WorkspaceSlug, report: ReportTab, period: Period }),
-  Schema.TaggedStruct("Settings", { ws: WorkspaceSlug, section: SettingsSection }),
+  Schema.TaggedStruct("Settings", {
+    ws: WorkspaceSlug,
+    section: SettingsSection,
+    serverId: opt(Schema.String),
+  }),
   Schema.TaggedStruct("More", { ws: WorkspaceSlug }), // mobile navigation bar tab; web redirects to Settings
 ]);
 export type Route = typeof Route.Type;
 export type RouteTag = Route["_tag"];
+type RouteOf<T extends RouteTag> = Extract<Route, { readonly _tag: T }>;
 export type WorkspaceRoute = Extract<Route, { readonly ws: WorkspaceSlug }>;
 
 export type RouteBase = "/" | "/app/";
@@ -287,10 +303,14 @@ const workspacePathOf = (r: WorkspaceRoute): string => {
       ]);
     case "Templates":
       return `${w}/templates`;
+    case "TemplateNew":
+      return withQuery(`${w}/templates/new`, [
+        ["tab", r.tab === "template" ? undefined : r.tab],
+        ["from", r.from],
+      ]);
     case "Template":
       return withQuery(`${w}/templates/${r.id}`, [
         ["tab", r.tab === "template" ? undefined : r.tab],
-        ["from", r.from],
       ]);
     case "Expenses":
       return withQuery(`${w}/expenses`, [
@@ -299,6 +319,11 @@ const workspacePathOf = (r: WorkspaceRoute): string => {
       ]);
     case "ExpenseCapture":
       return `${w}/expenses/capture`;
+    case "ExpenseNew":
+      return withQuery(`${w}/expenses/new`, [
+        ["attachment", r.attachment],
+        ["job", r.job],
+      ]);
     case "Expense":
       return withQuery(`${w}/expenses/${r.id}`, [
         ["mode", r.mode === "view" ? undefined : r.mode],
@@ -320,6 +345,8 @@ const workspacePathOf = (r: WorkspaceRoute): string => {
         ["role", r.query.role],
         ["archived", bool(r.query.archived)],
       ]);
+    case "ContactNew":
+      return `${w}/contacts/new`;
     case "Contact":
       return withQuery(`${w}/contacts/${r.id}`, [["mode", r.mode === "view" ? undefined : r.mode]]);
     case "PriceList":
@@ -327,7 +354,7 @@ const workspacePathOf = (r: WorkspaceRoute): string => {
     case "Reports":
       return withQuery(`${w}/reports/${kebab(r.report)}`, [["period", r.period]]);
     case "Settings":
-      return `${w}/settings/${kebab(r.section)}`;
+      return withQuery(`${w}/settings/${kebab(r.section)}`, [["serverId", r.serverId]]);
     case "More":
       return `${w}/more`;
   }
@@ -575,15 +602,22 @@ const workspaceDetail = (
     case "account":
       return Schema.is(WorkspaceSlug)(ws) ? { _tag: "Account", tab: id } : undefined;
     case "templates":
-      return withDefined({
-        _tag: "Template",
-        ws,
-        id,
-        tab: query.get("tab") ?? "template",
-        from: id === "new" ? query.get("from") : undefined,
-      });
+      return id === "new"
+        ? withDefined({
+            _tag: "TemplateNew",
+            ws,
+            tab: query.get("tab") ?? "template",
+            from: query.get("from"),
+          })
+        : {
+            _tag: "Template",
+            ws,
+            id,
+            tab: query.get("tab") ?? "template",
+          };
     case "expenses":
       if (id === "capture") return { _tag: "ExpenseCapture", ws };
+      if (id === "new") return { _tag: "ExpenseNew", ws, ...pick(query, ["attachment", "job"]) };
       return {
         _tag: "Expense",
         ws,
@@ -594,16 +628,19 @@ const workspaceDetail = (
     case "bank-movements":
       return { _tag: "BankMovement", ws, id };
     case "contacts":
-      return { _tag: "Contact", ws, id, mode: query.get("mode") ?? "view" };
+      return id === "new"
+        ? { _tag: "ContactNew", ws }
+        : { _tag: "Contact", ws, id, mode: query.get("mode") ?? "view" };
     case "reports":
       return { _tag: "Reports", ws, report: unkebab(id, REPORT_KINDS), ...pick(query, ["period"]) };
     case "settings":
       // Accept the reported camel-case deep link while generating canonical kebab-case URLs.
-      return {
+      return withDefined({
         _tag: "Settings",
         ws,
         section: id === "dangerZone" ? id : unkebab(id, SETTINGS_SECTIONS),
-      };
+        serverId: queryValue(query, "serverId"),
+      });
     default:
       return undefined;
   }
@@ -734,6 +771,109 @@ const fromDeepLink = (url: string): Option.Option<Route> => {
   return Option.filter(route, (r) => DEEP_LINK_TAGS.has(r._tag));
 };
 
+const ANALYTICS_TEMPLATES = {
+  Landing: () => "/",
+  DeveloperDocs: (r: RouteOf<"DeveloperDocs">) =>
+    r.page === "developers" ? "/developers" : `/docs/${r.page}`,
+  About: () => "/about",
+  SiteContact: () => "/contact",
+  Legal: (r: RouteOf<"Legal">) => `/legal/${r.page}`,
+  SignUp: () => "/sign-up",
+  SignIn: () => "/sign-in",
+  CheckEmail: () => "/check-email",
+  AuthLink: (r: RouteOf<"AuthLink">) => `/auth/${r.kind}/:token`,
+  ResetPassword: () => "/reset-password",
+  AndroidDownload: () => "/android",
+  Share: () => "/i/:token",
+  McpConsent: () => "/oauth/consent",
+  Invitation: () => "/invite/:token",
+  Error: (r: RouteOf<"Error">) => `/error/${kebab(r.kind)}`,
+  CliAuthorize: () => "/cli/authorize",
+  Onboarding: () => "/onboarding",
+  Account: (r: RouteOf<"Account">) => `/account/${r.tab}`,
+  Dashboard: () => "/w/:ws",
+  Documents: () => "/w/:ws/documents",
+  DocumentNew: (r: RouteOf<"DocumentNew">) => `/w/:ws/documents/new/${r.kind}`,
+  DocumentEdit: () => "/w/:ws/documents/:id/edit",
+  Document: () => "/w/:ws/documents/:id",
+  Templates: () => "/w/:ws/templates",
+  TemplateNew: () => "/w/:ws/templates/new",
+  Template: () => "/w/:ws/templates/:id",
+  Expenses: () => "/w/:ws/expenses",
+  ExpenseCapture: () => "/w/:ws/expenses/capture",
+  ExpenseNew: () => "/w/:ws/expenses/new",
+  Expense: () => "/w/:ws/expenses/:id",
+  BankMovements: () => "/w/:ws/bank-movements",
+  BankMovement: () => "/w/:ws/bank-movements/:id",
+  Contacts: () => "/w/:ws/contacts",
+  ContactNew: () => "/w/:ws/contacts/new",
+  Contact: () => "/w/:ws/contacts/:id",
+  PriceList: () => "/w/:ws/price-list",
+  Reports: (r: RouteOf<"Reports">) => `/w/:ws/reports/${kebab(r.report)}`,
+  Settings: (r: RouteOf<"Settings">) => `/w/:ws/settings/${kebab(r.section)}`,
+  More: () => "/w/:ws/more",
+} satisfies { readonly [K in RouteTag]: (route: RouteOf<K>) => string };
+
+/** Parameterized analytics path template, exhaustive over every Route variant and free of PII. */
+const analyticsTemplate = (route: Route): string => Match.valueTags(route, ANALYTICS_TEMPLATES);
+
+const ANALYTICS_TEMPLATE_SET: ReadonlySet<string> = new Set([
+  "/",
+  "/developers",
+  ...Arr.filterMap(Rec.values(DOC_PAGE_IDS), (page) =>
+    page === "developers" ? Result.failVoid : Result.succeed(`/docs/${page}`),
+  ),
+  "/about",
+  "/contact",
+  "/legal/terms",
+  "/legal/privacy",
+  "/sign-up",
+  "/sign-in",
+  "/check-email",
+  "/auth/verify/:token",
+  "/auth/magic/:token",
+  "/auth/reset/:token",
+  "/reset-password",
+  "/android",
+  "/i/:token",
+  "/oauth/consent",
+  "/invite/:token",
+  ...Arr.map(ERROR_KINDS, (kind) => `/error/${kebab(kind)}`),
+  "/cli/authorize",
+  "/onboarding",
+  "/account/profile",
+  "/account/appearance",
+  "/account/security",
+  "/account/sessions",
+  "/account/notifications",
+  "/account/danger",
+  "/w/:ws",
+  "/w/:ws/documents",
+  "/w/:ws/documents/new/invoice",
+  "/w/:ws/documents/new/proforma",
+  "/w/:ws/documents/:id/edit",
+  "/w/:ws/documents/:id",
+  "/w/:ws/templates",
+  "/w/:ws/templates/new",
+  "/w/:ws/templates/:id",
+  "/w/:ws/expenses",
+  "/w/:ws/expenses/capture",
+  "/w/:ws/expenses/new",
+  "/w/:ws/expenses/:id",
+  "/w/:ws/bank-movements",
+  "/w/:ws/bank-movements/:id",
+  "/w/:ws/contacts",
+  "/w/:ws/contacts/new",
+  "/w/:ws/contacts/:id",
+  "/w/:ws/price-list",
+  ...Arr.map(REPORT_KINDS, (report) => `/w/:ws/reports/${kebab(report)}`),
+  ...Arr.map(SETTINGS_SECTIONS, (section) => `/w/:ws/settings/${kebab(section)}`),
+  "/w/:ws/more",
+]);
+
+/** Whether `path` is already one of the canonical templates produced by `analyticsTemplate`. */
+const isAnalyticsTemplate = (path: string): boolean => ANALYTICS_TEMPLATE_SET.has(path);
+
 export const Routes = {
   /** "/w/acme/documents/0193…?tab=payments"; defaults (tab preview, mode view) are omitted. */
   toPath: (r: Route, base: RouteBase): string => {
@@ -747,6 +887,8 @@ export const Routes = {
    * Anything else opens the app without a target (None).
    */
   fromDeepLink,
+  analyticsTemplate,
+  isAnalyticsTemplate,
   requires: (r: Route): "public" | "account" | "workspace" => {
     if ((r._tag === "CliAuthorize" && r.token === undefined) || PUBLIC_TAGS.has(r._tag)) {
       return "public";
@@ -780,16 +922,19 @@ const sectionOf = (r: Route): Option.Option<NavSection> => {
     case "Document":
       return Option.some("documents");
     case "Templates":
+    case "TemplateNew":
     case "Template":
       return Option.some("templates");
     case "Expenses":
     case "ExpenseCapture":
+    case "ExpenseNew":
     case "Expense":
       return Option.some("expenses");
     case "BankMovements":
     case "BankMovement":
       return Option.some("bankMovements");
     case "Contacts":
+    case "ContactNew":
     case "Contact":
       return Option.some("contacts");
     case "PriceList":

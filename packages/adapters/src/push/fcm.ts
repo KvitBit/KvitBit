@@ -30,13 +30,13 @@ import { bytes, type PushSenderService, pushPayload, subtle } from "./shared";
 
 const FCM_PROVIDER = "fcm";
 
-export const FcmServiceAccount = Schema.Struct({
+const FcmServiceAccount = Schema.Struct({
   project_id: Schema.optional(Schema.String),
   client_email: Schema.String,
   private_key: Schema.String,
   token_uri: Schema.optional(Schema.String),
 });
-export type FcmServiceAccount = typeof FcmServiceAccount.Type;
+type FcmServiceAccount = typeof FcmServiceAccount.Type;
 
 /** Parses `KVITBIT_FCM_SERVICE_ACCOUNT_JSON`; `None` when fields are missing. */
 const decodeServiceAccount = Schema.decodeUnknownOption(Schema.fromJsonString(FcmServiceAccount));

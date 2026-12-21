@@ -1,16 +1,19 @@
 /**
- * What every EPO form builder receives (`EpoContext`) and returns (`EpoResult`). Builders are
- * pure: the service reads `ReportsSource` once, `ledger.ts` classifies the rows into CZK
- * figures, and each builder only maps those figures onto its form's records (`Veta*`).
+ * What every EPO form builder receives (`EpoContext`) and returns (`EpoResult`). Queries and
+ * results are discriminated unions by `form`, eliminating cross-form optional bags.
  */
 import type {
+  Dpfdp7FilingType,
   Dphdp3Field,
+  Dphdp3FilingType,
+  Dphdp3TaxExportView,
+  Dphkh1FilingType,
+  Dphkh1TaxExportView,
+  DphshvFilingType,
   IncomeExpenseMode,
   IsoDate,
   TaxExportProfileUse,
-  TaxExportView,
   TaxExportWarning,
-  TaxFilingType,
   TaxForm,
   TaxOfficeCode,
   TaxProfile,
@@ -24,10 +27,33 @@ import * as Fn from "effect/Function";
 import { czk } from "../compute";
 import type { ReportTaxpayer } from "../source";
 import type { EpoPurchase, EpoSale } from "./ledger";
-import type { EpoPeriod } from "./period";
+import type { VatEpoPeriod, YearlyEpoPeriod } from "./period";
 import type { XmlElement } from "./xml";
 
-/** Corrective filing inputs (all empty on a řádné/opravné filing). */
+/** Per-form corrective filing inputs (empty on řádné/opravné filings). */
+export interface Dphdp3Correction {
+  readonly discoveredOn: IsoDate | undefined;
+  readonly reason: string | undefined;
+  readonly previousFilings: ReadonlyArray<string>;
+}
+
+export interface Dphkh1Correction {
+  readonly discoveredOn: IsoDate | undefined;
+  readonly callReference: string | undefined;
+}
+
+export interface DphshvCorrection {
+  readonly previousFilings: ReadonlyArray<string>;
+}
+
+export interface Dpfdp7Correction {
+  readonly discoveredOn: IsoDate | undefined;
+  readonly reason: string | undefined;
+  readonly lastKnownTax: number | undefined;
+  readonly lastKnownLoss: number;
+}
+
+/** Combined correction bag for wire parsing and test fixture helpers. */
 export interface EpoCorrection {
   readonly discoveredOn: IsoDate | undefined;
   readonly callReference: string | undefined;
@@ -37,17 +63,48 @@ export interface EpoCorrection {
   readonly lastKnownLoss: number;
 }
 
-/** A validated request with every default applied. */
-export interface EpoQuery {
-  readonly form: TaxForm;
-  readonly period: EpoPeriod;
+interface EpoQueryCommon {
   readonly office: TaxOfficeCode;
   readonly workplace: string | undefined;
-  readonly subjectType: TaxSubjectType;
-  readonly filingType: TaxFilingType;
-  readonly expenseMode: IncomeExpenseMode;
-  readonly correction: EpoCorrection;
 }
+
+export interface Dphdp3Query extends EpoQueryCommon {
+  readonly form: "DPHDP3";
+  readonly period: VatEpoPeriod;
+  readonly subjectType: TaxSubjectType;
+  readonly filingType: Dphdp3FilingType;
+  readonly correction: Dphdp3Correction;
+}
+
+export interface Dphkh1Query extends EpoQueryCommon {
+  readonly form: "DPHKH1";
+  readonly period: VatEpoPeriod;
+  readonly subjectType: TaxSubjectType;
+  readonly filingType: Dphkh1FilingType;
+  readonly correction: Dphkh1Correction;
+}
+
+export interface DphshvQuery extends EpoQueryCommon {
+  readonly form: "DPHSHV";
+  readonly period: VatEpoPeriod;
+  readonly subjectType: TaxSubjectType;
+  readonly filingType: DphshvFilingType;
+  readonly correction: DphshvCorrection;
+}
+
+export interface Dpfdp7Query extends EpoQueryCommon {
+  readonly form: "DPFDP7";
+  readonly period: YearlyEpoPeriod;
+  readonly subjectType: "F";
+  readonly filingType: Dpfdp7FilingType;
+  readonly expenseMode: IncomeExpenseMode;
+  readonly correction: Dpfdp7Correction;
+}
+
+/** A validated request with every default applied, discriminated by `form`. */
+export type EpoQuery = Dphdp3Query | Dphkh1Query | DphshvQuery | Dpfdp7Query;
+
+type EpoQueryFor<F extends TaxForm> = Extract<EpoQuery, { readonly form: F }>;
 
 /** DPFDP7 inputs for the tax year, CZK (the Profit report's figures). */
 export interface EpoIncome {
@@ -58,9 +115,9 @@ export interface EpoIncome {
   readonly incompleteExpenses: number;
 }
 
-export interface EpoContext {
+export interface EpoContext<Q extends EpoQuery = EpoQuery> {
   readonly includePurchaseDetails?: boolean;
-  readonly query: EpoQuery;
+  readonly query: Q;
   readonly taxpayer: ReportTaxpayer;
   /** The Tax Regime in force on the last day of the period. */
   readonly regime: TaxRegime;
@@ -75,17 +132,40 @@ export interface EpoContext {
   readonly taxProfile: TaxProfile | null;
 }
 
-export interface EpoResult extends Pick<TaxExportView, "dphdp3Purchases" | "dphkh1A2"> {
+interface EpoResultCommon {
   /** The form element's children in XSD order. */
   readonly vety: ReadonlyArray<XmlElement>;
-  readonly dphdp3Rows?: ReadonlyArray<Dphdp3Field>;
   readonly summary: ReadonlyArray<TaxSummaryLine>;
   readonly warnings: ReadonlyArray<TaxExportWarning>;
-  /** DPFDP7: how the Tax Profile fed the return. */
-  readonly taxProfile?: TaxExportProfileUse;
 }
 
-export type EpoBuilder = (ctx: EpoContext) => EpoResult;
+interface Dphdp3Result extends EpoResultCommon {
+  readonly form: "DPHDP3";
+  readonly dphdp3Rows: ReadonlyArray<Dphdp3Field>;
+  readonly dphdp3Purchases?: Dphdp3TaxExportView["dphdp3Purchases"];
+}
+
+interface Dphkh1Result extends EpoResultCommon {
+  readonly form: "DPHKH1";
+  readonly dphkh1A2?: Dphkh1TaxExportView["dphkh1A2"];
+}
+
+interface DphshvResult extends EpoResultCommon {
+  readonly form: "DPHSHV";
+}
+
+interface Dpfdp7Result extends EpoResultCommon {
+  readonly form: "DPFDP7";
+  readonly taxProfile: TaxExportProfileUse;
+}
+
+export type EpoResult = Dphdp3Result | Dphkh1Result | DphshvResult | Dpfdp7Result;
+
+type EpoResultFor<F extends TaxForm> = Extract<EpoResult, { readonly form: F }>;
+
+export type EpoBuilder<F extends TaxForm = TaxForm> = (
+  ctx: EpoContext<EpoQueryFor<F>>,
+) => EpoResultFor<F>;
 
 export const amountLine: {
   (amount: BigDecimal.BigDecimal): (key: TaxSummaryKey) => TaxSummaryLine;

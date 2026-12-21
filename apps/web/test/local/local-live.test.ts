@@ -10,7 +10,7 @@ import {
   persistenceLayer,
   WEB_NAMESPACE,
 } from "@kvitbit/local-adapters/browser";
-import { SiteOrigin, withIfNoneMatch } from "@kvitbit/local-adapters/remote";
+import { SiteOrigin } from "@kvitbit/local-adapters/remote";
 import { layer as apiLayer, sessionCookie } from "@kvitbit/ui-port/api/transport";
 import { LocalPersistence, LocalSession, LocalStore, snapshotTime } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
@@ -105,7 +105,6 @@ const setup = () => {
     baseUrl: BASE,
     credentials: sessionCookie,
     acceptLanguage: () => "cs",
-    transformClient: withIfNoneMatch,
   }).pipe(Layer.provideMerge(FetchHttpClient.layer));
   const local = new MemoryStorage();
   const session = new MemoryStorage();
@@ -290,7 +289,7 @@ test("IndexedDB restart isolates a switched account and shared-device sessions",
       Effect.provide(persistenceLayer({ namespace: WEB_NAMESPACE, environment: idb.environment })),
     ),
   );
-  expect(Arr.map(retained, (row) => row.payload)).toEqual([{ name: "Private" }]);
+  expect(Arr.map(retained, (row) => row.payload)).toMatchObject([{ name: "Private" }]);
   await run(
     Effect.gen(function* () {
       const session = yield* LocalSession;

@@ -27,10 +27,15 @@ export {
 export {
   type AlertEventRecord,
   AlertEventsTable,
+  deliveryChannel,
+  deliveryTargetKey,
+  type EmailDeliveryTarget,
   NotificationDeliveriesTable,
   type NotificationDeliveryRecord,
+  NotificationDeliveryTarget,
   type NotificationRecord,
   NotificationsTable,
+  type PushDeviceDeliveryTarget,
 } from "./record";
 export { renderAlert } from "./render";
 export { type NotificationPreference, NotificationsRepo } from "./repo";
@@ -47,6 +52,11 @@ export {
   type WorkspacePreferenceRecord,
 } from "./settings-repo";
 export { NotificationRetry } from "./steps";
+export {
+  type SystemNoticeBodies,
+  type SystemNoticeRecord,
+  SystemNoticesRepo,
+} from "./system-notices-repo";
 export {
   type DigestWake,
   NotificationTimers,

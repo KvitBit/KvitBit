@@ -86,10 +86,10 @@ const storeTicket = Effect.fn("OAuthMobile.storeTicket")(function* (
   const ticketHash = yield* digest(ticket);
   yield* sql`
     WITH expired AS (
-      DELETE FROM auth.verification WHERE expires_at <= now() AND id LIKE 'google-mobile:%'
+      DELETE FROM auth_ceremonies WHERE kind = 'oauth_mobile' AND expires_at <= now()
     )
-    INSERT INTO auth.verification (id, identifier, value, expires_at)
-    VALUES (${`google-mobile:${ticketHash}`}, ${identifier}, ${value},
+    INSERT INTO auth_ceremonies (id, kind, payload, expires_at)
+    VALUES (${`${identifier}:${ticketHash}`}, 'oauth_mobile', ${value},
       now() + ${lifetimeSeconds} * interval '1 second')
   `;
   return ticket;
@@ -101,14 +101,23 @@ const consumeTicket = Effect.fn("OAuthMobile.consumeTicket")(function* (
   identifier: string,
 ) {
   const ticketHash = yield* digest(ticket);
-  const [row] = yield* sql<{ readonly value: string }>`
+  const [ceremony] = yield* sql<{ readonly payload: string }>`
+    DELETE FROM auth_ceremonies
+    WHERE id = ${`${identifier}:${ticketHash}`}
+      AND kind = 'oauth_mobile'
+      AND expires_at > now()
+    RETURNING payload
+  `;
+  if (ceremony !== undefined) return ceremony.payload;
+  // Expand-phase fallback for pre-cutover in-flight mobile OAuth rows in auth.verification.
+  const [legacy] = yield* sql<{ readonly value: string }>`
     DELETE FROM auth.verification
     WHERE id = ${`google-mobile:${ticketHash}`}
       AND identifier = ${identifier}
       AND expires_at > now()
     RETURNING value
   `;
-  return row?.value;
+  return legacy?.value;
 });
 
 const prepare = Effect.fn("OAuthMobile.prepare")(function* (

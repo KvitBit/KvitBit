@@ -11,15 +11,7 @@ import * as Stream from "effect/Stream";
 export interface StreamedFile {
   readonly name: string;
   readonly contentType: string;
-  readonly bytes: Stream.Stream<Uint8Array>;
-}
-
-class MultipartStreamFailure {
-  readonly error: Multipart.MultipartError;
-
-  constructor(error: Multipart.MultipartError) {
-    this.error = error;
-  }
+  readonly bytes: Stream.Stream<Uint8Array, Multipart.MultipartError>;
 }
 
 export const multipartFailureKind = {
@@ -60,7 +52,7 @@ const mapMultipartError = (
 export const streamSingleFile = Effect.fnUntraced(function* <A, E, R>(
   parts: Stream.Stream<Multipart.Part, Multipart.MultipartError>,
   limitBytes: number,
-  consume: (file: StreamedFile) => Effect.Effect<A, E, R>,
+  consume: (file: StreamedFile) => Effect.Effect<A, E | Multipart.MultipartError, R>,
 ) {
   const state: { result?: { value: A } } = {};
 
@@ -70,20 +62,11 @@ export const streamSingleFile = Effect.fnUntraced(function* <A, E, R>(
         if (state.result !== undefined || part._tag !== "File" || part.key !== "file") {
           return yield* malformedFile();
         }
-        const bytes: Stream.Stream<Uint8Array> = part.content.pipe(
-          Stream.catch((error) => Stream.die(new MultipartStreamFailure(error))),
-        );
         const value = yield* consume({
           name: part.name,
           contentType: part.contentType,
-          bytes,
-        }).pipe(
-          Effect.catchDefect((defect) =>
-            defect instanceof MultipartStreamFailure
-              ? Effect.fail(defect.error)
-              : Effect.die(defect),
-          ),
-        );
+          bytes: part.content,
+        });
         state.result = { value };
       }),
     ),

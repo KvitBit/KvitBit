@@ -27,7 +27,7 @@ export interface SmtpMail {
   readonly from: string;
   readonly to: ReadonlyArray<string>;
   readonly cc?: ReadonlyArray<string>;
-  readonly replyTo: string;
+  readonly replyTo?: string;
   readonly subject: string;
   readonly html: string;
   readonly text: string;
@@ -86,7 +86,7 @@ const smtpMail: {
     from: config.from,
     to: message.to,
     ...(message.cc !== undefined && message.cc.length > 0 && { cc: message.cc }),
-    replyTo: message.replyTo,
+    ...(message.replyTo !== null && { replyTo: message.replyTo }),
     subject: message.subject,
     html: message.html,
     text: message.text,
@@ -216,7 +216,7 @@ const classifySmtpError = Fn.flow(decodeSmtpError, (decoded): SendError => {
   if (code === "ETIMEDOUT") {
     return isString(timeoutType) && setupTimeouts.has(timeoutType)
       ? EmailNotAccepted.make({ cause })
-      : EmailOutcomeUnknown.make({ cause });
+      : EmailOutcomeUnknown.make({ provider: SMTP_PROVIDER, cause });
   }
   if (isString(code) && setupCodes.has(code)) return EmailNotAccepted.make({ cause });
   const transportCode = originalCode ?? code;
@@ -226,7 +226,7 @@ const classifySmtpError = Fn.flow(decodeSmtpError, (decoded): SendError => {
   if ((code === "EENVELOPE" || code === "EMESSAGE") && responseCode === undefined) {
     return EmailRejected.make({ cause });
   }
-  return EmailOutcomeUnknown.make({ cause });
+  return EmailOutcomeUnknown.make({ provider: SMTP_PROVIDER, cause });
 });
 
 /**

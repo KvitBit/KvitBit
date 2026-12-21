@@ -3,7 +3,12 @@
  * (design §8). Implements `@kvitbit/domain/ports` `SecretBox` directly.
  */
 
-import { SecretBox, type SecretBoxAad, SecretBoxError } from "@kvitbit/domain/ports";
+import {
+  SecretBox,
+  type SecretBoxAad,
+  SecretBoxError,
+  SecretBoxKeyringError,
+} from "@kvitbit/domain/ports";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Base64 from "effect/encoding/Base64";
@@ -23,10 +28,7 @@ import {
   sealAesGcm,
 } from "./aead";
 
-export class SecretBoxKeyringError extends Schema.TaggedError<
-  SecretBoxKeyringError,
-  { readonly brand: unique symbol }
->()("SecretBoxKeyringError", { message: Schema.String }) {}
+export { type SecretBoxAad, SecretBoxError, SecretBoxKeyringError };
 
 export interface Keyring {
   readonly activeKid: string;

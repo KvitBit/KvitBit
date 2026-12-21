@@ -126,15 +126,15 @@ export interface ExpensesImpl {
     id: ExpenseId,
     expectedRevision: number,
   ) => Effect.Effect<void, NotFound | Conflict | Forbidden | Unavailable>;
-  readonly attach: (
+  readonly attach: <E = never>(
     caller: Caller,
     id: ExpenseId,
     file: {
       readonly name: string;
       readonly contentType: string;
-      readonly bytes: Stream.Stream<Uint8Array>;
+      readonly bytes: Stream.Stream<Uint8Array, E>;
     },
-  ) => Effect.Effect<AttachmentView, NotFound | Invalid | Unavailable | Forbidden>;
+  ) => Effect.Effect<AttachmentView, NotFound | Invalid | Unavailable | Forbidden | E>;
   readonly detach: (
     caller: Caller,
     id: ExpenseId,
@@ -251,20 +251,30 @@ const getLive = (repo: ExpensesRepo["Service"], ws: WorkspaceId, id: ExpenseId) 
 const lockLive = (repo: ExpensesRepo["Service"], ws: WorkspaceId, id: ExpenseId) =>
   Effect.flatMap(repo.lock(ws, id), live);
 
+const snapshotSupplier = (record: SupplierRecord): SupplierRecord => ({
+  contactId: record.contactId,
+  name: record.name,
+  ico: record.ico,
+  dic: record.dic,
+  country: record.country ?? null,
+});
+
 const resolveSupplier = (
   suppliers: ExpenseSuppliers["Service"],
   caller: Caller,
   ref: SupplierRef,
 ) => {
-  if ("contact" in ref) return suppliers.contact(caller, ref.contact);
-  if ("ico" in ref) return suppliers.fromIco(caller, ref.ico);
-  return Effect.succeed<SupplierRecord>({
-    contactId: null,
-    name: ref.manual.name,
-    ico: ref.manual.ico ?? null,
-    dic: ref.manual.dic ?? null,
-    country: ref.manual.country ?? null,
-  });
+  if ("contact" in ref) return Effect.map(suppliers.contact(caller, ref.contact), snapshotSupplier);
+  if ("ico" in ref) return Effect.map(suppliers.fromIco(caller, ref.ico), snapshotSupplier);
+  return Effect.succeed<SupplierRecord>(
+    snapshotSupplier({
+      contactId: null,
+      name: ref.manual.name,
+      ico: ref.manual.ico ?? null,
+      dic: ref.manual.dic ?? null,
+      country: ref.manual.country ?? null,
+    }),
+  );
 };
 
 const EXPENSE_VS_PATTERN = /^\d{1,10}$/;
@@ -421,6 +431,8 @@ const preservePaymentTerms = (current: ExpenseRow, prepared: ExpenseRow) => {
   return Effect.void;
 };
 
+const duplicateExpense = Conflict.make({ reason: "duplicate" });
+
 const recordExpense = Effect.fnUntraced(
   function* (
     { repo, rates, suppliers, alerts }: ExpenseServices,
@@ -430,19 +442,21 @@ const recordExpense = Effect.fnUntraced(
       caller,
       "expense.write",
     );
-    const fields = yield* decodeFields(input);
+    const decoded = yield* decodeFields(input);
+    const { id: clientId, ...fields } = decoded;
     return yield* withIdempotency(
       {
         scope: { _tag: "Workspace", workspaceId },
         key: opts?.requestKey,
+        onClaim: opts?.onClaim,
         method: "Expenses.record",
-        payload: { schema: ExpenseInput, value: fields },
+        payload: { schema: ExpenseInput, value: decoded },
         result: ExpenseViewSchema,
       },
       Effect.gen(function* () {
         const now = yield* nowIso;
         const empty: ExpenseRow = {
-          id: yield* newId(ExpenseIdSchema.make),
+          id: clientId ?? (yield* newId(ExpenseIdSchema.make)),
           workspaceId,
           revision: 1,
           status: "complete",
@@ -469,7 +483,15 @@ const recordExpense = Effect.fnUntraced(
         const merged = yield* applyFields(suppliers, workspaceCaller, empty, fields);
         const fx = yield* prepareRate(rates, merged, null);
         const row = yield* finish(merged, fx);
-        const saved = yield* repo.insert(row);
+        const saved = yield* repo
+          .insert(row)
+          .pipe(
+            Effect.catchTag("UniqueViolation", (e) =>
+              clientId !== undefined && e.constraint === "primary"
+                ? Effect.fail(duplicateExpense)
+                : Effect.die(e),
+            ),
+          );
         yield* appendAudit(workspaceCaller, {
           workspaceId,
           subject: subject(saved.id),
@@ -519,6 +541,7 @@ const editExpense = Effect.fnUntraced(
       "expense.write",
     );
     const fields = yield* decodeFields(patch);
+    if (fields.id !== undefined) return yield* invalid("request.malformed", ["id"]);
     const existing = yield* getLive(repo, workspaceId, id);
     // The CNB fixing (read-only, may call out) is fetched before the lock, from an unlocked
     // read at the expected revision; the supplier is resolved inside the transaction because
@@ -599,9 +622,15 @@ const removeExpense = Effect.fnUntraced(
 );
 
 const attachFile = Effect.fnUntraced(
-  function* (
+  function* <E = never>(
     { store, repo, blobs, maxBytes, types }: ExpenseServices,
-    ...[caller, id, file]: Parameters<ExpensesImpl["attach"]>
+    caller: Caller,
+    id: ExpenseId,
+    file: {
+      readonly name: string;
+      readonly contentType: string;
+      readonly bytes: Stream.Stream<Uint8Array, E>;
+    },
   ) {
     const { workspaceId } = yield* authorizeInWorkspace(caller, "expense.write");
     const contentType = EffectString.toLowerCase(
@@ -752,7 +781,13 @@ const readAttachment = Effect.fnUntraced(function* (
       Effect.fail(Unavailable.make({ dependency: "blob_storage" })),
     ),
   );
-  return { filename: row.name, contentType: row.contentType, bytes } satisfies FileDownload;
+  return {
+    filename: row.name,
+    contentType: row.contentType,
+    sha256: row.sha256,
+    sizeBytes: row.bytes,
+    bytes,
+  } satisfies FileDownload;
 }, orUnavailable);
 
 const getExpense = Effect.fnUntraced(function* (
@@ -783,12 +818,17 @@ const listExpenses = Effect.fnUntraced(function* (
   if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
     return yield* invalid("request.malformed", ["limit"]);
   }
-  const filter = q.incomplete === true ? "incomplete" : "all";
+  const statusFilter = q.incomplete === true ? "incomplete" : "all";
+  const filter =
+    q.supplierContactId === undefined
+      ? statusFilter
+      : `${statusFilter}:supplier:${q.supplierContactId}`;
   const beforeId = yield* decodePageBoundary(q.cursor, filter);
   // Rows and attachment counts come from one snapshot (one repository read).
   const rows = yield* store.transaction(
     repo.page(workspaceId, {
-      status: filter === "incomplete" ? "incomplete" : undefined,
+      status: statusFilter === "incomplete" ? "incomplete" : undefined,
+      supplierContactId: q.supplierContactId,
       beforeId,
       limit: limit + 1,
     }),

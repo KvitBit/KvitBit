@@ -3,9 +3,9 @@ import { ExpenseId } from "@kvitbit/domain";
 import * as Effect from "effect/Effect";
 import type * as Schema from "effect/Schema";
 import type { PageCommand } from "../../src/app/commands";
-import * as Expenses from "../../src/page/records/expenses.etsx";
-import * as PriceList from "../../src/page/records/price-list.etsx";
-import * as Reports from "../../src/page/records/reports.etsx";
+import * as Expenses from "../../src/page/records/expenses";
+import * as PriceList from "../../src/page/records/price-list";
+import * as Reports from "../../src/page/records/reports";
 import { ctxFor, WS } from "../support";
 import { testRunApi } from "../support/local-store";
 

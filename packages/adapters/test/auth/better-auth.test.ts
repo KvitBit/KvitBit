@@ -15,7 +15,6 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { type BotProtection, type BotScope, makeAltchaBotProtection } from "../../src/altcha";
 import {
-  API_KEY_PLUGIN_PATHS,
   AUTH_CLIENT_IP_HEADER,
   type AuthConfig,
   authOptions,
@@ -25,6 +24,7 @@ import {
   guardClientMetadataFetch,
   makeAuth,
   makeEmailRateLimiter,
+  OAUTH_CONSENT_DISABLED_PATHS,
 } from "../../src/auth";
 import { layerFromPglite, makeMigratedPglite } from "../../src/testing";
 
@@ -192,7 +192,7 @@ afterAll(async () => {
 });
 
 const proof = async (scope: BotScope = "sign_up") => {
-  const challenge = await Effect.runPromise(botProtection.issue(scope));
+  const challenge = Option.getOrThrow(await Effect.runPromise(botProtection.issue(scope)));
   const solution = await solveChallenge({ challenge, deriveKey });
   return Buffer.from(encodeJson({ challenge, solution })).toString("base64");
 };
@@ -221,7 +221,6 @@ describe("makeAuth configuration", () => {
       "magic-link",
       "passkey",
       "bearer",
-      "api-key",
       "oauth-provider",
       "cimd",
       "kvitbit-edge-hooks",
@@ -241,15 +240,22 @@ describe("makeAuth configuration", () => {
     expect(OAUTH_SCOPES_SUPPORTED).toContain("kvitbit:webhooks:write");
     expect(OAUTH_SCOPES_SUPPORTED).toContain("offline_access");
     expect(OAUTH_SCOPES_SUPPORTED).toHaveLength(2 + 24 + 1);
-    expect(API_KEY_PLUGIN_PATHS).toContain("/api-key/create");
-    expect(options.disabledPaths).toEqual([...API_KEY_PLUGIN_PATHS]);
+    expect(OAUTH_CONSENT_DISABLED_PATHS).toEqual([
+      "/oauth2/get-consent",
+      "/oauth2/get-consents",
+      "/oauth2/update-consent",
+      "/oauth2/delete-consent",
+    ]);
+    expect(options.disabledPaths).toEqual([...OAUTH_CONSENT_DISABLED_PATHS]);
   });
 
-  test("the api-key plugin exposes no routes", async () => {
-    const response = await auth.handler(
-      new Request(`${BASE}/api/auth/api-key/list`, { headers: { origin: BASE } }),
-    );
-    expect(response.status).toBe(404);
+  test("stock api-key routes are absent and stock OAuth consent CRUD routes are disabled", async () => {
+    for (const path of ["/api-key/list", ...OAUTH_CONSENT_DISABLED_PATHS]) {
+      const response = await auth.handler(
+        new Request(`${BASE}/api/auth${path}`, { headers: { origin: BASE } }),
+      );
+      expect(response.status).toBe(404);
+    }
   });
 });
 

@@ -5,8 +5,10 @@
 
 export type { StartedDelivery } from "./jobs";
 export { DeliveryJobs } from "./jobs";
+export { DeliveryShareLinks } from "./ports";
 export type {
   DeliveryBrandingSnapshot,
+  DeliveryFormatVersion,
   DeliveryRecord,
   DeliveryRenderSnapshot,
   DeliveryStatus,
@@ -16,6 +18,7 @@ export type {
 export {
   DeliveriesTable,
   DeliveryBrandingSnapshot as DeliveryBrandingSnapshotSchema,
+  DeliveryFormatVersion as DeliveryFormatVersionSchema,
   DeliveryRenderSnapshot as DeliveryRenderSnapshotSchema,
   DeliveryStatus as DeliveryStatusSchema,
   DOCUMENT_SEQUENCE,

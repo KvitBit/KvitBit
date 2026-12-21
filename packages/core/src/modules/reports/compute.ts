@@ -32,17 +32,19 @@ import type {
   StoredFx,
   TaxRegimePeriod,
 } from "./source";
-import type {
-  AgingBucket,
-  AmountRow,
-  CashflowView,
-  ExpensesView,
-  ProfitView,
-  ReceivablesView,
-  RevenueView,
-  VatLine,
-  VatSource,
-  VatSummaryView,
+import {
+  type AgingBucket,
+  type AmountRow,
+  type AmountRowGroup,
+  amountRowGroupKey,
+  type CashflowView,
+  type ExpensesView,
+  type ProfitView,
+  type ReceivablesView,
+  type RevenueView,
+  type VatLine,
+  type VatSource,
+  type VatSummaryView,
 } from "./views";
 
 export const CZK = CurrencyCode.make("CZK");
@@ -300,7 +302,7 @@ export const monthsBetween: {
 // Revenue and expenses ------------------------------------------------------------------------
 
 interface GroupItem {
-  readonly key: string;
+  readonly group: AmountRowGroup;
   readonly label: string | null;
   /**
    * Picks the group label when rows disagree (a renamed contact): the highest rank wins, so the
@@ -315,19 +317,26 @@ interface GroupItem {
   readonly gross: BigDecimal.BigDecimal;
 }
 
-const groupRows = (
-  items: ReadonlyArray<GroupItem>,
-  byCurrency: boolean,
-): ReadonlyArray<AmountRow> => {
-  const groups = new Map<string, { label: string | null; rank: string; items: Array<GroupItem> }>();
+const groupRows = (items: ReadonlyArray<GroupItem>): ReadonlyArray<AmountRow> => {
+  const groups = new Map<
+    string,
+    { group: AmountRowGroup; label: string | null; rank: string; items: Array<GroupItem> }
+  >();
   for (const item of items) {
-    const group = groups.get(item.key) ?? { label: item.label, rank: item.labelRank, items: [] };
-    if (item.labelRank > group.rank) {
-      group.label = item.label;
-      group.rank = item.labelRank;
+    const key = amountRowGroupKey(item.group);
+    const bucket = groups.get(key) ?? {
+      group: item.group,
+      label: item.label,
+      rank: item.labelRank,
+      items: [],
+    };
+    if (item.labelRank > bucket.rank) {
+      bucket.group = item.group;
+      bucket.label = item.label;
+      bucket.rank = item.labelRank;
     }
-    group.items.push(item);
-    groups.set(item.key, group);
+    bucket.items.push(item);
+    groups.set(key, bucket);
   }
   return EffectArray.map(
     [...groups.entries()].sort(([a], [b]) => compareStrings(a, b)),
@@ -337,17 +346,19 @@ const groupRows = (
       const adjustment = sumAll(EffectArray.map(g.items, (i) => i.adjustment));
       return {
         key,
+        group: g.group,
         label: g.label,
         count: g.items.length,
         net: czk(net),
         vat: czk(vat),
         gross: czk(sumAll([net, vat, adjustment])),
-        original: byCurrency
-          ? {
-              amount: BigDecimal.normalize(sumAll(EffectArray.map(g.items, (i) => i.gross))),
-              currency: CurrencyCode.make(key),
-            }
-          : null,
+        original:
+          g.group._tag === "Currency"
+            ? {
+                amount: BigDecimal.normalize(sumAll(EffectArray.map(g.items, (i) => i.gross))),
+                currency: g.group.currency,
+              }
+            : null,
       };
     },
   );
@@ -368,6 +379,26 @@ const totalsOf = (rows: ReadonlyArray<AmountRow>) => ({
 const isRevenueDocument = (d: ReportDocument): boolean =>
   d.status === "issued" &&
   (d.kind === "invoice" || (d.kind === "credit_note" && d.correctsKind === "invoice"));
+
+const revenueGroup = (
+  d: ReportDocument,
+  groupBy: RevenueView["groupBy"],
+): { readonly group: AmountRowGroup; readonly label: string | null } => {
+  switch (groupBy) {
+    case "month":
+      return { group: { _tag: "Month", month: monthOf(d.issuedOn) }, label: null };
+    case "currency":
+      return { group: { _tag: "Currency", currency: d.currency }, label: null };
+    case "contact":
+      return {
+        group:
+          d.contact.id !== null
+            ? { _tag: "Contact", id: d.contact.id, name: d.contact.name }
+            : { _tag: "ContactName", name: d.contact.name },
+        label: d.contact.name,
+      };
+  }
+};
 
 export const revenue: {
   (
@@ -393,13 +424,8 @@ export const revenue: {
       ),
       (d): GroupItem => {
         const { net, vat } = sumCzk(fullBucketsCzk(d.totals.buckets, d.currency, d.fx));
-        let key: string;
-        if (groupBy === "month") key = monthOf(d.issuedOn);
-        else if (groupBy === "currency") key = d.currency;
-        else key = d.contact.id ?? `name:${d.contact.name}`;
         return {
-          key,
-          label: groupBy === "contact" ? d.contact.name : null,
+          ...revenueGroup(d, groupBy),
           labelRank: `${d.issuedOn}|${d.id}`,
           net,
           vat,
@@ -408,7 +434,7 @@ export const revenue: {
         };
       },
     );
-    const rows = groupRows(items, groupBy === "currency");
+    const rows = groupRows(items);
     return { report: "revenue", period, groupBy, rows, totals: totalsOf(rows) };
   },
 );
@@ -447,24 +473,44 @@ export const expenses: {
         };
       },
     );
-    const rows = groupRows(items, groupBy === "currency");
+    const rows = groupRows(items);
     return { report: "expenses", period, groupBy, rows, totals: totalsOf(rows), incomplete };
   },
 );
 
-const expenseGroup = (expense: ReportExpense, groupBy: ExpensesView["groupBy"]) => {
+const expenseGroup = (
+  expense: ReportExpense,
+  groupBy: ExpensesView["groupBy"],
+): { readonly group: AmountRowGroup; readonly label: string | null } => {
   switch (groupBy) {
     case "month":
-      return { key: monthOf(expense.issuedOn), label: null };
+      return { group: { _tag: "Month", month: monthOf(expense.issuedOn) }, label: null };
     case "currency":
-      return { key: expense.currency, label: null };
+      return { group: { _tag: "Currency", currency: expense.currency }, label: null };
     case "category":
-      return { key: expense.category ?? "", label: expense.category };
+      return {
+        group:
+          expense.category === null
+            ? { _tag: "Uncategorized" }
+            : { _tag: "Category", category: expense.category },
+        label: expense.category,
+      };
     case "contact": {
       const { supplier } = expense;
-      if (supplier === null) return { key: "", label: null };
-      const key = supplier.contactId ?? (supplier.name === null ? "" : `name:${supplier.name}`);
-      return { key, label: supplier.name };
+      if (supplier === null) return { group: { _tag: "UnassignedContact" }, label: null };
+      if (supplier.contactId !== null) {
+        return {
+          group: { _tag: "Contact", id: supplier.contactId, name: supplier.name ?? "" },
+          label: supplier.name,
+        };
+      }
+      return {
+        group:
+          supplier.name === null
+            ? { _tag: "UnassignedContact" }
+            : { _tag: "ContactName", name: supplier.name },
+        label: supplier.name,
+      };
     }
   }
 };

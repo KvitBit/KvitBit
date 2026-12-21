@@ -90,6 +90,10 @@ export const notifications = {
     "Prichádzajúci bankový e-mail sa nepodarilo načítať. Skontrolujte záznam príjmu v Bankových účtoch.",
   "notifications.topic.unknown.body": "Na zobrazenie podrobností aktualizujte aplikáciu.",
 
+  "notifications.topic.bank_mail_feed.failed.title": "Chyba importu bankového e-mailu",
+  "notifications.topic.bank_mail_feed.failed.body":
+    "Prichádzajúci bankový e-mail sa nepodarilo spracovať.",
+
   "notifications.systemNotice.dismiss": "Zavrieť",
   "notifications.systemNotice.label": "Prevádzkové oznámenie",
 
@@ -107,6 +111,7 @@ export const notifications = {
   "account.notifications.topic.carddav.server_damaged": "Adresáre mimo prevádzky",
   "account.notifications.topic.bank_payment.matched": "Spárované bankové platby",
   "account.notifications.topic.bank_payment.unmatched": "Bankové pohyby na kontrolu",
+  "account.notifications.topic.bank_mail_feed.failed": "Chyby importu bankových e-mailov",
   "account.notifications.topic.document.issued": "Vystavené doklady",
   "account.notifications.topic.document.cancelled": "Stornované doklady",
   "account.notifications.topic.document.paid": "Uhradené doklady",

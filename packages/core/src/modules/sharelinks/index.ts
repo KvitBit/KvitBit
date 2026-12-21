@@ -3,6 +3,8 @@
  * visitor reads.
  */
 
+export type { DeliveryShareLinksDeps } from "./delivery";
+export { DeliveryShareLinksLive } from "./delivery";
 export {
   DEFAULT_BRANDING,
   ShareLinkKeys,

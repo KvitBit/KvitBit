@@ -5,13 +5,8 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Result from "effect/Result";
-import * as Schema from "effect/Schema";
 import { runTurbo } from "./turbo-run/runner";
-import {
-  parseRootPackageJson,
-  parseRootTurboConfig,
-  resolveFormalDispatch,
-} from "./verify-formal/dispatch";
+import { parseFormalManifest, resolveFormalDispatch } from "./verify-formal/dispatch";
 
 const runDirectUncached = (
   repoRoot: string,
@@ -30,41 +25,15 @@ const runDirectUncached = (
     catch: () => 1,
   }).pipe(Effect.orElseSucceed(() => 1));
 
-const decodeManifest = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(
-    Schema.Struct({
-      checks: Schema.Array(
-        Schema.Struct({
-          id: Schema.String,
-          kind: Schema.String,
-          status: Schema.optionalKey(Schema.String),
-        }),
-      ),
-    }),
-  ),
-);
-
 const main = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const repoRoot = path.resolve(import.meta.dir, "..");
-  const pkgText = yield* fs.readFileString(path.join(repoRoot, "package.json"));
-  const turboText = yield* fs.readFileString(path.join(repoRoot, "turbo.json"));
-
-  const pkg = Result.getOrThrow(parseRootPackageJson(pkgText));
-  const turbo = Result.getOrThrow(parseRootTurboConfig(turboText));
-
   const manifestText = yield* fs.readFileString(path.join(repoRoot, "formal/manifest.json"));
-  const manifest = yield* decodeManifest(manifestText);
-  const skipped = Arr.filter(
-    manifest.checks,
-    (check) => check.status === "blocked" || (check.kind !== "tlc" && check.kind !== "replay"),
-  );
+  const manifest = Result.getOrThrow(parseFormalManifest(manifestText));
   const plan = resolveFormalDispatch({
-    skippedIds: new Set(Arr.map(skipped, (check) => check.id)),
     argv: process.argv.slice(2),
-    rootScripts: pkg.scripts ?? {},
-    rootTasks: turbo.tasks ?? {},
+    checks: manifest.checks,
   });
 
   if (plan.kind === "error") {

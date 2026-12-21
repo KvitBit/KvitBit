@@ -139,9 +139,7 @@ const rejectLookupWrites = (
       Effect.map((db) => ({
         ...db,
         commitCache: (plan) =>
-          plan.putRecords[0]?.collection === "lookups"
-            ? Effect.fail(StorageQuota.make({}))
-            : db.commitCache(plan),
+          plan.putLookup !== undefined ? Effect.fail(StorageQuota.make({})) : db.commitCache(plan),
         wipeCache: Effect.andThen(beforeWipe, db.wipeCache),
       })),
     ),
@@ -235,12 +233,12 @@ test.each([false, true])(
             engine.persistence.open(scope).pipe(
               Effect.map((db) => ({
                 ...db,
-                readList: (collection, key) =>
+                readProgress: (collection) =>
                   db
-                    .readList(collection, key)
+                    .readProgress(collection)
                     .pipe(
                       Effect.tap(() =>
-                        collection === CachedCollection.literals.at(-1) && key === "backfill:v1"
+                        collection === CachedCollection.literals.at(-1)
                           ? Deferred.succeed(read, undefined).pipe(
                               Effect.andThen(Deferred.await(resume)),
                             )
@@ -338,7 +336,7 @@ test("downgrade erases denied bodies and tags, while account preferences survive
         workspaceId: WS,
         userId: USER,
       });
-      const cached = yield* storage.readRecord("lookups", "v1");
+      const cached = yield* storage.readLookup("v1");
       const row = Option.getOrThrow(cached);
       expect(row.body).toMatchObject({ templates: null });
       server.up = true;
@@ -374,7 +372,7 @@ test("shared device reads bypass storage and lost sessions reject delayed lookup
       expect(sharedPreferences).toEqual(preferences(1));
       for (const scope of yield* engine.persistence.scopes) {
         const storage = yield* engine.persistence.open(scope);
-        const row = yield* storage.readRecord("lookups", "v1");
+        const row = yield* storage.readLookup("v1");
         expect(Option.isNone(row)).toBe(true);
       }
     }),
@@ -404,7 +402,7 @@ test("the full taxpayer profile needs an explicit read and is erased on downgrad
         workspaceId: WS,
         userId: USER,
       });
-      const row = yield* storage.readRecord("lookups", "v1");
+      const row = yield* storage.readLookup("v1");
       expect(Option.getOrThrow(row).body).toMatchObject({ taxProfile: null });
     }),
   ));
@@ -474,17 +472,11 @@ test("reopening an offline draft keeps saved lookup selections and chained edits
   ));
 
 test("concurrent lookup commits without locks cannot restore a revoked field", () => {
-  const revoked = CachePlanner.planRecord("lookups", "v1", 1, { templates: null }, 1);
-  const stale = CachePlanner.planRecord(
-    "lookups",
-    "v1",
-    1,
-    { templates: { tag: "old", body: [] } },
-    2,
-  );
+  const revoked = CachePlanner.planLookup("v1", 1, { templates: null }, 1);
+  const stale = CachePlanner.planLookup("v1", 1, { templates: { tag: "old", body: [] } }, 2);
   const first = CachePlanner.applyCachePlan(emptyCache, revoked);
   const next = CachePlanner.applyCachePlan(first, stale);
-  expect(next.records.get("lookups/v1")).toMatchObject({ stale: true, body: null });
+  expect(next.lookups.get("v1")).toMatchObject({ stale: true, body: null });
 });
 
 test.each(["record", "outbox"])(
@@ -510,10 +502,8 @@ test.each(["record", "outbox"])(
                 ...db,
                 readOutbox:
                   stage === "outbox" ? Effect.andThen(wait, db.readOutbox) : db.readOutbox,
-                readRecord: (collection, id) =>
-                  stage === "record" && collection === "lookups"
-                    ? Effect.andThen(wait, db.readRecord(collection, id))
-                    : db.readRecord(collection, id),
+                readLookup: (id) =>
+                  stage === "record" ? Effect.andThen(wait, db.readLookup(id)) : db.readLookup(id),
               })),
             ),
         };
@@ -556,7 +546,7 @@ test("a peer sign-in during lookup cleanup cannot preserve a denied template", (
             Effect.map((db) => ({
               ...db,
               commitCache: (plan) =>
-                plan.putRecords[0]?.collection === "lookups"
+                plan.putLookup !== undefined
                   ? Effect.suspend(() => {
                       failures++;
                       return failures === 2 ? Fake.activatePeer(engine, peer) : Effect.void;

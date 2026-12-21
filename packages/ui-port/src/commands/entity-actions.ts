@@ -12,6 +12,7 @@ import {
   DocumentSettlement,
   DocumentStatus,
   ExpenseId,
+  type Locale,
   PriceListItemId,
 } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
@@ -23,7 +24,7 @@ import * as Schema from "effect/Schema";
 import type { LocalSnapshot, PendingCreate } from "../local/store";
 import { COMMANDS } from "./catalog";
 import { availability } from "./context";
-import { type CopyLocale, paletteText } from "./copy";
+import { paletteText } from "./copy";
 import type { Entry, Section } from "./search";
 import type { Availability, CommandSpec, PaletteContext, Subject } from "./types";
 
@@ -116,7 +117,7 @@ const settled = (settlement: DocumentSettlement | undefined): boolean =>
   settlement === "paid" || settlement === "overpaid" || settlement === "credited";
 
 const documentRow =
-  (copy: CopyLocale) =>
+  (copy: Locale) =>
   (row: typeof DocumentRow.Type): RecordEntry => ({
     key: `document:${row.id}`,
     section: "documents",
@@ -158,7 +159,7 @@ const priceListRow = (row: typeof PriceListRow.Type): RecordEntry => ({
 });
 
 const pendingRow =
-  (copy: CopyLocale) =>
+  (copy: Locale) =>
   (pending: PendingCreate): RecordEntry => {
     const record: PaletteRecord = {
       _tag: "Pending",
@@ -193,7 +194,7 @@ const distinct = (rows: ReadonlyArray<RecordEntry>): ReadonlyArray<RecordEntry> 
 
 const recordEntriesImpl = (
   snapshot: LocalSnapshot,
-  options: { readonly copy: CopyLocale; readonly focus: Subject | null },
+  options: { readonly copy: Locale; readonly focus: Subject | null },
 ): ReadonlyArray<Entry<PaletteRecord>> =>
   Arr.map(
     distinct([
@@ -209,12 +210,12 @@ const recordEntriesImpl = (
 /** Search entries for every record the device holds, in snapshot order. */
 export const recordEntries: {
   (options: {
-    readonly copy: CopyLocale;
+    readonly copy: Locale;
     readonly focus: Subject | null;
   }): (snapshot: LocalSnapshot) => ReadonlyArray<Entry<PaletteRecord>>;
   (
     snapshot: LocalSnapshot,
-    options: { readonly copy: CopyLocale; readonly focus: Subject | null },
+    options: { readonly copy: Locale; readonly focus: Subject | null },
   ): ReadonlyArray<Entry<PaletteRecord>>;
 } = Fn.dual(2, recordEntriesImpl);
 

@@ -12,6 +12,7 @@ import type { ServiceAccountProps } from "@alchemy.run/gcp/IAM";
 import * as IAM from "@alchemy.run/gcp/IAM";
 import type { BucketProps } from "@alchemy.run/gcp/Storage";
 import * as Storage from "@alchemy.run/gcp/Storage";
+import { BANK_MAIL_INGEST_PATH } from "@kvitbit/config-contract";
 import * as Output from "alchemy/Output";
 import { protect } from "alchemy/RemovalPolicy";
 import * as Arr from "effect/Array";
@@ -87,7 +88,7 @@ const buildMailForwarderConfigImpl = (
     config.bankMailDomain !== undefined && config.appOrigin !== undefined
       ? {
           bankMailDomain: config.bankMailDomain,
-          bankMailWebhookUrl: `${Str.replace(trailingSlashPattern, "")(config.appOrigin)}/api/internal/bank-mail/ingest`,
+          bankMailWebhookUrl: `${Str.replace(trailingSlashPattern, "")(config.appOrigin)}${BANK_MAIL_INGEST_PATH}`,
           bankMailWebhookSecretName: secretResourceName({
             projectId: config.projectId,
             secretId: bankMailWebhookSecretId(config.stage),
@@ -130,7 +131,7 @@ export const bundleMailForwarderScript: Effect.Effect<
   MailBundleError
 > = Effect.gen(function* () {
   if (cachedBundle !== undefined) return cachedBundle;
-  const entrypoint = fileURLToPath(new URL("../mail-forwarder/server.ts", import.meta.url));
+  const entrypoint = fileURLToPath(import.meta.resolve("@kvitbit/mail-forwarder/server"));
   const buildResult = yield* Effect.tryPromise({
     try: () =>
       Bun.build({

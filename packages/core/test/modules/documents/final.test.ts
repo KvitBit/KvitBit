@@ -465,8 +465,8 @@ describe("payments seam", () => {
     expect(EffectArray.map(proforma.related, (r) => [r.relation, r.id])).toEqual([
       ["tax_document_for", ptd.id],
     ]);
-    // Issued from input at revision 2; settle and the PTD link each bump it.
-    expect(proforma.revision).toBe(4);
+    // Issued directly at revision 1; settle and the PTD link each bump it.
+    expect(proforma.revision).toBe(3);
     expect(EffectArray.map(ptdHistory, (e) => e.action)).toEqual(["document.issue"]);
     expect(EffectArray.map(pHistory, (e) => e.action)).toEqual([
       "document.issue",

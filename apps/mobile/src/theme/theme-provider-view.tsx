@@ -1,6 +1,8 @@
 import * as Effect from "effect/Effect";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { AccessibilityInfo, AppState, useColorScheme } from "react-native";
+import { themePreferenceOf } from "../preferences/viewer-preferences";
+import { useOptionalViewerPreferences } from "../preferences/viewer-preferences-context";
 import { forkMobileEffect, fromMobilePromise } from "../runtime/request-intent";
 import { readDynamicColor } from "./dynamic-color";
 import { ThemeContext, type ThemeContextValue } from "./theme-context";
@@ -65,7 +67,12 @@ export function ThemeProvider(props: {
   const scheme = useColorScheme() === "dark" ? "dark" : "light";
   const highContrast = useHighContrast();
   const dynamic = useDynamicColor();
-  const [preference, setPreferenceState] = useState(props.initialPreference ?? DEFAULT_PREFERENCE);
+  const viewerPrefs = useOptionalViewerPreferences();
+  const managed = viewerPrefs !== null && props.initialPreference === undefined;
+  const [localPreference, setLocalPreference] = useState(
+    props.initialPreference ?? DEFAULT_PREFERENCE,
+  );
+  const preference = managed ? themePreferenceOf(viewerPrefs.prefs) : localPreference;
   const { onPreferenceChange } = props;
   const value = useMemo<ThemeContextValue>(() => {
     const theme = appTheme(themeStateOf({ scheme, highContrast, dynamic }, preference));
@@ -74,11 +81,12 @@ export function ThemeProvider(props: {
       preference,
       dynamicAvailable: dynamic !== null,
       setPreference: (next) => {
-        setPreferenceState(next);
+        if (managed) viewerPrefs.setThemePreference(next);
+        else setLocalPreference(next);
         onPreferenceChange?.(next);
       },
     };
-  }, [scheme, highContrast, dynamic, preference, onPreferenceChange]);
+  }, [scheme, highContrast, dynamic, preference, managed, viewerPrefs, onPreferenceChange]);
   useLayoutEffect(() => {
     syncUniwindTheme(value);
   }, [value]);

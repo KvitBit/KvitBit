@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { TaxExportQuery } from "@kvitbit/domain/contract";
+import type { TaxExportWireQuery } from "@kvitbit/domain/contract";
 import { IsoDate } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as Cause from "effect/Cause";
@@ -11,16 +11,17 @@ import {
   buildTaxExport,
   commonWarnings,
   epoContext,
+  parseTaxExportQuery,
   resolveTaxQuery,
   type TaxExportData,
   taxExportFilename,
 } from "../../../../src/modules/reports/epo";
 import { document, expense } from "../fixtures";
 
-const base: TaxExportQuery = { form: "DPHDP3", year: 2026, month: 11, office: "451" };
+const base: TaxExportWireQuery = { form: "DPHDP3", year: 2026, month: 11, office: "451" };
 
-const resolve = (q: TaxExportQuery) => resolveTaxQuery(q).pipe(Effect.exit, Effect.runSync);
-const reasons = (q: TaxExportQuery): ReadonlyArray<string> => {
+const resolve = (q: TaxExportWireQuery) => resolveTaxQuery(q).pipe(Effect.exit, Effect.runSync);
+const reasons = (q: TaxExportWireQuery): ReadonlyArray<string> => {
   const exit = resolve(q);
   if (Exit.isSuccess(exit)) return [];
   const error = exit.cause.pipe(Cause.findErrorOption, Option.getOrUndefined);
@@ -53,16 +54,27 @@ const data = (overrides: Partial<TaxExportData> = {}): TaxExportData => ({
   ...overrides,
 });
 
-const queryOf = (q: TaxExportQuery) => resolve(q).pipe(Exit.getSuccess, Option.getOrUndefined);
+const queryOf = (q: TaxExportWireQuery) => resolve(q).pipe(Exit.getSuccess, Option.getOrUndefined);
 
 describe("tax export query", () => {
   test("defaults: řádné (B, R for SH), subject F, flat-rate 60 %", () => {
     expect(queryOf(base)).toMatchObject({
       filingType: "B",
       subjectType: "F",
-      expenseMode: "flat_60",
       workplace: undefined,
-      period: { year: 2026, month: 11, quarter: null, from: "2026-11-01", to: "2026-11-30" },
+      period: {
+        kind: "month",
+        year: 2026,
+        month: 11,
+        quarter: null,
+        from: "2026-11-01",
+        to: "2026-11-30",
+      },
+    });
+    expect(queryOf({ form: "DPFDP7", year: 2025, office: "451" })).toMatchObject({
+      filingType: "B",
+      subjectType: "F",
+      expenseMode: "flat_60",
     });
     expect(queryOf({ ...base, form: "DPHSHV" })?.filingType).toBe("R");
   });
@@ -70,6 +82,7 @@ describe("tax export query", () => {
   test("quarters and years resolve to calendar ranges", () => {
     const q3 = queryOf({ ...base, form: "DPHKH1", month: undefined, quarter: 3 });
     expect(q3?.period).toEqual({
+      kind: "quarter",
       year: 2026,
       month: null,
       quarter: 3,
@@ -96,13 +109,13 @@ describe("tax export query", () => {
     expect(reasons({ ...base, form: "DPHSHV", filingType: "D" })).toEqual(["not_supported"]);
     expect(reasons({ ...base, form: "DPHKH1", filingType: "D" })).toEqual(["not_supported"]);
     expect(reasons({ ...base, form: "DPHKH1", filingType: "O" })).toEqual([]);
-    const quarterly: TaxExportQuery = { ...base, form: "DPHKH1", month: undefined, quarter: 2 };
+    const quarterly: TaxExportWireQuery = { ...base, form: "DPHKH1", month: undefined, quarter: 2 };
     expect(reasons({ ...quarterly, subjectType: "P" })).toEqual(["monthly_for_legal_person"]);
     expect(reasons({ ...quarterly, subjectType: "F" })).toEqual([]);
   });
 
   test("file names carry the form and the period", () => {
-    const name = (q: TaxExportQuery) => {
+    const name = (q: TaxExportWireQuery) => {
       const resolved = queryOf(q);
       return resolved === undefined ? undefined : taxExportFilename(resolved);
     };
@@ -112,10 +125,76 @@ describe("tax export query", () => {
     );
     expect(name({ ...base, form: "DPFDP7", year: 2025, month: undefined })).toBe("DPFDP7-2025.xml");
   });
+
+  test("parseTaxExportQuery narrows wire bags to discriminated TaxExportQuery and rejects cross-form fields", () => {
+    const parse = (q: TaxExportWireQuery) =>
+      parseTaxExportQuery(q).pipe(Effect.exit, Effect.runSync);
+
+    const dp3 = parse({ form: "DPHDP3", year: 2026, month: 11, office: "451", filingType: "B" });
+    expect(Exit.isSuccess(dp3) && dp3.value).toEqual({
+      form: "DPHDP3",
+      year: 2026,
+      month: 11,
+      office: "451",
+      filingType: "B",
+    });
+
+    const kh = parse({
+      form: "DPHKH1",
+      year: 2026,
+      quarter: 3,
+      office: "451",
+      filingType: "N",
+      callReference: "1/26/2001-00012-123456",
+    });
+    expect(Exit.isSuccess(kh) && kh.value).toEqual({
+      form: "DPHKH1",
+      year: 2026,
+      quarter: 3,
+      office: "451",
+      filingType: "N",
+      callReference: "1/26/2001-00012-123456",
+    });
+
+    const sh = parse({
+      form: "DPHSHV",
+      year: 2026,
+      month: 11,
+      office: "451",
+      filingType: "N",
+      previousFilings: ["<x/>"],
+    });
+    expect(Exit.isSuccess(sh) && sh.value).toEqual({
+      form: "DPHSHV",
+      year: 2026,
+      month: 11,
+      office: "451",
+      filingType: "N",
+      previousFilings: ["<x/>"],
+    });
+
+    const dpfo = parse({
+      form: "DPFDP7",
+      year: 2025,
+      office: "451",
+      subjectType: "F",
+      expenseMode: "actual",
+    });
+    expect(Exit.isSuccess(dpfo) && dpfo.value).toEqual({
+      form: "DPFDP7",
+      year: 2025,
+      office: "451",
+      subjectType: "F",
+      expenseMode: "actual",
+    });
+
+    const invalid = parse({ form: "DPFDP7", year: 2025, month: 1, office: "451" });
+    expect(Exit.isFailure(invalid)).toBe(true);
+  });
 });
 
 describe("context and shared warnings", () => {
-  const ctxOf = (q: TaxExportQuery, d: TaxExportData) => {
+  const ctxOf = (q: TaxExportWireQuery, d: TaxExportData) => {
     const resolved = queryOf(q);
     if (resolved === undefined) throw new Error("invalid query");
     return epoContext(resolved, d);
@@ -139,7 +218,7 @@ describe("context and shared warnings", () => {
     const identified = data({
       regimes: [{ effectiveFrom: IsoDate.make("2020-01-01"), regime: "identified_person" }],
     });
-    const codes = (q: TaxExportQuery, d: TaxExportData) =>
+    const codes = (q: TaxExportWireQuery, d: TaxExportData) =>
       EffectArray.map(commonWarnings(ctxOf(q, d)), (w) => w.code);
     expect(codes({ ...base, form: "DPHKH1" }, identified)).toEqual(["not_vat_payer"]);
     expect(codes(base, identified)).toEqual([]);

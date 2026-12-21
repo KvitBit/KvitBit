@@ -10,8 +10,8 @@ import * as Str from "effect/String";
 import type { PageContext } from "../../src/app/page";
 import { href } from "../../src/app/routing";
 import { workplaceOptions } from "../../src/app/tax-workplaces";
-import * as Reports from "../../src/page/records/reports.etsx";
-import * as TaxExport from "../../src/page/records/tax-export.etsx";
+import * as Reports from "../../src/page/records/reports";
+import * as TaxExport from "../../src/page/records/tax-export";
 import { runCommand } from "../documents/fixtures";
 import { mockWire, run as runApi } from "../public/wire";
 import { ctxFor, renderPath, WS } from "../support";
@@ -316,7 +316,7 @@ describe("tax export panel", () => {
             {
               path: "quarter",
               text: {
-                key: "issue.request.malformed",
+                key: "issue.report.export_invalid",
                 params: { reason: "monthly_for_legal_person" },
               },
             },

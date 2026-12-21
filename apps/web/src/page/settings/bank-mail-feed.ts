@@ -57,8 +57,7 @@ export const initialBankMailFeedPanel: Panel = {
   autosave: Autosave.init("debounced"),
   nextDetachedSeq: -1,
   detachedSaves: [],
-  rotating: false,
-  confirmRotate: false,
+  rotateDialog: { _tag: "Closed" },
   logsOpen: false,
   logs: Remote.idle,
 };
@@ -250,10 +249,10 @@ function feedAddressAndLogHandlers(model: Model, ctx: PageContext, wsId: Workspa
       outMessage: Intent_.toast(sCopy(ctx.locale, "mailFeed.codeCopied"), "info"),
     }),
     ClickedAskRotateBankMail: () => ({
-      model: { ...model, bankMailFeedPanel: { ...panel, confirmRotate: true } },
+      model: { ...model, bankMailFeedPanel: { ...panel, rotateDialog: { _tag: "Confirming" } } },
     }),
     ClickedCancelRotateBankMail: () => ({
-      model: { ...model, bankMailFeedPanel: { ...panel, confirmRotate: false } },
+      model: { ...model, bankMailFeedPanel: { ...panel, rotateDialog: { _tag: "Closed" } } },
     }),
     ClickedConfirmRotateBankMail: () => {
       if (wsId === undefined || panel.selectedAccountId === null) return { model };
@@ -261,7 +260,7 @@ function feedAddressAndLogHandlers(model: Model, ctx: PageContext, wsId: Workspa
         model: {
           ...model,
           actionFailure: null,
-          bankMailFeedPanel: { ...panel, rotating: true, confirmRotate: false },
+          bankMailFeedPanel: { ...panel, rotateDialog: { _tag: "Rotating" } },
         },
         commands: [cmdRotateBankMailFeed(wsId, panel.selectedAccountId)],
       };
@@ -274,7 +273,7 @@ function feedAddressAndLogHandlers(model: Model, ctx: PageContext, wsId: Workspa
       model: {
         ...model,
         actionFailure: failure,
-        bankMailFeedPanel: { ...panel, rotating: false, confirmRotate: false },
+        bankMailFeedPanel: { ...panel, rotateDialog: { _tag: "Closed" } },
       },
     }),
   } satisfies Partial<UpdateHandlers>;
@@ -372,8 +371,7 @@ function syncPanelFromFeed(panel: Panel, feed: BankMailFeedView | undefined): Pa
     enabled: feed?.enabled ?? false,
     allowForwarded: feed?.allowForwarded ?? false,
     allowedSendersText: formatAllowedSenders(feed?.allowedSenders ?? []),
-    rotating: false,
-    confirmRotate: false,
+    rotateDialog: { _tag: "Closed" },
   };
 }
 
@@ -1005,7 +1003,7 @@ function applyRotatedFeed(
     isSelected && panel.autosave.status._tag !== "Clean" && panel.autosave.status._tag !== "Saved";
   const nextPanel: Panel =
     !isSelected || keepLocal
-      ? { ...panel, rotating: false, confirmRotate: false }
+      ? { ...panel, rotateDialog: { _tag: "Closed" } }
       : syncPanelFromFeed(panel, feed);
   return {
     model: {

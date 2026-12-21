@@ -21,3 +21,23 @@ Re-bootstrapped on 2026-11-24 and transferred on 2026-11-27 to GitHub org repo `
 - **GitHub Actions variables set**: `GCP_PROJECT_ID`, `GCP_PROJECT_NUMBER`, `GCP_REGION`, `GCP_ZONE`, `GCP_WORKLOAD_IDENTITY_PROVIDER`, `GCP_DEPLOYER_SERVICE_ACCOUNT`, `ALCHEMY_STATE_BUCKET`.
 - **GitHub Actions secrets set**: `DATABASE_URL` (pooled), `DATABASE_DIRECT_URL` (direct).
 - **Deferred until domain choice**: `APP_ORIGIN` (start on Cloud Run URL), `EMAIL_FROM`, and `RESEND_API_KEY`.
+
+## Amendment (2026-12, WS-03B1 / Wayfinder #835 & #838)
+
+To eliminate configuration drift, custom IaC workarounds, and operational scraping across deployment layers, the following architectural decisions are locked:
+
+1. **Single Shared `@kvitbit/config-contract` (`packages/config-contract`)**:
+   - Canonical typed mode literals (`KVITBIT_ENV`, `KVITBIT_EMAIL_MODE`, `KVITBIT_BLOB_DRIVER`, `KVITBIT_BOT_PROTECTION_MODE`, `KVITBIT_PUSH_MODE`, `KVITBIT_WEBHOOK_MODE`, `KVITBIT_EDGE_PROVIDER`), discriminated driver configs (eliminating flat optional-field structs and `"unconfigured.invalid"`/`Effect.die` fallbacks), and `BankMailWebhookEnvelope` + HMAC `v1=` signing/verification live in `@kvitbit/config-contract`.
+   - `apps/server`, `infra/alchemy`, `apps/mail-forwarder`, and `flake.nix` consume this single contract instead of duplicating validators or crawling Effect `ConfigProvider` internals.
+   - Database connections are split into four explicit roles: `APP_POOL` (`KVITBIT_DB_APP_POOL_URL`), `APP_DIRECT_LISTEN` (`KVITBIT_DB_APP_DIRECT_LISTEN_URL`), `RUNNER_DIRECT` (`KVITBIT_DB_RUNNER_DIRECT_URL`), and `MIGRATION_OWNER` (`KVITBIT_DB_MIGRATION_OWNER_URL`), while retaining legacy fallback reads (`DATABASE_URL`, `SERVER_DATABASE_URL_DIRECT`, `DATABASE_URL_UNPOOLED`) during rollout.
+2. **Runtime Services Extracted from `infra/alchemy`**:
+   - Inbound SMTP forwarding (`apps/mail-forwarder`, `@kvitbit/mail-forwarder`) and the Cloudflare edge proxy (`apps/edge-worker`, `@kvitbit/edge-worker`) are standalone workspace applications; `infra/alchemy` bundles/deploys them via package resolution rather than owning application runtime code.
+3. **Native Alchemy 2.0 Stack Split, Native `StateEncryption`, Discriminated `LedgerState`, & GCS Ledgers**:
+   - Foundation primitives (`KvitbitFoundation`, `infra/alchemy/foundation.run.ts`) and Workload resources (`Kvitbit`, `infra/alchemy/alchemy.run.ts`) are split into two native Alchemy stacks linked via `Output.stackRef`, retiring the 6 mutually exclusive bootstrap boolean flags, CLI `--include` argv policing, and populated-state guard workarounds.
+   - State encryption uses Alchemy 2.0's native `StateEncryption` / `passphraseEncryption` (`alchemy/State/PassphraseEncryption`) with a transitional `StateCodec` that opens legacy `kvitbit:sealed:1:` objects and marks them `stale() = true` so unpatched `makeBucketState` rewrites them in-place — retiring the fake `"running"` `Kvitbit.EncryptedState` action envelope and `patches/alchemy@2.0.0-beta.88.patch`.
+   - `LedgerState` is a 5-variant discriminated union (`idle`, `rolling_out`, `promoted`, `rolling_back`, `adopting`) with explicit `ReleaseOrchestrator.adopt()`, retiring `{ phase: "rolling_back", adopting: true }` and `isAdoptionRecovery`.
+   - Contraction soak (`scripts/check-contraction-soak.ts`) and mobile production source/reservations (`scripts/release/mobile-production-source.sh`) read and write authoritative GCS ledgers with `--if-generation-match` CAS rather than scraping GitHub Deployments.
+   - Release plan gating (`plan-gate.ts`) is derived from declarative `RESOURCE_GROUP_METADATA`, migration detection delegates to `apps/server/src/migrate.ts --check-pending`, and VM remediation (`remediateRunnerInstance`) is separated from read-only `ConvergencePort.verify`.
+4. **Effect Cluster `NeonClusterStorage` Boundary (`apps/server/src/runtime/neonClusterStorage.ts`)**:
+   - The three Neon scale-to-zero SQL queries against Effect Cluster's internal `cluster_messages`, `cluster_replies`, and `cluster_runners` tables (`deliverAtWakeup.ts`, `wakeRetention.ts`, `runner.ts`) are isolated behind one `NeonClusterStorage` Effect service pinned to `EFFECT_CLUSTER_SCHEMA_BOUNDARY = "effect@4.2.1"`.
+

@@ -183,7 +183,7 @@ describe("workspace overrides", () => {
   test("reset only applies to overridden cells", () => {
     expect(overrideResetPatch({ rows, topic: "member.joined", channel: "email" })).toEqual(
       Option.some({
-        preferences: [{ topic: "member.joined", channel: "email", enabled: false, inherit: true }],
+        preferences: [{ topic: "member.joined", channel: "email", inherit: true }],
       }),
     );
     expect(
@@ -469,7 +469,7 @@ describe("personal webhooks", () => {
 
   test("draft validation, workspace filter helpers, create/patch bodies and upsert", () => {
     expect(emptyPersonalWebhookDraft.workspaceFilterIds).toBeNull();
-    expect(emptyPersonalWebhookDraft.topics).toHaveLength(9);
+    expect(emptyPersonalWebhookDraft.topics).toHaveLength(10);
     expect(isPersonalWebhookDraftValid(emptyPersonalWebhookDraft)).toBe(false);
 
     const bad = {

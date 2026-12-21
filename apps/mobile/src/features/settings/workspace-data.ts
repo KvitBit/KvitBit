@@ -15,7 +15,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { type BankAccountData, parseBankAccountView } from "../shared/bank-account-codecs";
-import { localTodayIsoDate as todayIsoDate } from "../shared/dates";
+import { pragueTodayIsoDate as todayIsoDate } from "../shared/dates";
 
 export { type BankAccountData, parseBankAccountView, todayIsoDate };
 

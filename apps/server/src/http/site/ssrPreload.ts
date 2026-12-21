@@ -7,7 +7,6 @@
 
 import type { ReleaseInfo } from "@kvitbit/api-contract";
 import { RATE_LIMITS } from "@kvitbit/api-contract";
-import { ShareVisitorDevice } from "@kvitbit/core";
 import {
   type InvitationPeek,
   InvitationToken,
@@ -25,7 +24,8 @@ import type { Analytics } from "../../runtime/analytics";
 import { visitorHash } from "../edge/middleware";
 import type { RateLimiter } from "../edge/RateLimiter";
 import { acceptLanguageLocale, type ClientIpConfig, clientIp } from "../edge/request";
-import { deviceFromUserAgent } from "../groups/publicShare";
+import { peekInvitation } from "../groups/invitations";
+import { openPublicShare } from "../groups/publicShare";
 
 export type SsrInitialPageData =
   | { readonly _tag: "Share"; readonly token: string; readonly doc: SharedDocumentView }
@@ -84,14 +84,13 @@ const preloadShare = Effect.fn("preloadSsrShare")(function* (
       ? visitor
       : { ...visitor, signedInUser: UserId.make(signedInUserId) },
   );
-  const view = yield* deps.shareLinks.value
-    .open(caller)
-    .pipe(Effect.provideService(ShareVisitorDevice, deviceFromUserAgent(userAgent)), Effect.option);
-  if (Option.isNone(view)) return undefined;
-  if (Option.isSome(deps.analytics) && !view.value.viewerIsIssuer) {
-    yield* deps.analytics.value.capture({ event: "share_link_opened" });
-  }
-  return { _tag: "Share", token, doc: view.value };
+  const doc = yield* openPublicShare({
+    shareLinks: deps.shareLinks.value,
+    analytics: deps.analytics,
+    caller,
+    userAgent,
+  }).pipe(Effect.option);
+  return Option.isSome(doc) ? { _tag: "Share", token, doc: doc.value } : undefined;
 });
 
 const preloadInvitation = Effect.fn("preloadSsrInvitation")(function* (
@@ -106,11 +105,11 @@ const preloadInvitation = Effect.fn("preloadSsrInvitation")(function* (
     .pipe(Effect.option);
   if (Option.isNone(decision) || !decision.value.allowed) return undefined;
 
-  const caller = Caller.invitationHolder({
+  const peek = yield* peekInvitation({
+    workspaces: deps.workspaces.value,
     token: InvitationToken.make(token),
-    locale: acceptLanguageLocale(request.headers["accept-language"]) ?? "cs",
-  });
-  const peek = yield* deps.workspaces.value.peekInvitation(caller).pipe(Effect.option);
+    acceptLanguage: request.headers["accept-language"],
+  }).pipe(Effect.option);
   return Option.isSome(peek) ? { _tag: "Invitation", token, peek: peek.value } : undefined;
 });
 

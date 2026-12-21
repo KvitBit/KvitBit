@@ -9,11 +9,20 @@ import type {
   DocumentInput,
   DocumentView,
   ExpenseId,
+  ExpenseView,
+  HistoricalDocumentInput,
   Invalid,
   MemberCaller,
   Unavailable,
 } from "@kvitbit/domain/contract";
-import { Contacts, Documents, Expenses, Payments, RequestKey } from "@kvitbit/domain/contract";
+import {
+  Conflict,
+  Contacts,
+  Documents,
+  Expenses,
+  Payments,
+  RequestKey,
+} from "@kvitbit/domain/contract";
 import { ReplayOnly, RequestOutcome } from "@kvitbit/domain/ports";
 import * as EffectArray from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
@@ -49,6 +58,7 @@ const DEFAULT_INCLUDE: ImportInclude = {
 };
 
 type ImportObserver = (event: ImportEvent) => Effect.Effect<void, Unavailable>;
+type FinalDisposition = "in_progress" | "fulfilled";
 
 interface SelectedContact {
   readonly contact: ImportedContact;
@@ -100,11 +110,55 @@ interface MutationSpec<A, R> {
   readonly operation: ImportOperation;
   readonly key: string;
   readonly recordId?: string;
-  readonly finalDisposition: "in_progress" | "fulfilled";
+  readonly finalDisposition: FinalDisposition | ((value: A) => FinalDisposition);
   readonly resultId: (value: A) => string;
   readonly created: (value: A) => number;
   readonly isReplayProbe?: () => boolean;
   readonly execute: Effect.Effect<A, CoreError, R>;
+}
+
+interface IssuedDocument {
+  readonly document: DocumentView;
+  readonly legacy: boolean;
+}
+
+interface ReplayedRows {
+  readonly documents: WeakMap<
+    ImportedDocument,
+    { readonly contactId: ContactId; readonly issued: IssuedDocument }
+  >;
+  readonly expenses: WeakMap<
+    ImportedExpense,
+    { readonly supplierContactId: ContactId; readonly expense: ExpenseView }
+  >;
+  readonly legacyContacts: Map<
+    string,
+    { readonly aliasId: ContactId; readonly legacyId: ContactId }
+  >;
+}
+
+interface ResolvedContact {
+  readonly id: ContactId;
+  readonly legacyId?: ContactId | undefined;
+}
+
+const resolvedContact = (id: ContactId, legacyId?: ContactId): ResolvedContact => ({
+  id,
+  legacyId,
+});
+
+interface ContactMatches {
+  readonly ids: ReadonlyMap<string, ContactId>;
+  readonly rejected: ReadonlySet<string>;
+}
+
+interface ImportedContacts extends ContactMatches {
+  readonly replayed: ReplayedRows;
+}
+
+interface DocumentRequestOptions {
+  readonly requestKey: RequestKey;
+  readonly onClaim: ReturnType<typeof observeClaim> | undefined;
 }
 
 const makeWriteKey = (bundle: ImportBundle, entity: string, externalId: string): string =>
@@ -266,6 +320,11 @@ const mutationBase = <A, R>(spec: MutationSpec<A, R>): OperationBase =>
         key: spec.key,
       };
 
+const resolveDisposition = <A>(
+  disposition: MutationSpec<A, unknown>["finalDisposition"],
+  value: A,
+): FinalDisposition => (Predicate.isFunction(disposition) ? disposition(value) : disposition);
+
 const recordMutationOutcome = Effect.fn("recordMutationOutcome")(function* (
   accounting: RunAccounting,
   spec: {
@@ -273,7 +332,7 @@ const recordMutationOutcome = Effect.fn("recordMutationOutcome")(function* (
     readonly ordinal: number;
     readonly operation: ImportOperation;
     readonly key: string;
-    readonly finalDisposition: "in_progress" | "fulfilled";
+    readonly finalDisposition: FinalDisposition;
   },
   replayed: boolean,
   recordId: string,
@@ -307,13 +366,18 @@ const runMutation = Effect.fn("runMutation")(function* <A, R>(
   );
   yield* recordMutationOutcome(
     accounting,
-    spec,
+    { ...spec, finalDisposition: resolveDisposition(spec.finalDisposition, value) },
     replayed,
     spec.resultId(value),
     spec.created(value),
   );
   return value;
 });
+
+const observeClaim = (onExisting: () => void) => (replayed: boolean) =>
+  Effect.sync(() => {
+    if (replayed) onExisting();
+  });
 
 const findContact = Effect.fn("findContact")(function* (
   caller: MemberCaller,
@@ -322,15 +386,7 @@ const findContact = Effect.fn("findContact")(function* (
   const ico = contact.ico ?? contact.previousRegistration?.ico;
   if (ico === null || ico === undefined) return null;
   const contacts = yield* Contacts;
-  // Text search also matches names. Active IČO is unique within the workspace,
-  // so an exact hit settles the lookup even if more text matches follow.
-  let page = yield* contacts.search(caller, { text: ico, limit: 10 });
-  while (true) {
-    const found = EffectArray.findFirst(page.items, (item) => item.ico === ico);
-    if (Option.isSome(found)) return found.value;
-    if (page.nextCursor === null) return null;
-    page = yield* contacts.search(caller, { text: ico, limit: 10, cursor: page.nextCursor });
-  }
+  return yield* contacts.findByIco(caller, ico);
 });
 
 /** Computes a dry-run preview (including IČO duplicate matches) without writing any records. */
@@ -434,12 +490,24 @@ const runSkippableMutation = Effect.fn("runSkippableMutation")(function* <A, R>(
   }
   yield* recordMutationOutcome(
     accounting,
-    spec,
+    { ...spec, finalDisposition: resolveDisposition(spec.finalDisposition, outcome.value) },
     outcome.replayed,
     spec.resultId(outcome.value),
     spec.created(outcome.value),
   );
   return outcome.value;
+});
+
+const contactInput = (contact: ImportedContact, fields: Pick<ImportedContact, "ico" | "note">) => ({
+  name: contact.name,
+  roles: contact.roles,
+  ico: fields.ico,
+  dic: contact.dic,
+  address: contact.address,
+  billingEmails: [...contact.billingEmails],
+  phone: contact.phone,
+  note: fields.note,
+  defaults: contact.defaults,
 });
 
 const hasLookupIco = (contact: ImportedContact): boolean => {
@@ -464,11 +532,117 @@ const hasProbeTargets = (
   (include.expenses &&
     EffectArray.some(bundle.expenses, (exp) => exp.supplierExternalId === externalId));
 
+const replaySavedContact = Effect.fn("replaySavedContact")(function* (
+  caller: MemberCaller,
+  bundle: ImportBundle,
+  contact: ImportedContact,
+) {
+  const contacts = yield* Contacts;
+  let sawExisting = false;
+  const options = {
+    requestKey: makeRequestKey(bundle, "contact", contact.externalId),
+    onClaim: observeClaim(() => {
+      sawExisting = true;
+    }),
+  };
+  const replay = (fields: Pick<ImportedContact, "ico" | "note">) =>
+    contacts
+      .save(caller, contactInput(contact, fields), options)
+      .pipe(Effect.provideService(ReplayOnly, true));
+  const first = yield* replay(contact).pipe(Effect.result);
+  if (first._tag === "Success") return first.success;
+  if (first.failure._tag === "Invalid") return null;
+  if (first.failure._tag !== "Conflict") return yield* first.failure;
+  if (!sawExisting) return null;
+  if (contact.previousRegistration === undefined) return yield* first.failure;
+  return yield* replay(contact.previousRegistration).pipe(
+    Effect.catchTag("Invalid", () => Effect.fail(first.failure)),
+  );
+});
+
+const tryReplayAliasContact = Effect.fn("tryReplayAliasContact")(function* (
+  caller: MemberCaller,
+  bundle: ImportBundle,
+  item: SelectedContact,
+  candidateId: ContactId,
+  lookupBase: OperationBase,
+  accounting: RunAccounting,
+) {
+  const { contact, ordinal } = item;
+  const saveKey = makeRequestKey(bundle, "contact", contact.externalId);
+  const saveBase: OperationBase = {
+    kind: "contact",
+    ordinal,
+    operation: "contact.save",
+    key: saveKey,
+  };
+  const probeOutcome = yield* makeIsolatedOutcome;
+  const saved = yield* replaySavedContact(caller, bundle, contact).pipe(
+    Effect.provideService(RequestOutcome, probeOutcome),
+    Effect.tapError((error) =>
+      Effect.ignore(
+        accounting.emit({ ...lookupBase, disposition: "in_progress", effect: "noop" }),
+      ).pipe(Effect.andThen(reportFatalFailure(accounting.emit, saveBase, error, false))),
+    ),
+  );
+  if (saved === null) return null;
+  yield* accounting.emit({ ...lookupBase, disposition: "in_progress", effect: "noop" });
+  yield* recordMutationOutcome(
+    accounting,
+    {
+      kind: "contact",
+      ordinal,
+      operation: "contact.save",
+      key: saveKey,
+      finalDisposition: "fulfilled",
+    },
+    true,
+    saved.id,
+    1,
+  );
+  return resolvedContact(saved.id, candidateId !== saved.id ? candidateId : undefined);
+});
+
+const probeLinkedContact = Effect.fn("probeLinkedContact")(function* (
+  caller: MemberCaller,
+  bundle: ImportBundle,
+  item: SelectedContact,
+  include: ImportInclude,
+  candidateId: ContactId,
+  replayed: ReplayedRows,
+  accounting: RunAccounting,
+) {
+  const { contact, ordinal } = item;
+  const probeBase: OperationBase = {
+    kind: "contact",
+    ordinal,
+    operation: "contact.probe",
+    recordId: candidateId,
+  };
+  yield* accounting.emit({ ...probeBase, disposition: "in_progress", effect: "started" });
+  const linked = yield* hasLinkedRequest(
+    caller,
+    bundle,
+    include,
+    contact.externalId,
+    candidateId,
+    replayed,
+  ).pipe(Effect.tapError((error) => reportFatalFailure(accounting.emit, probeBase, error, false)));
+  if (linked) {
+    accounting.nonReplayOutcomes += 1;
+    yield* accounting.emit({ ...probeBase, disposition: "fulfilled", effect: "matched" });
+    return resolvedContact(candidateId);
+  }
+  yield* accounting.emit({ ...probeBase, disposition: "in_progress", effect: "noop" });
+  return null;
+});
+
 const lookupExistingContact = Effect.fn("lookupExistingContact")(function* (
   caller: MemberCaller,
   bundle: ImportBundle,
   item: SelectedContact,
   include: ImportInclude,
+  replayed: ReplayedRows,
   accounting: RunAccounting,
 ) {
   const { contact, ordinal } = item;
@@ -478,7 +652,23 @@ const lookupExistingContact = Effect.fn("lookupExistingContact")(function* (
   const candidate = yield* findContact(caller, contact).pipe(
     Effect.tapError((error) => reportFatalFailure(accounting.emit, lookupBase, error, false)),
   );
-  if (candidate !== null && isDirectContactMatch(contact, candidate)) {
+  if (candidate === null) {
+    yield* accounting.emit({ ...lookupBase, disposition: "in_progress", effect: "noop" });
+    return null;
+  }
+  if (contact.ico === null) {
+    // Prefer an exact saved alias replay before falling back to legacy IČO heuristics.
+    const alias = yield* tryReplayAliasContact(
+      caller,
+      bundle,
+      item,
+      candidate.id,
+      lookupBase,
+      accounting,
+    );
+    if (alias !== null) return alias;
+  }
+  if (isDirectContactMatch(contact, candidate)) {
     accounting.nonReplayOutcomes += 1;
     yield* accounting.emit({
       ...lookupBase,
@@ -486,32 +676,19 @@ const lookupExistingContact = Effect.fn("lookupExistingContact")(function* (
       effect: "matched",
       recordId: candidate.id,
     });
-    return candidate.id;
+    return resolvedContact(candidate.id);
   }
   yield* accounting.emit({ ...lookupBase, disposition: "in_progress", effect: "noop" });
-  if (candidate === null || !hasProbeTargets(bundle, include, contact.externalId)) return null;
-
-  const probeBase: OperationBase = {
-    kind: "contact",
-    ordinal,
-    operation: "contact.probe",
-    recordId: candidate.id,
-  };
-  yield* accounting.emit({ ...probeBase, disposition: "in_progress", effect: "started" });
-  const linked = yield* hasLinkedRequest(
+  if (!hasProbeTargets(bundle, include, contact.externalId)) return null;
+  return yield* probeLinkedContact(
     caller,
     bundle,
+    item,
     include,
-    contact.externalId,
     candidate.id,
-  ).pipe(Effect.tapError((error) => reportFatalFailure(accounting.emit, probeBase, error, false)));
-  if (linked) {
-    accounting.nonReplayOutcomes += 1;
-    yield* accounting.emit({ ...probeBase, disposition: "fulfilled", effect: "matched" });
-    return candidate.id;
-  }
-  yield* accounting.emit({ ...probeBase, disposition: "in_progress", effect: "noop" });
-  return null;
+    replayed,
+    accounting,
+  );
 });
 
 const importContact = Effect.fn("importContact")(function* (
@@ -520,30 +697,17 @@ const importContact = Effect.fn("importContact")(function* (
   item: SelectedContact,
   warnings: ImportWarning[],
   include: ImportInclude,
+  replayed: ReplayedRows,
   accounting: RunAccounting,
 ) {
-  const matched = yield* lookupExistingContact(caller, bundle, item, include, accounting);
+  const matched = yield* lookupExistingContact(caller, bundle, item, include, replayed, accounting);
   if (matched !== null) return matched;
 
   const { contact, ordinal } = item;
   const contacts = yield* Contacts;
   const key = makeRequestKey(bundle, "contact", contact.externalId);
   const save = (fields: Pick<ImportedContact, "ico" | "note">) =>
-    contacts.save(
-      caller,
-      {
-        name: contact.name,
-        roles: [...contact.roles],
-        ico: fields.ico,
-        dic: contact.dic,
-        address: contact.address,
-        billingEmails: [...contact.billingEmails],
-        phone: contact.phone,
-        note: fields.note,
-        defaults: contact.defaults,
-      },
-      { requestKey: key },
-    );
+    contacts.save(caller, contactInput(contact, fields), { requestKey: key });
   let replayFallback = false;
   const write = save(contact).pipe(
     Effect.catchTag("Conflict", (error) =>
@@ -581,7 +745,7 @@ const importContact = Effect.fn("importContact")(function* (
       contactName: contact.name,
     },
   );
-  return saved === null ? null : saved.id;
+  return saved === null ? null : resolvedContact(saved.id);
 });
 
 const recordDocumentPayments = Effect.fn("recordDocumentPayments")(function* (
@@ -617,7 +781,11 @@ const recordDocumentPayments = Effect.fn("recordDocumentPayments")(function* (
   return count;
 });
 
-const buildDocumentInput = (doc: ImportedDocument, contactId: ContactId): DocumentInput | null => {
+const documentInputs = (
+  bundle: ImportBundle,
+  doc: ImportedDocument,
+  contactId: ContactId,
+): { readonly historical: HistoricalDocumentInput; readonly legacy: DocumentInput } | null => {
   const [firstLine, ...restLines] = EffectArray.map(doc.lines, (line) => ({
     description: line.description,
     quantity: BigDecimal.fromStringUnsafe(line.quantity),
@@ -627,7 +795,7 @@ const buildDocumentInput = (doc: ImportedDocument, contactId: ContactId): Docume
   }));
   if (firstLine === undefined) return null;
 
-  return {
+  const legacy: DocumentInput = {
     kind: doc.kind,
     contact: contactId,
     lines: [firstLine, ...restLines],
@@ -646,34 +814,152 @@ const buildDocumentInput = (doc: ImportedDocument, contactId: ContactId): Docume
         ? { manual: { rate: BigDecimal.fromStringUnsafe(doc.manualFxRate), quantity: 1 } }
         : undefined,
   };
+  const historical: HistoricalDocumentInput = {
+    ...legacy,
+    number: doc.number,
+    ...(doc.cancelled && {
+      cancelled: true,
+      cancellationReason: `Imported as cancelled from ${bundle.provider}`,
+    }),
+  };
+  return { historical, legacy };
 };
+
+type DocumentReplayMode = "historical" | "issue" | "issueImportNumber";
+
+const replayDocumentAttempt = Effect.fnUntraced(function* (
+  documents: Documents["Service"],
+  caller: MemberCaller,
+  bundle: ImportBundle,
+  doc: ImportedDocument,
+  contactId: ContactId,
+  options: DocumentRequestOptions,
+  mode: DocumentReplayMode,
+) {
+  const inputs = documentInputs(bundle, doc, contactId);
+  if (inputs === null) return null;
+  if (mode === "historical") {
+    const document = yield* documents
+      .importHistorical(caller, inputs.historical, options)
+      .pipe(Effect.provideService(ReplayOnly, true));
+    return { document, legacy: false } satisfies IssuedDocument;
+  }
+  const from =
+    mode === "issueImportNumber"
+      ? { input: inputs.legacy, importNumber: doc.number }
+      : { input: inputs.legacy };
+  const document = yield* documents
+    .issue(caller, from, options)
+    .pipe(Effect.provideService(ReplayOnly, true));
+  return { document, legacy: true } satisfies IssuedDocument;
+});
+
+// Probe historical ReplayOnly against the legacy IČO contact before Documents.issue so
+// workspace:write callers without document.issue still recover historical replays, and
+// probe plain Documents.issue before importNumber so scoped callers without overrideNumber
+// recover pre-#877 imports while #877 imports also replay cleanly.
+const replayDocumentFallback = Effect.fn("replayDocumentFallback")(function* (
+  documents: Documents["Service"],
+  caller: MemberCaller,
+  bundle: ImportBundle,
+  doc: ImportedDocument,
+  contactId: ContactId,
+  options: DocumentRequestOptions,
+  originalError: Conflict,
+  legacyContactId: ContactId | undefined,
+) {
+  const attempts: ReadonlyArray<readonly [ContactId, DocumentReplayMode]> =
+    legacyContactId !== undefined
+      ? [
+          [legacyContactId, "historical"],
+          [contactId, "issue"],
+          [contactId, "issueImportNumber"],
+          [legacyContactId, "issue"],
+          [legacyContactId, "issueImportNumber"],
+        ]
+      : [
+          [contactId, "issue"],
+          [contactId, "issueImportNumber"],
+        ];
+  let lastError = originalError;
+  for (const [targetContactId, mode] of attempts) {
+    const res = yield* replayDocumentAttempt(
+      documents,
+      caller,
+      bundle,
+      doc,
+      targetContactId,
+      options,
+      mode,
+    ).pipe(Effect.result);
+    if (res._tag === "Success") return res.success;
+    if (res.failure._tag === "Invalid") return yield* lastError;
+    if (mode === "issueImportNumber" && res.failure._tag === "Forbidden") continue;
+    if (res.failure._tag !== "Conflict" || res.failure.reason !== "idempotency_mismatch") {
+      return yield* res.failure;
+    }
+    lastError = res.failure;
+  }
+  return yield* lastError;
+});
 
 const issueDocument = Effect.fn("issueDocument")(function* (
   caller: MemberCaller,
   bundle: ImportBundle,
   doc: ImportedDocument,
-  input: DocumentInput,
+  contactId: ContactId,
+  onExisting?: () => void,
+  legacyContactId?: ContactId,
+  onReplayFallback?: () => void,
 ) {
   const documents = yield* Documents;
-  const opts = { requestKey: makeRequestKey(bundle, "document", doc.externalId) };
-  // Older imports issued first and numbered separately. Only an exact replay
-  // can use the legacy payload, even if the request expires during this call.
-  return yield* documents
-    .issue(caller, { input, importNumber: doc.number }, opts)
-    .pipe(
-      Effect.catchTag("Conflict", (error) =>
-        error.reason === "idempotency_mismatch"
-          ? documents.issue(caller, { input }, opts).pipe(Effect.provideService(ReplayOnly, true))
-          : Effect.fail(error),
-      ),
-    );
+  const inputs = documentInputs(bundle, doc, contactId);
+  if (inputs === null) return null;
+
+  const options: DocumentRequestOptions = {
+    requestKey: makeRequestKey(bundle, "document", doc.externalId),
+    onClaim: onExisting !== undefined ? observeClaim(onExisting) : undefined,
+  };
+  return yield* documents.importHistorical(caller, inputs.historical, options).pipe(
+    Effect.map((document): IssuedDocument => ({ document, legacy: false })),
+    Effect.catchTag("Conflict", (error) =>
+      error.reason === "idempotency_mismatch"
+        ? Effect.sync(() => {
+            onReplayFallback?.();
+          }).pipe(
+            Effect.andThen(
+              replayDocumentFallback(
+                documents,
+                caller,
+                bundle,
+                doc,
+                contactId,
+                options,
+                error,
+                legacyContactId,
+              ),
+            ),
+          )
+        : Effect.fail(error),
+    ),
+  );
 });
 
-const fetchAndRenumberDocument = Effect.fn("fetchAndRenumberDocument")(function* (
+const legacyStateMatches = (
+  doc: ImportedDocument,
+  replayed: DocumentView,
+  current: DocumentView,
+): boolean => {
+  if (current.status === "cancelled" && !doc.cancelled) return false;
+  if (current.number === Str.trim(doc.number)) return true;
+  return current.number === replayed.number && current.status !== "cancelled";
+};
+
+const fetchAndRenumberLegacyDocument = Effect.fn("fetchAndRenumberLegacyDocument")(function* (
   caller: MemberCaller,
   bundle: ImportBundle,
   item: SelectedDocument,
-  issuedId: DocumentView["id"],
+  replayed: DocumentView,
   accounting: RunAccounting,
 ) {
   const { doc, ordinal } = item;
@@ -682,12 +968,17 @@ const fetchAndRenumberDocument = Effect.fn("fetchAndRenumberDocument")(function*
     kind: "document",
     ordinal,
     operation: "document.get",
-    recordId: issuedId,
+    recordId: replayed.id,
   };
   yield* accounting.emit({ ...getBase, disposition: "in_progress", effect: "started" });
   const fetched = yield* documents
-    .get(caller, issuedId)
+    .get(caller, replayed.id)
     .pipe(Effect.tapError((error) => reportFatalFailure(accounting.emit, getBase, error, false)));
+  if (!legacyStateMatches(doc, replayed, fetched)) {
+    const mismatch = Conflict.make({ reason: "idempotency_mismatch" });
+    yield* reportFatalFailure(accounting.emit, getBase, mismatch, false);
+    return yield* mismatch;
+  }
   yield* accounting.emit({
     kind: "document",
     ordinal,
@@ -698,7 +989,7 @@ const fetchAndRenumberDocument = Effect.fn("fetchAndRenumberDocument")(function*
   });
 
   const editKey = makeWriteKey(bundle, "edit", doc.externalId);
-  const afterEditDisposition = doc.cancelled ? "in_progress" : "fulfilled";
+  const afterEditDisposition: FinalDisposition = doc.cancelled ? "in_progress" : "fulfilled";
   if (fetched.number !== Str.trim(doc.number)) {
     return yield* runMutation(accounting, {
       kind: "document",
@@ -766,6 +1057,121 @@ const cancelImportedDocument = Effect.fn("cancelImportedDocument")(function* (
   });
 });
 
+const reconcileLegacyDocument = Effect.fn("reconcileLegacyDocument")(function* (
+  caller: MemberCaller,
+  bundle: ImportBundle,
+  item: SelectedDocument,
+  replayed: DocumentView,
+  accounting: RunAccounting,
+) {
+  const current = yield* fetchAndRenumberLegacyDocument(caller, bundle, item, replayed, accounting);
+  let paymentsRecorded = 0;
+  if (current.status === "issued") {
+    paymentsRecorded = yield* recordDocumentPayments(
+      caller,
+      bundle,
+      item.payments,
+      current.id,
+      accounting,
+    );
+  } else if (item.payments.length > 0) {
+    yield* blockPayments(accounting.emit, item.payments, "document.blocked");
+  }
+  if (item.doc.cancelled) {
+    yield* cancelImportedDocument(caller, bundle, item, current, accounting);
+  }
+  return paymentsRecorded;
+});
+
+const recordCachedDocument = Effect.fn("recordCachedDocument")(function* (
+  accounting: RunAccounting,
+  ordinal: number,
+  issueKey: string,
+  replayed: IssuedDocument,
+) {
+  yield* recordMutationOutcome(
+    accounting,
+    {
+      kind: "document",
+      ordinal,
+      operation: "document.import",
+      key: issueKey,
+      finalDisposition: replayed.legacy ? "in_progress" : "fulfilled",
+    },
+    true,
+    replayed.document.id,
+    1,
+  );
+  return replayed;
+});
+
+const runDocumentImportMutation = Effect.fn("runDocumentImportMutation")(function* (
+  caller: MemberCaller,
+  bundle: ImportBundle,
+  item: SelectedDocument,
+  contactId: ContactId,
+  issueKey: RequestKey,
+  warnings: ImportWarning[],
+  accounting: RunAccounting,
+  legacyContactId?: ContactId,
+) {
+  const { doc, ordinal } = item;
+  let replayFallback = false;
+  return yield* runSkippableMutation(
+    accounting,
+    {
+      kind: "document",
+      ordinal,
+      operation: "document.import",
+      key: issueKey,
+      finalDisposition: (res) => (res.legacy ? "in_progress" : "fulfilled"),
+      resultId: (res) => res.document.id,
+      created: () => 1,
+      isReplayProbe: () => replayFallback,
+      execute: issueDocument(caller, bundle, doc, contactId, undefined, legacyContactId, () => {
+        replayFallback = true;
+      }).pipe(
+        Effect.filterOrElse(
+          (res): res is IssuedDocument => res !== null,
+          () => Effect.die(new Error("documentInputs already validated lines")),
+        ),
+      ),
+    },
+    warnings,
+    {
+      entity: "document",
+      externalId: doc.externalId,
+      documentNumber: doc.number,
+      date: doc.issuedOn,
+    },
+  );
+});
+
+const finishImportedDocument = Effect.fn("finishImportedDocument")(function* (
+  caller: MemberCaller,
+  bundle: ImportBundle,
+  item: SelectedDocument,
+  imported: IssuedDocument,
+  accounting: RunAccounting,
+) {
+  if (imported.legacy) {
+    return yield* reconcileLegacyDocument(caller, bundle, item, imported.document, accounting);
+  }
+  if (imported.document.status !== "issued") {
+    if (item.payments.length > 0) {
+      yield* blockPayments(accounting.emit, item.payments, "document.blocked");
+    }
+    return 0;
+  }
+  return yield* recordDocumentPayments(
+    caller,
+    bundle,
+    item.payments,
+    imported.document.id,
+    accounting,
+  );
+});
+
 const importDocument = Effect.fn("importDocument")(function* (
   caller: MemberCaller,
   bundle: ImportBundle,
@@ -773,10 +1179,11 @@ const importDocument = Effect.fn("importDocument")(function* (
   contactId: ContactId,
   warnings: ImportWarning[],
   accounting: RunAccounting,
+  replayed?: IssuedDocument,
+  legacyContactId?: ContactId,
 ) {
   const { doc, ordinal } = item;
-  const input = buildDocumentInput(doc, contactId);
-  if (input === null) {
+  if (documentInputs(bundle, doc, contactId) === null) {
     accounting.nonReplayOutcomes += 1;
     yield* accounting.emit({
       kind: "document",
@@ -789,43 +1196,25 @@ const importDocument = Effect.fn("importDocument")(function* (
   }
 
   const issueKey = makeRequestKey(bundle, "document", doc.externalId);
-  const issued = yield* runSkippableMutation(
-    accounting,
-    {
-      kind: "document",
-      ordinal,
-      operation: "document.issue",
-      key: issueKey,
-      finalDisposition: "in_progress",
-      resultId: (view) => view.id,
-      created: () => 1,
-      execute: issueDocument(caller, bundle, doc, input),
-    },
+  if (replayed !== undefined) {
+    const cached = yield* recordCachedDocument(accounting, ordinal, issueKey, replayed);
+    return yield* finishImportedDocument(caller, bundle, item, cached, accounting);
+  }
+  const imported = yield* runDocumentImportMutation(
+    caller,
+    bundle,
+    item,
+    contactId,
+    issueKey,
     warnings,
-    {
-      entity: "document",
-      externalId: doc.externalId,
-      documentNumber: doc.number,
-      date: doc.issuedOn,
-    },
+    accounting,
+    legacyContactId,
   );
-  if (issued === null) {
+  if (imported === null) {
     yield* blockPayments(accounting.emit, item.payments, "document.skipped");
     return null;
   }
-
-  const current = yield* fetchAndRenumberDocument(caller, bundle, item, issued.id, accounting);
-  const paymentsRecorded = yield* recordDocumentPayments(
-    caller,
-    bundle,
-    item.payments,
-    current.id,
-    accounting,
-  );
-  if (doc.cancelled) {
-    yield* cancelImportedDocument(caller, bundle, item, current, accounting);
-  }
-  return paymentsRecorded;
+  return yield* finishImportedDocument(caller, bundle, item, imported, accounting);
 });
 
 const recordExpensePayments = Effect.fn("recordExpensePayments")(function* (
@@ -873,18 +1262,37 @@ const importContacts = Effect.fn("importContacts")(function* (
 ) {
   const ids = new Map<string, ContactId>();
   const rejected = new Set<string>();
+  const replayed: ReplayedRows = {
+    documents: new WeakMap(),
+    expenses: new WeakMap(),
+    legacyContacts: new Map(),
+  };
   for (const item of contacts) {
-    const id = yield* importContact(caller, bundle, item, warnings, include, accounting);
-    if (id === null) rejected.add(item.contact.externalId);
-    else ids.set(item.contact.externalId, id);
+    const resolved = yield* importContact(
+      caller,
+      bundle,
+      item,
+      warnings,
+      include,
+      replayed,
+      accounting,
+    );
+    if (resolved === null) {
+      rejected.add(item.contact.externalId);
+      continue;
+    }
+    ids.set(item.contact.externalId, resolved.id);
+    if (resolved.legacyId !== undefined) {
+      replayed.legacyContacts.set(item.contact.externalId, {
+        aliasId: resolved.id,
+        legacyId: resolved.legacyId,
+      });
+    } else {
+      replayed.legacyContacts.delete(item.contact.externalId);
+    }
   }
-  return { ids, rejected };
+  return { ids, rejected, replayed } satisfies ImportedContacts;
 });
-
-interface ContactMatches {
-  readonly ids: ReadonlyMap<string, ContactId>;
-  readonly rejected: ReadonlySet<string>;
-}
 
 const resolveSupplier = (exp: ImportedExpense, matches: ContactMatches) => {
   const id = exp.supplierExternalId;
@@ -933,128 +1341,208 @@ const previousExpense = (
   vatLines: fields.vatLines,
 });
 
+const expenseInput = (exp: ImportedExpense, fields: ImportedExpense, matches: ContactMatches) => ({
+  status:
+    resolveSupplier(exp, matches) !== undefined ? ("complete" as const) : ("incomplete" as const),
+  supplier: resolveSupplier(fields, matches) ?? undefined,
+  supplierDocumentNumber: exp.supplierDocumentNumber,
+  issuedOn: exp.issuedOn,
+  taxableSupplyOn: exp.taxableSupplyOn,
+  dueOn: exp.dueOn,
+  currency: exp.currency,
+  total: BigDecimal.fromStringUnsafe(exp.total),
+  vat:
+    fields.vatLines.length > 0
+      ? EffectArray.map(fields.vatLines, (line) => ({
+          treatment: line.treatment,
+          base: BigDecimal.fromStringUnsafe(line.base),
+          vat: BigDecimal.fromStringUnsafe(line.vat),
+        }))
+      : undefined,
+  tags: [...exp.tags],
+  note: fields.note,
+});
+
+const canReplayLegacyExpense = (exp: ImportedExpense, error: Conflict): boolean =>
+  error.reason === "idempotency_mismatch" &&
+  exp.previousFields !== undefined &&
+  sameVat(exp.vatLines, exp.previousFields.vatLines);
+
+const replayPreviousExpense = Effect.fnUntraced(function* (
+  expenses: Expenses["Service"],
+  caller: MemberCaller,
+  exp: ImportedExpense,
+  matches: ContactMatches,
+  options: {
+    readonly requestKey: RequestKey;
+    readonly onClaim: ReturnType<typeof observeClaim> | undefined;
+  },
+  error: Conflict,
+  onReplayFallback?: () => void,
+) {
+  if (!canReplayLegacyExpense(exp, error) || exp.previousFields === undefined) {
+    return yield* error;
+  }
+  onReplayFallback?.();
+  const legacy = previousExpense(exp, exp.previousFields);
+  return yield* expenses.record(caller, expenseInput(exp, legacy, matches), options).pipe(
+    Effect.provideService(ReplayOnly, true),
+    Effect.catchTag("Invalid", () => Effect.fail(error)),
+  );
+});
+
 const recordExpense = Effect.fn("recordExpense")(function* (
   caller: MemberCaller,
   bundle: ImportBundle,
   exp: ImportedExpense,
   matches: ContactMatches,
+  onExisting?: () => void,
   onReplayFallback?: () => void,
 ) {
   const expenses = yield* Expenses;
-  const supplier = resolveSupplier(exp, matches);
-  const record = (fields: ImportedExpense) =>
-    expenses.record(
-      caller,
-      {
-        status: supplier !== undefined ? "complete" : "incomplete",
-        supplier: resolveSupplier(fields, matches) ?? undefined,
-        supplierDocumentNumber: exp.supplierDocumentNumber,
-        issuedOn: exp.issuedOn,
-        taxableSupplyOn: exp.taxableSupplyOn,
-        dueOn: exp.dueOn,
-        currency: exp.currency,
-        total: BigDecimal.fromStringUnsafe(exp.total),
-        vat:
-          fields.vatLines.length > 0
-            ? EffectArray.map(fields.vatLines, (line) => ({
-                treatment: line.treatment,
-                base: BigDecimal.fromStringUnsafe(line.base),
-                vat: BigDecimal.fromStringUnsafe(line.vat),
-              }))
-            : undefined,
-        tags: [...exp.tags],
-        note: fields.note,
-      },
-      { requestKey: makeRequestKey(bundle, "expense", exp.externalId) },
+  const options = {
+    requestKey: makeRequestKey(bundle, "expense", exp.externalId),
+    onClaim: onExisting !== undefined ? observeClaim(onExisting) : undefined,
+  };
+  return yield* expenses
+    .record(caller, expenseInput(exp, exp, matches), options)
+    .pipe(
+      Effect.catchTag("Conflict", (error) =>
+        replayPreviousExpense(expenses, caller, exp, matches, options, error, onReplayFallback),
+      ),
     );
-  return yield* record(exp).pipe(
-    Effect.catchTag("Conflict", (error) =>
-      error.reason === "idempotency_mismatch" &&
-      exp.previousFields !== undefined &&
-      sameVat(exp.vatLines, exp.previousFields.vatLines)
-        ? Effect.sync(() => {
-            onReplayFallback?.();
-          }).pipe(
-            Effect.andThen(
-              record(previousExpense(exp, exp.previousFields)).pipe(
-                Effect.provideService(ReplayOnly, true),
-                Effect.catchTag("Invalid", () => Effect.fail(error)),
-              ),
-            ),
-          )
-        : Effect.fail(error),
-    ),
-  );
 });
 
 // The old importer could reuse an IČO without saving a request for the alias.
 // Only an exact replay of a linked write can establish a different-name association.
+// Preserve conflicts whenever a live request key was observed so expiry between probes or
+// changed payloads never fall through to creating a duplicate contact or document.
 const hasLinkedRequest = Effect.fn("hasLinkedRequest")(function* (
   caller: MemberCaller,
   bundle: ImportBundle,
   include: ImportInclude,
   externalId: string,
   id: ContactId,
+  replayed: ReplayedRows,
 ) {
   const probeOutcome = yield* makeIsolatedOutcome;
   for (const doc of include.documents ? bundle.documents : []) {
     if (doc.contactExternalId !== externalId) continue;
-    const input = buildDocumentInput(doc, id);
-    if (input === null) continue;
-    const issued = yield* issueDocument(caller, bundle, doc, input).pipe(
+    let sawExisting = false;
+    const issued = yield* issueDocument(caller, bundle, doc, id, () => {
+      sawExisting = true;
+    }).pipe(
       Effect.provideService(ReplayOnly, true),
       Effect.provideService(RequestOutcome, probeOutcome),
-      Effect.catchTag("Conflict", () => Effect.succeed(null)),
+      Effect.catchTag("Conflict", (error) =>
+        sawExisting ? Effect.fail(error) : Effect.succeed(null),
+      ),
     );
-    if (issued !== null) return true;
+    if (issued !== null) {
+      replayed.documents.set(doc, { contactId: id, issued });
+      return true;
+    }
   }
   const matches: ContactMatches = { ids: new Map([[externalId, id]]), rejected: new Set() };
   for (const exp of include.expenses ? bundle.expenses : []) {
     if (exp.supplierExternalId !== externalId) continue;
-    const recorded = yield* recordExpense(caller, bundle, exp, matches).pipe(
+    let sawExisting = false;
+    const recorded = yield* recordExpense(caller, bundle, exp, matches, () => {
+      sawExisting = true;
+    }).pipe(
       Effect.provideService(ReplayOnly, true),
       Effect.provideService(RequestOutcome, probeOutcome),
-      Effect.catchTag("Conflict", () => Effect.succeed(null)),
+      Effect.catchTag("Conflict", (error) =>
+        sawExisting ? Effect.fail(error) : Effect.succeed(null),
+      ),
     );
-    if (recorded !== null) return true;
+    if (recorded !== null) {
+      replayed.expenses.set(exp, { supplierContactId: id, expense: recorded });
+      return true;
+    }
   }
   return false;
 });
 
-const importExpense = Effect.fn("importExpense")(function* (
+const recordExpenseWithLegacyFallback = (
+  caller: MemberCaller,
+  bundle: ImportBundle,
+  exp: ImportedExpense,
+  matches: ContactMatches,
+  legacyContactId: ContactId | undefined,
+  onReplayFallback?: () => void,
+) =>
+  recordExpense(caller, bundle, exp, matches, undefined, onReplayFallback).pipe(
+    Effect.catchTag("Conflict", (error) => {
+      if (
+        error.reason !== "idempotency_mismatch" ||
+        legacyContactId === undefined ||
+        exp.supplierExternalId === undefined
+      ) {
+        return Effect.fail(error);
+      }
+      const legacyMatches: ContactMatches = {
+        ids: new Map([[exp.supplierExternalId, legacyContactId]]),
+        rejected: new Set(),
+      };
+      return Effect.sync(() => {
+        onReplayFallback?.();
+      }).pipe(
+        Effect.andThen(
+          recordExpense(caller, bundle, exp, legacyMatches, undefined, onReplayFallback).pipe(
+            Effect.provideService(ReplayOnly, true),
+            Effect.catchTag("Invalid", () => Effect.fail(error)),
+          ),
+        ),
+      );
+    }),
+  );
+
+const recordCachedExpense = Effect.fn("recordCachedExpense")(function* (
+  accounting: RunAccounting,
+  ordinal: number,
+  key: string,
+  expense: ExpenseView,
+) {
+  yield* recordMutationOutcome(
+    accounting,
+    {
+      kind: "expense",
+      ordinal,
+      operation: "expense.record",
+      key,
+      finalDisposition: "fulfilled",
+    },
+    true,
+    expense.id,
+    1,
+  );
+  return expense;
+});
+
+const matchedCachedExpense = (
+  supplier: ReturnType<typeof resolveSupplier>,
+  replayed?: { readonly supplierContactId: ContactId; readonly expense: ExpenseView },
+): ExpenseView | undefined => {
+  if (replayed === undefined || supplier === undefined || supplier === null) return undefined;
+  return "contact" in supplier && supplier.contact === replayed.supplierContactId
+    ? replayed.expense
+    : undefined;
+};
+
+const runExpenseRecordMutation = Effect.fn("runExpenseRecordMutation")(function* (
   caller: MemberCaller,
   bundle: ImportBundle,
   item: SelectedExpense,
   matches: ContactMatches,
+  key: RequestKey,
   warnings: ImportWarning[],
   accounting: RunAccounting,
+  legacyContactId?: ContactId,
 ) {
   const { exp, ordinal } = item;
-  const supplier = resolveSupplier(exp, matches);
-  if (supplier === null) {
-    const warning: ImportWarning = {
-      entity: "expense",
-      externalId: exp.externalId,
-      documentNumber: exp.supplierDocumentNumber ?? undefined,
-      code: "import.invalid",
-      message: "supplier (contact.invalid)",
-    };
-    warnings.push(warning);
-    accounting.nonReplayOutcomes += 1;
-    yield* accounting.emit({
-      kind: "expense",
-      ordinal,
-      disposition: "blocked",
-      reason: "contact.rejected",
-      warning,
-    });
-    yield* blockPayments(accounting.emit, item.payments, "expense.blocked");
-    return null;
-  }
-
   let replayFallback = false;
-  const key = makeRequestKey(bundle, "expense", exp.externalId);
-  const recorded = yield* runSkippableMutation(
+  return yield* runSkippableMutation(
     accounting,
     {
       kind: "expense",
@@ -1065,9 +1553,16 @@ const importExpense = Effect.fn("importExpense")(function* (
       resultId: (view) => view.id,
       created: () => 1,
       isReplayProbe: () => replayFallback,
-      execute: recordExpense(caller, bundle, exp, matches, () => {
-        replayFallback = true;
-      }),
+      execute: recordExpenseWithLegacyFallback(
+        caller,
+        bundle,
+        exp,
+        matches,
+        legacyContactId,
+        () => {
+          replayFallback = true;
+        },
+      ),
     },
     warnings,
     {
@@ -1078,19 +1573,88 @@ const importExpense = Effect.fn("importExpense")(function* (
       total: exp.total,
     },
   );
+});
+
+const rejectBlockedExpense = Effect.fn("rejectBlockedExpense")(function* (
+  item: SelectedExpense,
+  warnings: ImportWarning[],
+  accounting: RunAccounting,
+) {
+  const { exp, ordinal } = item;
+  const warning: ImportWarning = {
+    entity: "expense",
+    externalId: exp.externalId,
+    documentNumber: exp.supplierDocumentNumber ?? undefined,
+    code: "import.invalid",
+    message: "supplier (contact.invalid)",
+  };
+  warnings.push(warning);
+  accounting.nonReplayOutcomes += 1;
+  yield* accounting.emit({
+    kind: "expense",
+    ordinal,
+    disposition: "blocked",
+    reason: "contact.rejected",
+    warning,
+  });
+  yield* blockPayments(accounting.emit, item.payments, "expense.blocked");
+});
+
+const importExpense = Effect.fn("importExpense")(function* (
+  caller: MemberCaller,
+  bundle: ImportBundle,
+  item: SelectedExpense,
+  matches: ContactMatches,
+  warnings: ImportWarning[],
+  accounting: RunAccounting,
+  replayed?: { readonly supplierContactId: ContactId; readonly expense: ExpenseView },
+  legacyContactId?: ContactId,
+) {
+  const { exp, ordinal } = item;
+  const supplier = resolveSupplier(exp, matches);
+  if (supplier === null) {
+    yield* rejectBlockedExpense(item, warnings, accounting);
+    return null;
+  }
+
+  const key = makeRequestKey(bundle, "expense", exp.externalId);
+  const reused = matchedCachedExpense(supplier, replayed);
+  if (reused !== undefined) {
+    const cached = yield* recordCachedExpense(accounting, ordinal, key, reused);
+    return yield* recordExpensePayments(caller, bundle, item.payments, cached.id, accounting);
+  }
+  const recorded = yield* runExpenseRecordMutation(
+    caller,
+    bundle,
+    item,
+    matches,
+    key,
+    warnings,
+    accounting,
+    legacyContactId,
+  );
   if (recorded === null) {
     yield* blockPayments(accounting.emit, item.payments, "expense.skipped");
     return null;
   }
-
   return yield* recordExpensePayments(caller, bundle, item.payments, recorded.id, accounting);
 });
+
+const legacyContactFor = (
+  matches: ImportedContacts,
+  externalId: string | undefined,
+): ContactId | undefined => {
+  if (externalId === undefined) return undefined;
+  const entry = matches.replayed.legacyContacts.get(externalId);
+  if (entry === undefined) return undefined;
+  return matches.ids.get(externalId) === entry.aliasId ? entry.legacyId : undefined;
+};
 
 const importDocuments = Effect.fn("importDocuments")(function* (
   caller: MemberCaller,
   bundle: ImportBundle,
   documents: ReadonlyArray<SelectedDocument>,
-  matches: ContactMatches,
+  matches: ImportedContacts,
   warnings: ImportWarning[],
   accounting: RunAccounting,
 ) {
@@ -1121,7 +1685,19 @@ const importDocuments = Effect.fn("importDocuments")(function* (
       yield* blockPayments(accounting.emit, item.payments, "document.blocked");
       continue;
     }
-    const recorded = yield* importDocument(caller, bundle, item, contactId, warnings, accounting);
+    const cachedDoc = matches.replayed.documents.get(item.doc);
+    const replayedDoc =
+      cachedDoc !== undefined && cachedDoc.contactId === contactId ? cachedDoc.issued : undefined;
+    const recorded = yield* importDocument(
+      caller,
+      bundle,
+      item,
+      contactId,
+      warnings,
+      accounting,
+      replayedDoc,
+      legacyContactFor(matches, item.doc.contactExternalId),
+    );
     if (recorded === null) continue;
     paymentsImported += recorded;
     documentsImported += 1;
@@ -1133,20 +1709,41 @@ const importExpenses = Effect.fn("importExpenses")(function* (
   caller: MemberCaller,
   bundle: ImportBundle,
   expenses: ReadonlyArray<SelectedExpense>,
-  matches: ContactMatches,
+  matches: ImportedContacts,
   warnings: ImportWarning[],
   accounting: RunAccounting,
 ) {
   let expensesImported = 0;
   let paymentsImported = 0;
   for (const item of expenses) {
-    const recorded = yield* importExpense(caller, bundle, item, matches, warnings, accounting);
+    const recorded = yield* importExpense(
+      caller,
+      bundle,
+      item,
+      matches,
+      warnings,
+      accounting,
+      matches.replayed.expenses.get(item.exp),
+      legacyContactFor(matches, item.exp.supplierExternalId),
+    );
     if (recorded === null) continue;
     paymentsImported += recorded;
     expensesImported += 1;
   }
   return { expensesImported, paymentsImported };
 });
+
+// Informational normalization notes do not indicate dropped rows; any other warning
+// (parser rejection, invalid row, missing contact) prevents whole-request replay proof.
+const INFORMATIONAL_WARNING_CODES: ReadonlySet<string> = new Set([
+  "currency.defaulted",
+  "currency.unrecognized",
+  "country.defaulted",
+  "country.unrecognized",
+  "vat.rate_missing",
+  "vat.historical_rate",
+  "vat.rate_unrecognized",
+]);
 
 const markOuterReplayIfPure = Effect.fn("markOuterReplayIfPure")(function* (
   accounting: RunAccounting,
@@ -1156,7 +1753,7 @@ const markOuterReplayIfPure = Effect.fn("markOuterReplayIfPure")(function* (
     accounting.committedMutations > 0 ||
     accounting.replayedMutations === 0 ||
     accounting.nonReplayOutcomes > 0 ||
-    warnings.length > 0
+    EffectArray.some(warnings, (warning) => !INFORMATIONAL_WARNING_CODES.has(warning.code))
   ) {
     return;
   }

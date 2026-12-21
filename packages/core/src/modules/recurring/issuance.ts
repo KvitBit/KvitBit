@@ -47,9 +47,8 @@ import { CoreStore } from "../../store/CoreStore";
 import { DocumentContacts } from "../documents/ports";
 import { Alerts } from "../notifications/emit";
 import { lacksBillingEmail } from "./contactEmail";
-import { RecurringDocumentLink } from "./links";
-import type { RunRow, ScheduleRow } from "./repo";
-import { dieOnUnique, RecurringRepo } from "./repo";
+import type { RunRow, SchedulePauseReason, ScheduleRow } from "./repo";
+import { dieOnUnique, legacyPauseColumns, RecurringRepo } from "./repo";
 import { documentInputOf } from "./service";
 import type { SweepDecision } from "./sweep";
 import { decideDue, isMissed, issueEligibility, occurrenceAfter, ruleOf } from "./sweep";
@@ -148,16 +147,18 @@ export class RecurringIssuance extends Context.Service<
 const failureCode = (error: CoreError): IssueCode | null =>
   error._tag === "Invalid" ? error.issues[0].code : null;
 
-/** The pausing error when no IssueCode names it, e.g. `NotFound:Contact`. */
-const failureError = (error: CoreError): string | null => {
+/** Structured pause reason for any pausing CoreError. */
+const pauseReasonOf = (error: CoreError): SchedulePauseReason | null => {
   switch (error._tag) {
+    case "Invalid":
+      return { _tag: "Issue", code: error.issues[0].code };
     case "NotFound":
-      return `NotFound:${error.entity}`;
+      return { _tag: "NotFound", entity: error.entity };
     case "Forbidden":
-      return `Forbidden:${error.action}`;
+      return { _tag: "Forbidden", action: error.action };
     case "Conflict":
-      return `Conflict:${error.reason}`;
-    default:
+      return { _tag: "Conflict", reason: error.reason };
+    case "Unavailable":
       return null;
   }
 };
@@ -181,7 +182,6 @@ interface RecurringDocumentDeps {
 
 interface IssueDeps extends RecurringDocumentDeps {
   readonly contacts: DocumentContacts["Service"];
-  readonly links: RecurringDocumentLink["Service"];
   readonly wakeups: RecurringWakeups["Service"];
 }
 
@@ -190,11 +190,10 @@ export const makeRecurringIssuance = Effect.gen(function* () {
   const ids = yield* IdGenerator;
   const repo = yield* RecurringRepo;
   const documents = yield* Documents;
-  const links = yield* RecurringDocumentLink;
   const contacts = yield* DocumentContacts;
   const alerts = yield* Alerts;
   const wakeups = yield* RecurringWakeups;
-  const deps = { store, repo, documents, links, contacts, wakeups };
+  const deps = { store, repo, documents, contacts, wakeups };
   const provide = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     effect.pipe(
       Effect.provideService(CoreStore, store),
@@ -329,7 +328,7 @@ const makeSweep = (
   });
 
 const issueLocked = Effect.fnUntraced(function* (
-  { store, repo, documents, links, contacts, wakeups }: IssueDeps,
+  { store, repo, documents, contacts, wakeups }: IssueDeps,
   caller: Caller,
   workspaceId: WorkspaceId,
   scheduleId: ScheduleId,
@@ -367,22 +366,18 @@ const issueLocked = Effect.fnUntraced(function* (
     issuedOn: occurrence,
     taxableSupplyOn: occurrence,
   };
-  // A savepoint: a refused issue reverts only Documents' writes. The link stamps the
-  // document with its occurrence (unique backstop, documents(schedule_id, occurrence)).
+  // A savepoint: a refused issue reverts only Documents' writes. Passing `origin` stamps
+  // `schedule_id` + `occurrence` on the single insert at revision 1 (unique backstop).
   const issued = yield* Effect.result(
     store
-      .transaction(
-        Effect.tap(documents.issue(caller, { input }), (issuedDocument) =>
-          links.link(workspaceId, issuedDocument.id, { scheduleId, occurrence }),
-        ),
-      )
+      .transaction(documents.issue(caller, { input }, { origin: { scheduleId, occurrence } }))
       .pipe(dieOnUnique),
   );
   if (Result.isFailure(issued)) {
     const error = issued.failure;
     if (error._tag === "StoreUnavailable" || !pauses(error)) return yield* error;
     const reason = failureCode(error);
-    yield* pauseSchedule(repo, caller, schedule, reason, occurrence, failureError(error));
+    yield* pauseSchedule(repo, caller, schedule, pauseReasonOf(error), occurrence);
     const run = yield* upsertRun(repo, workspaceId, scheduleId, occurrence, {
       outcome: "failed",
       documentId: null,
@@ -439,7 +434,7 @@ const sendLocked = Effect.fnUntraced(function* (
     const reason = failureCode(error);
     // The document stays issued; resume does not retry the send (send it manually).
     if (schedule.detachedAt === null && schedule.pausedAt === null) {
-      yield* pauseSchedule(repo, caller, schedule, reason, occurrence, failureError(error));
+      yield* pauseSchedule(repo, caller, schedule, pauseReasonOf(error), occurrence);
     }
     const failed = yield* upsertRun(repo, workspaceId, scheduleId, occurrence, {
       ...run,
@@ -506,12 +501,12 @@ const pauseSchedule = Effect.fn("pauseSchedule")(function* (
   repo: RecurringRepo["Service"],
   caller: Caller,
   schedule: ScheduleRow,
-  reason: IssueCode | null,
+  pause: SchedulePauseReason | null,
   occurrence: IsoDate,
-  error: string | null = null,
 ) {
+  const reason = pause?._tag === "Issue" ? pause.code : null;
   const next = yield* repo.updateSchedule(
-    { ...schedule, pausedAt: yield* nowIso, pausedReason: reason, pausedError: error },
+    { ...schedule, pausedAt: yield* nowIso, pause },
     schedule.revision,
   );
   yield* appendAudit(caller, {
@@ -519,7 +514,13 @@ const pauseSchedule = Effect.fn("pauseSchedule")(function* (
     subject: { entity: "Schedule", id: schedule.id },
     action: "schedule.pause",
     revision: next.revision,
-    changes: [{ path: "pausedReason", before: schedule.pausedReason, after: reason }],
+    changes: [
+      {
+        path: "pausedReason",
+        before: legacyPauseColumns(schedule.pause).pausedReason,
+        after: reason,
+      },
+    ],
     reason: `occurrence ${occurrence}`,
   });
   // ADR-0009 `recurring.failed`, in the pausing transaction.
@@ -559,7 +560,7 @@ const pauseWithoutIssue = Effect.fn("pauseWithoutIssue")(function* (
     reason,
   }: { readonly outcome: "failed" | "skipped_missed"; readonly reason: IssueCode },
 ) {
-  yield* pauseSchedule(repo, caller, schedule, reason, occurrence);
+  yield* pauseSchedule(repo, caller, schedule, { _tag: "Issue", code: reason }, occurrence);
   const run = yield* upsertRun(repo, schedule.workspaceId, schedule.id, occurrence, {
     outcome,
     documentId: null,
@@ -573,17 +574,10 @@ const pauseWithoutIssue = Effect.fn("pauseWithoutIssue")(function* (
 
 /**
  * `RecurringIssuance` on `RecurringRepo`. Needs CoreStore | IdGenerator | RecurringRepo |
- * RecurringDocumentLink | Documents | DocumentContacts.
+ * Documents | DocumentContacts.
  */
 export const RecurringIssuanceLive: Layer.Layer<
   RecurringIssuance,
   never,
-  | CoreStore
-  | IdGenerator
-  | RecurringRepo
-  | RecurringWakeups
-  | RecurringDocumentLink
-  | Documents
-  | DocumentContacts
-  | Alerts
+  CoreStore | IdGenerator | RecurringRepo | RecurringWakeups | Documents | DocumentContacts | Alerts
 > = Layer.effect(RecurringIssuance, makeRecurringIssuance);

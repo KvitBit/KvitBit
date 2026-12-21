@@ -76,6 +76,10 @@ export const documents = pgTable(
     paymentMethod: paymentMethod("payment_method").notNull(),
     pricesIncludeVat: boolean("prices_include_vat").notNull().default(false),
     variableSymbol: text("variable_symbol"),
+    /** Digits-only variable symbol with leading zeros stripped, for indexed bank matching. */
+    variableSymbolNormalized: text("variable_symbol_normalized"),
+    /** Lowercased number + contact name for SQL search pushdown. */
+    searchText: text("search_text"),
     orderNumber: text("order_number"),
     note: text("note"),
     fxRate: decimal("fx_rate"),
@@ -103,6 +107,8 @@ export const documents = pgTable(
     remindersChoice: remindersChoice("reminders_choice").notNull().default("inherit"),
     remindersOn: boolean("reminders_on").notNull().default(false),
     reminderEpoch: integer("reminder_epoch").notNull().default(0),
+    /** The document's `due_on` at the last `purpose = 'document'` send (D16 re-arm check). */
+    reminderArmedDueOn: isoDate("reminder_armed_due_on"),
     /**
      * Offsets resolved when `reminder_epoch` was armed, so recovery rebuilds the original
      * `PaymentReminders` payload after later Contact or Workspace edits (core-ports.md:1333-1350).
@@ -117,6 +123,8 @@ export const documents = pgTable(
     /** Cancellation reason (core-ports.md:725). */
     cancellationReason: text("cancellation_reason"),
     issuedAt: instant("issued_at"),
+    /** ISO instant of the last post-issue `document.edit` (operational state off audit logs). */
+    lastEditedAt: instant("last_edited_at"),
     cancelledOn: isoDate("cancelled_on"),
     cancelledAt: instant("cancelled_at"),
     revision: revision(),
@@ -137,6 +145,10 @@ export const documents = pgTable(
     index("documents_workspace_variable_symbol_idx")
       .on(t.workspaceId, t.variableSymbol)
       .where(sql`${t.variableSymbol} is not null and ${t.status} = 'issued'`),
+    index("documents_workspace_vs_normalized_idx")
+      .on(t.workspaceId, t.variableSymbolNormalized)
+      .where(sql`${t.variableSymbolNormalized} is not null`),
+    index("documents_workspace_search_text_idx").on(t.workspaceId, t.searchText),
     foreignKey({
       name: "documents_contact_fk",
       columns: [t.workspaceId, t.contactId],
@@ -352,6 +364,8 @@ export const deliveries = pgTable(
     attempts: integer("attempts").notNull().default(0),
     lastOutcome: text("last_outcome"),
     failure: text("failure"),
+    /** Provider pinned by an ambiguous/accepted attempt so retries stay on the same provider. */
+    attemptedProvider: text("attempted_provider"),
     /** The EmailSender that accepted the message and its message id, once sent. */
     provider: text("provider"),
     providerMessageId: text("provider_message_id"),

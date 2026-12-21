@@ -176,9 +176,7 @@ describe("Workspace Settings -> Notifications (ADR-0011)", () => {
       const reply = await run(commandNamed(reset.commands, "SaveOverrides"));
       expect(bodies).toEqual([
         {
-          preferences: [
-            { topic: "member.joined", channel: "email", enabled: false, inherit: true },
-          ],
+          preferences: [{ topic: "member.joined", channel: "email", inherit: true }],
         },
       ]);
       expect(reply._tag).toBe("SavedOverrides");

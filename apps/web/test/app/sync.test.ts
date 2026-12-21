@@ -28,8 +28,8 @@ import {
   startSignOut,
   updateSync,
 } from "../../src/app/sync";
-import { SignOutConsent, SyncIndicator } from "../../src/app/sync.etsx";
-import { init, Navigate, update } from "../../src/main.etsx";
+import { SignOutConsent, SyncIndicator } from "../../src/app/sync-view";
+import { init, Navigate, update } from "../../src/main";
 import type { Markup } from "../../src/ui/html";
 import {
   anonymous,

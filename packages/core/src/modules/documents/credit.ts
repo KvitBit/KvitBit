@@ -42,7 +42,7 @@ import { emitDocumentIssued, emitDocumentPaidIfEntered } from "./alerts";
 import { mergeBuckets } from "./compose";
 import type { DocumentRecord, LineRecord } from "./record";
 import { DocumentsRepo } from "./repo";
-import { insertNumbered, now } from "./support";
+import { insertIssued, now } from "./support";
 
 const neg = (v: BigDecimal.BigDecimal) => v.pipe(BigDecimal.negate, BigDecimal.normalize);
 const negateIfPresent = (v: BigDecimal.BigDecimal | null) => (v === null ? null : neg(v));
@@ -480,6 +480,7 @@ export const creditNoteRecord: {
     paymentRounding: original.paymentRounding,
     remindersChoice: "off",
     remindersOn: false,
+    reminderArm: { epoch: 0, armedDueOn: null },
     links: [{ relation: "corrects", id: original.id }],
     paidAmount: ZERO,
     payments: 0,
@@ -492,6 +493,7 @@ export const creditNoteRecord: {
     createdAt: number.at,
     updatedAt: number.at,
     issuedAt: number.at,
+    lastEditedAt: null,
   }),
 );
 
@@ -520,19 +522,14 @@ export const issueCreditNote = Effect.fn("issueCreditNote")(function* (
   const record = (number: string | null, seriesId: NumberingSeriesId | null) =>
     creditNoteRecord(original, input, { id, number, seriesId, lines, at });
 
-  const creditNote = yield* insertNumbered(
-    record(null, series.id),
-    Effect.map(
-      numbering.allocate({
-        workspaceId,
-        kind: "credit_note",
-        seriesId: series.id,
-        documentId: id,
-        issuedOn: input.issuedOn,
-      }),
-      (allocation) => record(allocation.number, allocation.seriesId),
-    ),
-  );
+  const allocation = yield* numbering.allocate({
+    workspaceId,
+    kind: "credit_note",
+    seriesId: series.id,
+    documentId: id,
+    issuedOn: input.issuedOn,
+  });
+  const creditNote = yield* insertIssued(record(allocation.number, allocation.seriesId));
 
   const earlier = yield* repo.getMany(
     workspaceId,

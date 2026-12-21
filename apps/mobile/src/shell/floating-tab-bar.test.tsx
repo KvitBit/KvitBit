@@ -149,7 +149,7 @@ describe("floating-tab-bar-model", () => {
       ["fromTemplate", "/w/acme/templates"],
       ["snapReceipt", "/w/acme/expenses/capture"],
       ["recordPayment", "/w/acme/documents?status=issued&settlement=unpaid"],
-      ["addContact", "/w/acme/contacts/new?mode=edit"],
+      ["addContact", "/w/acme/contacts/new"],
     ]);
   });
 

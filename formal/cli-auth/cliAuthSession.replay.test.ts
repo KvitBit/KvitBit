@@ -72,8 +72,10 @@ const decodeStart = Fn.flow(Schema.decodeUnknownEffect(CliAuthStartResponse), Ef
 const decodePoll = Fn.flow(Schema.decodeUnknownEffect(CliAuthPollResponse), Effect.runSync);
 const decodeDecide = Fn.flow(Schema.decodeUnknownEffect(CliAuthDecideResponse), Effect.runSync);
 
-// Only the stored session's tag; the sealed payload stays opaque.
-const StoredTag = Schema.fromJsonString(Schema.Struct({ _tag: Schema.String }));
+// Only the stored ceremony's state tag; the sealed payload stays opaque.
+const StoredTag = Schema.fromJsonString(
+  Schema.Struct({ state: Schema.Struct({ _tag: Schema.String }) }),
+);
 const decodeStored = Fn.flow(Schema.decodeUnknownEffect(StoredTag), Effect.runSync);
 
 /** Start: purge and reclaim, then one Pending row with expiresAt = now + TTL. */
@@ -130,19 +132,19 @@ const delivered = async (pollToken: string) => {
 
 const setClock = (ms: number) => h.run(TestClock.setTime(ms));
 
-/** Sweep: Better Auth's verification cleanup deletes expired rows outside the CLI flow. */
+/** Sweep: external cleanup deletes expired ceremony rows outside the CLI flow. */
 const sweep = (nowMs: number) =>
   h.run(
     Effect.flatMap(
       SqlClient.SqlClient,
       (sql) =>
-        sql`delete from auth.verification where expires_at < ${DateTime.toDateUtc(DateTime.makeUnsafe(nowMs))}`,
+        sql`delete from auth_ceremonies where kind = 'cli_auth' and expires_at < ${DateTime.toDateUtc(DateTime.makeUnsafe(nowMs))}`,
     ),
   );
 
 /** Revoke: member removal deletes the key outside the CLI flow. */
 const revokeAllKeys = () =>
-  h.run(Effect.flatMap(SqlClient.SqlClient, (sql) => sql`delete from auth.apikey`));
+  h.run(Effect.flatMap(SqlClient.SqlClient, (sql) => sql`delete from workspace_api_keys`));
 
 interface KeyRow {
   readonly id: string;
@@ -151,16 +153,18 @@ interface KeyRow {
   readonly expires_at: Date | string | null;
 }
 
-/** Real state: CLI session rows (decoded tag) and every apikey row. */
+/** Real state: CLI ceremony rows (decoded tag) and every workspace_api_keys row. */
 const snapshot = () =>
   h.run(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const rows = yield* sql<{ value: string }>`
-        select value from auth.verification where id like 'cli-auth:%'
+        select payload as value from auth_ceremonies where kind = 'cli_auth'
       `;
-      const keys = yield* sql<KeyRow>`select id, key, enabled, expires_at from auth.apikey`;
-      return { sessions: Arr.map(rows, (row) => decodeStored(row.value)._tag), keys };
+      const keys = yield* sql<KeyRow>`
+        select id, key_hash as key, enabled, expires_at from workspace_api_keys
+      `;
+      return { sessions: Arr.map(rows, (row) => decodeStored(row.value).state._tag), keys };
     }),
   );
 

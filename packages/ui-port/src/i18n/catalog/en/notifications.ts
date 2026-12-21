@@ -85,6 +85,9 @@ export const notifications = {
   "notifications.topic.unknown.title": "Notification",
   "notifications.topic.unknown.body": "Update the app to see the details.",
 
+  "notifications.topic.bank_mail_feed.failed.title": "Bank email import failed",
+  "notifications.topic.bank_mail_feed.failed.body": "An inbound bank email could not be processed.",
+
   "notifications.systemNotice.dismiss": "Dismiss",
   "notifications.systemNotice.label": "Service notice",
 
@@ -102,6 +105,7 @@ export const notifications = {
   "account.notifications.topic.carddav.server_damaged": "Address books that stopped working",
   "account.notifications.topic.bank_payment.matched": "Matched bank payments",
   "account.notifications.topic.bank_payment.unmatched": "Bank movements needing review",
+  "account.notifications.topic.bank_mail_feed.failed": "Bank email import failures",
   "account.notifications.topic.document.issued": "Issued documents",
   "account.notifications.topic.document.cancelled": "Cancelled documents",
   "account.notifications.topic.document.paid": "Paid documents",

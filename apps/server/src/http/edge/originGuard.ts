@@ -2,12 +2,11 @@ import * as Effect from "effect/Effect";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
-import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import { emitPreAdmissionOutcome } from "../../logging/diagnostics";
 import { freshRequestId, RequestLogContext } from "../../logging/trace";
 import { HttpConfig } from "../config";
-import { internalApiCaller } from "./internalCaller";
+import { HEALTHZ_PATH } from "../health";
 import { hasOriginSecret } from "./originSecret";
 import { withRequestLogging, withVerifiedIntermediaryLogging } from "./requestId";
 
@@ -39,13 +38,10 @@ export const OriginGuardLive = HttpRouter.use(
     if (edge.provider !== "cloudflare" || edge.originSecret === undefined) return;
     const secret = edge.originSecret;
     yield* router.addGlobalMiddleware((handle) =>
-      Effect.flatMap(internalApiCaller, (caller) => {
-        if (Option.isSome(caller)) return handle;
-        return Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) => {
-          if (hasOriginSecret(request, secret)) return withVerifiedIntermediaryLogging(handle);
-          if (Str.split(request.url, "?")[0] === "/healthz") return handle;
-          return rejectOrigin;
-        });
+      Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) => {
+        if (hasOriginSecret(request, secret)) return withVerifiedIntermediaryLogging(handle);
+        if (Str.split(request.url, "?")[0] === HEALTHZ_PATH) return handle;
+        return rejectOrigin;
       }),
     );
   }),

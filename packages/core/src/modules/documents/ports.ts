@@ -16,7 +16,7 @@ export type { ContactForDocument } from "../contacts/snapshots";
 export { ContactSnapshots as DocumentContacts } from "../contacts/snapshots";
 export { PriceListItems as DocumentPriceList } from "../pricelist";
 export type { PriceListItemViewData as PriceListItemForLine } from "../pricelist/model";
-export type { IssuerBankAccount, IssuerForDocument } from "../workspaces/issuer";
+export type { IssuerBankAccount, IssuerBranding, IssuerForDocument } from "../workspaces/issuer";
 export { IssuerSnapshots as DocumentIssuers } from "../workspaces/issuer";
 
 // Renderer ----------------------------------------------------------------------------------

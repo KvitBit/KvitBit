@@ -1,12 +1,12 @@
 /** Helpers shared by the group definitions. */
+import { WorkspaceId } from "@kvitbit/domain/contract";
 import {
-  Conflict,
-  Forbidden,
-  Invalid,
-  NotFound,
-  Unavailable,
-  WorkspaceId,
-} from "@kvitbit/domain/contract";
+  ConflictHttpError,
+  ForbiddenHttpError,
+  InvalidHttpError,
+  NotFoundHttpError,
+  UnavailableHttpError,
+} from "../error-envelope";
 
 /**
  * Every Workspace endpoint declares `workspaceId` itself: the group prefix carries
@@ -16,9 +16,9 @@ export const WorkspaceParams = { workspaceId: WorkspaceId };
 
 /** The five core errors, for endpoints whose tables say "core errors". */
 export const CoreErrors = [
-  NotFound.schema,
-  Forbidden.schema,
-  Invalid.schema,
-  Conflict.schema,
-  Unavailable.schema,
+  NotFoundHttpError,
+  ForbiddenHttpError,
+  InvalidHttpError,
+  ConflictHttpError,
+  UnavailableHttpError,
 ] as const;

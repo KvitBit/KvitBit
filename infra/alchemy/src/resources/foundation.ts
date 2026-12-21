@@ -15,8 +15,8 @@ import * as Str from "effect/String";
 import type { KvitbitStackConfig, KvitbitWorkload } from "../config";
 import { resourceNames, secretResourceName, serviceAccountEmail, stackLabels } from "../config";
 
-export const CLOUD_DNS_API_ID = "CloudDnsApi";
-export const CLOUD_MONITORING_API_ID = "CloudMonitoringApi";
+const CLOUD_DNS_API_ID = "CloudDnsApi";
+const CLOUD_MONITORING_API_ID = "CloudMonitoringApi";
 /** Google-managed IAM role carrying `cloudmessaging.messages.create` for FCM HTTP v1. */
 export const FCM_SEND_ROLE = "roles/firebasecloudmessaging.admin";
 
@@ -73,10 +73,21 @@ const runnerServiceAccountProps = (config: KvitbitStackConfig): ServiceAccountPr
 
 export const secretDeclarations = (
   config: KvitbitStackConfig,
-): ReadonlyArray<{ readonly id: string; readonly secretId: string; readonly props: SecretProps }> =>
-  Arr.map(
-    Arr.filter(config.secrets, (secret) => secret.managedExternally !== true),
-    (secret) => ({
+): ReadonlyArray<{
+  readonly id: string;
+  readonly secretId: string;
+  readonly props: SecretProps;
+}> => {
+  const seen = new Set<string>();
+  const declarations: Array<{
+    readonly id: string;
+    readonly secretId: string;
+    readonly props: SecretProps;
+  }> = [];
+  for (const secret of config.secrets) {
+    if (secret.managedExternally === true || seen.has(secret.secretId)) continue;
+    seen.add(secret.secretId);
+    declarations.push({
       id: `Secret-${secret.secretId}`,
       secretId: secret.secretId,
       props: {
@@ -84,8 +95,10 @@ export const secretDeclarations = (
         labels: stackLabels(config),
         replication: { automatic: {} },
       },
-    }),
-  );
+    });
+  }
+  return declarations;
+};
 
 export interface SecretAccessorGrant {
   readonly id: string;
@@ -105,13 +118,15 @@ export const secretAccessorGrants = (
         workload === "server" ? names.serverServiceAccountId : names.runnerServiceAccountId,
     });
 
-  const bindings = config.bootstrapFoundation
-    ? Arr.filter(config.secrets, (secret) => secret.managedExternally !== true)
-    : config.secrets;
-  return Arr.flatMap(bindings, (secret) =>
-    Arr.map(
-      Arr.filter(secret.consumers, (workload) => workload === "server" || workload === "runner"),
-      (workload) => ({
+  const seen = new Set<string>();
+  const grants: Array<SecretAccessorGrant> = [];
+  for (const secret of config.secrets) {
+    for (const workload of secret.consumers) {
+      if (workload !== "server" && workload !== "runner") continue;
+      const key = `${secret.secretId}|${workload}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      grants.push({
         id: `SecretAccess-${secret.secretId}-${workload}`,
         secretId: secret.secretId,
         workload,
@@ -121,9 +136,10 @@ export const secretAccessorGrants = (
           role: "roles/secretmanager.secretAccessor",
           member: `serviceAccount:${saEmail(workload)}`,
         },
-      }),
-    ),
-  );
+      });
+    }
+  }
+  return grants;
 };
 
 export interface ProjectRoleGrant {
@@ -298,12 +314,9 @@ const declareSecretResources = Effect.fnUntraced(function* (config: KvitbitStack
     const secret = yield* SecretManager.Secret(decl.id, decl.props).pipe(protect());
     secrets.set(decl.secretId, secret);
   }
-  if (config.bootstrapFoundation) return secrets;
-
-  // The deploy preflight requires these versions before apply. Lookup keeps
-  // populated containers out of the provider's replacement lifecycle.
+  // Lookup externally-managed secret containers without bringing them under this stack's lifecycle.
   for (const binding of config.secrets) {
-    if (binding.managedExternally === true) {
+    if (binding.managedExternally === true && !secrets.has(binding.secretId)) {
       const secret = SecretManager.Secret.lookup({ secretId: binding.secretId });
       secrets.set(binding.secretId, secret);
     }

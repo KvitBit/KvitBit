@@ -36,7 +36,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { href } from "../app/routing";
 import type { ModelContext, RunTool, ToolNavigation } from "./context";
-import { registerTool } from "./register";
+import { makeToolLockRegistry, registerTool, type ToolLockRegistry } from "./register";
 
 /** Public pages `kvitbit_navigate` opens: the site pages plus every developer doc page. */
 const navigationPaths = [
@@ -180,15 +180,17 @@ const createInvoiceDraft = Effect.fn("WebMcp.createInvoiceDraft")(function* ({
 export const mountTools = ({
   context,
   run,
+  locks = makeToolLockRegistry(),
   page,
   navigation,
 }: {
   readonly context: ModelContext;
   readonly run: RunTool;
+  readonly locks?: ToolLockRegistry | undefined;
   readonly page: ToolPage;
   readonly navigation: ToolNavigation;
 }) => {
-  const tool = registrar(context, run);
+  const tool = registrar(context, run, locks);
   return Effect.all(
     [
       tool({
@@ -277,6 +279,6 @@ const cachedGet = <C extends GettableCollection>(
   ).pipe(Effect.map(({ value, source }) => ({ value, source })));
 
 const registrar =
-  (context: ModelContext, run: RunTool) =>
+  (context: ModelContext, run: RunTool, locks: ToolLockRegistry) =>
   <Input, Failure>(definition: Parameters<typeof registerTool<Input, Failure>>[0]["definition"]) =>
-    registerTool({ context, run, definition });
+    registerTool({ context, run, locks, definition });

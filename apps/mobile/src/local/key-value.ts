@@ -51,4 +51,6 @@ const shape: KeyValueService = {
         }).pipe(Effect.ignore),
 };
 
-export const defaultLayer: Layer.Layer<KeyValue> = Layer.succeed(KeyValue)(shape);
+export const defaultKeyValue: KeyValueService = shape;
+
+export const defaultLayer: Layer.Layer<KeyValue> = Layer.succeed(KeyValue)(defaultKeyValue);

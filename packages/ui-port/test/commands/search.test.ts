@@ -84,7 +84,7 @@ describe("Czech text", () => {
 });
 
 describe("bilingual commands", () => {
-  const index = (locale: "cs" | "en") =>
+  const index = (locale: "cs" | "en" | "pl" | "sk" | "uk" | "vi") =>
     paletteIndex({ context: workspaceContext({ locale }), snapshot: null, workspaces: [] });
 
   test("an English UI finds commands by their Czech words", () => {
@@ -97,6 +97,29 @@ describe("bilingual commands", () => {
     const [hit] = matches(index("cs"), parseQuery("new invoice"), []);
     expect(hit?.entry.key).toBe("cmd:document.newInvoice");
     expect(hit?.entry.title).toBe("Nová faktura");
+  });
+
+  test("Polish, Slovak, Ukrainian and Vietnamese UIs match native titles plus English and Czech fallbacks", () => {
+    for (const [locale, nativeQuery, expectedTitle] of [
+      ["pl", "nowa faktura", "Nowa faktura"],
+      ["sk", "nová faktúra", "Nová faktúra"],
+      ["uk", "новий рахунок", "Новий рахунок-фактура"],
+      ["vi", "hóa đơn mới", "Hóa đơn mới"],
+    ] as const) {
+      const idx = index(locale);
+      expect(matches(idx, parseQuery(nativeQuery), [])[0]?.entry).toMatchObject({
+        key: "cmd:document.newInvoice",
+        title: expectedTitle,
+      });
+      expect(matches(idx, parseQuery("new invoice"), [])[0]?.entry).toMatchObject({
+        key: "cmd:document.newInvoice",
+        title: expectedTitle,
+      });
+      expect(matches(idx, parseQuery("nová faktura"), [])[0]?.entry).toMatchObject({
+        key: "cmd:document.newInvoice",
+        title: expectedTitle,
+      });
+    }
   });
 
   test("keywords find commands in either language (dph → VAT summary)", () => {

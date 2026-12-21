@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { DocumentId, ExpenseId, PaymentId, WorkspaceId } from "@kvitbit/domain/contract";
-import { IfNoneMatch } from "@kvitbit/local-adapters/remote";
 import { ifMatchHeaders, UiError } from "@kvitbit/ui-port/api";
 import { KvitbitApi } from "@kvitbit/ui-port/api/transport";
 import { LOCAL_POLICY, type OnlineCall, onlineClient } from "@kvitbit/ui-port/local";
@@ -284,10 +283,13 @@ describe("ShellTransportLive", () => {
       Effect.gen(function* () {
         const api = yield* KvitbitApi;
         return yield* Effect.flip(
-          api.documents.list({ params: { workspaceId: WorkspaceId.make(WS) }, query: {} }),
+          api.documents.list({
+            params: { workspaceId: WorkspaceId.make(WS) },
+            headers: { "if-none-match": '"t-1"' },
+            query: {},
+          }),
         );
       }).pipe(
-        Effect.provideService(IfNoneMatch, '"t-1"'),
         Effect.provide(ShellTransportLive),
         Effect.provideService(FetchHttpClient.Fetch, mock.fetch),
       ),

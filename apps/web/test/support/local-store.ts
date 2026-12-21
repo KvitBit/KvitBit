@@ -18,9 +18,9 @@ import {
   EMPTY_SNAPSHOT,
   type GetRequest,
   type GettableCollection,
+  INTENT_SPECS,
   type Intent,
   type IntentKind,
-  isCreateKind,
   type ListRequest,
   type ListValue,
   LocalRemote,
@@ -51,6 +51,7 @@ import * as Stream from "effect/Stream";
 
 import { RunApi } from "../../src/app/commands";
 import { RunShell } from "../../src/app/shell-commands";
+import { ViewerPreferences } from "../../src/app/viewer-preferences";
 
 const ORIGIN = "http://localhost";
 const TEST_USER = "test-user";
@@ -147,7 +148,7 @@ const writeThrough = <K extends IntentKind>(
       aggregate: ops.aggregate(input) ?? `pending:${intentId}`,
       target,
       requestKey: ops.requestKey(input) ?? intentId,
-      expectedRevision: ops.expectedRevision(input) ?? (isCreateKind(kind) ? null : 1),
+      expectedRevision: ops.expectedRevision(input) ?? (INTENT_SPECS[kind].isCreate ? null : 1),
       payload,
       createdAt: 0,
       firstSentAt: null,
@@ -222,7 +223,6 @@ const makeTestLocalStoreImpl = (
   get: (request) => Effect.map(getFrom(remote, request), read),
   snapshot: () => Effect.succeed(EMPTY_SNAPSHOT),
   write: (kind, input) => writeThrough(remote, kind, input),
-  confirmation: () => Effect.succeed(null),
   outbox: () => Effect.succeed([]),
   discard: () => Effect.void,
   resolve: () => Effect.void,
@@ -299,9 +299,10 @@ export const testRunApi = (
     readonly store?: Partial<LocalStoreService>;
     readonly session?: Partial<LocalSessionService>;
   } = {},
-) =>
-  Layer.mergeAll(RunApi.fromClient, RunShell.fromServices).pipe(
-    Layer.provideMerge(
-      Layer.merge(testLocalStore(doubles.store), testLocalSession(doubles.session)),
-    ),
+) => {
+  const base = Layer.merge(testLocalStore(doubles.store), testLocalSession(doubles.session));
+  const services = ViewerPreferences.layer.pipe(Layer.provideMerge(base));
+  return Layer.mergeAll(RunApi.fromClient, RunShell.fromServices).pipe(
+    Layer.provideMerge(services),
   );
+};

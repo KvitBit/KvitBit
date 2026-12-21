@@ -4,7 +4,7 @@
  * membership foreign keys remove them with the account or membership.
  */
 import { NotificationSettingsRepo } from "@kvitbit/core";
-import { DigestMode, NotificationChannel, UserId } from "@kvitbit/domain/contract";
+import { DigestMode, PersonalChannel, UserId } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -51,7 +51,7 @@ const decodeOverride = (row: DbRow): Override => ({
   workspaceId: decodeWorkspaceId(row["workspace_id"]),
   userId: UserId.make(text(row["user_id"])),
   topic: text(row["topic"]),
-  channel: decodeStored(NotificationChannel)(row["channel"]),
+  channel: decodeStored(PersonalChannel)(row["channel"]),
   enabled: row["enabled"] === true,
   digestMode: decodeStored(DigestMode)(row["digest_mode"]),
 });

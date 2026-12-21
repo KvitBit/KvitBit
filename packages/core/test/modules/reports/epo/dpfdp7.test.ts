@@ -7,7 +7,7 @@ import * as EffectRecord from "effect/Record";
 import * as EffectString from "effect/String";
 import { buildTaxExport, type EpoContext, epoContext } from "../../../../src/modules/reports/epo";
 import { NO_CORRECTION } from "../../../../src/modules/reports/epo/correction";
-import { periodOf } from "../../../../src/modules/reports/epo/period";
+import { yearlyPeriod } from "../../../../src/modules/reports/epo/period";
 import type { ReportTaxpayer } from "../../../../src/modules/reports/source";
 import { bucket, d, document, expense, s } from "../fixtures";
 import { vety, xsdErrors } from "./xsd";
@@ -27,7 +27,7 @@ const TAXPAYER: ReportTaxpayer = {
 
 const query = (year: number, expenseMode: IncomeExpenseMode): EpoContext["query"] => ({
   form: "DPFDP7",
-  period: periodOf({ year }),
+  period: yearlyPeriod(year),
   office: "451",
   workplace: "2001",
   subjectType: "F",

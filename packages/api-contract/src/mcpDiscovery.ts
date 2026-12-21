@@ -127,9 +127,10 @@ const endpointPolicies: EndpointPolicies = {
     getSession: oauth,
     decide: oauth,
     whoami: channel("CLI identity lookup resolves the workspace bound to an API key."),
+    revoke: channel("CLI sign-out revokes the API key used for the current request."),
   },
   me: { getPreferences: account, updatePreferences: account },
-  myWorkspaces: { listMine: account, create: account },
+  myWorkspaces: { listMine: account, create: account, provision: account },
   oauthConsent: { getConsent: oauth, decide: oauth },
   registry: { lookupCompany: legacy("lookup_ares") },
   themes: { resolve: channel("Theme compilation supplies presentation tokens to HTTP clients.") },
@@ -284,6 +285,7 @@ const endpointPolicies: EndpointPolicies = {
     removeSchedule: confirm("schedule.write"),
     resume: confirm("schedule.write"),
     runs: read("template.read"),
+    previewUse: read("template.read"),
     use: legacy("create_from_template"),
   },
   reports: {
@@ -296,17 +298,17 @@ const endpointPolicies: EndpointPolicies = {
     exportFile: download("report.export"),
     taxExportPreview: read("report.export"),
     taxExport: download("report.export"),
-    legacyTaxExportPreview: channel("Deprecated GET alias of taxExportPreview for HTTP clients."),
-    legacyTaxExport: channel("Deprecated GET alias of taxExport for HTTP clients."),
   },
   imports: {
     prepare: importAreas("read", [
+      "import.run",
       "contact.write",
       "document.issue",
       "payment.write",
       "expense.write",
     ]),
     status: importAreas("read", [
+      "import.run",
       "contact.write",
       "document.issue",
       "payment.write",
@@ -314,6 +316,7 @@ const endpointPolicies: EndpointPolicies = {
     ]),
     inspect: importAreas("read", ["contact.read", "document.read", "payment.read", "expense.read"]),
     execute: importAreas("confirm", [
+      "import.run",
       "contact.write",
       "document.issue",
       "payment.write",

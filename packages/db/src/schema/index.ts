@@ -22,9 +22,16 @@ export {
 } from "./bankMovements";
 export {
   contactPreferredSeries,
+  contactSyncState,
   contacts,
   priceListItems,
 } from "./contacts";
+export {
+  authCeremonies,
+  mcpWorkspaceGrants,
+  rateLimitEvents,
+  workspaceApiKeys,
+} from "./credentials";
 export {
   deliveries,
   documentLines,
@@ -101,12 +108,16 @@ export {
   localeValues,
   notificationChannel,
   notificationChannelValues,
+  notificationDeliveryStatus,
+  notificationDeliveryStatusValues,
   paymentMethod,
   paymentMethodValues,
   paymentRounding,
   paymentRoundingValues,
   pdfTemplate,
   pdfTemplateValues,
+  personalChannel,
+  personalChannelValues,
   pushPlatform,
   pushPlatformValues,
   recurringOutcome,
@@ -181,6 +192,7 @@ export {
   requestLog,
 } from "./system";
 export {
+  addressBookHealthStates,
   addressBooks,
   bankAccounts,
   invitations,
@@ -190,6 +202,8 @@ export {
   numberingSeries,
   taxRegimePeriods,
   userPreferences,
+  workspaceContactsBackend,
+  workspaceDefaultBankAccounts,
   workspaceSlugAliases,
   workspaces,
   workspaceTaxProfiles,

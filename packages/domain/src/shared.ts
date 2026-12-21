@@ -2,12 +2,16 @@
 
 import * as Schema from "effect/Schema";
 import type * as Stream from "effect/Stream";
+import type { Unavailable } from "./errors";
+import type { BlobUnavailable } from "./ports";
 import { IsoDate, Money, VatTreatment } from "./vocabulary";
 
 export interface FileDownload {
   readonly filename: string;
   readonly contentType: string;
-  readonly bytes: Stream.Stream<Uint8Array>;
+  readonly bytes: Stream.Stream<Uint8Array, BlobUnavailable | Unavailable>;
+  readonly sha256?: string | undefined;
+  readonly sizeBytes?: number | undefined;
 }
 
 /** core-ports 5.1. One bucket per (treatment, ratePercent). */

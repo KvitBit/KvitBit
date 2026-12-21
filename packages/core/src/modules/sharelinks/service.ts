@@ -10,7 +10,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { IdGenerator } from "../../shared/ids";
 import { CoreStore } from "../../store/CoreStore";
-import { DocumentDeliveryReads, DocumentsRepo } from "../documents";
+import { DocumentDeliveryReads } from "../documents/delivery";
 import { create, revoke, views } from "./members";
 import { ShareLinkKeys, ShareWorkspaces } from "./ports";
 import { ShareLinksRepo } from "./repo";
@@ -20,7 +20,6 @@ import { logo, open, pdf } from "./visitor";
 export type PublicShareLinksDeps =
   | CoreStore
   | IdGenerator
-  | DocumentsRepo
   | DocumentDeliveryReads
   | ShareLinksRepo
   | ShareLinkKeys
@@ -33,7 +32,6 @@ const make = Effect.gen(function* () {
   const context = Context.pick(
     CoreStore,
     IdGenerator,
-    DocumentsRepo,
     DocumentDeliveryReads,
     ShareLinksRepo,
     ShareLinkKeys,

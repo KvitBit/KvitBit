@@ -6,6 +6,7 @@
  */
 import {
   DocumentId,
+  ShareLinkId,
   ShareViewId,
   UserId,
   VisitorHash,
@@ -14,9 +15,7 @@ import {
 import * as Schema from "effect/Schema";
 import { defineCollection } from "../../store/tables";
 
-/** Share link ids are UUIDv7 like every entity id; the domain has no `ShareLinkId` brand. */
-export const ShareLinkId = Schema.String.pipe(Schema.brand("ShareLinkId"));
-export type ShareLinkId = typeof ShareLinkId.Type;
+export { ShareLinkId };
 
 export const ShareLink = Schema.Struct({
   id: ShareLinkId,

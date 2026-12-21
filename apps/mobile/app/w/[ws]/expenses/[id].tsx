@@ -13,7 +13,7 @@ export default function Route() {
   const key = `${rawId}:${mode}:${pending ?? ""}`;
   if (rawId === "new")
     return (
-      <ExpenseDetailScreen key={key} pendingId={pending} expenseId={rawId} initialMode={mode} />
+      <ExpenseDetailScreen key={key} pendingId={pending} expenseId={rawId} initialMode="edit" />
     );
   const id = Schema.decodeOption(ExpenseId)(rawId);
   return id._tag === "Some" ? (

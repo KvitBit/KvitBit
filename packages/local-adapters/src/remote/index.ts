@@ -20,7 +20,6 @@ export { GETS, LISTS } from "./reads";
 export { replyOf } from "./reply";
 export { SENDERS } from "./send";
 export { makeSite, SiteOrigin } from "./site";
-export { IfNoneMatch, withIfNoneMatch } from "./wire";
 
 export interface LocalRemoteOptions {
   /** Custom streaming `fetch` (e.g., Expo's streaming fetch on native mobile). */

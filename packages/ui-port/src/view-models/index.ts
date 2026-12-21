@@ -63,6 +63,7 @@ export {
   FormSpec,
   mapServerIssues,
   parseDecimalText,
+  withIssueCode,
 } from "./form";
 export type {
   ImportFile,
@@ -241,4 +242,5 @@ export {
   canManageWorkspaceSettings,
   canSwitchContactsBackend,
   canWriteWorkspace,
+  roleCan,
 } from "./workspace-permissions";

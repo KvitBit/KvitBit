@@ -3,8 +3,8 @@ import { Remote } from "@kvitbit/ui-port/api";
 import {
   EditConflicts,
   type EditReview,
+  hasReviewConflict,
   type Intent,
-  isReviewKind,
   type LocalStoreService,
   OutboxReducer,
   type UnavailableEdit,
@@ -18,9 +18,6 @@ import * as Str from "effect/String";
 import { useCallback, useEffect, useState } from "react";
 import { type ApiRunner, useApi, useManualStoreRemote } from "../../runtime/api-runtime";
 import { useSession } from "../../session/session-provider";
-
-// Only an explicit inbox navigation moves focus. An arriving 412 must not steal it from typing.
-export const requestedReview = new WeakMap<ApiRunner, string>();
 
 export function useEditReview({
   workspaceId,
@@ -125,7 +122,7 @@ export function editReminders({
     )
       return [];
     const { kind, target } = row;
-    if (!isReviewKind(kind)) return [];
+    if (!hasReviewConflict(kind)) return [];
     const key = kind + target.id;
     if (seen.has(key)) return [];
     seen.add(key);

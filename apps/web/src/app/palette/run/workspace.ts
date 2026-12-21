@@ -2,7 +2,7 @@
 
 import { ContactId, IsoDate, type UserId, type WorkspaceId } from "@kvitbit/domain/contract";
 import { Api, Format } from "@kvitbit/ui-port";
-import { type CommandId, copyLocale } from "@kvitbit/ui-port/commands";
+import type { CommandId } from "@kvitbit/ui-port/commands";
 import { LocalStore } from "@kvitbit/ui-port/local";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
@@ -89,7 +89,7 @@ const dataExport = runner(
 
 const decimalText = (request: RunRequest, value: BigDecimal.BigDecimal) => {
   const text = BigDecimal.format(value);
-  return copyLocale(request.locale) === "cs" ? Str.replace(".", ",")(text) : text;
+  return request.locale === "en" ? text : Str.replace(".", ",")(text);
 };
 
 /** Shows the CNB rate for the date (today when blank) as a toast. */

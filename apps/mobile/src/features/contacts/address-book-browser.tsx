@@ -1,4 +1,4 @@
-import { ContactId, type WorkspaceSummary } from "@kvitbit/domain/contract";
+import { AddressBookId, ContactId, type WorkspaceSummary } from "@kvitbit/domain/contract";
 import {
   describeError,
   idempotencyHeaders,
@@ -7,7 +7,7 @@ import {
   UiError,
 } from "@kvitbit/ui-port/api";
 import type { OnlineClient } from "@kvitbit/ui-port/local";
-import { canWriteWorkspace } from "@kvitbit/ui-port/view-models";
+import { canWriteWorkspace, roleCan } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -75,7 +75,7 @@ function AddressBookChoices({ workspace, onAdopted }: BrowserProps) {
     () =>
       (client: OnlineClient): Effect.Effect<ReadonlyArray<Book>, unknown> => {
         const params = inWorkspace(id);
-        if (!closed && (role === "owner" || role === "admin"))
+        if (!closed && roleCan(role, "workspace.settings"))
           return client.addressBooks.list({ params });
         return Effect.map(client.addressBooks.getBackend({ params }), (setting) =>
           setting.backend === "builtin"
@@ -142,7 +142,10 @@ function useBrowsePages(workspaceId: WorkspaceSummary["id"], bookId: string) {
         Effect.gen(function* () {
           const result = yield* Effect.promise(() =>
             api.run((client) =>
-              client.addressBooks.browse({ params: inWorkspace(workspaceId, { bookId }), query }),
+              client.addressBooks.browse({
+                params: inWorkspace(workspaceId, { bookId: AddressBookId.make(bookId) }),
+                query,
+              }),
             ),
           );
           const next = Paged.receive(current.current, seq, result);

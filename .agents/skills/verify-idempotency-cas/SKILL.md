@@ -95,6 +95,8 @@ When a change to the covered files is intended: re-read the changed code against
 
 ## Coverage record
 
+- Sync commit `0da635153`: integrated `#867` (`ReplayOnly` in `packages/core/src/shared/idempotency.ts` and the compatibility-retry expiry trace in `formal/idempotency/requestLogCas.replay.test.ts`) alongside `onClaim` on this branch. `idempotency.request-log-cas` remains in sync (120,320 distinct states, all 6 mutants violated their declared properties/deadlock); `idempotency.request-log-cas-replay` updated and passed all 8 traces (8 pass, 0 fail).
+
 - Sync commit `f38ace69d`: the TLC model remains in sync. A replay-only miss follows Claim then Abort. Expiry is outside the model, so the replay harness checks both a live match and a miss at expiry. Removing the fresh-claim guard caused this new trace to fail. Restoring it passed all traces.
 
 - Sync commit: `d8f312f54` (updated: renamed `CoreStoreShape` to `CoreStoreService` in `CoreStore.ts`, `formal/manifest.json` `guardedSymbols`, and this skill; `store/memory.ts` and `contacts/live.ts` only refactored nested ternaries without behavior changes; model, mutants and 7 replays rerun green).

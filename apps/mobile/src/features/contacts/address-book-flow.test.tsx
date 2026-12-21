@@ -15,6 +15,7 @@ import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import { reactEventHandler } from "../documents/react-event.test-utils";
 
 const contactId = "01937c7a-0000-7000-8000-000000000002";
+const bookId = "01937c7a-0000-7000-8000-000000000003";
 const contactPath = `/contacts/${contactId}`;
 let detailOpen = false;
 const pushed: string[] = [];
@@ -59,7 +60,7 @@ const contact = {
   archived: false,
   revision: 1,
   remote: {
-    bookId: "book-a",
+    bookId,
     uid: "first",
     uidSynthetic: false,
     particularsAt: null,
@@ -79,8 +80,8 @@ beforeAll(() => {
         return Response.json({ items: adoptions.length === 0 ? [] : [contact], nextCursor: null });
       }
       if (Str.endsWith("/contacts-backend")(url.pathname))
-        return Response.json({ backend: "byo", addressBookId: "book-a" });
-      if (Str.endsWith("/address-books/book-a/cards/adopt")(url.pathname)) {
+        return Response.json({ backend: "byo", addressBookId: bookId });
+      if (Str.endsWith(`/address-books/${bookId}/cards/adopt`)(url.pathname)) {
         if (missingCard) {
           return Response.json(
             { _tag: "NotFound", entity: "Contact", id: "first" },
@@ -101,7 +102,7 @@ beforeAll(() => {
       if (Str.endsWith(contactPath)(url.pathname)) {
         return Response.json(refreshes === 0 ? contact : { ...contact, name: "Updated card" });
       }
-      if (!Str.endsWith("/address-books/book-a/cards")(url.pathname))
+      if (!Str.endsWith(`/address-books/${bookId}/cards`)(url.pathname))
         return new Response(null, { status: 404 });
       const cursor = url.searchParams.get("cursor");
       browseCursors.push(cursor);
@@ -112,7 +113,7 @@ beforeAll(() => {
       return Response.json({
         items: [
           {
-            bookId: "book-a",
+            bookId,
             uid: cursor ?? "first",
             uidSynthetic: false,
             href: "https://example.test/card.vcf",

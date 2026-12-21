@@ -64,3 +64,7 @@ Exact sha256 coverage lives in `formal/manifest.json`:
 
 - `McpSubscriptions`: base (`Grants = {"g1", "g2"}`, `Uris = {"notif", "doc"}`, `MaxSeq = 2`, 1,613,504 distinct states), wide (`MaxSeq = 3`, 12,436,544 distinct states).
 - `WebhookLifecycle`: base (`MaxTime = 2`, 71,744 distinct states), wide (`MaxTime = 3`, 113,280 distinct states).
+
+## Coverage record
+
+- In sync at `24d6b0531` (merge of `#874`). `apps/server/src/mcp/routes.ts` adds `TrustedTracingDisabledLive` and pre-admission logging on `PUT`/`PATCH` 405 responses without altering session ownership, user isolation, scope recheck, generation fence, closed-session silence, or rollover. `mcp-webhooks.subscriptions` (`1,613,504` distinct states + 7 mutants) and `mcp-webhooks.replay` (`9` pass, `0` fail) passed.

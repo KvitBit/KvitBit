@@ -2,7 +2,7 @@
 
 import {
   AuditEntry,
-  Conflict,
+  CreateDraftInput,
   DeliveryId,
   DeliveryPurpose,
   DocumentId,
@@ -11,15 +11,12 @@ import {
   DocumentQuery,
   DocumentSummary,
   DocumentView,
-  Invalid,
   IsoDate,
   LineId,
   Locale,
-  NotFound,
   Page,
   PdfTemplate,
   ShareViewEvent,
-  Unavailable,
 } from "@kvitbit/domain/contract";
 import * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint";
 import * as HttpApiGroup from "effect/http-api/HttpApiGroup";
@@ -27,11 +24,18 @@ import * as OpenApi from "effect/http-api/OpenApi";
 import * as Schema from "effect/Schema";
 import { RevisionedEdgeErrors } from "../edge-errors";
 import {
+  ConflictHttpError,
+  InvalidHttpError,
+  NotFoundHttpError,
+  UnavailableHttpError,
+} from "../error-envelope";
+import {
   Accepted,
   Created,
   Disposition,
   IdempotencyHeaders,
   IfMatchHeaders,
+  IfNoneMatchHeaders,
   NoContent,
   NotModified,
   PageQueryFields,
@@ -109,9 +113,10 @@ export class DocumentsGroup extends HttpApiGroup.make("documents")
   .add(
     HttpApiEndpoint.get("list", "/", {
       params: WorkspaceParams,
+      headers: IfNoneMatchHeaders,
       query: { ...DocumentQuery.fields, ...PageQueryFields },
       success: Page(DocumentSummary),
-      error: [Invalid.schema, Unavailable.schema, NotModified.schema],
+      error: [InvalidHttpError, UnavailableHttpError, NotModified.schema],
     }).annotate(OpenApi.Summary, "List documents"),
   )
   .add(
@@ -119,16 +124,16 @@ export class DocumentsGroup extends HttpApiGroup.make("documents")
       params: WorkspaceParams,
       payload: DocumentInput,
       success: DocumentView,
-      error: [Invalid.schema, NotFound.schema, Unavailable.schema],
+      error: [InvalidHttpError, NotFoundHttpError, UnavailableHttpError],
     }).annotate(OpenApi.Summary, "Preview a document without saving it"),
   )
   .add(
     HttpApiEndpoint.post("createDraft", "/", {
       params: WorkspaceParams,
       headers: IdempotencyHeaders,
-      payload: DocumentInput,
+      payload: CreateDraftInput,
       success: Created(DocumentView),
-      error: [Invalid.schema, NotFound.schema, Unavailable.schema, Conflict.schema],
+      error: [InvalidHttpError, NotFoundHttpError, UnavailableHttpError, ConflictHttpError],
     })
       .annotate(OpenApi.Summary, "Create a draft document")
       .annotate(Revisioned, true),
@@ -148,7 +153,7 @@ export class DocumentsGroup extends HttpApiGroup.make("documents")
     HttpApiEndpoint.get("get", "/:documentId", {
       params: DocParams,
       success: DocumentView,
-      error: [NotFound.schema, Unavailable.schema],
+      error: [NotFoundHttpError, UnavailableHttpError],
     })
       .annotate(OpenApi.Summary, "Get a document")
       .annotate(Revisioned, true),
@@ -169,7 +174,7 @@ export class DocumentsGroup extends HttpApiGroup.make("documents")
       params: DocParams,
       headers: IfMatchHeaders,
       success: NoContent,
-      error: [Conflict.schema, ...RevisionedEdgeErrors, NotFound.schema, Unavailable.schema],
+      error: [ConflictHttpError, ...RevisionedEdgeErrors, NotFoundHttpError, UnavailableHttpError],
     }).annotate(OpenApi.Summary, "Discard a draft"),
   )
   .add(
@@ -187,7 +192,7 @@ export class DocumentsGroup extends HttpApiGroup.make("documents")
     HttpApiEndpoint.post("lock", "/:documentId/lock", {
       params: DocParams,
       success: DocumentView,
-      error: [Conflict.schema, NotFound.schema, Unavailable.schema],
+      error: [ConflictHttpError, NotFoundHttpError, UnavailableHttpError],
     })
       .annotate(OpenApi.Summary, "Lock a document")
       .annotate(Revisioned, true),
@@ -197,7 +202,7 @@ export class DocumentsGroup extends HttpApiGroup.make("documents")
       params: DocParams,
       payload: UnlockInput,
       success: DocumentView,
-      error: [Conflict.schema, Invalid.schema, NotFound.schema, Unavailable.schema],
+      error: [ConflictHttpError, InvalidHttpError, NotFoundHttpError, UnavailableHttpError],
     })
       .annotate(OpenApi.Summary, "Unlock a document")
       .annotate(Revisioned, true),
@@ -273,7 +278,7 @@ export class DocumentsGroup extends HttpApiGroup.make("documents")
       headers: IdempotencyHeaders,
       payload: SendInput,
       success: Accepted(DeliveryQueued),
-      error: [NotFound.schema, Conflict.schema, Invalid.schema, Unavailable.schema],
+      error: [NotFoundHttpError, ConflictHttpError, InvalidHttpError, UnavailableHttpError],
     }).annotate(OpenApi.Summary, "Send a document by email"),
   )
   .add(
@@ -281,14 +286,14 @@ export class DocumentsGroup extends HttpApiGroup.make("documents")
       params: DocParams,
       query: PdfQuery,
       success: PdfBytes,
-      error: [Unavailable.schema, NotFound.schema],
+      error: [UnavailableHttpError, NotFoundHttpError],
     }).annotate(OpenApi.Summary, "Download a document's PDF"),
   )
   .add(
     HttpApiEndpoint.get("history", "/:documentId/history", {
       params: DocParams,
       success: Schema.Array(AuditEntry),
-      error: [NotFound.schema, Unavailable.schema],
+      error: [NotFoundHttpError, UnavailableHttpError],
     }).annotate(OpenApi.Summary, "Get a document's history"),
   )
   .prefix("/workspaces/:workspaceId/documents")
@@ -304,14 +309,14 @@ export class ShareLinksGroup extends HttpApiGroup.make("shareLinks")
     HttpApiEndpoint.put("create", "/", {
       params: DocParams,
       success: ShareLinkCreated,
-      error: [Conflict.schema, NotFound.schema, Unavailable.schema],
+      error: [ConflictHttpError, NotFoundHttpError, UnavailableHttpError],
     }).annotate(OpenApi.Summary, "Create or replace a share link"),
   )
   .add(
     HttpApiEndpoint.delete("revoke", "/", {
       params: DocParams,
       success: NoContent,
-      error: [NotFound.schema, Unavailable.schema],
+      error: [NotFoundHttpError, UnavailableHttpError],
     }).annotate(OpenApi.Summary, "Revoke a share link"),
   )
   .add(
@@ -319,7 +324,7 @@ export class ShareLinksGroup extends HttpApiGroup.make("shareLinks")
       params: DocParams,
       query: PageQueryFields,
       success: Page(ShareViewEvent),
-      error: [Invalid.schema, NotFound.schema, Unavailable.schema],
+      error: [InvalidHttpError, NotFoundHttpError, UnavailableHttpError],
     }).annotate(OpenApi.Summary, "List share link views"),
   )
   .prefix("/workspaces/:workspaceId/documents/:documentId/share-link")

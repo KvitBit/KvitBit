@@ -1,55 +1,68 @@
 import { describe, expect, test } from "bun:test";
-import { StatutoryText } from "@kvitbit/core/engines";
 import { LOCALES, type VatTreatment } from "@kvitbit/domain/contract";
+import { StatutoryText } from "@kvitbit/domain/engines";
 import * as Arr from "effect/Array";
-import { statutoryNotes, statutoryTitle } from "../../src/pdf";
 
 const notes = (
-  input: Partial<Omit<Parameters<typeof statutoryNotes>[0], "treatments">> & {
+  input: Partial<Omit<Parameters<typeof StatutoryText.notes>[0], "treatments">> & {
     treatments?: Array<VatTreatment>;
   },
 ) =>
   Arr.map(
-    statutoryNotes({
+    StatutoryText.notes({
       kind: input.kind ?? "invoice",
       regime: input.regime ?? "vat_payer",
       treatments: new Set(input.treatments ?? ["standard"]),
       issuerRegisterEntry: input.issuerRegisterEntry ?? null,
       language: input.language ?? "cs",
     }),
-    (n) => `${n.code}: ${n.text}`,
+    (n) => `${String(n.code)}: ${n.text}`,
   );
 
-describe("statutoryTitle", () => {
-  test("tax document flag selects the tax wording", () => {
+describe("StatutoryText.title (including Final Invoice)", () => {
+  test("tax document and final flags select the canonical wording", () => {
     const title = (
-      kind: Parameters<typeof statutoryTitle>[0]["kind"],
+      kind: Parameters<typeof StatutoryText.title>[0]["kind"],
       taxDocument: boolean,
       final = false,
-    ) => statutoryTitle({ kind, taxDocument, final, language: "cs" });
+    ) => StatutoryText.title({ kind, taxDocument, final, language: "cs" });
     expect(title("invoice", true)).toBe("Faktura – daňový doklad");
     expect(title("invoice", false)).toBe("Faktura");
     expect(title("invoice", true, true)).toBe("Faktura – vyúčtování záloh");
+    expect(title("invoice", false, true)).toBe("Vyúčtovací faktura");
     expect(title("proforma", true)).toBe("Zálohová faktura");
     expect(title("credit_note", true)).toBe("Opravný daňový doklad");
-    expect(title("payment_tax_document", false)).toBe("Potvrzení o přijaté platbě");
+    expect(title("credit_note", false)).toBe("Opravný doklad");
+    expect(title("payment_tax_document", false)).toBe("Doklad k přijaté platbě");
     expect(
-      statutoryTitle({ kind: "credit_note", taxDocument: false, final: false, language: "en" }),
+      StatutoryText.title({
+        kind: "credit_note",
+        taxDocument: false,
+        final: false,
+        language: "en",
+      }),
     ).toBe("Credit note");
+    expect(
+      StatutoryText.title({ kind: "invoice", taxDocument: true, final: true, language: "en" }),
+    ).toBe("Final settlement invoice");
   });
 });
 
-describe("statutoryNotes", () => {
+describe("StatutoryText.notes", () => {
   test("one regime note per Tax Regime", () => {
     expect(notes({ regime: "vat_payer" })).toEqual([]);
     expect(notes({ regime: "non_vat_payer", treatments: ["outside_scope"] })).toEqual([
-      "regime.non_vat_payer: Dodavatel není plátcem DPH.",
+      "not_vat_payer: Dodavatel není plátcem DPH.",
     ]);
     expect(
       notes({ regime: "identified_person", treatments: ["outside_scope"], language: "en" }),
     ).toEqual([
-      "regime.identified_person: The supplier is an identified person for Czech VAT purposes and is not a VAT payer.",
+      "identified_person: The supplier is an identified person for Czech VAT purposes and is not a VAT payer.",
     ]);
+    // Identified person supplying EU reverse-charge services omits the domestic disclaimer.
+    expect(
+      notes({ regime: "identified_person", treatments: ["reverse_charge"], language: "en" }),
+    ).toEqual(["reverse_charge: Reverse charge"]);
   });
 
   test("treatment notes, proforma note and §435 register entry, in print order", () => {
@@ -60,13 +73,13 @@ describe("statutoryNotes", () => {
         issuerRegisterEntry: "Zapsána v OR u Městského soudu v Praze, oddíl C, vložka 1.",
       }),
     ).toEqual([
-      "not_tax_document: Nejedná se o daňový doklad.",
+      "proforma_not_tax_document: Nejedná se o daňový doklad.",
       "reverse_charge: Daň odvede zákazník.",
       "exempt_intra_eu_goods: Osvobozeno od DPH podle § 64 zákona č. 235/2004 Sb.",
-      "register_entry: Zapsána v OR u Městského soudu v Praze, oddíl C, vložka 1.",
+      "commercial_register: Zapsána v OR u Městského soudu v Praze, oddíl C, vložka 1.",
     ]);
     expect(notes({ treatments: ["reverse_charge"], language: "en" })).toEqual([
-      "reverse_charge: Reverse charge.",
+      "reverse_charge: Reverse charge",
     ]);
     expect(notes({ issuerRegisterEntry: "  " })).toEqual([]);
   });
@@ -77,13 +90,13 @@ describe("statutoryNotes", () => {
         issuerRegisterEntry: "Fyzická osoba zapsaná v živnostenském rejstříku.",
         language: "en",
       }),
-    ).toEqual(["register_entry: Natural person registered in the Trade Register."]);
+    ).toEqual(["commercial_register: Natural person registered in the Trade Register."]);
     expect(
       notes({
         issuerRegisterEntry: "Natural person registered in the Trade Register.",
         language: "cs",
       }),
-    ).toEqual(["register_entry: Fyzická osoba zapsaná v živnostenském rejstříku."]);
+    ).toEqual(["commercial_register: Fyzická osoba zapsaná v živnostenském rejstříku."]);
   });
 });
 
@@ -92,7 +105,7 @@ describe("every Locale", () => {
 
   test("pl calls the payment tax document a Faktura zaliczkowa", () => {
     expect(
-      statutoryTitle({
+      StatutoryText.title({
         kind: "payment_tax_document",
         taxDocument: true,
         final: false,
@@ -106,36 +119,6 @@ describe("every Locale", () => {
       for (const kind of kinds)
         for (const taxDocument of [true, false])
           for (const final of [true, false])
-            expect(statutoryTitle({ kind, taxDocument, final, language })).not.toBe("");
-  });
-
-  // The fallback notes must say what the core prints; only en keeps its historical full stop.
-  test("prints the core's statutory notes and invoice titles", () => {
-    const treatments = new Set<VatTreatment>([
-      "outside_scope",
-      "reverse_charge",
-      "exempt_intra_eu_goods",
-    ]);
-    for (const language of LOCALES) {
-      for (const regime of ["identified_person", "non_vat_payer"] as const) {
-        const input = {
-          kind: "proforma",
-          regime,
-          treatments,
-          issuerRegisterEntry: null,
-          language,
-        } as const;
-        const core = Arr.map(StatutoryText.notes(input), (n) => n.text);
-        const printed = Arr.map(statutoryNotes(input), (n) =>
-          language === "en" && n.code === "reverse_charge" ? "Reverse charge" : n.text,
-        );
-        expect(printed).toEqual(core);
-      }
-      for (const kind of ["invoice", "proforma"] as const)
-        for (const taxDocument of [true, false])
-          expect(statutoryTitle({ kind, taxDocument, final: false, language })).toBe(
-            StatutoryText.title({ kind, regime: "vat_payer", taxDocument, language }),
-          );
-    }
+            expect(StatutoryText.title({ kind, taxDocument, final, language })).not.toBe("");
   });
 });

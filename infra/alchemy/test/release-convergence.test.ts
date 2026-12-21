@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
-import { makeConvergence } from "../src/release/convergence";
+import { makeConvergence, remediateRunnerInstance } from "../src/release/convergence";
 import { failure } from "../src/release/support";
 
 const cloud = { stage: "prod", project: "project", region: "region" };
@@ -70,39 +70,81 @@ test("rejects a runner fleet missing its configured instance", async () => {
   ).rejects.toThrow("Deployed Kvitbit runners differ");
 });
 
+test("verify is strictly read-only on stale runner acknowledgement and reads runner count from release.inputs", async () => {
+  let resets = 0;
+  let probes = 0;
+  const convergence = await makeConvergence({
+    ...cloud,
+    shell: (args) =>
+      Effect.sync(() => {
+        switch (args[3]) {
+          case "list":
+            return "kvitbit-prod-runner-0 kvitbit-prod-runner-1";
+          case "describe":
+            return JSON.stringify({ status: "RUNNING", metadata: { items: metadata.runner } });
+          case "reset":
+            resets++;
+            return "";
+          default:
+            probes++;
+            return "";
+        }
+      }),
+  }).pipe(Effect.provide(BunServices.layer), Effect.runPromise);
+  const result = await Effect.gen(function* () {
+    const fiber = yield* Effect.forkChild(
+      convergence
+        .verify({
+          ...release,
+          inputs: { KVITBIT_MAIL_DOMAIN: "", KVITBIT_RUNNER_COUNT: "2" },
+        })
+        .pipe(Effect.result),
+    );
+    yield* TestClock.adjust("7 minutes");
+    return yield* Fiber.join(fiber);
+  }).pipe(Effect.provide(Layer.merge(config, TestClock.layer())), Effect.runPromise);
+  expect(result._tag).toBe("Failure");
+  expect(resets).toBe(0);
+  // Two runners run concurrently; as soon as the first hits 36 probes, the sibling is interrupted.
+  expect(probes).toBeGreaterThanOrEqual(36);
+  expect(probes).toBeLessThanOrEqual(72);
+});
+
 test.each([true, false])(
-  "resets a stale runner once and rechecks its acknowledgement (converges=%s)",
+  "explicit remediateRunnerInstance resets the runner once and rechecks acknowledgement (converges=%s)",
   async (converges) => {
-    const resetAfter: number[] = [];
+    const resets: string[] = [];
     let probes = 0;
-    const convergence = await makeConvergence({
+    const target = {
       ...cloud,
-      shell: (args) =>
+      shell: (args: ReadonlyArray<string>) =>
         Effect.sync(() => {
           switch (args[3]) {
-            case "list":
-              return "kvitbit-prod-runner-0";
             case "describe":
               return JSON.stringify({ status: "RUNNING", metadata: { items: metadata.runner } });
             case "reset":
-              resetAfter.push(probes);
+              resets.push(args[4] ?? "");
               return "";
             default:
               probes++;
-              return resetAfter.length === 1 && converges ? "sha256:fixture|runner-config" : "";
+              return converges ? "sha256:fixture|runner-config" : "";
           }
         }),
-    }).pipe(Effect.provide(BunServices.layer), Effect.runPromise);
+    };
     const result = await Effect.gen(function* () {
       const fiber = yield* Effect.forkChild(
-        convergence.verify({ ...release, inputs: { KVITBIT_MAIL_DOMAIN: "" } }).pipe(Effect.result),
+        remediateRunnerInstance(target, {
+          instanceName: "kvitbit-prod-runner-0",
+          zone: "runner-zone",
+          imageDigest: release.imageDigest,
+        }).pipe(Effect.result),
       );
-      yield* TestClock.adjust("13 minutes");
+      yield* TestClock.adjust("7 minutes");
       return yield* Fiber.join(fiber);
-    }).pipe(Effect.provide(Layer.merge(config, TestClock.layer())), Effect.runPromise);
+    }).pipe(Effect.provide(Layer.merge(TestClock.layer(), BunServices.layer)), Effect.runPromise);
     expect(result._tag).toBe(converges ? "Success" : "Failure");
-    expect(resetAfter).toEqual([36]);
-    expect(probes).toBe(converges ? 37 : 72);
+    expect(resets).toEqual(["kvitbit-prod-runner-0"]);
+    expect(probes).toBe(converges ? 1 : 36);
   },
 );
 test("does not reset after repeated guest-attribute command failures", async () => {

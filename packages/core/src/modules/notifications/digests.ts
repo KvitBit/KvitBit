@@ -7,12 +7,7 @@
  * compare-and-set before sending, so a crash after the claim loses that digest (at most once);
  * the inbox still holds every alert.
  */
-import {
-  AlertTopic,
-  type Locale,
-  NotificationDeliveryId,
-  type UserId,
-} from "@kvitbit/domain/contract";
+import { AlertTopic, type Locale, type UserId } from "@kvitbit/domain/contract";
 import { EmailSender } from "@kvitbit/domain/ports";
 import * as EffectArray from "effect/Array";
 import * as Cause from "effect/Cause";
@@ -20,7 +15,6 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { newId } from "../../shared/ids";
 import { CoreStore } from "../../store/CoreStore";
 import { UserDirectory } from "../workspaces/ports";
 import { WorkspacesRepo } from "../workspaces/repo";
@@ -81,35 +75,17 @@ const notEmailed = Effect.fn("notEmailed")(function* (rows: ReadonlyArray<Notifi
 });
 
 /**
- * Records each listed row as emailed (a `sent` email delivery addressed to the digest), so a
- * later digest of any kind never repeats it. Written before the send: at most once.
+ * Stamps each listed row with `digestedAt`, so a later digest of any kind never repeats it.
+ * Written before the send: at most once. No fake delivery row is written to `notification_deliveries`.
  */
 const markDigested = Effect.fn("markDigested")(function* (
   items: ReadonlyArray<NotificationRecord>,
-  key: string,
   at: string,
 ) {
-  const repo = yield* NotificationsRepo;
-  for (const row of items) {
-    const id = yield* newId(NotificationDeliveryId.make);
-    yield* repo.insertDelivery({
-      id,
-      workspaceId: row.workspaceId,
-      revision: 1,
-      notificationId: row.id,
-      channel: "email",
-      targetAddress: "digest",
-      status: "sent",
-      deliverAfter: null,
-      workflowAttempt: 0,
-      idempotencyKey: `${key}:${row.id}`,
-      attempts: 1,
-      lastError: null,
-      sentAt: at,
-      updatedAt: at,
-      createdAt: at,
-    });
-  }
+  yield* (yield* NotificationsRepo).markDigested(
+    EffectArray.map(items, (r) => r.id),
+    at,
+  );
 });
 
 const liveWorkspaceIds = Effect.fn("liveWorkspaceIds")(function* (userId: UserId) {
@@ -188,7 +164,7 @@ const digestUser = Effect.fn("digestUser")(function* (
   const items = yield* notEmailed(inMode);
   if (!EffectArray.isReadonlyArrayNonEmpty(items)) return false;
   const key = `digest:${userId}:${kind}:${slot}`;
-  yield* store.transaction(markDigested(items, key, at));
+  yield* store.transaction(markDigested(items, at));
   return yield* sendDigestEmail(userId, kind, key, items);
 });
 

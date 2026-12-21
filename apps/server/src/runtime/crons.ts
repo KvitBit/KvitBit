@@ -32,7 +32,7 @@ import {
   reminderJob,
   sendDigests,
 } from "@kvitbit/core/runtime";
-import type { ExportId, InvitationId, WorkspaceId } from "@kvitbit/domain/contract";
+import type { InvitationId, WorkspaceId } from "@kvitbit/domain/contract";
 import { BlobStorage } from "@kvitbit/domain/ports";
 import * as Arr from "effect/Array";
 import * as Cause from "effect/Cause";
@@ -53,6 +53,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
 import { loadKvitbitEnv } from "../config-contract";
 import { maintainImports } from "../imports/reconciliation";
+import { type HousekeepingRepo, makeHousekeepingRepo } from "../persistence/repos/housekeeping";
 import { AttachmentInventory, AttachmentInventoryLive } from "../wiring/attachmentInventory";
 import { pruneCompletedWorkflow } from "./wakeRetention";
 import {
@@ -140,12 +141,10 @@ const addressBookProbeSweep = Effect.gen(function* () {
 
 const reminderSweep = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+  const repo = makeHousekeepingRepo(sql);
   const nowMs = yield* Clock.currentTimeMillis;
   const today = pragueDate(nowMs);
-  const rows = yield* sql<{ readonly id: WorkspaceId }>`
-    SELECT id FROM workspaces WHERE closed_at IS NULL
-  `;
-  const workspaceIds = Arr.map(rows, (r) => r.id);
+  const workspaceIds = yield* repo.listActiveWorkspaceIds();
   if (workspaceIds.length === 0) return;
   yield* reminderJob.sweepWorkspaces(workspaceIds, today);
 });
@@ -165,16 +164,9 @@ const cnbFixing = Effect.gen(function* () {
     );
 });
 
-const reconcileExports = Effect.fnUntraced(function* (sql: SqlClient.SqlClient, cutoffIso: string) {
+const reconcileExports = Effect.fnUntraced(function* (repo: HousekeepingRepo, cutoffIso: string) {
   // 3. Stale running exports
-  const staleExports = yield* sql<{
-    readonly id: ExportId;
-    readonly workspace_id: WorkspaceId;
-  }>`
-    SELECT id, workspace_id
-    FROM exports
-    WHERE status = 'running' AND created_at < ${cutoffIso}::timestamptz
-  `;
+  const staleExports = yield* repo.listStaleRunningExports(cutoffIso);
   for (const row of staleExports) {
     const payload = { workspaceId: row.workspace_id, exportId: row.id };
     yield* Effect.gen(function* () {
@@ -231,22 +223,15 @@ const recoverInvitation = Effect.fnUntraced(function* (payload: {
 });
 
 const reconcileInvitations = Effect.fnUntraced(function* (
-  sql: SqlClient.SqlClient,
+  repo: HousekeepingRepo,
   cutoffIso: string,
   nowMs: number,
 ) {
   // 4. Stale pending invitations
-  const staleInvitations = yield* sql<{
-    readonly id: InvitationId;
-    readonly workspace_id: WorkspaceId;
-    readonly send_epoch: number;
-    readonly expired: boolean;
-  }>`
-    SELECT id, workspace_id, send_epoch, expires_at <= ${DateTime.toDateUtc(DateTime.makeUnsafe(nowMs))} AS expired
-    FROM invitations
-    WHERE status = 'pending'
-      AND updated_at < ${cutoffIso}::timestamptz
-  `;
+  const staleInvitations = yield* repo.listStalePendingInvitations(
+    cutoffIso,
+    DateTime.toDateUtc(DateTime.makeUnsafe(nowMs)),
+  );
   for (const inv of staleInvitations) {
     const payload = {
       workspaceId: inv.workspace_id,
@@ -286,6 +271,7 @@ const reconcileInvitations = Effect.fnUntraced(function* (
 
 const reconcileOutbox = Effect.fnUntraced(function* (staleThresholdMs: number) {
   const sql = yield* SqlClient.SqlClient;
+  const repo = makeHousekeepingRepo(sql);
   const nowMs = yield* Clock.currentTimeMillis;
   const cutoffIso = DateTime.formatIso(DateTime.makeUnsafe(nowMs - staleThresholdMs));
 
@@ -322,8 +308,8 @@ const reconcileOutbox = Effect.fnUntraced(function* (staleThresholdMs: number) {
       ),
     );
 
-  yield* reconcileExports(sql, cutoffIso);
-  yield* reconcileInvitations(sql, cutoffIso, nowMs);
+  yield* reconcileExports(repo, cutoffIso);
+  yield* reconcileInvitations(repo, cutoffIso, nowMs);
 });
 
 const pruneClusterCronHistory = Effect.fnUntraced(function* (completedBefore: number) {
@@ -373,6 +359,7 @@ const runHousekeeping = Effect.fnUntraced(function* (
   clusterCronRetentionMs: number,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  const repo = makeHousekeepingRepo(sql);
   const nowMs = yield* Clock.currentTimeMillis;
   const nowIso = DateTime.formatIso(DateTime.makeUnsafe(nowMs));
   const requestLogCutoff = DateTime.formatIso(DateTime.makeUnsafe(nowMs - requestLogRetentionMs));
@@ -401,35 +388,22 @@ const runHousekeeping = Effect.fnUntraced(function* (
   yield* notificationDigestSweep;
 
   // 1c. System Notices ended more than 90 days ago (ADR-0009)
-  yield* sql`
-    DELETE FROM system_notices
-    WHERE ends_at < ${nowIso}::timestamptz - interval '90 days'
-  `;
+  yield* repo.purgeEndedSystemNotices(nowIso);
 
   // 1d. Bank Mail inbound diagnostic logs older than 14 days (ADR-0015)
-  yield* sql`
-    DELETE FROM bank_mail_inbound_logs
-    WHERE received_at < ${nowIso}::timestamptz - interval '14 days'
-  `;
+  yield* repo.purgeOldBankMailInboundLogs(nowIso);
 
   yield* maintainImports(sql);
 
   // 2. Expired idempotency request_log rows (> 24h)
-  yield* sql`
-    DELETE FROM request_log WHERE created_at < ${requestLogCutoff}::timestamptz
-  `;
+  yield* repo.purgeExpiredRequestLog(requestLogCutoff);
 
-  // 3. Expired ALTCHA replay rows
-  yield* sql`
-    DELETE FROM altcha_replays WHERE expires_at < ${nowIso}::timestamptz
-  `;
+  // 3. Expired ALTCHA replay rows & expired auth ceremony markers
+  yield* repo.purgeExpiredAltchaReplays(nowIso);
+  yield* repo.purgeExpiredAuthCeremonies(nowIso);
 
   // Keep consumed confirmations available while their core request result can still be replayed.
-  yield* sql`
-    DELETE FROM mcp_confirmations
-    WHERE expires_at <= ${nowIso}::timestamptz
-      AND (consumed_at IS NULL OR consumed_at <= ${requestLogCutoff}::timestamptz)
-  `;
+  yield* repo.purgeExpiredMcpConfirmations(nowIso, requestLogCutoff);
 
   // 3b. 30-day Workspace webhook delivery log & expired MCP sessions / resource events (ADR-0016)
   yield* sql`
@@ -446,17 +420,7 @@ const runHousekeeping = Effect.fnUntraced(function* (
     WHERE created_at <= ${requestLogCutoff}::timestamptz
   `;
 
-  yield* sql`
-    INSERT INTO share_view_rollups AS existing (workspace_id, share_link_id, day, views, downloads)
-    SELECT workspace_id, share_link_id, (at AT TIME ZONE 'UTC')::date,
-      count(*) FILTER (WHERE kind = 'view'), count(*) FILTER (WHERE kind = 'download')
-    FROM share_view_events
-    WHERE at < ${`${Str.slice(0, 10)(nowIso)}T00:00:00.000Z`}::timestamptz
-    GROUP BY 1, 2, 3
-    ON CONFLICT (workspace_id, share_link_id, day) DO UPDATE
-    SET views = EXCLUDED.views, downloads = EXCLUDED.downloads
-    WHERE (existing.views, existing.downloads) IS DISTINCT FROM (EXCLUDED.views, EXCLUDED.downloads)
-  `;
+  yield* repo.rollupShareViewEvents(`${Str.slice(0, 10)(nowIso)}T00:00:00.000Z`);
 
   // 4. Completed ClusterCron messages & replies past retention (prevents unbounded cluster_* growth)
   yield* pruneClusterCronHistory(nowMs - clusterCronRetentionMs);
@@ -474,8 +438,7 @@ const runHousekeeping = Effect.fnUntraced(function* (
   yield* inventory.olderThan(nowMs - ATTACHMENT_STAGING_GRACE_MS).pipe(
     Stream.runForEach(
       Effect.fn("removeOrphanedAttachment")(function* (key) {
-        const attached = yield* sql`SELECT id FROM attachments WHERE blob_key = ${key} LIMIT 1`;
-        if (attached.length === 0) {
+        if (!(yield* repo.hasAttachmentForBlobKey(key))) {
           yield* blobs
             .delete(key)
             .pipe(

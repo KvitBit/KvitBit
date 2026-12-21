@@ -1,4 +1,13 @@
 import { describe, expect, test } from "bun:test";
+import {
+  dynamicSchemeRoles,
+  exhaustiveColor,
+  extendedScheme,
+  failingPairs,
+  feasibleLuminance,
+  Hct,
+  variantOf,
+} from "@kvitbit/theme";
 import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
@@ -19,11 +28,6 @@ import {
   SCHEME_VARIANTS,
   type ThemeState,
 } from "../../src/theme";
-import { Hct } from "../../src/theme/color/hct";
-import { exhaustiveColor, failingPairs, feasibleLuminance } from "../../src/theme/contrast-check";
-import { dynamicSchemeRoles } from "../../src/theme/engine";
-import { extendedScheme } from "../../src/theme/extended";
-import { variantOf } from "../../src/theme/scheme";
 import { StyleTokens } from "../../src/theme/style-tokens";
 
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;

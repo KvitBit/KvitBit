@@ -23,10 +23,14 @@ export const documentRelationValues = Domain.DocumentRelation.literals;
 /** core-ports.md:697 FX source. */
 export const fxSourceValues = ["cnb", "manual"] as const;
 export const deliveryPurposeValues = Domain.DeliveryPurpose.literals;
+/** core-ports.md:702,763 delivery status (legacy shared enum kept for ADR-0013 expand). */
 /** `deferred` is notification-only (quiet hours, ADR-0011); a CHECK keeps it off `deliveries`. */
 export const deliveryStatusValues = Domain.NotificationDeliveryStatus.literals;
+/** Notification delivery statuses (dedicated PG enum split from legacy `delivery_status`). */
+export const notificationDeliveryStatusValues = Domain.NotificationDeliveryStatus.literals;
 export const alertSeverityValues = Domain.AlertSeverity.literals;
 export const alertEventStatusValues = Domain.AlertEventStatus.literals;
+export const personalChannelValues = Domain.PersonalChannel.literals;
 export const notificationChannelValues = Domain.NotificationChannel.literals;
 export const digestModeValues = Domain.DigestMode.literals;
 export const pushPlatformValues = Domain.PushPlatform.literals;
@@ -62,6 +66,7 @@ export const systemJobValues = [
   "DocumentDelivery",
   "DataExport",
   "BankMailFeed",
+  "AddressBookHealth",
 ] as const;
 export const entityKindValues = Domain.EntityKind.literals;
 export const scopeAreaValues = Domain.SCOPE_AREAS;
@@ -95,8 +100,13 @@ export const documentRelation = pgEnum("document_relation", documentRelationValu
 export const fxSource = pgEnum("fx_source", fxSourceValues);
 export const deliveryPurpose = pgEnum("delivery_purpose", deliveryPurposeValues);
 export const deliveryStatus = pgEnum("delivery_status", deliveryStatusValues);
+export const notificationDeliveryStatus = pgEnum(
+  "notification_delivery_status",
+  notificationDeliveryStatusValues,
+);
 export const alertSeverity = pgEnum("alert_severity", alertSeverityValues);
 export const alertEventStatus = pgEnum("alert_event_status", alertEventStatusValues);
+export const personalChannel = pgEnum("personal_channel", personalChannelValues);
 export const notificationChannel = pgEnum("notification_channel", notificationChannelValues);
 export const digestMode = pgEnum("digest_mode", digestModeValues);
 export const pushPlatform = pgEnum("push_platform", pushPlatformValues);

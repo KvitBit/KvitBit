@@ -39,6 +39,7 @@ const list = Command.make(
     const paging = yield* pageQuery(flags);
     const page = yield* client.expenses.list({
       params: { workspaceId },
+      headers: {},
       query: { incomplete: flags.incomplete ? true : undefined, ...paging },
     });
     yield* print.value(Page(ExpenseSummary))(page);

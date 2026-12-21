@@ -136,6 +136,13 @@ describe("notificationItem", () => {
         variableSymbol: "20260002",
       },
       {
+        topic: "bank_mail_feed.failed",
+        version: 1,
+        bankAccountId: "acct-1",
+        inboundLogId: "log-1",
+        reason: "auth_rejected",
+      },
+      {
         topic: "document.issued",
         version: 1,
         documentId: DOC,
@@ -335,7 +342,7 @@ describe("notificationItem", () => {
     });
   });
 
-  test("a CardDAV server alert names the server and leads to Contacts", () => {
+  test("a CardDAV server alert names the server and links to address book settings with serverId", () => {
     const item = notificationItem(
       view("carddav.server_damaged", {
         topic: "carddav.server_damaged",
@@ -366,9 +373,10 @@ describe("notificationItem", () => {
     );
     const ws = decodeSlug("acme");
     expect(notificationRoute({ target: item.target, ws })).toEqual({
-      _tag: "Contacts",
+      _tag: "Settings",
       ws,
-      query: {},
+      section: "addressBooks",
+      serverId: "book-1",
     });
   });
 
@@ -492,10 +500,10 @@ describe("preferences", () => {
     quietHours: { enabled: false, start: "22:00", end: "07:00" },
   });
 
-  test("rows cover all 18 topics, lock mandatory cells, and default the 9 business topics off", () => {
+  test("rows cover all 19 topics, lock mandatory cells, and default the 9 business topics off", () => {
     expect(rows).toHaveLength(NOTIFICATION_TOPICS.length);
-    expect(NOTIFICATION_TOPICS).toHaveLength(18);
-    expect(OPERATIONAL_ALERT_TOPICS).toHaveLength(9);
+    expect(NOTIFICATION_TOPICS).toHaveLength(19);
+    expect(OPERATIONAL_ALERT_TOPICS).toHaveLength(10);
     expect(BUSINESS_ALERT_TOPICS).toHaveLength(9);
     expect(rows[0]?.cells[1]).toMatchObject({ channel: "in_app", locked: true });
     expect(rows[3]?.cells[0]).toMatchObject({ channel: "email", enabled: false });
@@ -521,33 +529,68 @@ describe("preferences", () => {
     expect(Option.getOrUndefined(preferencePatch(open))?.preferences).toEqual([
       { topic: "member.joined", channel: "email", enabled: true },
     ]);
-    expect(Arr.length(setPreference(open))).toBe(18);
+    expect(Arr.length(setPreference(open))).toBe(19);
   });
 });
 
-test("dismissed system notices stay hidden until their text changes", () => {
+test("dismissed system notices stay hidden until their version changes", () => {
   const n = {
     id: "n1",
+    version: "a1b2c3d4e5f60708",
     dismissible: true,
     severity: "info" as const,
     text: { cs: "Údržba", en: "Maintenance" },
   };
+  expect(systemNoticeKey(n)).toBe("n1:a1b2c3d4e5f60708");
   const dismissed = new Set([systemNoticeKey(n)]);
   expect(visibleSystemNotices({ notices: [n], dismissed })).toHaveLength(0);
-  const changed = { ...n, text: { ...n.text, en: "Other" } };
+  const changed = { ...n, version: "1122334455667788", text: { ...n.text, en: "Other" } };
   expect(visibleSystemNotices({ notices: [changed], dismissed })).toHaveLength(1);
 });
 
-test("system notice text: cs and sk read Czech, every other locale English", () => {
-  const notice = {
+test("system notice text: uses direct locale translation when present, else falls back to cs (for sk) or en", () => {
+  const bilingual = {
     id: "n1",
+    version: "a1b2c3d4e5f60708",
     dismissible: true,
     severity: "info" as const,
     text: { cs: "Údržba", en: "Maintenance" },
   };
-  expect(Arr.map(LOCALES, (locale) => systemNoticeText({ notice, locale }))).toEqual(
+  expect(Arr.map(LOCALES, (locale) => systemNoticeText({ notice: bilingual, locale }))).toEqual(
     Arr.map(LOCALES, (locale) => (locale === "cs" || locale === "sk" ? "Údržba" : "Maintenance")),
   );
+
+  const full = {
+    id: "n2",
+    version: "0011223344556677",
+    dismissible: true,
+    severity: "info" as const,
+    text: {
+      cs: "Údržba",
+      en: "Maintenance",
+      pl: "Konserwacja",
+      sk: "Údržba systému",
+      uk: "Технічні роботи",
+      vi: "Bảo trì",
+    },
+  };
+  expect(Arr.map(LOCALES, (locale) => systemNoticeText({ notice: full, locale }))).toEqual([
+    "Údržba",
+    "Maintenance",
+    "Konserwacja",
+    "Údržba systému",
+    "Технічні роботи",
+    "Bảo trì",
+  ]);
+
+  const dismissed = new Set([systemNoticeKey(full)]);
+  expect(visibleSystemNotices({ notices: [full], dismissed })).toHaveLength(0);
+  const updatedPl = {
+    ...full,
+    version: "8899aabbccddeeff",
+    text: { ...full.text, pl: "Przerwa techniczna" },
+  };
+  expect(visibleSystemNotices({ notices: [updatedPl], dismissed })).toHaveLength(1);
 });
 
 describe("push and personal webhook channels and devices", () => {

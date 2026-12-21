@@ -14,7 +14,11 @@ import type {
 } from "./types";
 import { findBlocks, findTag } from "./xml";
 
-const extractBuyer = (xml: string, externalId: string): ImportedContact | null => {
+const extractBuyer = (
+  xml: string,
+  externalId: string,
+  warnings: Array<ImportWarning>,
+): ImportedContact | null => {
   const customerBlock = findTag({ xml, tag: "AccountingCustomerParty" });
   if (customerBlock === null) {
     return null;
@@ -33,7 +37,12 @@ const extractBuyer = (xml: string, externalId: string): ImportedContact | null =
       street: findTag({ xml: customerBlock, tag: "StreetName" }),
       city: findTag({ xml: customerBlock, tag: "CityName" }),
       postalCode: findTag({ xml: customerBlock, tag: "PostalZone" }),
-      country: parseCountry(findTag({ xml: customerBlock, tag: "IdentificationCode" })),
+      country: parseCountry(findTag({ xml: customerBlock, tag: "IdentificationCode" }), {
+        entity: "contact",
+        externalId,
+        contactName: name,
+        warnings,
+      }),
     },
     billingEmails: parseEmails([findTag({ xml: customerBlock, tag: "ElectronicMail" })]),
     phone: findTag({ xml: customerBlock, tag: "Telephone" }),
@@ -87,7 +96,7 @@ export const parseIsdocXml = (xml: string): ParsedFragment => {
     return { contacts, documents, expenses: [], warnings };
   }
 
-  const buyer = extractBuyer(xml, `isdoc-buyer-${externalId}`);
+  const buyer = extractBuyer(xml, `isdoc-buyer-${externalId}`, warnings);
   if (buyer !== null) {
     contacts.push(buyer);
   }
@@ -99,7 +108,12 @@ export const parseIsdocXml = (xml: string): ParsedFragment => {
   }
 
   const foreignCurrency = findTag({ xml, tag: "ForeignCurrencyCode" });
-  const currency = parseCurrency(foreignCurrency ?? findTag({ xml, tag: "LocalCurrencyCode" }));
+  const currency = parseCurrency(foreignCurrency ?? findTag({ xml, tag: "LocalCurrencyCode" }), {
+    entity: "document",
+    externalId,
+    documentNumber: number,
+    warnings,
+  });
   const fxRate = findTag({ xml, tag: "CurrRate" });
   const variableSymbol = findTag({ xml, tag: "VariableSymbol" });
   const note = findTag({ xml, tag: "Note" });

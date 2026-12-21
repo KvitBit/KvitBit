@@ -20,6 +20,7 @@ import {
   WorkspaceSlug,
 } from "@kvitbit/domain/contract";
 import * as Schema from "effect/Schema";
+import { PersistedSavedFileRef } from "../../platform/transfer/http";
 
 const UiError = Schema.Union([
   NotFound,
@@ -81,7 +82,7 @@ export type RejectedReceipt = typeof RejectedReceipt.Type;
 const CaptureFile = Schema.Struct({
   key: Schema.String,
   file: Schema.Struct({
-    ref: Schema.String,
+    ref: PersistedSavedFileRef,
     name: Schema.String,
     contentType: Schema.String,
     size: Schema.Finite,

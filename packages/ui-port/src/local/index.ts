@@ -68,7 +68,6 @@ export {
   LocalCoordination,
   LocalPersistence,
   LocalRemote,
-  RecordConfirmations,
   StorageAborted,
   StorageQuota,
   StorageUnavailable,
@@ -80,16 +79,16 @@ export {
   CachedList,
   CachedRecord,
   Checkpoint,
+  CollectionProgress,
   DATABASE_PREFIX,
   databaseName,
   EpochMillis,
   INTENT_KINDS,
   Intent,
   IntentKind,
-  IntentState,
-  isCreateKind,
-  isReviewKind,
+  LookupSnapshot,
   Reply,
+  SavedView,
   StorageScope,
 } from "./schema";
 export type {
@@ -107,7 +106,9 @@ export {
   COLLECTION_SCHEMAS,
   DraftPatch,
   GETTABLE_COLLECTIONS,
+  hasReviewConflict,
   INTENT_SPECS,
+  recordIdOf,
 } from "./specs";
 export type {
   BackfillStatus,

@@ -101,17 +101,27 @@ test("worker entry points are absent from public core exports", () => {
 });
 
 test("bulk import is exposed per scope area, with confirmed execution", () => {
+  const writeAreas = [
+    "import.run",
+    "contact.write",
+    "document.issue",
+    "payment.write",
+    "expense.write",
+  ];
   const inspect = httpEndpointPolicies.get("imports.inspect");
+  const prepare = httpEndpointPolicies.get("imports.prepare");
+  const status = httpEndpointPolicies.get("imports.status");
   const execute = httpEndpointPolicies.get("imports.execute");
   expect(inspect).toMatchObject({
     mode: "read",
     anyOf: ["contact.read", "document.read", "payment.read", "expense.read"],
   });
-  expect(execute).toMatchObject({
-    mode: "confirm",
-    anyOf: ["contact.write", "document.issue", "payment.write", "expense.write"],
-  });
+  expect(prepare).toMatchObject({ mode: "read", anyOf: writeAreas });
+  expect(status).toMatchObject({ mode: "read", anyOf: writeAreas });
+  expect(execute).toMatchObject({ mode: "confirm", anyOf: writeAreas });
   const names = Arr.map(mcpToolDiscovery, (tool) => tool.name);
   expect(names).toContain("imports_inspect");
+  expect(names).toContain("imports_prepare");
+  expect(names).toContain("imports_status");
   expect(names).toContain("imports_execute");
 });

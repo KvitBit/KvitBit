@@ -1,4 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import {
+  decodeMaterialTheme,
+  extendedScheme,
+  Hct,
+  parseMaterialThemeFile,
+  type RoleMap,
+  resolveMaterialTheme,
+} from "@kvitbit/theme";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
@@ -13,15 +21,7 @@ import {
   rgbFromHex,
   SCHEME_VARIANTS,
 } from "../../src/theme";
-import { Hct } from "../../src/theme/color/hct";
-import { extendedScheme } from "../../src/theme/extended";
-import {
-  decodeMaterialTheme,
-  fileWarningText,
-  parseMaterialThemeFile,
-  resolveMaterialTheme,
-} from "../../src/theme/material-theme-json";
-import type { RoleMap } from "../../src/theme/scheme";
+import { fileWarningText } from "../../src/theme/copy";
 
 const encodeJson = Fn.flow(
   Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Unknown)),

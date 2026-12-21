@@ -9,6 +9,8 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as SqlClient from "effect/sql/SqlClient";
 
+export const HEALTHZ_PATH = "/healthz";
+
 const READY_TIMEOUT = Duration.seconds(1);
 
 export const HealthRoutesLive = HttpRouter.use(
@@ -21,7 +23,7 @@ export const HealthRoutesLive = HttpRouter.use(
         { status: 200, headers: { "cache-control": "no-store" } },
       ),
     );
-    yield* router.add("GET", "/healthz", live);
+    yield* router.add("GET", HEALTHZ_PATH, live);
     yield* router.add("GET", "/ops/liveness", live);
 
     yield* router.add(

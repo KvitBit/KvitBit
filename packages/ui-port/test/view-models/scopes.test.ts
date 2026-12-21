@@ -19,10 +19,14 @@ const owner = roleScopeCeiling("owner");
 const accountant = roleScopeCeiling("accountant");
 
 describe("role ceiling", () => {
-  test("owner, admin and member may grant all twenty-four; accountant only the twelve reads", () => {
+  test("owner and admin may grant all twenty-four; member twenty-one; accountant only the twelve reads", () => {
     expect(owner.size).toBe(24);
     expect(roleScopeCeiling("admin").size).toBe(24);
-    expect(roleScopeCeiling("member").size).toBe(24);
+    const member = roleScopeCeiling("member");
+    expect(member.size).toBe(21);
+    expect(member.has("workspace:write")).toBe(false);
+    expect(member.has("members:write")).toBe(false);
+    expect(member.has("reports:write")).toBe(false);
     expect(accountant.size).toBe(12);
     expect([...accountant]).toEqual([...READ_SCOPES]);
   });

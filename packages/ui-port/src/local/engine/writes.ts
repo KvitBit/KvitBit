@@ -6,27 +6,28 @@
  */
 
 import { NotFound } from "@kvitbit/domain/contract";
-import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
 
 import { UiError } from "../../api/errors";
 import { baseKey, editBase } from "../editBase";
 import { type NewIntent, OutboxReducer } from "../outbox";
-import type { RecordConfirmations, ScopeStorage, SendResult } from "../ports";
+import type { ScopeStorage, SendResult } from "../ports";
+import type { Intent, IntentKind, StorageScope } from "../schema";
 import {
-  type Intent,
-  type IntentKind,
-  isReviewKind,
-  isUnrevisionedKind,
-  type StorageScope,
-} from "../schema";
-import { aggregateKey, type WriteInput, type WriteValue } from "../specs";
+  aggregateKey,
+  INTENT_SPECS,
+  serverAggregate,
+  type WriteInput,
+  type WriteValue,
+} from "../specs";
 import type { Written } from "../store";
 import { KIND_OPS, type KindOps } from "./codecs";
-import { type Engine, EngineContext } from "./context";
+import { type Engine, EngineContext, isEphemeralSession } from "./context";
 import type { Drained } from "./drain";
 import { Drainer } from "./drain";
 import { Lookups } from "./lookups";
@@ -68,6 +69,20 @@ const invalidateDirect = Effect.fn("LocalEngine.invalidateDirect")(function* (
   yield* Sync.deny(engine, dispatch, "AccessLost");
 });
 
+const decodeJsonRecord = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json));
+
+const existingPayloadId = (payload: Schema.Json): string | null =>
+  Option.match(decodeJsonRecord(payload), {
+    onNone: () => null,
+    onSome: (record) => (Predicate.isString(record["id"]) ? record["id"] : null),
+  });
+
+const withCreateId = (payload: Schema.Json, id: string): Schema.Json =>
+  Option.match(decodeJsonRecord(payload), {
+    onNone: () => payload,
+    onSome: (record) => ({ ...record, id }),
+  });
+
 /** One send with no outbox row: Web Locks missing, a shared device, or storage unusable. */
 const sendDirect = <K extends IntentKind>(
   engine: Engine,
@@ -78,7 +93,9 @@ const sendDirect = <K extends IntentKind>(
   Effect.gen(function* () {
     const ops: Ops<K> = KIND_OPS[kind];
     const target = ops.target(input);
-    if (target?._tag === "Pending") return yield* Effect.fail(UiError.unexpected());
+    if (target?._tag === "Pending" || revisionMissing(kind, ops, input)) {
+      return yield* Effect.fail(UiError.unexpected());
+    }
     const payload = yield* ops.encode(input).pipe(Effect.mapError(() => UiError.unexpected()));
     const id = yield* engine.clock.uuid;
     const now = yield* engine.clock.now;
@@ -121,78 +138,6 @@ const stampOpen = (storage: ScopeStorage, now: number) =>
     .updateLostAt((current) => (Option.isSome(current) ? current : Option.some(now)))
     .pipe(Effect.mapError(EngineContext.storageFailure));
 
-// A retained follower can prove its original create even after the create
-// acknowledgement expires. Unrelated records and cached revisions never qualify.
-interface Predecessor {
-  readonly id: string;
-  readonly revision: number | null;
-  readonly createIntentId?: string | undefined;
-}
-
-const matchesTarget = (target: NonNullable<NewIntent["target"]>, row: Predecessor) =>
-  target._tag === "Pending" ? row.createIntentId === target.intentId : row.id === target.id;
-
-const queuedPredecessor = (
-  rows: readonly Intent[],
-  kind: IntentKind,
-  after: string | undefined,
-): Predecessor | undefined => {
-  const prior = Option.getOrUndefined(
-    Arr.findFirst(rows, (row) => row.id === after && row.kind === kind),
-  );
-  if (prior?.target?._tag !== "Server") return;
-  // enqueue chains behind this row and fills the revision only once it confirms.
-  return { id: prior.target.id, revision: null, createIntentId: prior.createIntentId };
-};
-
-const followRecord = (draft: NewIntent, previous: Predecessor): NewIntent => {
-  const server = { _tag: "Server", id: previous.id } as const;
-  const linked =
-    previous.createIntentId === undefined
-      ? draft
-      : { ...draft, createIntentId: previous.createIntentId };
-  const known = draft.expectedRevision;
-  const revision = previous.revision;
-  return {
-    ...linked,
-    target: server,
-    expectedRevision: known === null || revision === null ? revision : Math.max(known, revision),
-    aggregate:
-      draft.kind === "expenses.edit" ? aggregateKey.expense(server) : aggregateKey.item(server),
-  };
-};
-
-// Settlement history may roll over between the editor's scoped lookup and
-// admission. Preserve that identity alongside the already resolved server pair.
-const withResolvedCreate = (draft: NewIntent, createIntentId: string | undefined): NewIntent =>
-  createIntentId !== undefined && draft.target?._tag === "Server" && draft.expectedRevision !== null
-    ? { ...draft, createIntentId }
-    : draft;
-
-// Lookup and enqueue share the transaction with settlement. A predecessor may
-// have advanced from pending create to server target to confirmed since lookup.
-const followPredecessor = (
-  draft: NewIntent,
-  rows: readonly Intent[],
-  proofs: RecordConfirmations,
-  after: string | undefined,
-): NewIntent => {
-  const target = draft.target;
-  if (target === null || (draft.kind !== "priceList.update" && draft.kind !== "expenses.edit"))
-    return draft;
-  const collection = draft.kind === "priceList.update" ? "priceListItems" : "expenses";
-  const lookup = (key: string | undefined) =>
-    Option.getOrUndefined(
-      Arr.findFirst(proofs, (row) => row.intentId === key && row.collection === collection),
-    );
-  const previous = queuedPredecessor(rows, draft.kind, after) ?? lookup(after);
-  if (previous !== undefined && matchesTarget(target, previous))
-    return followRecord(draft, previous);
-  if (target._tag === "Server") return draft;
-  const created = lookup(target.intentId);
-  return created?.createIntentId === target.intentId ? followRecord(draft, created) : draft;
-};
-
 /** Where admission ended: queued (or a duplicate), an orphan edit, or no queue to admit into. */
 type Admission =
   | { readonly _tag: "Queued"; readonly intent: Intent }
@@ -200,23 +145,9 @@ type Admission =
   | { readonly _tag: "Direct" }
   | { readonly _tag: "SignedOut" };
 
-const admit = (
-  storage: ScopeStorage,
-  initial: NewIntent,
-  input: WriteInput<IntentKind>,
-  now: number,
-) =>
+const admit = (storage: ScopeStorage, draft: NewIntent, now: number) =>
   storage
-    .updateOutbox((rows, proofs): readonly [ReadonlyArray<Intent>, Admission] => {
-      const draft = followPredecessor(
-        withResolvedCreate(
-          initial,
-          "resolvedCreateId" in input ? input.resolvedCreateId : undefined,
-        ),
-        rows,
-        proofs,
-        "afterIntentId" in input ? input.afterIntentId : undefined,
-      );
+    .updateOutbox((rows): readonly [ReadonlyArray<Intent>, Admission] => {
       const admission = OutboxReducer.admit(rows, draft);
       if (admission._tag === "Duplicate")
         return [rows, { _tag: "Queued", intent: admission.intent }];
@@ -235,7 +166,7 @@ const pinBase = Effect.fn("LocalEngine.pinBase")(function* (
   if (
     draft.expectedRevision === null ||
     draft.target?._tag !== "Server" ||
-    !isReviewKind(draft.kind)
+    INTENT_SPECS[draft.kind].conflictStrategy !== "review"
   )
     return draft;
   const collection = draft.kind === "contacts.update" ? "contacts" : "documents";
@@ -247,6 +178,18 @@ const pinBase = Effect.fn("LocalEngine.pinBase")(function* (
     .pipe(Effect.orElseSucceed(() => Option.none()));
   if (Option.isNone(record) || record.value.revision !== draft.expectedRevision) return draft;
   return { ...draft, base: editBase(draft.kind)(record.value.body) };
+});
+
+const prepareCreate = Effect.fn("LocalEngine.prepareCreate")(function* (
+  engine: Engine,
+  kind: IntentKind,
+  encoded: Schema.Json,
+) {
+  const minted = existingPayloadId(encoded) ?? (yield* engine.clock.uuid);
+  return {
+    payload: withCreateId(encoded, minted),
+    aggregate: serverAggregate({ kind, id: minted }),
+  };
 });
 
 /**
@@ -262,19 +205,22 @@ const enqueueIntent = <K extends IntentKind>(
 ): Effect.Effect<Admission, UiError> =>
   Effect.gen(function* () {
     const ops: Ops<K> = KIND_OPS[kind];
-    const payload = yield* ops.encode(input).pipe(Effect.mapError(() => UiError.unexpected()));
+    const encoded = yield* ops.encode(input).pipe(Effect.mapError(() => UiError.unexpected()));
     const id = yield* engine.clock.uuid;
     const requestKey = ops.requestKey(input) ?? (yield* engine.clock.uuid);
     const now = yield* engine.clock.now;
-    const initial = {
+    const prepared = INTENT_SPECS[kind].isCreate
+      ? yield* prepareCreate(engine, kind, encoded)
+      : { payload: encoded, aggregate: ops.aggregate(input) };
+    const initial: NewIntent = {
       id,
       kind,
       scope,
-      aggregate: ops.aggregate(input),
+      aggregate: prepared.aggregate,
       target: ops.target(input),
       requestKey,
       expectedRevision: ops.expectedRevision(input),
-      payload,
+      payload: prepared.payload,
     };
     const admitted = yield* EngineContext.withAdmission(
       engine,
@@ -287,9 +233,9 @@ const enqueueIntent = <K extends IntentKind>(
         const storage = yield* Effect.option(openStorage(engine, scope));
         if (Option.isNone(storage)) return { _tag: "Direct" } as const;
         const pinned = yield* pinBase(engine, storage.value, initial);
-        const admission = yield* admit(storage.value, pinned, input, now);
+        const admission = yield* admit(storage.value, pinned, now);
         // queued while the session is gone: the database may be new, so start its clock
-        if (yield* Ref.get(engine.paused)) yield* stampOpen(storage.value, now);
+        if ((yield* Ref.get(engine.session)).paused) yield* stampOpen(storage.value, now);
         return admission;
       }),
     );
@@ -344,14 +290,17 @@ const queued = <K extends IntentKind>(
   scope: StorageScope,
 ): Effect.Effect<Written<K>, UiError> =>
   Effect.gen(function* () {
+    const ops: Ops<K> = KIND_OPS[kind];
     const admitted = yield* enqueueIntent(engine, kind, input, scope);
     if (admitted._tag === "SignedOut") return yield* UiError.signedOut;
     if (admitted._tag === "Direct") {
-      if (yield* Ref.get(engine.paused)) return yield* UiError.signedOut;
+      if ((yield* Ref.get(engine.session)).paused) return yield* UiError.signedOut;
       return yield* sendDirect(engine, kind, input, scope);
     }
-    // the pending create it names already left the outbox: the page re-reads the record
     if (admitted._tag === "Orphan") {
+      // A revisionless update targeting a server record with no queued predecessor cannot invent If-Match.
+      if (revisionMissing(kind, ops, input)) return yield* Effect.fail(UiError.unexpected());
+      // The pending create it names already left the outbox: the page re-reads the record.
       return { _tag: "Rejected", intent: null, error: UiError.pendingSync };
     }
     const intent = admitted.intent;
@@ -361,31 +310,23 @@ const queued = <K extends IntentKind>(
   });
 
 /**
- * An update without an expected revision is valid only behind a queued create (its revision
- * comes from the create's reply) or for an unrevisioned idempotent PATCH; against a revisioned
- * server record it would skip the 412 check.
+ * An update without an expected revision is valid only behind an undrained intent on its
+ * aggregate or for an unrevisioned idempotent PATCH; against a standalone revisioned server
+ * record it would skip the 412 check.
  */
 const revisionMissing = <K extends IntentKind>(
   kind: K,
   ops: Ops<K>,
   input: WriteInput<K>,
 ): boolean => {
-  if (isUnrevisionedKind(kind)) return false;
+  if (INTENT_SPECS[kind].conflictStrategy === "idempotent") return false;
   const target = ops.target(input);
   return target?._tag === "Server" && ops.expectedRevision(input) === null;
 };
 
-/** The tab's session as one read: user, shared-device flag, pause and read-only mode. */
+/** The tab's session and read-only flag as one read. */
 const sessionNow = (engine: Engine) =>
-  Effect.all(
-    [
-      Ref.get(engine.user),
-      Ref.get(engine.ephemeral),
-      Ref.get(engine.paused),
-      Ref.get(engine.readOnly),
-    ],
-    { concurrency: 1 },
-  );
+  Effect.all([Ref.get(engine.session), Ref.get(engine.readOnly)], { concurrency: 1 });
 
 const write = <K extends IntentKind>(
   engine: Engine,
@@ -394,16 +335,15 @@ const write = <K extends IntentKind>(
 ): Effect.Effect<Written<K>, UiError> =>
   Effect.gen(function* () {
     const ops: Ops<K> = KIND_OPS[kind];
-    if (revisionMissing(kind, ops, input)) return yield* Effect.fail(UiError.unexpected());
     yield* EngineContext.settled(engine);
-    const [user, ephemeral, paused, readOnly] = yield* sessionNow(engine);
-    if (Option.isNone(user)) return yield* UiError.signedOut;
-    const scope = ops.scopeOf(user.value, input);
-    if (!ephemeral && engine.coordination.locksAvailable && !readOnly) {
+    const [state, readOnly] = yield* sessionNow(engine);
+    if (state._tag !== "Active") return yield* UiError.signedOut;
+    const scope = ops.scopeOf(state.userId, input);
+    if (!isEphemeralSession(state) && engine.coordination.locksAvailable && !readOnly) {
       return yield* queued(engine, kind, input, scope);
     }
     // a paused tab's cookie may already be another user's: nothing leaves it directly
-    if (paused) return yield* UiError.signedOut;
+    if (state.paused) return yield* UiError.signedOut;
     return yield* sendDirect(engine, kind, input, scope);
   });
 

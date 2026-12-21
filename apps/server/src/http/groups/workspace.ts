@@ -1,17 +1,19 @@
-import { RequestCaller } from "@kvitbit/api-contract";
 /** `workspace` group handlers (http-mcp-contracts 3.5.3): Issuing Entity, settings, bank accounts, numbering series and close. */
 
-import { API_PREFIX, Api } from "@kvitbit/api-contract";
+import { API_PREFIX, Api, RequestCaller } from "@kvitbit/api-contract";
 import { Workspaces } from "@kvitbit/domain/contract";
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
-import { requestOptions, setLocation, withRevision } from "../conventions";
+import { requestOptions, setLocation, withRevision, withRevisionTag } from "../conventions";
 
 const createBankAccountHandler = (workspaces: Workspaces["Service"]) =>
   HttpApiBuilder.handler(Api, "workspace", "createBankAccount", ({ params, headers, payload }) =>
     Effect.flatMap(RequestCaller, (caller) =>
-      Effect.tap(workspaces.saveBankAccount(caller, payload, requestOptions(headers)), (view) =>
-        setLocation(`${API_PREFIX}/workspaces/${params.workspaceId}/bank-accounts/${view.id}`),
+      workspaces.saveBankAccount(caller, payload, requestOptions(headers)).pipe(
+        Effect.tap((view) =>
+          setLocation(`${API_PREFIX}/workspaces/${params.workspaceId}/bank-accounts/${view.id}`),
+        ),
+        Effect.flatMap(withRevisionTag),
       ),
     ),
   );
@@ -31,19 +33,23 @@ export const WorkspaceGroupLive = HttpApiBuilder.group(
   Effect.fnUntraced(function* (handlers) {
     const workspaces = yield* Workspaces;
     return handlers
-      .handle("current", () => Effect.flatMap(RequestCaller, workspaces.current))
+      .handle("current", () =>
+        Effect.flatMap(RequestCaller, (caller) =>
+          Effect.flatMap(workspaces.current(caller), withRevisionTag),
+        ),
+      )
       .handle("updateIssuingEntity", ({ headers, payload }) =>
         Effect.flatMap(RequestCaller, (caller) =>
           withRevision(headers["if-match"], (expectedRevision) =>
             workspaces.updateIssuingEntity(caller, payload, expectedRevision),
-          ),
+          ).pipe(Effect.flatMap(withRevisionTag)),
         ),
       )
       .handle("updateSettings", ({ headers, payload }) =>
         Effect.flatMap(RequestCaller, (caller) =>
           withRevision(headers["if-match"], (expectedRevision) =>
             workspaces.updateSettings(caller, payload, expectedRevision),
-          ),
+          ).pipe(Effect.flatMap(withRevisionTag)),
         ),
       )
       .handle("listBankAccounts", () =>
@@ -60,7 +66,7 @@ export const WorkspaceGroupLive = HttpApiBuilder.group(
               id: params.bankAccountId,
               expectedRevision,
             }),
-          ),
+          ).pipe(Effect.flatMap(withRevisionTag)),
         ),
       )
       .handle("removeBankAccount", ({ params, headers, query }) =>

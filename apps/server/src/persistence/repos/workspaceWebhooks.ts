@@ -10,7 +10,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { asStringArray, decodeStored, encodeJson, toPgArray } from "../codec";
+import { asStringArray, decodeStored, decodeWorkspaceId, encodeJson, toPgArray } from "../codec";
 import { unavailable } from "../errors";
 import { col, type DbRow } from "../table";
 
@@ -74,7 +74,7 @@ const DELIVERY_COLUMNS = Arr.join(", ")([
 
 const decodeWebhook = (row: DbRow): WebhookRecord => ({
   id: WebhookId.make(text(row["id"])),
-  workspaceId: WorkspaceId.make(text(row["workspace_id"])),
+  workspaceId: decodeWorkspaceId(row["workspace_id"]),
   name: text(row["name"]),
   url: text(row["url"]),
   secretCiphertext: text(row["secret_ciphertext"]),

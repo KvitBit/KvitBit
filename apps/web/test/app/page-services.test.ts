@@ -10,6 +10,7 @@ import type * as Effect from "effect/Effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import type { Client, PageServices, request } from "../../src/app/api";
 import type { apiCommand, defineApiCommand } from "../../src/app/commands";
+import type { ViewerPreferences } from "../../src/app/viewer-preferences";
 
 /** The effect argument `apiCommand(message, name, effect)` accepts. */
 type ApiCommandEffect = Parameters<typeof apiCommand<"Done">>[2];
@@ -23,9 +24,10 @@ type RequestEffect = ReturnType<typeof request<number, never, "Done">>;
 type Needs<R> = Effect.Effect<"Done", never, R>;
 
 describe("page services", () => {
-  test("page operations require LocalStore and nothing else", () => {
-    expectTypeOf<PageServices>().toEqualTypeOf<LocalStore>();
+  test("page operations require only LocalStore and ViewerPreferences", () => {
+    expectTypeOf<PageServices>().toEqualTypeOf<LocalStore | ViewerPreferences>();
     expectTypeOf<Needs<LocalStore>>().toExtend<ApiCommandEffect>();
+    expectTypeOf<Needs<ViewerPreferences>>().toExtend<ApiCommandEffect>();
     expectTypeOf<Needs<KvitbitApi>>().not.toExtend<ApiCommandEffect>();
     expectTypeOf<Needs<HttpClient.HttpClient>>().not.toExtend<ApiCommandEffect>();
     expectTypeOf<Needs<LocalSession>>().not.toExtend<ApiCommandEffect>();

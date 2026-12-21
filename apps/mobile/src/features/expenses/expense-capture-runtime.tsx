@@ -20,11 +20,12 @@ import { useOverlay } from "../../ui";
 import { runFeatureCallback, runFeatureEffect } from "../shared/ui-effect";
 import { captureIssueText } from "./capture-feedback";
 import type { CaptureAccess, CaptureJob, CaptureNetwork } from "./capture-queue";
-import { captureQueue } from "./capture-queue-instance";
+import { type CaptureQueueInstance, useCaptureQueue } from "./capture-queue-instance";
 import { importSharedReceipts } from "./capture-share";
 import { useCaptureAccess, useCaptureNetwork } from "./use-expense-capture";
 
 export function ExpenseCaptureRuntime() {
+  const queue = useCaptureQueue();
   const { current: access, all } = useCaptureAccess();
   const network = useCaptureNetwork();
   const i18n = useI18n();
@@ -39,8 +40,8 @@ export function ExpenseCaptureRuntime() {
   const active = useRef(latest);
   active.current = latest;
 
-  useEffect(() => subscribeQueueDrains(all, network, active), [all, network]);
-  useEffect(() => subscribeSharedReceiptImports(access, active), [access]);
+  useEffect(() => subscribeQueueDrains(queue, all, network, active), [queue, all, network]);
+  useEffect(() => subscribeSharedReceiptImports(queue, access, active), [queue, access]);
 
   return null;
 }
@@ -53,6 +54,7 @@ interface CaptureRuntimeView {
 }
 
 function subscribeQueueDrains(
+  queue: CaptureQueueInstance,
   accesses: readonly CaptureAccess[],
   network: CaptureNetwork,
   active: RefObject<CaptureRuntimeView>,
@@ -81,9 +83,7 @@ function subscribeQueueDrains(
       Effect.forEach(
         accesses,
         (candidate) =>
-          fromMobilePromise(() => captureQueue.drain(candidate, network, options)).pipe(
-            Effect.result,
-          ),
+          fromMobilePromise(() => queue.drain(candidate, network, options)).pipe(Effect.result),
         {
           concurrency: "unbounded",
         },
@@ -108,7 +108,7 @@ function subscribeQueueDrains(
       });
   }
 
-  const unsubscribe = captureQueue.subscribe(() => drain());
+  const unsubscribe = queue.subscribe(() => drain());
   const app = AppState.addEventListener("change", (state) => {
     if (state === "active") drain();
   });
@@ -138,6 +138,7 @@ function scheduleCaptureRetry(nextAt: number, onRetry: () => void) {
 }
 
 function subscribeSharedReceiptImports(
+  queue: CaptureQueueInstance,
   access: CaptureAccess | null,
   active: RefObject<CaptureRuntimeView>,
 ) {
@@ -152,7 +153,7 @@ function subscribeSharedReceiptImports(
       return;
     }
     running = true;
-    importSharedReceipts(access, captureQueue, {
+    importSharedReceipts(access, queue, {
       list: listPendingSharedFiles,
       acknowledge: acknowledgeSharedFiles,
     })
@@ -183,7 +184,7 @@ function subscribeSharedReceiptImports(
   };
 }
 
-type DrainResult = Awaited<ReturnType<typeof captureQueue.drain>>;
+type DrainResult = Awaited<ReturnType<CaptureQueueInstance["drain"]>>;
 
 function notifyCompletedCaptures(
   results: readonly Result.Result<DrainResult, unknown>[],

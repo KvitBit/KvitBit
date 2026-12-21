@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { type AccessEvent, PushDeviceId } from "@kvitbit/domain/contract";
+import { type AccessEvent, AlertTopic, LOCALES, PushDeviceId } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -42,18 +42,29 @@ const setup = Effect.gen(function* () {
   const rows = yield* Effect.forEach(deliveries, (d) => repo.getDelivery(d.workspaceId, d.id), {
     concurrency: 1,
   });
-  return { s, rows, push: EffectArray.filter(rows, (r) => r.channel === "push") };
+  return {
+    s,
+    rows,
+    push: EffectArray.filter(rows, (r) => r.target._tag === "PushDevice"),
+  };
 });
+
+const deviceIdOf = (r: {
+  readonly target: { readonly _tag: string; readonly deviceId?: PushDeviceId };
+}): PushDeviceId =>
+  r.target._tag === "PushDevice" && r.target.deviceId !== undefined
+    ? r.target.deviceId
+    : PushDeviceId.make("");
 
 describe("Member Alert push (ADR-0010)", () => {
   test("fan-out queues one push row per active device of the recipient", async () => {
     await run(
       Effect.gen(function* () {
         const { push, rows } = yield* setup;
-        expect(EffectArray.map(push, (r) => r.targetAddress).sort()).toEqual([PHONE, TABLET]);
+        expect(EffectArray.map(push, deviceIdOf).sort()).toEqual([PHONE, TABLET]);
         for (const r of push)
-          expect(r.idempotencyKey).toBe(`notification:${r.notificationId}:push:${r.targetAddress}`);
-        expect(EffectArray.filter(rows, (r) => r.channel === "email")).toHaveLength(2);
+          expect(r.idempotencyKey).toBe(`notification:${r.notificationId}:push:${deviceIdOf(r)}`);
+        expect(EffectArray.filter(rows, (r) => r.target._tag === "Email")).toHaveLength(2);
       }),
     );
   });
@@ -94,7 +105,7 @@ describe("Member Alert push (ADR-0010)", () => {
           (d) => (d._tag === "Dispatch" ? repo.getDelivery(d.workspaceId, d.id) : Effect.die(d)),
           { concurrency: 1 },
         );
-        expect(EffectArray.filter(rows, (r) => r.channel === "push")).toEqual([]);
+        expect(EffectArray.filter(rows, (r) => r.target._tag === "PushDevice")).toEqual([]);
       }),
     );
   });
@@ -134,7 +145,7 @@ describe("Member Alert push (ADR-0010)", () => {
         const outcomes = yield* Effect.forEach(push, (r) => steps.claim(r.workspaceId, r.id), {
           concurrency: 1,
         });
-        const byDevice = EffectArray.map(push, (r, i) => `${r.targetAddress}=${outcomes[i]}`);
+        const byDevice = EffectArray.map(push, (r, i) => `${deviceIdOf(r)}=${outcomes[i]}`);
         expect(byDevice.sort()).toEqual([`${PHONE}=skipped`, `${TABLET}=sending`]);
       }),
     );
@@ -153,7 +164,7 @@ describe("Member Alert push (ADR-0010)", () => {
         const stored = yield* repo.getDelivery(row.workspaceId, row.id);
         expect(stored.lastError).toBe("token_invalid");
         const devices = yield* PushDevicesRepo;
-        const device = yield* devices.findOwn(s.admin.userId, PushDeviceId.make(row.targetAddress));
+        const device = yield* devices.findOwn(s.admin.userId, deviceIdOf(row));
         expect(Option.map(device, (d) => d.revokedAt !== null)).toEqual(Option.some(true));
       }),
     );
@@ -166,7 +177,7 @@ describe("Member Alert push (ADR-0010)", () => {
         const row = push[0];
         if (row === undefined) return yield* Effect.die("no push row");
         const devices = yield* PushDevicesRepo;
-        const deviceId = PushDeviceId.make(row.targetAddress);
+        const deviceId = deviceIdOf(row);
         const before = yield* devices.findOwn(s.admin.userId, deviceId);
         if (Option.isNone(before)) return yield* Effect.die("no device");
         yield* devices.upsert({ ...before.value, tokenCiphertext: "rotated-key:payload" });
@@ -199,10 +210,23 @@ describe("Member Alert push (ADR-0010)", () => {
     );
   });
 
-  test("renderPush never reads params and localizes by severity", () => {
+  test("renderPush never reads params, covers every AlertTopic exhaustively, and localizes by severity", () => {
     expect(
       renderPush({ topic: "document.delivery_failed", severity: "warning", locale: "cs" }),
     ).toEqual({ title: "Kvitbit: vyžaduje pozornost", body: "Doklad se nepodařilo odeslat." });
+    expect(
+      renderPush({ topic: "bank_mail_feed.failed", severity: "warning", locale: "en" }),
+    ).toEqual({
+      title: "Kvitbit: needs attention",
+      body: "An inbound bank email needs attention.",
+    });
+    for (const topic of AlertTopic.literals) {
+      for (const locale of LOCALES) {
+        const rendered = renderPush({ topic, severity: "info", locale });
+        expect(rendered.title.length).toBeGreaterThan(0);
+        expect(rendered.body.length).toBeGreaterThan(0);
+      }
+    }
     expect(renderPush({ topic: "future.topic", severity: "info", locale: "en" })).toEqual({
       title: "Kvitbit",
       body: "New alert in Kvitbit.",

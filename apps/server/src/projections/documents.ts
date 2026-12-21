@@ -6,8 +6,8 @@
  *   HTTP, MCP, Share, and PDF.
  * - SQL transactional projection helper (`projectDocumentFromSql`) used by `DeliveriesRepoSql`
  *   (J3) and `CoreStoreSql` (C3).
- * - Revision-aware reconstruction from audit history (propagating `StoreUnavailable`, never
- *   substituting newer edited fields on read failure).
+ * - Revision-aware field resolution using `DocumentSnapshot` fields (without replaying audit
+ *   history backwards).
  * - Explicit `DocumentProjectionReplay` service declaring whether `CoreStore` persists projected
  *   views in SQL (`PersistenceLive`) or uses in-memory replay caching (memory test harnesses).
  * - Canonical PDF cache key including both document revision and workspace revision (core-ports §5.5, W7).
@@ -28,7 +28,6 @@ import {
 } from "@kvitbit/core";
 import { Numbering } from "@kvitbit/core/engines";
 import {
-  type AuditEntry,
   type Caller,
   type CurrencyCode,
   type DocumentId,
@@ -53,14 +52,12 @@ import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Order from "effect/Order";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type * as SqlClient from "effect/sql/SqlClient";
 
 const ZERO = BigDecimal.fromStringUnsafe("0");
-
 /**
  * Declares whether the active `CoreStore` persists already-projected document views in its SQL
  * request log (`CoreStoreSql.completeLoggedRequest`) or relies on in-memory replay caching in
@@ -149,7 +146,6 @@ export interface ResolvedDocumentFields {
   readonly amountDue: BigDecimal.BigDecimal;
 }
 
-const nullableAuditText = Schema.decodeUnknownOption(Schema.String);
 const VatBreakdownJson = Schema.toCodecJson(VatBreakdown);
 const decodeTotals = Schema.decodeUnknownEffect(
   Schema.Union([Schema.fromJsonString(VatBreakdownJson), VatBreakdownJson]),
@@ -265,33 +261,6 @@ export const projectDocumentFromSql = Effect.fn("projectDocumentFromSql")(functi
   };
 });
 
-type DocumentTextFields = Omit<ResolvedDocumentFields, "amountDue">;
-
-const auditTextField = Schema.is(Schema.Literals(["variableSymbol", "orderNumber", "note"]));
-
-const documentTextAtRevision = (
-  fields: DocumentTextFields,
-  entries: ReadonlyArray<AuditEntry>,
-  revision: number,
-): DocumentTextFields => {
-  const result = { ...fields };
-  const laterEdits = Fn.pipe(
-    entries,
-    Arr.filter(
-      (entry) => entry.revision !== null && entry.revision > revision && entry.changes.length > 0,
-    ),
-    Arr.sort(Order.mapInput(Order.flip(Order.Number), (entry: AuditEntry) => entry.revision ?? 0)),
-  );
-  for (const entry of laterEdits) {
-    for (const change of entry.changes) {
-      if (auditTextField(change.path)) {
-        result[change.path] = Option.getOrNull(nullableAuditText(change.before));
-      }
-    }
-  }
-  return result;
-};
-
 const currentAmountDue = Effect.fnUntraced(function* (
   workspaceId: WorkspaceId,
   record: DocumentRecord,
@@ -321,39 +290,34 @@ const historicalAmountDue = (view: DocumentView) =>
 
 /**
  * Resolves `variableSymbol`, `orderNumber`, `note`, and `amountDue` for `view` as of
- * `view.revision`. Propagates `StoreUnavailable` on failed credit or audit lookups so callers
- * never emit stale/inflated payment instructions or cache incomplete PDFs.
+ * `view.revision`. Historical views read frozen `DocumentSnapshot` fields directly instead
+ * of replaying audit diffs backwards.
  */
 export const resolveDocumentFieldsAtRevision = (params: {
   readonly workspaceId: WorkspaceId;
   readonly view: DocumentView;
   readonly record: DocumentRecord;
   readonly documentsRepo: DocumentsRepo["Service"];
-  readonly coreStore?: CoreStore["Service"] | undefined;
 }): Effect.Effect<ResolvedDocumentFields, StoreUnavailable> =>
   Effect.gen(function* () {
-    const { workspaceId, view, record, documentsRepo, coreStore } = params;
-    const { variableSymbol, orderNumber, note } = record;
-    const fields = { variableSymbol, orderNumber, note };
+    const { workspaceId, view, record, documentsRepo } = params;
     if (record.revision === view.revision) {
       const amountDue = yield* currentAmountDue(workspaceId, record, documentsRepo);
-      return { ...fields, amountDue };
-    }
-    if (coreStore === undefined) {
       return {
-        variableSymbol: resolveVariableSymbol(null, view.number),
-        orderNumber: null,
-        note: null,
-        amountDue: historicalAmountDue(view),
+        variableSymbol: record.variableSymbol,
+        orderNumber: record.orderNumber,
+        note: record.note,
+        amountDue,
       };
     }
-    const entries = yield* coreStore.audit.history(workspaceId, {
-      entity: "Document",
-      id: record.id,
-    });
     return {
-      ...documentTextAtRevision(fields, entries, view.revision),
-      amountDue: historicalAmountDue(view),
+      variableSymbol:
+        view.variableSymbol !== undefined
+          ? view.variableSymbol
+          : resolveVariableSymbol(null, view.number),
+      orderNumber: view.orderNumber ?? null,
+      note: view.note ?? null,
+      amountDue: view.amountDue !== undefined ? view.amountDue.amount : historicalAmountDue(view),
     };
   });
 
@@ -492,7 +456,6 @@ const projectMemberDocumentView = (
   caller: Caller,
   view: DocumentView,
   documentsRepo: DocumentsRepo["Service"],
-  coreStore: CoreStore["Service"],
   hasSqlRequestLog: boolean,
   wasReplayed = false,
 ): Effect.Effect<DocumentView, Unavailable> =>
@@ -535,7 +498,6 @@ const projectMemberDocumentView = (
       view,
       record,
       documentsRepo,
-      coreStore,
     }).pipe(Effect.mapError(toDbUnavailable));
     return enrichDocumentView(view, fields.variableSymbol, fields.amountDue);
   });
@@ -571,7 +533,7 @@ const projectKeyedDocumentWrites = (
   hasSqlRequestLog: boolean,
 ): Pick<
   Documents["Service"],
-  "createDraft" | "issue" | "cancel" | "correct" | "issueFinalInvoice"
+  "createDraft" | "issue" | "importHistorical" | "cancel" | "correct" | "issueFinalInvoice"
 > => {
   const memoryViewReplays = new Map<string, DocumentView>();
   const memoryCancelReplays = new Map<string, CancelResult>();
@@ -634,6 +596,14 @@ const projectKeyedDocumentWrites = (
         baseDocuments.issueFinalInvoice(caller, proforma, input, opts),
       ),
     ),
+    importHistorical: Effect.fn("Documents.importHistorical")((caller, input, opts) =>
+      projectKeyedView(
+        caller,
+        "importHistorical",
+        opts?.requestKey,
+        baseDocuments.importHistorical(caller, input, opts),
+      ),
+    ),
   };
 };
 
@@ -678,23 +648,15 @@ const projectDocumentOperations = (
 const ProjectedDocumentsLive: Layer.Layer<
   Documents,
   never,
-  Documents | CoreStore | DocumentsRepo | DocumentProjectionReplay
+  Documents | DocumentsRepo | DocumentProjectionReplay
 > = Layer.effect(
   Documents,
   Effect.gen(function* () {
     const baseDocuments = yield* Documents;
-    const coreStore = yield* CoreStore;
     const documentsRepo = yield* DocumentsRepo;
     const { sqlRequestLog: hasSqlRequestLog } = yield* DocumentProjectionReplay;
     const projectView: ProjectDocumentView = (caller, view, wasReplayed) =>
-      projectMemberDocumentView(
-        caller,
-        view,
-        documentsRepo,
-        coreStore,
-        hasSqlRequestLog,
-        wasReplayed,
-      );
+      projectMemberDocumentView(caller, view, documentsRepo, hasSqlRequestLog, wasReplayed);
 
     return Documents.of({
       ...baseDocuments,
@@ -707,12 +669,11 @@ const ProjectedDocumentsLive: Layer.Layer<
 const ProjectedTemplatesLive: Layer.Layer<
   Templates,
   never,
-  Templates | CoreStore | DocumentsRepo | DocumentProjectionReplay
+  Templates | DocumentsRepo | DocumentProjectionReplay
 > = Layer.effect(
   Templates,
   Effect.gen(function* () {
     const baseTemplates = yield* Templates;
-    const coreStore = yield* CoreStore;
     const documentsRepo = yield* DocumentsRepo;
     const { sqlRequestLog: hasSqlRequestLog } = yield* DocumentProjectionReplay;
     const memoryReplays = new Map<string, DocumentView>();
@@ -729,14 +690,7 @@ const ProjectedTemplatesLive: Layer.Layer<
           identityOf: (v) => `${v.id}:${v.revision}`,
           execute: baseTemplates.use(caller, template, input, opts),
           project: (view, wasReplayed) =>
-            projectMemberDocumentView(
-              caller,
-              view,
-              documentsRepo,
-              coreStore,
-              hasSqlRequestLog,
-              wasReplayed,
-            ),
+            projectMemberDocumentView(caller, view, documentsRepo, hasSqlRequestLog, wasReplayed),
         }),
       ),
     });

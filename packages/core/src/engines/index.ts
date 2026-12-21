@@ -1,7 +1,6 @@
 /**
- * Pure engines (`@kvitbit/core/engines`, core-ports section 5): VatMath, Fx, Numbering,
- * StatutoryText, Schedules (+ reminder date math) and Prague calendar helpers. No services, no
- * I/O; browser safe. PaymentQr is not implemented in this package yet.
+ * Pure engines (`@kvitbit/core/engines`, core-ports section 5): thin re-exports over
+ * `@kvitbit/domain/engines` so existing core imports stay intact. No services, no I/O; browser safe.
  */
 
 export {

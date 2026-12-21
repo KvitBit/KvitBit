@@ -137,7 +137,7 @@ export interface DocumentRenderModel {
   };
   /**
    * StatutoryText notes (core-ports 5.4). When omitted, the template derives them from the
-   * regime, kind and line treatments with `statutoryNotes`.
+   * regime, kind and line treatments with `StatutoryText.notes`.
    */
   readonly statutoryNotes?: ReadonlyArray<{ readonly code: string; readonly text: string }>;
   /** Payment QR payload (rule D12); rendered to SVG by the template. */

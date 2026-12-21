@@ -3,17 +3,10 @@
  *
  * - `CnbDaily`: the live JSON API with `CnbDailyTxt` as fallback.
  * - `FixtureRates`: fixed fixings for tests and offline development.
- * - `SqlCache`, `MemoryCache`: read-through caches that wrap another `ExchangeRates`.
- *
- * Production stacks them memory over SQL over CNB:
- *
- *   MemoryCache.layer.pipe(
- *     Layer.provide(SqlCache.layer),
- *     Layer.provide(CnbDaily.layerFetch),
- *   ) // still needs SqlClient
+ * - `MemoryCache`: in-memory read-through cache that wraps another `ExchangeRates`
+ *   (SQL persistence lives in core's `FxFixingCacheSql` over `fx_fixings` + `fx_fixing_requests`).
  */
 export * as CnbDaily from "./CnbDaily";
 export * as CnbDailyTxt from "./CnbDailyTxt";
 export * as FixtureRates from "./FixtureRates";
 export * as MemoryCache from "./MemoryCache";
-export * as SqlCache from "./SqlCache";

@@ -84,8 +84,7 @@ const isTopic = Schema.is(AlertTopic);
 const nowUtc = DateTime.now;
 const now = Effect.map(nowUtc, DateTime.formatIso);
 
-// NotFound has no webhook entity kind; PushDevices reports missing rows the same way.
-const notFound = (id: string) => NotFound.make({ entity: "Workspace", id });
+const notFound = (id: string) => NotFound.make({ entity: "Webhook", id });
 
 const malformed = (path: ReadonlyArray<string | number>) =>
   Invalid.make({ issues: [{ path: [...path], code: "request.malformed" }] });
@@ -228,7 +227,7 @@ const audit = (
 ) =>
   appendAudit(caller, {
     workspaceId,
-    subject: { entity: "Workspace", id: workspaceId },
+    subject: { entity: "Webhook", id },
     action,
     revision: null,
     changes: [{ path: "webhook.id", before: null, after: id }, ...changes],

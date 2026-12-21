@@ -209,7 +209,7 @@ describe("wiring: secrets (HKDF ShareLinkKeys & InvitationTokens)", () => {
             authSecret: secret,
             shareKeyVersion: 3,
             appOrigin: "https://kvitbit.com///",
-            bankMailDomain: null,
+            bankMail: { configured: false },
           }),
         ),
       ),
@@ -256,7 +256,11 @@ describe("wiring: secrets (HKDF ShareLinkKeys & InvitationTokens)", () => {
         const e2 = yield* tokens.derive(feedId, 2);
         const hashed = yield* tokens.hash(e1a.token);
         return { domain: tokens.domain, e1a, e1b, e2, hashed };
-      }).pipe(Effect.provide(makeBankMailTokensLayer(secret, "kvitbit.com"))),
+      }).pipe(
+        Effect.provide(
+          makeBankMailTokensLayer(secret, { configured: true, domain: "kvitbit.com" }),
+        ),
+      ),
     );
 
     expect(result.domain).toBe("kvitbit.com");
@@ -385,12 +389,10 @@ describe("wiring: email & SMTP URL parsing", () => {
     expect(upgraded.success.env).toBe("production");
     expect(upgraded.success.email.mode).toBe("resend");
     expect(upgraded.success.blob.driver).toBe("gcs");
-    expect(upgraded.success.botProtection?.mode).toBe("altcha");
-    expect(
-      upgraded.success.botProtection?.hmacKey !== undefined
-        ? Redacted.value(upgraded.success.botProtection.hmacKey)
-        : undefined,
-    ).toBe("synthetic-altcha-hmac-key");
+    expect(upgraded.success.botProtection).toEqual({
+      mode: "altcha",
+      hmacKey: Redacted.make("synthetic-altcha-hmac-key"),
+    });
 
     // Worker does not serve HTTP/bot-protection routes and boots in production without ALTCHA_HMAC_KEY,
     // while server fails fast when ALTCHA_HMAC_KEY is missing or whitespace-only.
@@ -532,16 +534,26 @@ describe("wiring: email & SMTP URL parsing", () => {
         ).toContain(`Invalid runtime config (${expectedKey}):`);
       }
 
-      // Bare ConfigProvider.fromEnv also rejects empty exact KVITBIT_ALLOW_LOCAL_BLOBS alone.
-      const bareEmptyExact = await loadWithLayer(
+      // Bare ConfigProvider.fromEnv rejects declared forbidden opt-out flags, and makeRuntimeEnvLayer
+      // preserves empty-string opt-outs losslessly via RawEnv without crawling ConfigProvider internals.
+      const bareForbidden = await loadWithLayer(
         workload,
         ConfigProvider.layer(
-          ConfigProvider.fromEnv({ env: { ...validProdEnv, KVITBIT_ALLOW_LOCAL_BLOBS: "" } }),
+          ConfigProvider.fromEnv({ env: { ...validProdEnv, KVITBIT_ALLOW_LOCAL_BLOBS: "true" } }),
         ),
       );
-      expect(bareEmptyExact._tag).toBe("Failure");
-      if (bareEmptyExact._tag !== "Failure") throw new Error("Expected the asserted result");
-      expect(String(bareEmptyExact.failure)).toContain(
+      expect(bareForbidden._tag).toBe("Failure");
+      if (bareForbidden._tag !== "Failure") throw new Error("Expected the asserted result");
+      expect(String(bareForbidden.failure)).toContain(
+        "Invalid runtime config (KVITBIT_ALLOW_LOCAL_BLOBS):",
+      );
+      const rawEmptyExact = await loadWith(
+        { ...validProdEnv, KVITBIT_ALLOW_LOCAL_BLOBS: "" },
+        workload,
+      );
+      expect(rawEmptyExact._tag).toBe("Failure");
+      if (rawEmptyExact._tag !== "Failure") throw new Error("Expected the asserted result");
+      expect(String(rawEmptyExact.failure)).toContain(
         "Invalid runtime config (KVITBIT_ALLOW_LOCAL_BLOBS):",
       );
 
@@ -750,15 +762,10 @@ describe("wiring: email & SMTP URL parsing", () => {
       _tag: "Success",
       success: "altcha",
     });
-    const prodLiveBot = await loadLiveBotMode(prodOk);
-    expect(prodLiveBot._tag).toBe("Success");
-    if (prodLiveBot._tag !== "Success") throw new Error("Expected the asserted result");
-    expect(prodLiveBot.success.mode).toBe("altcha");
-    expect(
-      prodLiveBot.success.hmacKey !== undefined
-        ? Redacted.value(prodLiveBot.success.hmacKey)
-        : undefined,
-    ).toBe("synthetic-key");
+    expect(await loadLiveBotMode(prodOk)).toMatchObject({
+      _tag: "Success",
+      success: { mode: "altcha", hmacKey: Redacted.make("synthetic-key") },
+    });
 
     // Staging/preview with explicit KVITBIT_BOT_PROTECTION_MODE=none resolves NoopBotProtection & "none".
     for (const envName of ["staging", "preview"] as const) {
@@ -774,7 +781,7 @@ describe("wiring: email & SMTP URL parsing", () => {
       const noopChallenge = await buildNoopCheck(explicitNone);
       expect(noopChallenge._tag).toBe("Success");
       if (noopChallenge._tag !== "Success") throw new Error("Expected the asserted result");
-      expect(noopChallenge.success.parameters.algorithm).toBe("NONE");
+      expect(noopChallenge.success._tag).toBe("None");
     }
 
     // Development with whitespace-only ALTCHA_HMAC_KEY resolves "none" in BOTH layers (never passing whitespace to ALTCHA).
@@ -790,7 +797,7 @@ describe("wiring: email & SMTP URL parsing", () => {
     const devNoop = await buildNoopCheck(devWhitespace);
     expect(devNoop._tag).toBe("Success");
     if (devNoop._tag !== "Success") throw new Error("Expected the asserted result");
-    expect(devNoop.success.parameters.algorithm).toBe("NONE");
+    expect(devNoop.success._tag).toBe("None");
   });
 });
 
@@ -803,8 +810,6 @@ describe("wiring: blob storage", () => {
         const layer = makeBlobStorageLayer({
           driver: "local",
           localDir: dir,
-          gcsBucket: Option.none(),
-          gcsProject: Option.none(),
         });
         const bytes = new TextEncoder().encode("hello blob");
         const key = BlobKey.make("exports/ws-1/test.txt");
@@ -835,9 +840,7 @@ describe("wiring: blob storage", () => {
   test("gcs driver fails with ConfigError when KVITBIT_BLOB_BUCKET is absent", async () => {
     const layer = makeBlobStorageLayer({
       driver: "gcs",
-      localDir: "/tmp/unused",
-      gcsBucket: Option.none(),
-      gcsProject: Option.none(),
+      bucket: "",
     });
     const exit = await Effect.runPromiseExit(layer.pipe(Layer.build, Effect.scoped));
     expect(exit._tag).toBe("Failure");
@@ -938,6 +941,7 @@ describe("wiring: PDF renderers (DocumentRenderer, ReportPdfRenderer, BrandingPr
         rows: [
           {
             key: "2026-01",
+            group: { _tag: "Month", month: "2026-01" },
             label: "2026-01",
             count: 2,
             net: money("1000"),

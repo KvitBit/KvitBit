@@ -1,10 +1,23 @@
 /**
- * `@kvitbit/ui-port/theme`: Material 3 theme resolution, WCAG audit, theme precedence,
- * Elegant / Cozy style tokens, and CSS / React Native serializers.
+ * `@kvitbit/ui-port/theme`: Re-exports the Material 3 theme resolution and audit surface from
+ * `@kvitbit/theme`, plus theme copy descriptors, precedence, Elegant / Cozy style tokens, and
+ * CSS / React Native serializers.
  */
-export { contrastRatio } from "./color/contrast";
-export { isHex, rgbFromHex } from "./color/utils";
-export { auditScheme, auditTheme, CHECKED_ROLE_PAIRS } from "./contrast-check";
+export {
+  auditScheme,
+  auditTheme,
+  CHECKED_ROLE_PAIRS,
+  contrastRatio,
+  isHex,
+  KvitbitDefaultTheme,
+  PRESET_IDS,
+  PresetDefinitions,
+  resolvePreset,
+  resolveSeed,
+  rgbFromHex,
+  SCHEME_VARIANTS,
+  type SchemeVariant,
+} from "@kvitbit/theme";
 export {
   contrastNameText,
   modeNameText,
@@ -32,9 +45,6 @@ export {
   type MotionEasingName,
   type MotionPhase,
 } from "./motion";
-export { PRESET_IDS, PresetDefinitions } from "./presets";
-export { KvitbitDefaultTheme, resolvePreset, resolveSeed } from "./resolve";
-export { SCHEME_VARIANTS, type SchemeVariant } from "./scheme";
 export {
   type NativeTextStyle,
   type NativeTheme,

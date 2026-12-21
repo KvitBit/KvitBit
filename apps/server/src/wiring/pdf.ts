@@ -20,7 +20,6 @@ import {
 import {
   BrandingPreview,
   type BrandingPreviewInput,
-  CoreStore,
   type DeliveryBrandingSnapshot,
   type DocumentRecord,
   DocumentRenderer,
@@ -665,7 +664,6 @@ interface DocumentRenderServices {
   readonly blobs: BlobStorage["Service"];
   readonly documents: DocumentsRepo["Service"];
   readonly workspaces: WorkspacesRepo["Service"];
-  readonly coreStore: CoreStore["Service"];
 }
 
 const getRenderWorkspace = (
@@ -752,7 +750,6 @@ const resolveRenderFields = Effect.fnUntraced(function* (
     view,
     record,
     documentsRepo: services.documents,
-    coreStore: services.coreStore,
   }).pipe(Effect.orDie);
 });
 
@@ -900,7 +897,7 @@ function documentCache(
   };
 }
 
-export type PdfRenderersDeps = BlobStorage | DocumentsRepo | WorkspacesRepo | CoreStore;
+export type PdfRenderersDeps = BlobStorage | DocumentsRepo | WorkspacesRepo;
 
 const DocumentRendererLive: Layer.Layer<DocumentRenderer, never, PdfEngine | PdfRenderersDeps> =
   Layer.effect(
@@ -910,9 +907,8 @@ const DocumentRendererLive: Layer.Layer<DocumentRenderer, never, PdfEngine | Pdf
       const blobs = yield* BlobStorage;
       const documents = yield* DocumentsRepo;
       const workspaces = yield* WorkspacesRepo;
-      const coreStore = yield* CoreStore;
       return DocumentRenderer.of({
-        render: renderDocument(engine, { blobs, documents, workspaces, coreStore }),
+        render: renderDocument(engine, { blobs, documents, workspaces }),
       });
     }),
   );

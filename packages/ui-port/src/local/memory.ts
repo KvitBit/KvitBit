@@ -27,7 +27,6 @@ import {
   type LockOutcome,
   type OutboxUpdate,
   type PersistenceEvent,
-  type RecordConfirmations,
   type ScopeStorage,
   StorageAborted,
   type StorageError,
@@ -40,7 +39,6 @@ import { databaseName, type Intent, type StorageScope, scopeFromDatabase } from 
 interface MemoryDatabase {
   readonly cache: CacheState;
   readonly outbox: ReadonlyArray<Intent>;
-  readonly confirmations?: RecordConfirmations;
   readonly lostAt: Option.Option<number>;
 }
 
@@ -94,36 +92,43 @@ const readDatabase = (origin: Origin, name: string) =>
 /** Runs the caller's outbox function; a throw aborts the write, as an IDB transaction would. */
 const runOutboxUpdate = <A>(f: OutboxUpdate<A>, db: MemoryDatabase) =>
   Effect.try({
-    try: () => f(db.outbox, db.confirmations ?? []),
+    try: () => f(db.outbox),
     catch: () => StorageAborted.make({ reason: "outbox update threw" }),
   });
 
-const scopeStorage = (origin: Origin, name: string): ScopeStorage => ({
-  readRecord: (collection, id) =>
+const cacheReaders = (origin: Origin, name: string) => ({
+  readRecord: (collection: Parameters<ScopeStorage["readRecord"]>[0], id: string) =>
     Effect.map(readDatabase(origin, name), (db) =>
       Option.fromNullishOr(db.cache.records.get(CachePlanner.recordKey(collection, id))),
     ),
-  readList: (collection, key) =>
+  readList: (collection: Parameters<ScopeStorage["readList"]>[0], key: string) =>
     Effect.map(readDatabase(origin, name), (db) =>
       Option.fromNullishOr(db.cache.lists.get(CachePlanner.recordKey(collection, key))),
     ),
-  readCoverage: (key) =>
-    Effect.map(readDatabase(origin, name), (db) => CachePlanner.coverage(db.cache, key)),
+  readLookup: (id: string) =>
+    Effect.map(readDatabase(origin, name), (db) => Option.fromNullishOr(db.cache.lookups.get(id))),
+  readProgress: (collection: Parameters<ScopeStorage["readProgress"]>[0]) =>
+    Effect.map(readDatabase(origin, name), (db) =>
+      Option.fromNullishOr(db.cache.progress.get(collection)),
+    ),
+  readView: (key: string) =>
+    Effect.map(readDatabase(origin, name), (db) => Option.fromNullishOr(db.cache.views.get(key))),
+  readCoverage: Effect.map(readDatabase(origin, name), (db) => CachePlanner.coverage(db.cache)),
   readCheckpoint: Effect.map(readDatabase(origin, name), (db) => db.cache.checkpoint),
+});
+
+const scopeStorage = (origin: Origin, name: string): ScopeStorage => ({
+  ...cacheReaders(origin, name),
   commitCache: (plan) =>
     modifyDatabase(origin, name, (db) => [
       undefined,
       { ...db, cache: CachePlanner.applyCachePlan(db.cache, plan) },
     ]),
   readOutbox: Effect.map(readDatabase(origin, name), (db) => db.outbox),
-  readConfirmations: Effect.map(readDatabase(origin, name), (db) => db.confirmations ?? []),
   updateOutbox: (f) =>
     Effect.flatMap(readDatabase(origin, name), (db) =>
-      Effect.flatMap(runOutboxUpdate(f, db), ([rows, result, confirmations]) =>
-        modifyDatabase(origin, name, (current) => [
-          result,
-          { ...current, outbox: rows, confirmations: confirmations ?? current.confirmations ?? [] },
-        ]),
+      Effect.flatMap(runOutboxUpdate(f, db), ([rows, result]) =>
+        modifyDatabase(origin, name, (current) => [result, { ...current, outbox: rows }]),
       ),
     ),
   wipeCache: modifyDatabase(origin, name, (db) => [undefined, { ...db, cache: emptyCache }]),

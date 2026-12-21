@@ -1,4 +1,9 @@
 import { isIPv4 } from "node:net";
+import {
+  DATABASE_ROLE_ENV_VARS,
+  definedEnvRecord,
+  mergeEnvSources,
+} from "@kvitbit/config-contract";
 import * as Arr from "effect/Array";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
@@ -10,13 +15,13 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
-import * as EffectRecord from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import {
   type BlobDriver,
   type BotProtectionMode,
+  type DeployStack,
   type EmailMode,
   FORBIDDEN_OPT_OUT_ENV_VARS,
   findForbiddenOptOutFlag,
@@ -25,7 +30,6 @@ import {
   isBlobDriver,
   isBotProtectionMode,
   isEmailMode,
-  isForbiddenOptOutPrefixKey,
   isProdBotProtectionMode,
   isProdEmailMode,
   isPushMode,
@@ -130,12 +134,8 @@ export interface KvitbitMailConfig {
 
 export interface KvitbitStackConfig {
   readonly stage: KvitbitStage;
-  readonly bootstrapFoundation: boolean;
-  readonly bootstrapFeedbackSecret?: boolean | undefined;
-  readonly bootstrapAltchaSecret?: boolean | undefined;
-  readonly bootstrapResendSecret?: boolean | undefined;
-  readonly bootstrapTurboCacheSecret?: boolean | undefined;
-  readonly bootstrapMobileSigningKeySecret?: boolean | undefined;
+  /** Target stack (`"foundation"` vs `"workload"`, defaults to `"workload"`). */
+  readonly stack?: DeployStack | undefined;
   readonly projectId: string;
   readonly projectNumber: string;
   readonly region: string;
@@ -387,18 +387,25 @@ const defaultSecretBindingsImpl = (
   const prefix = `kvitbit-${stage}`;
   const bindings: Array<KvitbitSecretBinding> = [
     {
-      environmentVariable: "DATABASE_URL",
+      environmentVariable: DATABASE_ROLE_ENV_VARS.APP_POOL,
       secretId: `${prefix}-database-url`,
       version: "latest",
       required: true,
-      consumers: ["server", "runner"],
+      consumers: ["server"],
     },
     {
-      environmentVariable: "DATABASE_URL_UNPOOLED",
+      environmentVariable: DATABASE_ROLE_ENV_VARS.APP_DIRECT_LISTEN,
       secretId: `${prefix}-runner-database-url-unpooled`,
       version: "latest",
       required: true,
-      consumers: ["runner", "server"],
+      consumers: ["server"],
+    },
+    {
+      environmentVariable: DATABASE_ROLE_ENV_VARS.RUNNER_DIRECT,
+      secretId: `${prefix}-runner-database-url-unpooled`,
+      version: "latest",
+      required: true,
+      consumers: ["runner"],
     },
     {
       environmentVariable: "BETTER_AUTH_SECRET",
@@ -533,16 +540,15 @@ const failStack = (field: string, reason: string): StackConfigFailure => ({
 });
 
 const validateStack = (config: KvitbitStackConfig): StackConfigFailure | undefined => {
-  const targets = Arr.filter(targetedBootstraps, ({ flag }) => Boolean(config[flag]));
+  const isFoundation = config.stack === "foundation";
   const blobDriver = config.blobDriver ?? "gcs";
-  // Report the first invalid field before checking bootstrap or workload requirements.
+  // Report the first invalid field before checking stack-specific requirements.
   const invalid =
     validateProject(config) ??
-    validateBootstrapSelection(config, targets) ??
-    validateWorkloadSizing(config) ??
+    validateWorkloadSizing(config, isFoundation) ??
     validateServerRevisions(config) ??
     validateObservability(config) ??
-    validateDnsZones(config) ??
+    validateDnsZones(config, isFoundation) ??
     validateEdgeDomains(config.edge) ??
     validateMail(config) ??
     validateTurboCache(config) ??
@@ -554,10 +560,7 @@ const validateStack = (config: KvitbitStackConfig): StackConfigFailure | undefin
     validateSecretsKeyring(config) ??
     validateBankMail(config);
   if (invalid !== undefined) return invalid;
-
-  const target = targets[0];
-  if (target !== undefined) return validateTargetedBootstrap(config, target);
-  if (config.bootstrapFoundation) return undefined;
+  if (isFoundation) return undefined;
 
   return (
     validateCloudflareEdge(config) ??
@@ -586,63 +589,11 @@ const validateProject = (config: KvitbitStackConfig): StackConfigFailure | undef
   return undefined;
 };
 
-const targetedBootstraps = [
-  {
-    flag: "bootstrapFeedbackSecret",
-    enable: "KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET",
-    binding: "KVITBIT_FEEDBACK_GITHUB_TOKEN",
-    consumers: undefined,
-  },
-  {
-    flag: "bootstrapAltchaSecret",
-    enable: "KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET",
-    binding: "ALTCHA_HMAC_KEY",
-    consumers: ["server"],
-  },
-  {
-    flag: "bootstrapResendSecret",
-    enable: "KVITBIT_ENABLE_RESEND_SECRET",
-    binding: "RESEND_API_KEY",
-    consumers: undefined,
-  },
-  {
-    flag: "bootstrapTurboCacheSecret",
-    enable: "KVITBIT_ENABLE_TURBO_CACHE",
-    binding: "TURBO_TOKEN",
-    consumers: undefined,
-  },
-  {
-    flag: "bootstrapMobileSigningKeySecret",
-    enable: "KVITBIT_ENABLE_MOBILE_SIGNING_KEY_SECRET",
-    binding: "KVITBIT_MOBILE_UPDATES_SIGNING_KEY",
-    consumers: ["server"],
-  },
-] as const;
-
-const validateBootstrapSelection = (
+const validateWorkloadSizing = (
   config: KvitbitStackConfig,
-  targets: ReadonlyArray<(typeof targetedBootstraps)[number]>,
+  isFoundation: boolean,
 ): StackConfigFailure | undefined => {
-  const active = targets.length + Number(Boolean(config.bootstrapFoundation));
-  if (active > 1) {
-    return failStack(
-      targets.at(-1)?.flag ?? "bootstrapFeedbackSecret",
-      "cannot combine bootstrapFoundation, bootstrapFeedbackSecret, bootstrapAltchaSecret, bootstrapResendSecret, bootstrapTurboCacheSecret, and bootstrapMobileSigningKeySecret",
-    );
-  }
-  return undefined;
-};
-
-const validateTargetedBootstrap = (
-  config: KvitbitStackConfig,
-  target: (typeof targetedBootstraps)[number],
-): StackConfigFailure | undefined =>
-  hasSecret(config, target.binding, target.consumers)
-    ? undefined
-    : failStack(target.enable, `${target.flag} requires the ${target.binding} secret binding`);
-
-const validateWorkloadSizing = (config: KvitbitStackConfig): StackConfigFailure | undefined => {
-  if (!(config.bootstrapFoundation || DIGEST_PATTERN.test(config.imageDigest))) {
+  if (!(isFoundation || DIGEST_PATTERN.test(config.imageDigest))) {
     return failStack(
       "imageDigest",
       `must be an immutable sha256 digest (got '${config.imageDigest}')`,
@@ -712,12 +663,15 @@ const validateObservability = (config: KvitbitStackConfig): StackConfigFailure |
   return undefined;
 };
 
-const validateDnsZones = (config: KvitbitStackConfig): StackConfigFailure | undefined => {
+const validateDnsZones = (
+  config: KvitbitStackConfig,
+  isFoundation: boolean,
+): StackConfigFailure | undefined => {
   for (const domain of config.dnsZones) {
     if (!isValidDomain(domain)) {
       return failStack("KVITBIT_DNS_ZONES", `invalid domain '${domain}'`);
     }
-    if (config.edge !== undefined && !config.bootstrapFoundation && `www.${domain}`.length > 253) {
+    if (config.edge !== undefined && !isFoundation && `www.${domain}`.length > 253) {
       return failStack("KVITBIT_DNS_ZONES", `'www.${domain}' exceeds the DNS name length limit`);
     }
   }
@@ -1038,21 +992,30 @@ const validateCloudflareEdge = (config: KvitbitStackConfig): StackConfigFailure 
 };
 
 const validateWorkloadSecrets = (config: KvitbitStackConfig): StackConfigFailure | undefined => {
-  if (!hasSecret(config, "DATABASE_URL_UNPOOLED", ["server"])) {
+  const hasServerDirect =
+    hasSecret(config, DATABASE_ROLE_ENV_VARS.APP_DIRECT_LISTEN, ["server"]) ||
+    hasSecret(config, "DATABASE_URL_UNPOOLED", ["server"]);
+  if (!hasServerDirect) {
     return failStack("secrets", "server workload requires a direct runtime secret for LISTEN");
   }
-  if (!hasSecret(config, "DATABASE_URL", ["server"])) {
-    return failStack("secrets", "server workload requires DATABASE_URL secret binding");
-  }
-  if (
-    !(
-      hasSecret(config, "DATABASE_URL", ["runner"]) ||
-      hasSecret(config, "DATABASE_URL_UNPOOLED", ["runner"])
-    )
-  ) {
+  const hasServerPool =
+    hasSecret(config, DATABASE_ROLE_ENV_VARS.APP_POOL, ["server"]) ||
+    hasSecret(config, "DATABASE_URL", ["server"]);
+  if (!hasServerPool) {
     return failStack(
       "secrets",
-      "runner workload requires DATABASE_URL or DATABASE_URL_UNPOOLED secret binding",
+      `server workload requires ${DATABASE_ROLE_ENV_VARS.APP_POOL} (or DATABASE_URL) secret binding`,
+    );
+  }
+  const hasRunnerDb =
+    hasSecret(config, DATABASE_ROLE_ENV_VARS.RUNNER_DIRECT, ["runner"]) ||
+    hasSecret(config, "DATABASE_URL_UNPOOLED", ["runner"]) ||
+    hasSecret(config, DATABASE_ROLE_ENV_VARS.APP_POOL, ["runner"]) ||
+    hasSecret(config, "DATABASE_URL", ["runner"]);
+  if (!hasRunnerDb) {
+    return failStack(
+      "secrets",
+      `runner workload requires ${DATABASE_ROLE_ENV_VARS.RUNNER_DIRECT} (or DATABASE_URL_UNPOOLED) secret binding`,
     );
   }
   if (!hasSecret(config, "BETTER_AUTH_SECRET", ["server", "runner"])) {
@@ -1270,50 +1233,6 @@ export class StackEnv extends Context.Service<
   Readonly<Record<string, string | undefined>>
 >()("@kvitbit/alchemy/config/StackEnv") {}
 
-const mergeStackEnvSourcesImpl = (
-  primary: Readonly<Record<string, string | undefined>>,
-  fallback: Readonly<Record<string, string | undefined>>,
-): Record<string, string | undefined> => {
-  const merged: Record<string, string | undefined> = {};
-  const keys = new Set([...EffectRecord.keys(primary), ...EffectRecord.keys(fallback)]);
-  for (const key of keys) {
-    const primaryValue = primary[key];
-    const fallbackValue = fallback[key];
-    if (primaryValue !== undefined && primaryValue !== "") {
-      merged[key] = primaryValue;
-    } else if (fallbackValue !== undefined && fallbackValue !== "") {
-      merged[key] = fallbackValue;
-    } else if (primaryValue !== undefined) {
-      merged[key] = primaryValue;
-    } else if (fallbackValue !== undefined) {
-      merged[key] = fallbackValue;
-    }
-  }
-  return merged;
-};
-
-const mergeStackEnvSources: {
-  (
-    fallback: Readonly<Record<string, string | undefined>>,
-  ): (primary: Readonly<Record<string, string | undefined>>) => Record<string, string | undefined>;
-  (
-    primary: Readonly<Record<string, string | undefined>>,
-    fallback: Readonly<Record<string, string | undefined>>,
-  ): Record<string, string | undefined>;
-} = Fn.dual(2, mergeStackEnvSourcesImpl);
-
-const definedEnvRecord = (
-  env: Readonly<Record<string, string | undefined>>,
-): Record<string, string> => {
-  const out: Record<string, string> = {};
-  for (const [key, value] of EffectRecord.toEntries(env)) {
-    if (value !== undefined) {
-      out[key] = value;
-    }
-  }
-  return out;
-};
-
 const DOT_ENV_LINE =
   /(?:^|^)\s*(?:export\s+)?([\w.-]+)(?:\s*=\s*?|:\s+?)(\s*'(?:\\'|[^'])*'|\s*"(?:\\"|[^"])*"|\s*`(?:\\`|[^`])*`|[^#\r\n]+)?\s*(?:#.*)?(?:$|$)/gm;
 
@@ -1376,8 +1295,8 @@ export const readAlchemyRawEnv = Effect.fn("Alchemy.readRawEnv")(function* ({
   const contents = yield* fs.readFileString(absolute);
   const fileValues = parseDotEnvRaw(contents);
   return envFile === undefined
-    ? mergeStackEnvSources(env, fileValues)
-    : mergeStackEnvSources(fileValues, env);
+    ? mergeEnvSources(env, fileValues)
+    : mergeEnvSources(fileValues, env);
 });
 
 export const makeStackEnvLayer = (
@@ -1392,7 +1311,7 @@ const composeStackEnvLayersImpl = (
   primary: Readonly<Record<string, string | undefined>>,
   fallback: Readonly<Record<string, string | undefined>>,
 ): Layer.Layer<StackEnv> => {
-  const merged = mergeStackEnvSources(primary, fallback);
+  const merged = mergeEnvSources(primary, fallback);
   return ConfigProvider.fromEnv({ env: definedEnvRecord(merged) }).pipe(
     ConfigProvider.layer,
     Layer.merge(Layer.succeed(StackEnv, merged)),
@@ -1409,136 +1328,20 @@ export const composeStackEnvLayers: {
   ): Layer.Layer<StackEnv>;
 } = Fn.dual(2, composeStackEnvLayersImpl);
 
-const MAX_ARRAY_DIRECT_SCAN = 4096;
-
-const FORBIDDEN_PROVIDER_PROBE_PATHS: ReadonlyArray<ReadonlyArray<string>> = [
-  [],
-  ["KVITBIT", "DISABLE"],
-  ["KVITBIT", "PREVIEW"],
-  ["KVITBIT", "PREVIEW", "DISABLE"],
-  ["KVITBIT", "ALLOW", "LOCAL"],
-  ["KVITBIT", "ALLOW", "LOCAL", "BLOBS"],
-];
-
-type ProviderPath = ReadonlyArray<string | number>;
-type ProviderEntry = readonly [string, string];
-
-const collectKvitbitProviderSubtree = (
-  provider: ConfigProvider.ConfigProvider,
-  path: ProviderPath,
-  visited: Set<string>,
-): Effect.Effect<Array<ProviderEntry>, Config.ConfigError> =>
-  Effect.gen(function* () {
-    const pathKey = Arr.join(Arr.map(path, String), "\0");
-    if (visited.has(pathKey)) return [];
-    visited.add(pathKey);
-
-    const node = yield* loadProviderNode(provider, path);
-    if (node === undefined) return [];
-
-    const entries = providerValueEntry(path, node.value);
-    if (node._tag === "Record") {
-      return [...entries, ...(yield* collectProviderRecord(provider, path, visited, node.keys))];
-    }
-    if (node._tag === "Array") {
-      entries.push(...(yield* collectProviderArray(provider, path, visited, node.length)));
-    }
-    return entries;
-  });
-
-const loadProviderNode = (provider: ConfigProvider.ConfigProvider, path: ProviderPath) =>
-  provider.load(path).pipe(Effect.mapError((error) => new Config.ConfigError(error)));
-
-const providerEnvName = (path: ProviderPath) => Arr.join(Arr.map(path, String), "_");
-
-const providerValueEntry = (path: ProviderPath, value: string | undefined): Array<ProviderEntry> =>
-  value === undefined || path.length === 0 ? [] : [[providerEnvName(path), value]];
-
-const collectProviderRecord = Effect.fn("Alchemy.collectProviderRecord")(function* (
-  provider: ConfigProvider.ConfigProvider,
-  path: ProviderPath,
-  visited: Set<string>,
-  keys: Iterable<string>,
+const loadStackConfigForTarget = Effect.fn("Alchemy.loadStackConfigForTarget")(function* (
+  defaultStack: DeployStack,
 ) {
-  const entries: Array<ProviderEntry> = [];
-  for (const key of keys) {
-    if (path.length === 0 && key !== "KVITBIT" && !Str.startsWith("KVITBIT_")(key)) {
-      continue;
-    }
-    const child = [...path, key];
-    const nested = yield* collectKvitbitProviderSubtree(provider, child, visited);
-    entries.push(...nested);
-    if (nested.length === 0) {
-      entries.push(...(yield* collectUnresolvedOptOut(provider, child)));
-    }
-  }
-  return entries;
-});
-
-const collectUnresolvedOptOut = Effect.fn("Alchemy.collectUnresolvedOptOut")(function* (
-  provider: ConfigProvider.ConfigProvider,
-  path: ProviderPath,
-): Effect.fn.Return<Array<ProviderEntry>, Config.ConfigError> {
-  const name = providerEnvName(path);
-  if (isForbiddenOptOutPrefixKey(name)) return [[name, ""]];
-  if (
-    name === "KVITBIT_ALLOW_LOCAL_BLOBS" &&
-    (yield* loadProviderNode(provider, path)) === undefined
-  ) {
-    return [[name, ""]];
-  }
-  return [];
-});
-
-const collectProviderArray = Effect.fn("Alchemy.collectProviderArray")(function* (
-  provider: ConfigProvider.ConfigProvider,
-  path: ProviderPath,
-  visited: Set<string>,
-  length: number,
-) {
-  const entries: Array<ProviderEntry> = [];
-  const limit = Math.min(length, MAX_ARRAY_DIRECT_SCAN);
-  for (let index = 0; index < limit; index++) {
-    const nested = yield* collectKvitbitProviderSubtree(provider, [...path, index], visited);
-    entries.push(...nested);
-  }
-  if (length > 0 && entries.length === 0) {
-    const lastName = providerEnvName([...path, length - 1]);
-    if (isForbiddenOptOutPrefixKey(lastName)) entries.push([lastName, ""]);
-  }
-  return entries;
-});
-
-const collectKvitbitProviderEnv = (
-  provider: ConfigProvider.ConfigProvider,
-): Effect.Effect<Array<readonly [string, string]>, Config.ConfigError> =>
-  Effect.gen(function* () {
-    const visited = new Set<string>();
-    const entries: Array<readonly [string, string]> = [];
-    for (const rootPath of FORBIDDEN_PROVIDER_PROBE_PATHS) {
-      const found = yield* collectKvitbitProviderSubtree(provider, rootPath, visited);
-      entries.push(...found);
-    }
-    return entries;
-  });
-
-export const loadStackConfig: Effect.Effect<
-  KvitbitStackConfig,
-  Config.ConfigError | InvalidStackConfig
-> = Effect.gen(function* () {
   const stage = yield* loadDeployStage();
   yield* rejectProviderOptOuts();
   yield* checkStackEnvironment(stage);
 
-  const bootstrap = yield* loadBootstrapFlags();
+  const stack = yield* loadDeployStack(defaultStack);
+  const isFoundation = stack === "foundation";
   const project = yield* loadProjectConfig();
-  const sizing = yield* loadWorkloadSizing(bootstrap.bootstrapFoundation);
+  const sizing = yield* loadWorkloadSizing(isFoundation);
   const runtime = yield* loadRuntimeModes();
   const integrations = yield* loadIntegrationConfig();
-  const network = yield* loadPublicNetwork(
-    stage,
-    bootstrap.bootstrapFoundation || Arr.some(targetedBootstraps, ({ flag }) => bootstrap[flag]),
-  );
+  const network = yield* loadPublicNetwork(stage, isFoundation);
   const secrets = yield* loadSecretOptions();
   const buckets = yield* loadStorageBuckets(project.projectId, stage);
   const turboCache = yield* loadTurboCache(secrets.enableTurboCache, project.projectId, stage);
@@ -1546,7 +1349,7 @@ export const loadStackConfig: Effect.Effect<
 
   return yield* validateStackConfig({
     stage,
-    ...bootstrap,
+    stack,
     ...project,
     artifactRepositoryId: KVITBIT_PROD_DEFAULTS.artifactRepositoryId,
     imageName: KVITBIT_PROD_DEFAULTS.imageName,
@@ -1594,6 +1397,16 @@ export const loadStackConfig: Effect.Effect<
   });
 });
 
+export const loadStackConfig: Effect.Effect<
+  KvitbitStackConfig,
+  Config.ConfigError | InvalidStackConfig
+> = loadStackConfigForTarget("workload");
+
+export const loadFoundationStackConfig: Effect.Effect<
+  KvitbitStackConfig,
+  Config.ConfigError | InvalidStackConfig
+> = loadStackConfigForTarget("foundation");
+
 const loadDeployStage = Effect.fn("Alchemy.loadDeployStage")(function* () {
   const stageRaw = yield* Config.String("KVITBIT_STAGE").pipe(
     Config.withDefault(KVITBIT_PROD_DEFAULTS.stage),
@@ -1609,18 +1422,16 @@ const loadDeployStage = Effect.fn("Alchemy.loadDeployStage")(function* () {
 
 const rejectProviderOptOuts = Effect.fn("Alchemy.rejectProviderOptOuts")(function* () {
   const rawEnv = yield* Effect.serviceOption(StackEnv);
-  const provider = yield* ConfigProvider.ConfigProvider;
-  const kvitbitEntries = yield* collectKvitbitProviderEnv(provider);
-  const providerMap: Record<string, string | undefined> = EffectRecord.fromEntries(kvitbitEntries);
+  const directMap: Record<string, string | undefined> = {};
   for (const forbidden of FORBIDDEN_OPT_OUT_ENV_VARS) {
     const direct = yield* optionalNonEmptyString(forbidden);
     if (direct !== undefined) {
-      providerMap[forbidden] = direct;
+      directMap[forbidden] = direct;
     }
   }
   const combinedForbiddenEnv = Option.isSome(rawEnv)
-    ? mergeStackEnvSources(providerMap, rawEnv.value)
-    : providerMap;
+    ? mergeEnvSources(directMap, rawEnv.value)
+    : directMap;
   const forbiddenFlag = findForbiddenOptOutFlag(combinedForbiddenEnv);
   if (forbiddenFlag !== undefined) {
     return yield* InvalidStackConfig.make({
@@ -1643,30 +1454,16 @@ const checkStackEnvironment = Effect.fn("Alchemy.checkStackEnvironment")(functio
   }
 });
 
-const loadBootstrapFlags = Effect.fn("Alchemy.loadBootstrapFlags")(function* () {
-  const bootstrapFoundation = yield* optionalBoolean("KVITBIT_BOOTSTRAP_FOUNDATION", false);
-  const bootstrapFeedbackSecret = yield* optionalBoolean(
-    "KVITBIT_BOOTSTRAP_FEEDBACK_SECRET",
-    false,
-  );
-  const bootstrapAltchaSecret = yield* optionalBoolean("KVITBIT_BOOTSTRAP_ALTCHA_SECRET", false);
-  const bootstrapResendSecret = yield* optionalBoolean("KVITBIT_BOOTSTRAP_RESEND_SECRET", false);
-  const bootstrapTurboCacheSecret = yield* optionalBoolean(
-    "KVITBIT_BOOTSTRAP_TURBO_CACHE_SECRET",
-    false,
-  );
-  const bootstrapMobileSigningKeySecret = yield* optionalBoolean(
-    "KVITBIT_BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET",
-    false,
-  );
-  return {
-    bootstrapFoundation,
-    bootstrapFeedbackSecret,
-    bootstrapAltchaSecret,
-    bootstrapResendSecret,
-    bootstrapTurboCacheSecret,
-    bootstrapMobileSigningKeySecret,
-  };
+const loadDeployStack = Effect.fn("Alchemy.loadDeployStack")(function* (defaultStack: DeployStack) {
+  const raw = yield* optionalNonEmptyString("KVITBIT_DEPLOY_STACK");
+  if (raw === undefined) return defaultStack;
+  if (raw !== "foundation" && raw !== "workload") {
+    return yield* InvalidStackConfig.make({
+      field: "KVITBIT_DEPLOY_STACK",
+      reason: `expected 'foundation' or 'workload', got '${raw}'`,
+    });
+  }
+  return raw;
 });
 
 const loadProjectConfig = Effect.fn("Alchemy.loadProjectConfig")(function* () {

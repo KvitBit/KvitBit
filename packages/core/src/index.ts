@@ -17,6 +17,8 @@ export {
   PaymentRounding,
   PushDevices,
   ReceivablesView,
+  roleCan,
+  roleScopeCeiling,
   userOperationPort,
   VatSummaryView,
 } from "./contract";
@@ -29,8 +31,6 @@ export {
   AddressBooksRepo,
   ContactsBackendRepo,
   ContactsBackendSettingSchema,
-  RemoteAddressBook,
-  RemoteRefused,
   RemoteUnavailable,
 } from "./modules/addressBooks";
 export {
@@ -41,6 +41,17 @@ export {
 } from "./modules/bankMovements";
 export { ContactsRepo } from "./modules/contacts";
 export {
+  ApiKeyGenerator,
+  CredentialAccessMode,
+  Credentials,
+  CredentialsLive,
+  CredentialsRepo,
+  type McpWorkspaceGrantRow,
+  MemberCredentialsRevokerLive,
+  type WorkspaceApiKeyRow,
+} from "./modules/credentials";
+export {
+  advanceDeductionsOf,
   DeliveriesRepo,
   type DeliveryBrandingSnapshot,
   DeliveryJobs,
@@ -67,6 +78,8 @@ export { ExpensesRepo } from "./modules/expenses";
 export {
   AlertJobs,
   Alerts,
+  deliveryChannel,
+  deliveryTargetKey,
   Inbox,
   type InboxPage,
   NotificationSettingsRepo,
@@ -80,6 +93,9 @@ export {
   PushDevicesLive,
   PushDevicesRepo,
   SuppressBusinessAlerts,
+  type SystemNoticeBodies,
+  type SystemNoticeRecord,
+  SystemNoticesRepo,
   WebhookSecretGenerator,
   Webhooks,
   WebhooksLive,
@@ -90,9 +106,12 @@ export { NumberingSeries, NumberingSeriesRepo } from "./modules/numbering";
 export { PaymentsRepo } from "./modules/payments";
 export { PriceListRepo } from "./modules/pricelist";
 export {
+  decodeLegacyPauseColumns,
+  legacyPauseColumns,
   RecurringRepo,
   type RecurringWake,
   RecurringWakeups,
+  SchedulePauseReason,
   TemplateViewSchema,
   wakeDueAt,
   wakeKey,
@@ -107,6 +126,7 @@ export {
   ReportsSource,
   type ReportViewData,
 } from "./modules/reports";
+export { parseTaxExportQuery } from "./modules/reports/epo";
 export {
   type ShareLink,
   ShareLinkId,
@@ -124,6 +144,7 @@ export {
   InvitationTokens,
   MEMBERSHIP_USER_UNIQUE,
   SLUG_ALIAS_UNIQUE,
+  StoredImageRef,
   UserDirectory,
   WorkspacesRepo,
 } from "./modules/workspaces";

@@ -19,7 +19,7 @@ export class PayloadUndecodable extends Schema.TaggedError<
 export class UnexpectedBody extends Schema.TaggedError<
   UnexpectedBody,
   { readonly brand: unique symbol }
->()("UnexpectedBody", {}) {}
+>()("UnexpectedBody", { status: Schema.optional(Schema.Int) }) {}
 
 /** An update with no revision to send in `If-Match`: refused locally, as the server would (428). */
 export class RevisionMissing extends Schema.TaggedError<
@@ -84,24 +84,24 @@ export const replyOf = (error: UiError): Reply => {
 /** Why a send produced no value. */
 export type SendFailure = UiError | PayloadUndecodable | UnexpectedBody | RevisionMissing;
 
-/** A failed send; `okStatus` is the status of a 2xx whose body could not be encoded. */
-export const failedSend =
-  (okStatus: number) =>
-  (failure: SendFailure): SendResult => {
-    switch (failure._tag) {
-      case "PayloadUndecodable":
-        return { reply: http(422, "local.payload_undecodable"), error: UiError.unexpected(422) };
-      case "RevisionMissing":
-        return {
-          reply: http(428, "local.revision_missing"),
-          error: PreconditionRequired.make(),
-        };
-      case "UnexpectedBody":
-        return { reply: http(okStatus, "unexpected_body"), error: UiError.unexpected(okStatus) };
-      default:
-        return { reply: replyOf(failure), error: failure };
+/** A failed send; an `UnexpectedBody` carries the 2xx status whose body failed to encode. */
+export const failedSend = (failure: SendFailure): SendResult => {
+  switch (failure._tag) {
+    case "PayloadUndecodable":
+      return { reply: http(422, "local.payload_undecodable"), error: UiError.unexpected(422) };
+    case "RevisionMissing":
+      return {
+        reply: http(428, "local.revision_missing"),
+        error: PreconditionRequired.make(),
+      };
+    case "UnexpectedBody": {
+      const status = failure.status ?? 200;
+      return { reply: http(status, "unexpected_body"), error: UiError.unexpected(status) };
     }
-  };
+    default:
+      return { reply: replyOf(failure), error: failure };
+  }
+};
 
 /** `id` and `revision` read off an encoded body, when it has them. */
 const NonEmptyString = Schema.String.pipe(Schema.check(Schema.isNonEmpty()));

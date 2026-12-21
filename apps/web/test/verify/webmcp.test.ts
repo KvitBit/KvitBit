@@ -9,6 +9,7 @@ import { demoRoutes } from "../../src/demo";
 import { isStatus, match } from "../../src/demo/router";
 import { demoId } from "../../src/demo/shell";
 import { detectModelContext, type ModelContextTool, type RunTool } from "../../src/webmcp/context";
+import { makeToolLockRegistry } from "../../src/webmcp/register";
 import { webMcpSubscriptions } from "../../src/webmcp/subscription";
 import { mountTools } from "../../src/webmcp/tools";
 import {
@@ -113,14 +114,16 @@ test("changes the tool registration key when the active workspace loses draft el
 
 test("serializes overlapping mounts and revokes callbacks across locale and workspace changes", async () => {
   const context = registry();
+  const locks = makeToolLockRegistry();
   const navigation = { sequence: () => 0, open: () => undefined };
-  const first = Effect.runFork(mountTools({ context, run, page: publicPage, navigation }));
+  const first = Effect.runFork(mountTools({ context, run, locks, page: publicPage, navigation }));
   await ready(context.active, 4);
   const previous = context.active.get("kvitbit_get_page_context");
   const second = Effect.runFork(
     mountTools({
       context,
       run,
+      locks,
       page: {
         ...publicPage,
         locale: "en",
@@ -146,6 +149,45 @@ test("serializes overlapping mounts and revokes callbacks across locale and work
     await second.pipe(Fiber.interrupt, Effect.runPromise);
   }
   expect(context.active.size).toBe(0);
+});
+
+test("separate sessions with independent lock registries mount concurrently without blocking", async () => {
+  const contextA = registry();
+  const contextB = registry();
+  const navigation = { sequence: () => 0, open: () => undefined };
+  const first = Effect.runFork(
+    mountTools({
+      context: contextA,
+      run,
+      locks: makeToolLockRegistry(),
+      page: publicPage,
+      navigation,
+    }),
+  );
+  const second = Effect.runFork(
+    mountTools({
+      context: contextB,
+      run,
+      locks: makeToolLockRegistry(),
+      page: { ...publicPage, locale: "en" },
+      navigation,
+    }),
+  );
+  try {
+    await ready(contextA.active, 4);
+    await ready(contextB.active, 4);
+    expect(await contextA.active.get("kvitbit_get_page_context")?.execute({})).toEqual({
+      route: "Landing",
+      locale: "cs",
+    });
+    expect(await contextB.active.get("kvitbit_get_page_context")?.execute({})).toEqual({
+      route: "Landing",
+      locale: "en",
+    });
+  } finally {
+    await first.pipe(Fiber.interrupt, Effect.runPromise);
+    await second.pipe(Fiber.interrupt, Effect.runPromise);
+  }
 });
 
 test("returns direct JSON from public tools and restricts navigation to public pages", async () => {

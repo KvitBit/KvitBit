@@ -231,9 +231,8 @@
         "!packages/adapters/src/auth/better-auth.ts",
         // The public API key verifier accepts a Promise lookup and returns a Promise.
         "!packages/adapters/src/auth/api-key.ts",
-        // Native PostHog and SMTP callbacks use the program's captured Effect context.
+        // Native PostHog callbacks use the program's captured Effect context.
         "!apps/server/src/runtime/analytics.ts",
-        "!infra/alchemy/src/mail-forwarder/smtp.ts",
         "!apps/web/src/entry.ts",
         // The browser entry evaluates the app in stages and then runs it from start.ts.
         "!apps/web/src/start.ts",
@@ -266,21 +265,21 @@
         "!apps/web/src/local/**",
         "!apps/web/src/entry.ts",
         "!apps/web/src/start.ts",
-        "!apps/web/src/entry-server.ts",
-        "!apps/web/src/demo/**"
+        "!apps/web/src/entry-server.ts"
       ]
     },
     {
       "path": "./lint/no-transport-lookup.grit",
       "resolutionKind": "config",
-      // Shell modules get LocalStore and LocalSession too; only the adapter and roots look up tags.
+      // Shell modules get LocalStore and LocalSession too; only the adapter, demo layer and roots look up tags.
       "includes": [
         "apps/web/src/**",
         "packages/ui-port/src/local/**",
         "!apps/web/src/local/**",
         "!apps/web/src/entry.ts",
         "!apps/web/src/start.ts",
-        "!apps/web/src/entry-server.ts"
+        "!apps/web/src/entry-server.ts",
+        "!apps/web/src/demo/layer.ts"
       ]
     },
     {
@@ -894,7 +893,8 @@
         "!apps/web/src/entry.ts",
         "!apps/web/src/start.ts",
         "!apps/web/src/entry-server.ts",
-        "!apps/web/src/demo/**"
+        "!apps/web/src/demo/router.ts",
+        "!apps/web/src/demo/layer.ts"
       ],
       "linter": {
         "rules": {

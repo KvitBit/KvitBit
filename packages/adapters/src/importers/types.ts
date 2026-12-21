@@ -227,6 +227,7 @@ export type ImportOperation =
   | "contact.lookup"
   | "contact.probe"
   | "contact.save"
+  | "document.import"
   | "document.issue"
   | "document.get"
   | "document.edit"

@@ -444,6 +444,43 @@ describe("drift detection on synthetic fixtures", () => {
     expect(Arr.some(messages, (message) => Str.includes("blocked.model")(message))).toBe(false);
   });
 
+  test("enforces generated formal task sync when manifest checks declare turboSlug", async () => {
+    const files = baseFixture();
+    files["formal/manifest.json"] = json({
+      schemaVersion: 1,
+      checks: [
+        {
+          id: "demo.model",
+          kind: "tlc",
+          turboSlug: "model",
+          spec: "formal/demo/Demo.tla",
+          config: "formal/demo/Demo.cfg",
+          wideConfig: "formal/demo/Demo_wide.cfg",
+          mutants: [{ name: "m1", config: "formal/demo/Demo_mutant.cfg" }],
+          coveredFiles: [{ path: "packages/alpha/src/core.ts" }],
+        },
+        {
+          id: "demo.replay",
+          kind: "replay",
+          turboSlug: "model",
+          replay: ["formal/demo/demo.replay.test.ts"],
+          coveredFiles: [{ path: "packages/alpha/src/core.ts" }],
+        },
+      ],
+    });
+    const dir = await makeTempRepo(files);
+
+    const result = await checkFormalManifestCoverage(dir).pipe(
+      Effect.provide(BunServices.layer),
+      Effect.runPromise,
+    );
+    const messages = Arr.map(result.issues, (issue) => issue.message);
+    expect(messages).toContain(
+      'turbo.json tasks: "//#formal:tlc:model" differs from formal/manifest.json',
+    );
+    expect(messages).toContain('package.json scripts: missing "formal:all"');
+  });
+
   test("checks tools under arbitrary names and requires explicit cache bypasses", async () => {
     const dir = await makeTempRepo({
       "package.json": json({

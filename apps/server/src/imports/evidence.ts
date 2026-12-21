@@ -66,6 +66,7 @@ const guidance = (state: State, unknown: number, issues: number): Status["action
 };
 const createsRecord = (operation: string | undefined) =>
   operation === "contact.save" ||
+  operation === "document.import" ||
   operation === "document.issue" ||
   operation === "expense.record" ||
   operation === "payment.record";

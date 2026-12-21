@@ -75,7 +75,7 @@ const run = <A, E>(
 ) => effect.pipe(Effect.provide(Repos), runStore);
 
 describe("SQL address books", () => {
-  test("contacts round-trip remote links, overwrite keeps the revision, anchors", async () => {
+  test("contacts round-trip remote links, remote refresh keeps the revision, anchors", async () => {
     const result = await run(
       Effect.gen(function* () {
         const { workspaceId } = yield* seedWorkspace;
@@ -88,9 +88,12 @@ describe("SQL address books", () => {
         });
         const plain = yield* contacts.insert(contact(workspaceId, "x"));
         const edited = yield* contacts.update({ ...anchored, name: "Edited" }, 1);
-        const over = yield* contacts.overwrite({
-          ...edited,
-          remote: remoteOf(b.id, "u1", '"e2"', now),
+        const refreshed = yield* contacts.applyRemoteRefresh(workspaceId, edited.id, {
+          href: "/books/1/u1.vcf",
+          etag: '"e2"',
+          particularsAt: now,
+          missingAt: now,
+          updatedAt: now,
         });
         const found = yield* contacts.findByRemoteUid(workspaceId, b.id, "u1");
         const duplicate = yield* Effect.flip(
@@ -99,20 +102,28 @@ describe("SQL address books", () => {
         return {
           stored: yield* contacts.get(workspaceId, anchored.id),
           plain: yield* contacts.get(workspaceId, plain.id),
-          overRevision: over.revision,
+          refreshedRevision: refreshed.revision,
           duplicate,
           found: Option.map(found, (c) => c.id),
           anchors: yield* contacts.anchorsOf(workspaceId, b.id, ["u1", "u2"]),
           none: yield* contacts.anchorsOf(workspaceId, b.id, []),
           has: yield* contacts.hasAnchors(workspaceId, b.id),
-          missingOverwrite: yield* Effect.flip(contacts.overwrite(contact(workspaceId, "gone"))),
+          missingRefresh: yield* Effect.flip(
+            contacts.applyRemoteRefresh(workspaceId, contact(workspaceId, "gone").id, {
+              href: "/books/1/gone.vcf",
+              etag: null,
+              particularsAt: null,
+              missingAt: now,
+              updatedAt: now,
+            }),
+          ),
           anchoredId: anchored.id,
           bookId: b.id,
         };
       }),
     );
     expect(result.stored.revision).toBe(2);
-    expect(result.overRevision).toBe(2);
+    expect(result.refreshedRevision).toBe(2);
     expect(result.stored.name).toBe("Edited");
     expect(result.stored.remote).toEqual(remoteOf(result.bookId, "u1", '"e2"', now));
     expect("remote" in result.plain).toBe(false);
@@ -124,10 +135,10 @@ describe("SQL address books", () => {
     expect(result.anchors).toEqual([{ uid: "u1", id: result.anchoredId }]);
     expect(result.none).toEqual([]);
     expect(result.has).toBe(true);
-    expect(result.missingOverwrite).toMatchObject({ _tag: "NotFound" });
+    expect(result.missingRefresh).toMatchObject({ _tag: "NotFound" });
   });
 
-  test("books: overwrite keeps revision, listDue is global, backend setting", async () => {
+  test("books: writeHealth keeps revision, listDue is global, backend setting", async () => {
     const result = await run(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
@@ -139,7 +150,15 @@ describe("SQL address books", () => {
         yield* books.insert(book(a.workspaceId, "Later", "2026-12-02T09:00:00.000Z"));
         yield* books.insert(book(a.workspaceId, "Never", null));
         const other = yield* books.insert(book(c.workspaceId, "Other", now));
-        const over = yield* books.overwrite({ ...due, health: "unstable", unstableSince: now });
+        yield* books.writeHealth(a.workspaceId, due.id, {
+          health: "unstable",
+          outageId: null,
+          unstableSince: now,
+          consecutiveFailures: 1,
+          probeAttempt: 0,
+          lastProbeAt: null,
+          nextProbeAt: "2026-12-01T09:00:00.000Z",
+        });
         const before = yield* backend.get(a.workspaceId);
         const revisionOf = () =>
           sql<{ revision: number }>`select revision from workspaces where id = ${a.workspaceId}`;
@@ -152,7 +171,6 @@ describe("SQL address books", () => {
         const dueRows = yield* books.listDue(now);
         const listed = yield* books.list(a.workspaceId);
         return {
-          over,
           stored: yield* books.get(a.workspaceId, due.id),
           due: Arr.map(dueRows, (row) => row.id),
           expectedDue: [due.id, other.id],
@@ -166,7 +184,6 @@ describe("SQL address books", () => {
         };
       }),
     );
-    expect(result.over.revision).toBe(1);
     expect(result.stored).toMatchObject({ revision: 1, health: "unstable", unstableSince: now });
     expect(result.due).toEqual(result.expectedDue);
     expect(result.before).toEqual({ backend: "builtin" });

@@ -8,6 +8,7 @@ import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import { checkFormalTasksSync } from "../generate-formal-tasks";
 import { checkPackageScriptCachePolicy } from "./script-policy";
 
 const normalizeRelPathPattern = /\/+$/;
@@ -68,6 +69,7 @@ const FormalManifestCheckSchema = Schema.Struct({
   ),
   replay: Fn.pipe(Schema.Array(Schema.String), Schema.optionalKey),
   coveredFiles: Fn.pipe(Schema.Array(Schema.Struct({ path: Schema.String })), Schema.optionalKey),
+  turboSlug: Schema.optionalKey(Schema.String),
 });
 
 const FormalManifestSchema = Schema.Struct({ checks: Schema.Array(FormalManifestCheckSchema) });
@@ -938,6 +940,15 @@ export const checkFormalManifestCoverage = Effect.fn("CacheGuard.checkFormalMani
         ],
         issues,
       );
+    }
+
+    if (Arr.some(manifest.checks, (check) => check.turboSlug !== undefined)) {
+      const syncIssues = yield* checkFormalTasksSync(rootAbs).pipe(
+        Effect.catch((error) => Effect.succeed([error.message])),
+      );
+      for (const message of syncIssues) {
+        issues.push({ scope: "formal-manifest", message });
+      }
     }
 
     return {

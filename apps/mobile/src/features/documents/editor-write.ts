@@ -40,7 +40,6 @@ import {
 } from "./editor-model";
 import type { EditorReferences } from "./editor-references";
 import type { DocumentEditorProps, EditorControls } from "./editor-state";
-import { recordImportedDraftWrite } from "./template-import";
 
 type WriteIntent = "save" | "issue";
 
@@ -69,16 +68,8 @@ export function editorWrites({
   readonly validation: EditorValidation | null;
   readonly canSubmit?: boolean;
 }) {
-  const {
-    busyMode,
-    pendingCheckpoint,
-    setBannerError,
-    setBusyMode,
-    setPendingCheckpoint,
-    setServerIssues,
-    setValidationShown,
-    submitting,
-  } = context.controls;
+  const { busyMode, setBannerError, setBusyMode, setServerIssues, setValidationShown, submitting } =
+    context.controls;
 
   const finishWrite = Effect.sync(() => {
     submitting.current = false;
@@ -86,14 +77,7 @@ export function editorWrites({
   });
 
   const submit = Effect.fn("submitDocument")(function* (intent: WriteIntent) {
-    if (
-      !canSubmit ||
-      draft === null ||
-      validation === null ||
-      submitting.current ||
-      pendingCheckpoint !== null
-    )
-      return;
+    if (!canSubmit || draft === null || validation === null || submitting.current) return;
     if (intent === "issue" && context.pendingDraftBaseline.current !== null) {
       setBannerError(context.i18n.t("mobile.documents.thisDraftMustSyncFirst"));
       return;
@@ -108,22 +92,10 @@ export function editorWrites({
     yield* saveOrIssue(context, draft, intent).pipe(Effect.ensuring(finishWrite));
   }, runFeatureEffect);
 
-  const retryCheckpoint = Effect.fn("retryCheckpoint")(function* () {
-    if (pendingCheckpoint === null || submitting.current) return;
-    submitting.current = true;
-    setBusyMode("save");
-    yield* recordImportedDraftWrite(...pendingCheckpoint).pipe(
-      Effect.tap(() => Effect.sync(() => setPendingCheckpoint(null))),
-      // Keep the acknowledged revision and retry only its local checkpoint.
-      Effect.ignore,
-      Effect.ensuring(finishWrite),
-    );
-  }, runFeatureEffect);
-
   const autosaveWrite = (currentDraft: EditorDraft | null, isCurrent: () => boolean) =>
     autosaveDraftWrite(context, currentDraft, isCurrent);
 
-  return { submit, retryCheckpoint, busyMode, autosaveWrite };
+  return { submit, busyMode, autosaveWrite };
 }
 
 function autosaveDraftWrite(
@@ -131,9 +103,9 @@ function autosaveDraftWrite(
   currentDraft: EditorDraft | null,
   isCurrent: () => boolean,
 ): Effect.Effect<AutosaveAdapterResult<DocumentView>> {
-  const { pendingCheckpoint, setBannerError, setServerIssues, submitting } = context.controls;
+  const { setBannerError, setServerIssues, submitting } = context.controls;
   return Effect.gen(function* () {
-    if (currentDraft === null || submitting.current || pendingCheckpoint !== null) {
+    if (currentDraft === null || submitting.current) {
       return { _tag: "Confirmed" as const };
     }
     if (isCurrent()) {
@@ -471,13 +443,7 @@ const autosaveEditDraft = Effect.fnUntraced(function* (
   const originalDoc = liveDocument(context);
   const base = context.controls.savedDraft.current;
   if (originalDoc === null || base === null) return { _tag: "Confirmed" as const };
-  if (
-    base.id !== originalDoc.id ||
-    ((context.references.cachedTemplate?.seed ?? null) !== null &&
-      base.revision !== originalDoc.revision) ||
-    originalDoc.status !== "draft" ||
-    originalDoc.locked
-  ) {
+  if (base.id !== originalDoc.id || originalDoc.status !== "draft" || originalDoc.locked) {
     return { _tag: "Stale" as const };
   }
   const patch =
@@ -510,18 +476,8 @@ const autosaveEditDraft = Effect.fnUntraced(function* (
   }
   if (result.value._tag === "Queued")
     return { _tag: "Queued" as const, intentId: result.value.intent.id };
-  const ack = yield* acknowledgeWrite(
-    context,
-    draft,
-    result.value.value,
-    id,
-    revision,
-    patch,
-    isCurrent,
-  );
-  return ack === null
-    ? ({ _tag: "Failed", error: { _tag: "Offline" } } as const)
-    : ({ _tag: "Confirmed", value: ack } as const);
+  const ack = acknowledgeWrite(context, draft, result.value.value, isCurrent);
+  return { _tag: "Confirmed", value: ack } as const;
 });
 
 const editDocument = Effect.fnUntraced(function* (
@@ -548,7 +504,7 @@ const editDocument = Effect.fnUntraced(function* (
     applyWriteError(context, result.error, false);
     return null;
   }
-  return yield* acknowledgeWrite(context, draft, result.value, id, revision, patch);
+  return acknowledgeWrite(context, draft, result.value);
 });
 
 const issueDraft = Effect.fnUntraced(function* (
@@ -573,55 +529,18 @@ const issueDraft = Effect.fnUntraced(function* (
     applyWriteError(context, result.error, true);
     return null;
   }
-  return yield* acknowledgeWrite(context, draft, result.value, id, revision, null);
+  return acknowledgeWrite(context, draft, result.value);
 });
 
-const acknowledgeWrite = Effect.fnUntraced(function* (
+function acknowledgeWrite(
   context: EditorWriteContext,
   draft: EditorDraft,
   updated: DocumentView,
-  originalId: DocumentId,
-  baseRevision: number,
-  patch: DocumentPatch | null,
   isCurrent: () => boolean = () => true,
-) {
+): DocumentView {
   const { id, revision } = updated;
   if (isCurrent()) context.references.sourceDocRemote.set(updated);
   context.controls.savedDoc.current = updated;
   context.controls.savedDraft.current = { draft, id, revision };
-  return (yield* recordWrite(context, originalId, patch, baseRevision, revision, isCurrent))
-    ? updated
-    : null;
-});
-
-const recordWrite = Effect.fn("recordWrite")(function* (
-  context: EditorWriteContext,
-  documentId: DocumentId,
-  patch: DocumentPatch | null,
-  baseRevision: number,
-  revision: number,
-  isCurrent: () => boolean,
-) {
-  const {
-    requestOwner,
-    references: { cachedTemplate },
-    controls: { setPendingCheckpoint },
-  } = context;
-  if (requestOwner === null || (cachedTemplate?.seed ?? null) === null) return true;
-  const checkpoint: Parameters<typeof recordImportedDraftWrite> = [
-    requestOwner,
-    documentId,
-    patch,
-    baseRevision,
-    revision,
-  ];
-  return yield* recordImportedDraftWrite(...checkpoint).pipe(
-    Effect.match({
-      onSuccess: () => true,
-      onFailure: () => {
-        if (isCurrent()) setPendingCheckpoint(checkpoint);
-        return false;
-      },
-    }),
-  );
-});
+  return updated;
+}

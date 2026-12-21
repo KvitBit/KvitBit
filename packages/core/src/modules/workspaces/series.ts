@@ -53,6 +53,7 @@ export const configureSeries = Effect.fnUntraced(function* (
       scope: { _tag: "Workspace", workspaceId },
       // C6: as saveBankAccount, only a create (no id) uses the request log.
       key: input.id === undefined ? opts?.requestKey : undefined,
+      onClaim: input.id === undefined ? opts?.onClaim : undefined,
       method: "Workspaces.configureSeries",
       payload: { schema: SeriesInputSchema, value: input },
       result: NumberingSeriesView,
@@ -65,9 +66,7 @@ export const configureSeries = Effect.fnUntraced(function* (
       const { view, before } = yield* services.series.configure(workspaceId, input, today_1);
       // A repeat with the same configuration changes nothing (C6 full replacement).
       if (before !== null && jsonString(before) === jsonString(view)) return view;
-      // The default series per kind is part of WorkspaceView, so its revision moves.
-      const next = yield* storeOnly(services.repo.updateWorkspace(workspace, workspace.revision));
-      yield* audit(caller, workspaceId, "workspace.series.configure", next.revision, [
+      yield* audit(caller, workspaceId, "workspace.series.configure", workspace.revision, [
         { path: `series.${view.id}`, before, after: view },
       ]);
       return view;

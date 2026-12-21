@@ -21,7 +21,7 @@ import { Theme } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as Str from "effect/String";
 import { defaultPrefs, type Prefs } from "../../src/app/prefs";
-import { resolveChoice, THEME_ROOT, themeCss } from "../../src/app/theme.etsx";
+import { resolveChoice, THEME_ROOT, themeCss } from "../../src/app/theme";
 
 const hexColorPattern = /^#[0-9a-fA-F]{6}$/;
 

@@ -1,6 +1,10 @@
 import * as Effect from "effect/Effect";
+import {
+  JS_API_VERSION,
+  reportUpgradeRequired,
+  type UpgradeRequired,
+} from "../runtime/app-version";
 import type { ApkUpdater } from "./apk-updater";
-import { JS_API_VERSION, reportUpgradeRequired, type UpgradeRequired } from "./app-version";
 import { type NativeReleaseCheck, type NativeUpdateOffer, readVersionCode } from "./native-release";
 import type { UpdateActivity } from "./update-activity";
 

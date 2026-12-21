@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { UiSchema } from "@effect/ui";
 import { BrowserHost, Html, HtmlHydrate, HtmlServer } from "@effect/ui/html";
-import { createSend, renderActions, tag } from "@kvitbit/effect-ui-jsx/runtime";
+import { createSend, renderActions, tag, unwrapActionFor } from "@kvitbit/effect-ui-jsx/runtime";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -21,7 +21,7 @@ import {
   TextArea,
   TextField,
   ToggleChip,
-} from "../../src/ui/kit.etsx";
+} from "../../src/ui/kit";
 import {
   ariaKeyshortcuts,
   computeTabScrollLeft,
@@ -56,7 +56,8 @@ const HarnessMessage = UiSchema.TaggedEnum({
   ClickedAction: {},
 });
 
-const send = createSend<typeof HarnessMessage.Type>(Symbol("UiSdkHarness"));
+const harnessOwner = Symbol("UiSdkHarness");
+const send = createSend<typeof HarnessMessage.Type>(harnessOwner);
 
 const Harness = Html.component({
   name: "UiSdkHarness",
@@ -73,7 +74,8 @@ const Harness = Html.component({
     dialogOpen: false,
     clicks: 0,
   }),
-  update: ($, message) => {
+  update: ($, raw) => {
+    const message = unwrapActionFor(harnessOwner, raw);
     switch (message._tag) {
       case "ChangedName":
         return $.evolve({ name: message.value });

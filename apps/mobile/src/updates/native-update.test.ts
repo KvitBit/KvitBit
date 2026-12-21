@@ -2,9 +2,9 @@ import { describe, expect, test } from "bun:test";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import { JS_API_VERSION } from "../runtime/app-version";
 import { fromMobilePromise } from "../runtime/request-intent";
 import type { ApkUpdater } from "./apk-updater";
-import { JS_API_VERSION } from "./app-version";
 import {
   compatibleApk,
   installVerifiedApk,

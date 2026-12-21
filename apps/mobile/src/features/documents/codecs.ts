@@ -27,9 +27,9 @@ import {
   type VatTreatment,
   type WorkspaceView,
 } from "@kvitbit/domain/contract";
+import { addDays } from "@kvitbit/domain/engines";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
-import * as DateTime from "effect/DateTime";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -195,9 +195,5 @@ export const addDaysIso: {
 } = Fn.dual(2, (iso: string, days: number): IsoDate => {
   const parsed = Schema.decodeOption(IsoDate)(iso);
   if (Option.isNone(parsed)) return todayIsoPrague();
-  return DateTime.makeUnsafe(`${parsed.value}T00:00:00Z`).pipe(
-    DateTime.add({ days }),
-    DateTime.formatIsoDateUtc,
-    IsoDate.make,
-  );
+  return addDays(parsed.value, days);
 });

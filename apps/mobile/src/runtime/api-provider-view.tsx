@@ -1,6 +1,12 @@
 import * as Effect from "effect/Effect";
-import { type ReactNode, useContext, useEffect, useMemo, useRef } from "react";
+import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { apiOrigin } from "../config/env";
+import {
+  CaptureQueueContext,
+  type CaptureQueueInstance,
+  captureQueue,
+  makeDefaultCaptureQueue,
+} from "../features/expenses/capture-queue-instance";
 import { useI18n } from "../i18n/i18n-provider";
 import "../platform/capture/blob-store";
 import "../platform/capture/capture-storage";
@@ -42,6 +48,7 @@ export function ApiProvider(props: {
     readonly userId: string | null;
     readonly runner: SessionApiRunner;
   } | null>(null);
+  const [activeQueue, setActiveQueue] = useState<CaptureQueueInstance>(captureQueue);
 
   const runner = useMemo(
     () =>
@@ -56,6 +63,7 @@ export function ApiProvider(props: {
   );
 
   useEffect(() => {
+    let live = true;
     const prev = prevRef.current;
     prevRef.current = { userId, runner };
     reconcileRunner(prev, {
@@ -64,6 +72,9 @@ export function ApiProvider(props: {
       ephemeral,
       status: session?.state.status,
       reason,
+      onCaptureQueue: (next) => {
+        if (live) setActiveQueue(next);
+      },
       onAnonymousBootLoss: () =>
         runPersistedSessionLost({
           origin,
@@ -71,6 +82,9 @@ export function ApiProvider(props: {
           acceptLanguage: () => localeRef.current,
         }),
     });
+    return () => {
+      live = false;
+    };
   }, [runner, userId, ephemeral, session?.state.status, reason, origin, props.token]);
 
   useEffect(
@@ -79,7 +93,13 @@ export function ApiProvider(props: {
     },
     [],
   );
-  return <ApiContext.Provider value={runner}>{props.children}</ApiContext.Provider>;
+  return (
+    <ApiContext.Provider value={runner}>
+      <CaptureQueueContext.Provider value={activeQueue}>
+        {props.children}
+      </CaptureQueueContext.Provider>
+    </ApiContext.Provider>
+  );
 }
 
 function sessionDetails(state: SessionState | undefined, ephemeralOverride: boolean | undefined) {
@@ -99,25 +119,46 @@ function disposeRef(ref: {
   forkMobileEffect(fromMobilePromise(current.runner.dispose).pipe(Effect.ignore));
 }
 
-const activateSession = (runner: SessionApiRunner, userId: string, ephemeral: boolean) =>
-  fromMobilePromise(() => runner.session((s) => s.activate(userId, { ephemeral }))).pipe(
-    Effect.andThen(fromMobilePromise(() => onCaptureSessionActivate({ userId, ephemeral }))),
-    Effect.ignore,
-  );
+const activateSession = Effect.fn("ApiProvider.activateSession")(
+  function* (
+    runner: SessionApiRunner,
+    userId: string,
+    ephemeral: boolean,
+    onCaptureQueue: (queue: CaptureQueueInstance) => void,
+  ) {
+    yield* fromMobilePromise(runner.activate);
+    const binding = yield* fromMobilePromise(runner.capture).pipe(Effect.orElseSucceed(() => null));
+    onCaptureQueue(binding === null ? captureQueue : makeDefaultCaptureQueue(binding.storage));
+    yield* fromMobilePromise(() => onCaptureSessionActivate({ userId, ephemeral, binding }));
+  },
+  (effect) => Effect.ignore(effect),
+);
 
-const signOutAndDispose = (runner: SessionApiRunner) =>
-  fromMobilePromise(() => runner.session((s) => s.signOut("discardUnsynced"))).pipe(
-    Effect.andThen(fromMobilePromise(() => onCaptureSessionSignOut())),
-    Effect.ensuring(fromMobilePromise(runner.dispose).pipe(Effect.ignore)),
-    Effect.ignore,
-  );
+const signOutAndDispose = Effect.fn("ApiProvider.signOutAndDispose")(
+  function* (runner: SessionApiRunner) {
+    const binding = yield* fromMobilePromise(runner.capture).pipe(Effect.orElseSucceed(() => null));
+    yield* fromMobilePromise(() => runner.session((s) => s.signOut("discardUnsynced")));
+    yield* fromMobilePromise(() => onCaptureSessionSignOut({ binding }));
+  },
+  (effect, runner) =>
+    effect.pipe(
+      Effect.ensuring(fromMobilePromise(runner.dispose).pipe(Effect.ignore)),
+      Effect.ignore,
+    ),
+);
 
-const loseSessionAndDispose = (runner: SessionApiRunner) =>
-  fromMobilePromise(() => runner.session((s) => s.onSessionLost)).pipe(
-    Effect.andThen(fromMobilePromise(() => onCaptureSessionLost())),
-    Effect.ensuring(fromMobilePromise(runner.dispose).pipe(Effect.ignore)),
-    Effect.ignore,
-  );
+const loseSessionAndDispose = Effect.fn("ApiProvider.loseSessionAndDispose")(
+  function* (runner: SessionApiRunner) {
+    const binding = yield* fromMobilePromise(runner.capture).pipe(Effect.orElseSucceed(() => null));
+    yield* fromMobilePromise(() => runner.session((s) => s.onSessionLost));
+    yield* fromMobilePromise(() => onCaptureSessionLost({ binding }));
+  },
+  (effect, runner) =>
+    effect.pipe(
+      Effect.ensuring(fromMobilePromise(runner.dispose).pipe(Effect.ignore)),
+      Effect.ignore,
+    ),
+);
 
 interface ReconcileNext {
   readonly userId: string | null;
@@ -125,7 +166,10 @@ interface ReconcileNext {
   readonly ephemeral: boolean;
   readonly status: string | undefined;
   readonly reason: SignedOutReason | undefined;
-  readonly onAnonymousBootLoss: () => Promise<void>;
+  readonly onCaptureQueue: (queue: CaptureQueueInstance) => void;
+  readonly onAnonymousBootLoss: () => Promise<
+    import("../platform/capture/capture-binding").CaptureBinding | null
+  >;
 }
 
 function handlePreviousRunner(
@@ -153,13 +197,16 @@ function reconcileRunner(
 ) {
   const handled = handlePreviousRunner(prev, next);
   if (next.userId !== null) {
-    forkMobileEffect(activateSession(next.runner, next.userId, next.ephemeral));
+    forkMobileEffect(
+      activateSession(next.runner, next.userId, next.ephemeral, next.onCaptureQueue),
+    );
     return;
   }
+  next.onCaptureQueue(captureQueue);
   if (!handled && next.status === "signed-out" && next.reason === "session-lost") {
     forkMobileEffect(
       fromMobilePromise(next.onAnonymousBootLoss).pipe(
-        Effect.andThen(fromMobilePromise(() => onCaptureSessionLost())),
+        Effect.flatMap((binding) => fromMobilePromise(() => onCaptureSessionLost({ binding }))),
         Effect.ignore,
       ),
     );

@@ -13,13 +13,13 @@ import { definePage } from "../../src/app/page";
 import { routes } from "../../src/demo/records";
 import { isStatus, match } from "../../src/demo/router";
 import { demoId } from "../../src/demo/shell";
-import * as Expenses from "../../src/page/records/expenses.etsx";
+import * as Expenses from "../../src/page/records/expenses";
 import {
   computeExpensePreview,
   type ExpenseSummaryRecord,
   type ExpenseViewRecord,
   normalizeExpenseView,
-} from "../../src/page/records/shared.etsx";
+} from "../../src/page/records/shared";
 import { queuedIntent, queuingStore, type RecordedWrite, runCommand } from "../documents/fixtures";
 import { ctxFor, renderPath, WS } from "../support";
 import { testRunApi } from "../support/local-store";
@@ -468,7 +468,7 @@ describe("Expenses page TEA", () => {
   });
 
   test("editor validates supplier IČO before calling ARES and fills supplier on success", () => {
-    const route: Expenses.Route = { _tag: "Expense", ws: WS, id: "new", mode: "edit" };
+    const route: Expenses.Route = { _tag: "ExpenseNew", ws: WS };
     const ctx = ctxFor({ route });
     let { model } = Expenses.init(route, ctx);
     model = Expenses.update(
@@ -523,7 +523,7 @@ describe("Expenses page TEA", () => {
   });
 
   test("currency change to EUR fetches CNB FX rate and updates preview", () => {
-    const route: Expenses.Route = { _tag: "Expense", ws: WS, id: "new", mode: "edit" };
+    const route: Expenses.Route = { _tag: "ExpenseNew", ws: WS };
     const ctx = ctxFor({ route });
     const { model } = Expenses.init(route, ctx);
     const changed = Expenses.update(
@@ -569,14 +569,15 @@ describe("Expenses page TEA", () => {
       ctx,
     ).model;
     const sent = Expenses.update(reason, confirm, ctx);
-    expect(sent.model.removingPayment).toBe(true);
+    expect(sent.model.dialog).toEqual({
+      _tag: "ConfirmRemovePayment",
+      paymentId: id,
+      reason: "Duplicate",
+      busy: true,
+    });
     expect(sent.commands).toHaveLength(1);
     const removed = Expenses.update(sent.model, Expenses.Message.RemovedPayment({ id }), ctx);
-    expect(removed.model).toMatchObject({
-      removingPayment: false,
-      confirmRemovePaymentId: null,
-      removePaymentReason: "",
-    });
+    expect(removed.model.dialog).toEqual({ _tag: "Closed" });
     expect(removed.commands).toHaveLength(1);
   });
 
@@ -599,15 +600,15 @@ describe("Expenses page TEA", () => {
       Expenses.Message.OpenedPaymentDialog({ presetFull: true }),
       ctx,
     );
-    expect(opened.model.paymentDialog?.amount).toBe("24200.00");
+    expect(opened.model.dialog).toMatchObject({ _tag: "RecordPayment", amount: "24200.00" });
     const submitted = Expenses.update(opened.model, Expenses.Message.SubmittedPayment(), ctx);
     expect(submitted.commands?.length).toBe(1);
-    expect(submitted.model.paymentDialog?.submitting).toBe(true);
+    expect(submitted.model.dialog).toMatchObject({ _tag: "RecordPayment", submitting: true });
   });
 
   // biome-ignore lint/suspicious/useExpect: HtmlScene asserts the rendered input value.
   test("expense editor dispatches supplier name and country input", async () => {
-    const route: Expenses.Route = { _tag: "Expense", ws: WS, id: "new", mode: "edit" };
+    const route: Expenses.Route = { _tag: "ExpenseNew", ws: WS };
     const ctx = ctxFor({ route });
     const page = definePage("ExpenseEditorFixture", Expenses);
     const countryInput = Locator.attr("id", "exp-supplier-country");
@@ -706,7 +707,7 @@ describe("Expenses page TEA", () => {
   });
 
   test("auto-create navigation keeps the same instanceKey and preserves trailing edits in place", () => {
-    const newRoute: Expenses.Route = { _tag: "Expense", ws: WS, id: "new", mode: "edit" };
+    const newRoute: Expenses.Route = { _tag: "ExpenseNew", ws: WS };
     const savedRoute: Expenses.Route = {
       _tag: "Expense",
       ws: WS,
@@ -1137,7 +1138,7 @@ describe("Expenses page TEA", () => {
   });
 
   test("new complete expense keeps ARES error visible and allows non-Czech manual IČO once complete", () => {
-    const newRoute: Expenses.Route = { _tag: "Expense", ws: WS, id: "new", mode: "edit" };
+    const newRoute: Expenses.Route = { _tag: "ExpenseNew", ws: WS };
     const ctx = ctxFor({ route: newRoute, locale: "en" });
     let model = Expenses.init(newRoute, ctx).model;
     model = Expenses.update(
@@ -1170,7 +1171,7 @@ describe("Expenses page TEA", () => {
   });
 
   test("AddedVatRow uses text debounce and editor view renders error banner without dropping form sections", () => {
-    const newRoute: Expenses.Route = { _tag: "Expense", ws: WS, id: "new", mode: "edit" };
+    const newRoute: Expenses.Route = { _tag: "ExpenseNew", ws: WS };
     const ctx = ctxFor({ route: newRoute, locale: "en" });
     let model = Expenses.init(newRoute, ctx).model;
     model = Expenses.update(
@@ -1230,7 +1231,7 @@ const pendingSave = () => {
     Expenses.update(model, message, ctx);
   const pending = [
     {
-      id: "create",
+      id: SAMPLE_VIEW.id,
       revision: null,
       intentIds: ["create"],
       attention: false,
@@ -1238,7 +1239,7 @@ const pendingSave = () => {
     },
   ];
   const loaded = update(Expenses.init(route, ctx).model, msg.PendingChanged({ pending }));
-  const opened = update(loaded.model, msg.EditPending({ id: "create" }));
+  const opened = update(loaded.model, msg.EditPending({ id: SAMPLE_VIEW.id }));
   const change = (value: string) => msg.ChangedEditorField({ field: "note", value });
   const edited = update(opened.model, change("Edited"));
   const save = update(edited.model, msg.BlurredEditor());
@@ -1304,8 +1305,15 @@ test("expenses uses its own replayed revision even if blur beats the outbox repl
   const writes: RecordedWrite[] = [];
   const store: Partial<LocalStoreService> = {
     ...queuingStore({ writes, id: "edit" }),
-    confirmation: (_scope, id) =>
-      Effect.succeed(id === "edit" ? { id: SAMPLE_VIEW.id, revision: 4 } : null),
+    get: () =>
+      Schema.decodeEffect(Schema.toCodecJson(ExpenseView))({
+        ...SAMPLE_VIEW,
+        variableSymbol: null,
+        revision: 4,
+      }).pipe(
+        Effect.orDie,
+        Effect.map((value) => ({ value, source: "cache" as const, pending: [] })),
+      ),
   };
   const queued = update(
     save.model,
@@ -1326,13 +1334,12 @@ test("expenses uses its own replayed revision even if blur beats the outbox repl
     expect(writes.at(-1)?.input).toMatchObject({ expenseId: SAMPLE_VIEW.id, expectedRevision: 4 });
   };
   await assertBlur(changed);
-  expect(writes.at(-1)?.input).toMatchObject({ resolvedCreateId: "create" });
   await assertBlur(adopted);
 });
 
 describe("Expense variableSymbol & Bank Movement chip (ADR-0015)", () => {
   test("validates variableSymbol (1-10 digits) and includes it in payload", async () => {
-    const route: Expenses.Route = { _tag: "Expense", ws: WS, id: "new", mode: "edit" };
+    const route: Expenses.Route = { _tag: "ExpenseNew", ws: WS };
     const ctx = ctxFor({ route, locale: "en" });
     let model = Expenses.init(route, ctx).model;
     model = Expenses.update(

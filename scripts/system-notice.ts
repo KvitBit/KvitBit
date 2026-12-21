@@ -12,6 +12,7 @@ import * as Console from "effect/Console";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -23,8 +24,8 @@ class NoticeCliError extends Schema.TaggedError<
 >()("NoticeCliError", { message: Schema.String }) {}
 
 const USAGE =
-  "usage: notice add --cs <text> --en <text> [--severity info|warning|critical] " +
-  "[--starts-at <ISO>] [--ends-at <ISO>] [--no-dismiss] | notice list | notice expire <id>";
+  "usage: notice add --cs <text> --en <text> [--pl <text>] [--sk <text>] [--uk <text>] [--vi <text>] " +
+  "[--severity info|warning|critical] [--starts-at <ISO>] [--ends-at <ISO>] [--no-dismiss] | notice list | notice expire <id>";
 
 const Severity = Schema.Literals(["info", "warning", "critical"]);
 const decodeSeverity = Schema.decodeUnknownEffect(Severity);
@@ -62,9 +63,25 @@ const required = (args: ReadonlyArray<string>, name: string) =>
     }),
   );
 
+const optionalText = (args: ReadonlyArray<string>, name: string): string | undefined =>
+  flag(args, name).pipe(Option.map(Str.trim), Option.filter(Str.isNonEmpty), Option.getOrUndefined);
+
+const encodeBodies = Schema.encodeEffect(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)),
+);
+
 const add = Effect.fn("notice.add")(function* (args: ReadonlyArray<string>) {
   const cs = yield* required(args, "cs");
   const en = yield* required(args, "en");
+  const entries: Array<readonly [string, string]> = [
+    ["cs", cs],
+    ["en", en],
+  ];
+  for (const locale of ["pl", "sk", "uk", "vi"] as const) {
+    const value = optionalText(args, locale);
+    if (value !== undefined) entries.push([locale, value]);
+  }
+  const extra = Rec.fromEntries(entries);
   const severity = yield* flag(args, "severity").pipe(
     Option.getOrElse(() => "info"),
     decodeSeverity,
@@ -72,10 +89,11 @@ const add = Effect.fn("notice.add")(function* (args: ReadonlyArray<string>) {
   const startsAt = yield* instant(args, "starts-at");
   const endsAt = yield* instant(args, "ends-at");
   const dismissible = !args.includes("--no-dismiss");
+  const bodiesJson = yield* encodeBodies(extra).pipe(Effect.orDie);
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql`
-    INSERT INTO system_notices (id, severity, body_cs, body_en, starts_at, ends_at, dismissible)
-    VALUES (gen_random_uuid(), ${severity}::alert_severity, ${cs}, ${en},
+    INSERT INTO system_notices (id, severity, body_cs, body_en, bodies, starts_at, ends_at, dismissible)
+    VALUES (gen_random_uuid(), ${severity}::alert_severity, ${cs}, ${en}, ${bodiesJson}::jsonb,
       coalesce(${startsAt}::timestamptz, now()), ${endsAt}::timestamptz, ${dismissible})
     RETURNING id::text AS id`;
   yield* Console.table(rows);

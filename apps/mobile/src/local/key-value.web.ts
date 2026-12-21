@@ -6,12 +6,15 @@
 import {
   type KeyValueEnvironment,
   keyValueLayer,
+  makeKeyValue,
   PWA_NAMESPACE,
 } from "@kvitbit/local-adapters/browser";
-import type { KeyValue } from "@kvitbit/ui-port/local";
+import type { KeyValue, KeyValueService } from "@kvitbit/ui-port/local";
 import type * as Layer from "effect/Layer";
 
 export const layer = (environment?: KeyValueEnvironment): Layer.Layer<KeyValue> =>
   keyValueLayer({ namespace: PWA_NAMESPACE, environment });
 
 export const defaultLayer: Layer.Layer<KeyValue> = layer();
+
+export const defaultKeyValue: KeyValueService = makeKeyValue({ namespace: PWA_NAMESPACE });

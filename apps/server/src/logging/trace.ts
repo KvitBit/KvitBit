@@ -73,6 +73,20 @@ export const parseCloudTrace = (header: string | undefined): CloudTrace | undefi
   };
 };
 
+export const makeRequestLogContext = ({
+  requestId,
+  trace,
+  route,
+}: {
+  readonly requestId: string;
+  readonly trace: CloudTrace | undefined;
+  readonly route?: string | undefined;
+}): RequestLogContextValue => ({
+  requestId,
+  trace,
+  ...(route !== undefined && { route }),
+});
+
 export const RequestLogContext = Context.Reference<RequestLogContextValue | undefined>(
   "kvitbit/server/RequestLogContext",
   { defaultValue: () => undefined },

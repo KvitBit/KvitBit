@@ -29,7 +29,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
 import { RequestIdsLive, withRequestLogging } from "../../src/http/edge/requestId";
 import { makeServerLogger, selectLogFormat } from "../../src/logging/logger";
-import { parseCloudTrace, RequestLogContext } from "../../src/logging/trace";
+import { makeRequestLogContext, parseCloudTrace, RequestLogContext } from "../../src/logging/trace";
 import { makeEmailSenderLayer, parseSmtpUrl } from "../../src/wiring/email";
 import { as, makeHarness, ORIGIN } from "../http/harness";
 import { makeMcpHarness } from "../mcp/harness";
@@ -178,10 +178,13 @@ describe("server logging", () => {
     const { lines, layer } = capture();
     Effect.runSync(
       Effect.log("request").pipe(
-        Effect.provideService(RequestLogContext, {
-          trace: parseCloudTrace(traceHeader),
-          requestId,
-        }),
+        Effect.provideService(
+          RequestLogContext,
+          makeRequestLogContext({
+            trace: parseCloudTrace(traceHeader),
+            requestId,
+          }),
+        ),
         Effect.andThen(
           Effect.log("annotation").pipe(Effect.annotateLogs({ requestId, result: "ok" })),
         ),
@@ -607,10 +610,10 @@ describe("server logging", () => {
     const program = `
       import { Effect } from "effect";
       import { runServerMain } from "./src/logging/logger";
-      import { parseCloudTrace, RequestLogContext } from "./src/logging/trace";
-      runServerMain(Effect.logInfo("correlated").pipe(Effect.provideService(RequestLogContext, {
+      import { makeRequestLogContext, parseCloudTrace, RequestLogContext } from "./src/logging/trace";
+      runServerMain(Effect.logInfo("correlated").pipe(Effect.provideService(RequestLogContext, makeRequestLogContext({
         requestId: "${requestId}", trace: parseCloudTrace("${traceHeader}"),
-      })));
+      }))));
     `;
     const aliases = [
       ["GOOGLE_CLOUD_PROJECT", "google-cloud-project"],

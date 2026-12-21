@@ -6,7 +6,6 @@ import * as Exit from "effect/Exit";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { CoreStore, StoreUnavailable, UniqueViolation } from "../src/store/CoreStore";
-import { allocateNumber } from "../src/store/numbering";
 import { defineCollection, MemoryTables } from "../src/store/tables";
 import { ensureDocumentRow, member, runTest, WORKSPACE_A, WORKSPACE_B } from "./helpers";
 import { successOf } from "./modules/contacts/harness";
@@ -31,7 +30,7 @@ const contact = (id: string) => ({
 });
 
 describe("in-memory store failures", () => {
-  test("overwrite reports foreign rows as missing and preserves the row on a unique conflict", async () => {
+  test("update reports foreign rows as missing and preserves the row on a unique conflict", async () => {
     const exit = await runTest(
       member("owner"),
       Effect.gen(function* () {
@@ -40,13 +39,15 @@ describe("in-memory store failures", () => {
         const first = yield* store.transaction(contacts.insert(contact("first")));
         const second = yield* store.transaction(contacts.insert(contact("second")));
         const foreign = yield* Effect.flip(
-          store.transaction(contacts.overwrite({ ...first, workspaceId: WORKSPACE_B })),
+          store.transaction(
+            contacts.update({ ...first, workspaceId: WORKSPACE_B }, first.revision),
+          ),
         );
         const duplicate = yield* Effect.flip(
           store.transaction(
             Effect.gen(function* () {
               const locked = yield* contacts.lock(WORKSPACE_A, first.id);
-              return yield* contacts.overwrite({ ...locked, email: second.email });
+              return yield* contacts.update({ ...locked, email: second.email }, locked.revision);
             }),
           ),
         );
@@ -89,11 +90,19 @@ describe("in-memory store failures", () => {
           period: "2026",
         };
         yield* store.transaction(ensureDocumentRow(WORKSPACE_A, documentId));
-        const allocate = allocateNumber({
-          ...key,
-          kind: "invoice",
-          documentId,
-          format: (n) => `INV-${n}`,
+        const allocate = Effect.gen(function* () {
+          const activeStore = yield* CoreStore;
+          const sequence = yield* activeStore.counters.lock(key);
+          const number = `INV-${sequence}`;
+          yield* activeStore.reservations.tryReserve({
+            workspaceId: key.workspaceId,
+            kind: "invoice",
+            number,
+            seriesId: key.seriesId,
+            documentId,
+          });
+          yield* activeStore.counters.set(key, sequence + 1);
+          return { sequence, number };
         });
         const outage = StoreUnavailable.make({});
         const broken = allocate.pipe(

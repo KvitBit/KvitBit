@@ -137,6 +137,62 @@ export const addressBooks = pgTable(
   ],
 );
 
+/**
+ * Operational CardDAV server health bookkeeping (WS-02A). Kept out of the revisioned
+ * `address_books` aggregate so background probe writes never bypass CAS.
+ */
+export const addressBookHealthStates = pgTable(
+  "address_book_health_states",
+  {
+    workspaceId: workspaceIdColumn(),
+    addressBookId: uuid("address_book_id").notNull(),
+    health: addressBookHealth("health").notNull().default("healthy"),
+    outageId: text("outage_id"),
+    unstableSince: instant("unstable_since"),
+    consecutiveFailures: integer("consecutive_failures").notNull().default(0),
+    probeAttempt: integer("probe_attempt").notNull().default(0),
+    lastProbeAt: instant("last_probe_at"),
+    nextProbeAt: instant("next_probe_at"),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.addressBookId] }),
+    foreignKey({
+      name: "address_book_health_states_book_fk",
+      columns: [t.workspaceId, t.addressBookId],
+      foreignColumns: [addressBooks.workspaceId, addressBooks.id],
+    }).onDelete("cascade"),
+    index("address_book_health_states_next_probe_at_idx").on(t.nextProbeAt),
+  ],
+);
+
+/**
+ * Operational pointer for a Workspace's contacts backend (`builtin` vs BYO CardDAV). Kept out of
+ * the revisioned `workspaces` aggregate so switching backends does not mutate workspace rows.
+ */
+export const workspaceContactsBackend = pgTable(
+  "workspace_contacts_backend",
+  {
+    workspaceId: workspaceIdColumn()
+      .primaryKey()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    contactsBackend: contactsBackend("contacts_backend").notNull().default("builtin"),
+    addressBookId: uuid("address_book_id"),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    foreignKey({
+      name: "workspace_contacts_backend_book_fk",
+      columns: [t.workspaceId, t.addressBookId],
+      foreignColumns: [addressBooks.workspaceId, addressBooks.id],
+    }),
+    check(
+      "workspace_contacts_backend_byo_has_book",
+      sql`(${t.contactsBackend} = 'byo') = (${t.addressBookId} is not null)`,
+    ),
+  ],
+);
+
 /** Old slugs keep resolving for 90 days after a rename (core-ports.md:578). */
 export const workspaceSlugAliases = pgTable(
   "workspace_slug_aliases",
@@ -212,8 +268,12 @@ export const memberships = pgTable(
   (t) => [
     primaryKey({ columns: [t.workspaceId, t.userId] }),
     index("memberships_user_id_idx").on(t.userId),
-    // Exactly one owner per Workspace (core-ports.md:576); "at least one" is enforced by core.
+    // Superseded by `memberships_one_active_owner`; retained for Wave 4 contraction (ADR-0013).
     uniqueIndex("memberships_one_owner").on(t.workspaceId).where(sql`${t.role} = 'owner'`),
+    // Exactly one active owner per Workspace (core-ports.md:576); soft-deleted owners excluded.
+    uniqueIndex("memberships_one_active_owner")
+      .on(t.workspaceId)
+      .where(sql`${t.role} = 'owner' and ${t.removedAt} is null`),
   ],
 );
 
@@ -279,6 +339,28 @@ export const bankAccounts = pgTable(
       "bank_accounts_has_number",
       sql`${t.iban} is not null or (${t.accountNumber} is not null and ${t.bankCode} is not null)`,
     ),
+    check("bank_accounts_iban_not_null", sql`${t.iban} is not null`),
+  ],
+);
+
+/**
+ * Default bank account per currency owned by the `Workspace` aggregate. Kept separate from
+ * `bank_accounts` so Workspace updates never mutate `bank_accounts` rows without CAS.
+ */
+export const workspaceDefaultBankAccounts = pgTable(
+  "workspace_default_bank_accounts",
+  {
+    workspaceId: workspaceIdColumn().references(() => workspaces.id, { onDelete: "cascade" }),
+    currency: currency("currency").notNull(),
+    bankAccountId: uuid("bank_account_id").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.currency] }),
+    foreignKey({
+      name: "workspace_default_bank_accounts_account_fk",
+      columns: [t.workspaceId, t.bankAccountId],
+      foreignColumns: [bankAccounts.workspaceId, bankAccounts.id],
+    }),
   ],
 );
 

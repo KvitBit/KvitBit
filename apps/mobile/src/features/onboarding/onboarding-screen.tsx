@@ -32,20 +32,13 @@ function defaultSeriesPreview(regime: TaxRegime): string {
 export function OnboardingScreen(props: { readonly initialStep?: number }) {
   const { t } = useI18n();
   const wizard = useOnboarding(props.initialStep);
-  const { step, fields, busy, hydrating, progress, errorBanner, updateField } = wizard;
-  const canGoBack = step > 1 && progress === null;
+  const { step, fields, busy, hydrating, errorBanner, updateField } = wizard;
+  const canGoBack = step > 1;
 
   const steps = {
     1: <EntityStep fields={fields} busy={busy} updateField={updateField} entity={wizard.entity} />,
     2: <TaxStep fields={fields} updateField={updateField} />,
-    3: (
-      <BankStep
-        fields={fields}
-        updateField={updateField}
-        busy={busy}
-        showUnsavedNotice={progress === null}
-      />
-    ),
+    3: <BankStep fields={fields} updateField={updateField} busy={busy} />,
   };
 
   return (
@@ -316,10 +309,8 @@ function BankStep({
   fields,
   updateField,
   busy,
-  showUnsavedNotice,
 }: StepFields & {
   readonly busy: boolean;
-  readonly showUnsavedNotice: boolean;
 }) {
   const { t } = useI18n();
   const { iban, bic, taxRegime } = fields;
@@ -363,11 +354,9 @@ function BankStep({
               numbers: defaultSeriesPreview(taxRegime),
             })}
           </Text>
-          {showUnsavedNotice && (
-            <Text variant="meta" color="onSurfaceVariant">
-              {t("onboarding.wizard.nothingSaved")}
-            </Text>
-          )}
+          <Text variant="meta" color="onSurfaceVariant">
+            {t("onboarding.wizard.nothingSaved")}
+          </Text>
         </Card>
       </Section>
     </>

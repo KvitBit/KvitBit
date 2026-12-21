@@ -1,4 +1,5 @@
 import type { AddressBookView, ContactsBackendSetting } from "@kvitbit/api-contract";
+import { AddressBookId } from "@kvitbit/domain/contract";
 import type { ApiResult, UiError } from "@kvitbit/ui-port/api";
 import { idempotencyHeaders, ifMatchHeaders, inWorkspace } from "@kvitbit/ui-port/api";
 import type { OnlineClient } from "@kvitbit/ui-port/local";
@@ -287,7 +288,9 @@ function useBackendSwitch(onSwitched: () => void) {
     setBusy(true);
     setError(null);
     const payload: ContactsBackendSetting =
-      bookId === null ? { backend: "builtin" } : { backend: "byo", addressBookId: bookId };
+      bookId === null
+        ? { backend: "builtin" }
+        : { backend: "byo", addressBookId: AddressBookId.make(bookId) };
     const result = yield* fromMobilePromise(() =>
       api.run((client) =>
         client.addressBooks.setBackend({ params: inWorkspace(workspace.id), payload }),
@@ -343,7 +346,9 @@ function AddressBookDetail({
   const detail = useRemote(
     useCallback(
       (client: OnlineClient) =>
-        client.addressBooks.get({ params: inWorkspace(workspace.id, { bookId: id }) }),
+        client.addressBooks.get({
+          params: inWorkspace(workspace.id, { bookId: AddressBookId.make(id) }),
+        }),
       [workspace.id, id],
     ),
   );
@@ -669,7 +674,7 @@ function addressBookError(error: UiError, i18n: I18n): FormErrorState {
     error._tag === "Invalid" &&
     Arr.some<Extract<UiError, { _tag: "Invalid" }>["issues"][number]>(
       error.issues,
-      (issue) => issue.params?.["reason"] === "in_use",
+      (issue) => issue.code === "address_book.in_use",
     )
   ) {
     return {

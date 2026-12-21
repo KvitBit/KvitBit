@@ -1,15 +1,13 @@
-import { RequestCaller } from "@kvitbit/api-contract";
-import { Analytics } from "../../runtime/analytics";
-/** `publicShare` group handlers (http-mcp-contracts 3.4 & 3.5.1): visitor side of PublicShareLinks. */
-
-import { Api } from "@kvitbit/api-contract";
+import { Api, RequestCaller } from "@kvitbit/api-contract";
 import { ShareVisitorDevice } from "@kvitbit/core";
-import { PublicShareLinks, Unavailable } from "@kvitbit/domain/contract";
+import { type Caller, PublicShareLinks } from "@kvitbit/domain/contract";
+import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
-import * as Stream from "effect/Stream";
+import * as Option from "effect/Option";
 import * as Str from "effect/String";
+import { Analytics } from "../../runtime/analytics";
 import { compact, downloadResponse, fileDownload } from "../conventions";
 
 type ShareDevice = "desktop" | "mobile" | "tablet" | "unknown";
@@ -45,17 +43,24 @@ const withVisitorDevice = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     ),
   );
 
-const concatBytes = (chunks: ReadonlyArray<Uint8Array>): Uint8Array => {
-  let total = 0;
-  for (const chunk of chunks) total += chunk.byteLength;
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.byteLength;
+/**
+ * Shared public-share open use case used by both the REST `publicShare.open` handler and SSR
+ * preloading so visitor device detection, analytics capture, and view encoding never diverge.
+ */
+export const openPublicShare = Effect.fn("publicShare.open")(function* (input: {
+  readonly shareLinks: Pick<Context.Service.Shape<typeof PublicShareLinks>, "open">;
+  readonly analytics: Option.Option<Context.Service.Shape<typeof Analytics>>;
+  readonly caller: Caller;
+  readonly userAgent: string | undefined;
+}) {
+  const view = yield* input.shareLinks
+    .open(input.caller)
+    .pipe(Effect.provideService(ShareVisitorDevice, deviceFromUserAgent(input.userAgent)));
+  if (Option.isSome(input.analytics) && !view.viewerIsIssuer) {
+    yield* input.analytics.value.capture({ event: "share_link_opened" });
   }
-  return out;
-};
+  return view;
+});
 
 export const PublicShareGroupLive = HttpApiBuilder.group(
   Api,
@@ -64,16 +69,18 @@ export const PublicShareGroupLive = HttpApiBuilder.group(
     const shareLinks = yield* PublicShareLinks;
     const analytics = yield* Analytics;
     return handlers
-      .handle("open", () =>
-        Effect.flatMap(RequestCaller, (caller) =>
-          withVisitorDevice(shareLinks.open(caller)).pipe(
-            Effect.tap((view) =>
-              analytics
-                .capture({ event: "share_link_opened" })
-                .pipe(Effect.when(Effect.succeed(!view.viewerIsIssuer))),
-            ),
-          ),
-        ),
+      .handle(
+        "open",
+        Effect.fnUntraced(function* () {
+          const caller = yield* RequestCaller;
+          const request = yield* HttpServerRequest.HttpServerRequest;
+          return yield* openPublicShare({
+            shareLinks,
+            analytics: Option.some(analytics),
+            caller,
+            userAgent: request.headers["user-agent"],
+          });
+        }),
       )
       .handle("pdf", ({ query }) =>
         Effect.flatMap(RequestCaller, (caller) =>
@@ -89,17 +96,10 @@ export const PublicShareGroupLive = HttpApiBuilder.group(
         Effect.fnUntraced(function* () {
           const caller = yield* RequestCaller;
           const file = yield* shareLinks.logo(caller);
-          const chunks = yield* Stream.runCollect(file.bytes).pipe(
-            Effect.mapError(() => Unavailable.make({ dependency: "blob_storage" })),
-          );
-          const body = concatBytes(chunks);
-          const hash = Bun.CryptoHasher.hash("sha256", body, "hex");
-          return downloadResponse({ etag: `"${hash}"`, cacheControl: "private, max-age=300" })({
-            filename: file.filename,
-            contentType: file.contentType,
-            sizeBytes: body.byteLength,
-            bytes: Stream.make(body),
-          });
+          return downloadResponse({
+            etag: file.sha256 === undefined ? undefined : `"${file.sha256}"`,
+            cacheControl: "private, max-age=300",
+          })(file);
         }),
       );
   }),

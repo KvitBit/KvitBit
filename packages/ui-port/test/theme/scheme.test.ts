@@ -5,6 +5,7 @@ import {
   type M3ColorRole,
   ThemePresets,
 } from "@kvitbit/api-contract";
+import { EXTENDED_SOURCE_COLORS, Hct, labFromRgb } from "@kvitbit/theme";
 import * as Arr from "effect/Array";
 import * as Order from "effect/Order";
 import * as Rec from "effect/Record";
@@ -19,9 +20,6 @@ import {
   rgbFromHex,
   SCHEME_VARIANTS,
 } from "../../src/theme";
-import { Hct } from "../../src/theme/color/hct";
-import { labFromRgb } from "../../src/theme/color/utils";
-import { EXTENDED_SOURCE_COLORS } from "../../src/theme/extended";
 
 const ratio = (a: string, b: string) => contrastRatio(rgbFromHex(a), rgbFromHex(b));
 const HEX = /^#[0-9A-F]{6}$/;

@@ -19,6 +19,7 @@ import {
   requestWasReplayed,
   setLocation,
   withRevision,
+  withRevisionTag,
 } from "../conventions";
 
 export const DocumentsGroupLive = HttpApiBuilder.group(
@@ -52,7 +53,7 @@ export const DocumentsGroupLive = HttpApiBuilder.group(
         "get",
         Effect.fnUntraced(function* ({ params }) {
           const caller = yield* RequestCaller;
-          return yield* documents.get(caller, params.documentId);
+          return yield* Effect.flatMap(documents.get(caller, params.documentId), withRevisionTag);
         }),
       )
       .handle("edit", editHandler(documents, captureSave))
@@ -68,14 +69,17 @@ export const DocumentsGroupLive = HttpApiBuilder.group(
         "lock",
         Effect.fnUntraced(function* ({ params }) {
           const caller = yield* RequestCaller;
-          return yield* documents.lock(caller, params.documentId);
+          return yield* Effect.flatMap(documents.lock(caller, params.documentId), withRevisionTag);
         }),
       )
       .handle(
         "unlock",
         Effect.fnUntraced(function* ({ params, payload }) {
           const caller = yield* RequestCaller;
-          return yield* documents.unlock(caller, params.documentId, payload.reason);
+          return yield* Effect.flatMap(
+            documents.unlock(caller, params.documentId, payload.reason),
+            withRevisionTag,
+          );
         }),
       )
       .handle("cancel", cancelHandler(documents))
@@ -208,6 +212,7 @@ const createDraftHandler = (
             captureSave(params.workspaceId, view.kind, "created"),
           ),
         ),
+        Effect.flatMap(withRevisionTag),
       ),
     ),
   );
@@ -238,6 +243,7 @@ const issueFromInputHandler = (
               payload.send,
             ),
           ),
+          Effect.flatMap(withRevisionTag),
         ),
     ),
   );
@@ -258,6 +264,7 @@ const editHandler = (
             view.status === "draft" ? "updated" : "issued",
           ),
         ),
+        Effect.flatMap(withRevisionTag),
       ),
     ),
   );
@@ -281,6 +288,7 @@ const issueDraftHandler = (
         Effect.tap((view) =>
           captureDocument("document_issued", params.workspaceId, view.kind, "draft", payload.send),
         ),
+        Effect.flatMap(withRevisionTag),
       ),
     ),
   );
@@ -295,17 +303,19 @@ const cancelHandler = (documents: Documents["Service"]) =>
 const correctHandler = (documents: Documents["Service"]) =>
   HttpApiBuilder.handler(Api, "documents", "correct", ({ params, headers, payload }) =>
     Effect.flatMap(RequestCaller, (caller) =>
-      documents
-        .correct(caller, params.documentId, payload, requestOptions(headers))
-        .pipe(Effect.tap((view) => setLocation(documentLocation(params.workspaceId, view.id)))),
+      documents.correct(caller, params.documentId, payload, requestOptions(headers)).pipe(
+        Effect.tap((view) => setLocation(documentLocation(params.workspaceId, view.id))),
+        Effect.flatMap(withRevisionTag),
+      ),
     ),
   );
 
 const issueFinalInvoiceHandler = (documents: Documents["Service"]) =>
   HttpApiBuilder.handler(Api, "documents", "issueFinalInvoice", ({ params, headers, payload }) =>
     Effect.flatMap(RequestCaller, (caller) =>
-      documents
-        .issueFinalInvoice(caller, params.documentId, payload, requestOptions(headers))
-        .pipe(Effect.tap((view) => setLocation(documentLocation(params.workspaceId, view.id)))),
+      documents.issueFinalInvoice(caller, params.documentId, payload, requestOptions(headers)).pipe(
+        Effect.tap((view) => setLocation(documentLocation(params.workspaceId, view.id))),
+        Effect.flatMap(withRevisionTag),
+      ),
     ),
   );

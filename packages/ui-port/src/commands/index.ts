@@ -6,10 +6,11 @@
 export { COMMANDS, commandSpec } from "./catalog";
 export { availability, isContextual, surfaceOf } from "./context";
 export {
+  COMMAND_COPY,
   COMMAND_IDS,
-  type CopyLocale,
   commandCopy,
-  copyLocale,
+  fallbackCopyLocales,
+  PALETTE_TEXT,
   type PaletteTextKey,
   paletteText,
 } from "./copy";

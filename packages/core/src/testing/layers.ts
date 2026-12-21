@@ -16,7 +16,6 @@ import { DocumentDeliveryReadsLive } from "../modules/documents/delivery";
 import { DocumentFakesLive } from "../modules/documents/fakes";
 import { DocumentPaymentsLive } from "../modules/documents/payments";
 import { DocumentsRepoMemory } from "../modules/documents/repo";
-import { DocumentSenderStub } from "../modules/documents/sender";
 import { DocumentsLive } from "../modules/documents/service";
 import { ExpensePayablesLive } from "../modules/expenses/payables";
 import { ExpenseRecordsLive } from "../modules/expenses/records";
@@ -24,8 +23,6 @@ import { ExpensesRepoMemory } from "../modules/expenses/repo";
 import { ExpensesLive } from "../modules/expenses/service";
 import { FakeExpenseSuppliers } from "../modules/expenses/suppliers";
 import { AlertsTestLayer } from "../modules/notifications/emit";
-import { NumberingSeriesRepoMemory } from "../modules/numbering/repo";
-import { NumberingSeriesLive } from "../modules/numbering/service";
 import { PaymentDocumentsLive } from "../modules/payments/documentReads";
 import { PaymentFakesLive } from "../modules/payments/fakes";
 import { PaymentsRepoMemory } from "../modules/payments/repo";
@@ -35,7 +32,6 @@ import { PriceListLive } from "../modules/pricelist/live";
 import { PriceListRepoMemory } from "../modules/pricelist/repo";
 import { FakeDeliveryStatuses } from "../modules/recurring/deliveries";
 import { RecurringIssuanceLive } from "../modules/recurring/issuance";
-import { FakeDocumentLinks } from "../modules/recurring/links";
 import { RecurringRepoMemory } from "../modules/recurring/repo";
 import { TemplatesLive } from "../modules/recurring/service";
 import { RecurringWakeupsMemory } from "../modules/recurring/wakeups";
@@ -44,6 +40,7 @@ import { FxFixingCacheMemory } from "../modules/reports/fxcache";
 import { FakeReportPdfRenderer } from "../modules/reports/renderer";
 import { ReportsLive } from "../modules/reports/service";
 import { ReportsSourceMemory } from "../modules/reports/source";
+import { DeliveryShareLinksLive } from "../modules/sharelinks/delivery";
 import { ShareLinkKeysTest, ShareWorkspacesFake } from "../modules/sharelinks/ports";
 import { ShareLinksRepoMemory } from "../modules/sharelinks/repo";
 import { PublicShareLinksLive } from "../modules/sharelinks/service";
@@ -61,6 +58,9 @@ import { RegistryLookup } from "../modules/workspaces/registry";
 import { WorkspacesRepoMemory } from "../modules/workspaces/repo";
 import { WorkspaceSnapshotsLive } from "../modules/workspaces/snapshots";
 import { FxFixingsLive } from "../shared/fx";
+import { DocumentsTestLayer, NumberingTestLayer } from "./documentsLayers";
+
+export { DocumentsTestLayer, NumberingTestLayer };
 
 /**
  * Contacts on the in-memory repository, with `ContactSnapshots`, the memory repo and the
@@ -73,34 +73,6 @@ export const ContactsTestLayer = Layer.mergeAll(ContactsLive, ContactSnapshotsLi
   Layer.provide(RegistryLookup.layer),
 );
 
-/** `NumberingSeries` on the in-memory repo; needs `InMemoryPortsLive` (CoreStore, MemoryTables, IdGenerator). */
-export const NumberingTestLayer = NumberingSeriesLive.pipe(
-  Layer.provide(NumberingSeriesRepoMemory),
-);
-
-/**
- * `Documents` plus both stage-2 seams (`DocumentPayments`, `DocumentDeliveryReads`) on the
- * memory repo, the in-memory numbering module, the port fakes and the sender stub, exposing
- * `DocumentsRepo`, `NumberingSeries` and `DocumentFixtures` for seeding.
- * Requires `InMemoryPortsLive` (CoreStore, MemoryTables, IdGenerator, ExchangeRates).
- */
-export const DocumentsTestLayer = Layer.mergeAll(
-  DocumentsLive,
-  DocumentPaymentsLive,
-  DocumentDeliveryReadsLive,
-).pipe(
-  Layer.provideMerge(
-    Layer.mergeAll(
-      DocumentsRepoMemory,
-      NumberingTestLayer,
-      DocumentFakesLive,
-      DocumentSenderStub,
-      DocumentActivityNone,
-      AlertsTestLayer,
-    ),
-  ),
-);
-
 /**
  * `DocumentsTestLayer` with the real `DocumentSenderLive` instead of the stub, plus the memory
  * `DeliveriesRepo` and `DeliveryJobs`; exposes `DeliveriesRepo` and `StartedDeliveries`, with
@@ -110,6 +82,7 @@ export const DocumentsTestLayer = Layer.mergeAll(
 export const documentsDeliveryTestLayer = <R>(activity: Layer.Layer<DocumentActivity, never, R>) =>
   Layer.mergeAll(DocumentsLive, DocumentPaymentsLive, DocumentDeliveryReadsLive).pipe(
     Layer.provideMerge(DocumentSenderLive),
+    Layer.provideMerge(DeliveryShareLinksLive),
     Layer.provideMerge(
       Layer.mergeAll(
         DocumentsRepoMemory,
@@ -164,8 +137,8 @@ export const PriceListTestLayer = Layer.mergeAll(PriceListLive, PriceListItemsLi
 );
 
 /**
- * `Templates` + `RecurringIssuance` on the in-memory repo, fake delivery statuses and fake
- * document links (also exposed: `FakeDeliveryStatuses`, `FakeDocumentLinks`). Needs `InMemoryPortsLive` (CoreStore,
+ * `Templates` + `RecurringIssuance` on the in-memory repo and fake delivery statuses
+ * (also exposed: `FakeDeliveryStatuses`). Needs `InMemoryPortsLive` (CoreStore,
  * MemoryTables, IdGenerator) and a `Documents` layer (a stub in tests).
  */
 export const RecurringTestLayer = Layer.mergeAll(TemplatesLive, RecurringIssuanceLive).pipe(
@@ -173,7 +146,6 @@ export const RecurringTestLayer = Layer.mergeAll(TemplatesLive, RecurringIssuanc
     Layer.mergeAll(
       RecurringRepoMemory,
       FakeDeliveryStatuses.layer,
-      FakeDocumentLinks.layer,
       AlertsTestLayer,
       RecurringWakeupsMemory,
     ),

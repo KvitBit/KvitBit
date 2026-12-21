@@ -1,8 +1,8 @@
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { fetch as expoFetch } from "expo/fetch";
+import { mobileApiFetch } from "../runtime/app-version";
 import { fromMobilePromise, runMobileEffect } from "../runtime/request-intent";
-import { mobileApiFetch } from "../updates/app-version";
 
 // Native fetch buffers responses. Adapt Expo's live body to the Bun-augmented fetch type.
 const adaptResponse = (response: Awaited<ReturnType<typeof expoFetch>>): Response => {

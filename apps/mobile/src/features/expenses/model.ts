@@ -13,6 +13,7 @@ import {
   type PaymentView,
   type VatTreatment,
 } from "@kvitbit/domain/contract";
+import { roundAt, sumAll, ZERO } from "@kvitbit/domain/engines";
 import { ExpenseSearch } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
@@ -274,33 +275,46 @@ const normalizeDecimal = (raw: string): string | null => {
   return cleaned;
 };
 
+const parseExpenseDecimal = (raw: string): BigDecimal.BigDecimal | null => {
+  const normalized = normalizeDecimal(raw);
+  return normalized === null ? null : Option.getOrNull(BigDecimal.fromString(normalized));
+};
+
 /** Difference between total and sum of VAT rows (base + vat). Null if total or rows are empty/invalid. */
 export const vatBreakdownDifference: {
   (totalRaw: string, rows: ReadonlyArray<VatRowDraft>): number | null;
   (rows: ReadonlyArray<VatRowDraft>): (totalRaw: string) => number | null;
 } = Fn.dual(2, (totalRaw: string, rows: ReadonlyArray<VatRowDraft>): number | null => {
   if (rows.length === 0) return null;
-  const totalStr = normalizeDecimal(totalRaw);
-  if (totalStr === null) return null;
-  let sum = 0;
+  const total = parseExpenseDecimal(totalRaw);
+  if (total === null) return null;
+  const parts: BigDecimal.BigDecimal[] = [];
   for (const row of rows) {
-    const base = normalizeDecimal(row.base);
-    const vat = Str.trim(row.vat) === "" ? "0" : normalizeDecimal(row.vat);
+    const base = parseExpenseDecimal(row.base);
+    const vat = Str.trim(row.vat) === "" ? ZERO : parseExpenseDecimal(row.vat);
     if (base === null || vat === null) return null;
-    sum += Number(base) + Number(vat);
+    parts.push(base, vat);
   }
-  const diff = Math.round((Number(totalStr) - sum) * 100) / 100;
-  return diff;
+  return total.pipe(
+    BigDecimal.subtract(sumAll(parts)),
+    (diff) => roundAt(diff, 2),
+    BigDecimal.toNumberUnsafe,
+  );
 });
 
 /** Remaining unpaid amount in the expense's currency, or null when unknown. */
 export const remainingAmount = (detail: ExpenseDetailData): string | null => {
   if (detail.total === null) return null;
-  const totalNum = Number(detail.total);
-  const paidNum = detail.payment.paid === null ? 0 : Number(detail.payment.paid.amount);
-  if (!(Number.isFinite(totalNum) && Number.isFinite(paidNum))) return null;
-  const diff = Math.max(0, Math.round((totalNum - paidNum) * 100) / 100);
-  return diff.toFixed(2);
+  const total = Option.getOrNull(BigDecimal.fromString(detail.total));
+  const paid =
+    detail.payment.paid === null
+      ? ZERO
+      : Option.getOrNull(BigDecimal.fromString(detail.payment.paid.amount));
+  if (total === null || paid === null) return null;
+  const diff = total.pipe(BigDecimal.subtract(paid), BigDecimal.max(ZERO), (rem) =>
+    roundAt(rem, 2),
+  );
+  return BigDecimal.toNumberUnsafe(diff).toFixed(2);
 };
 
 interface ExpenseDraftPayload {

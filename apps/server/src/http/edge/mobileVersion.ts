@@ -1,4 +1,8 @@
-import { APP_VERSION_HEADER, MOBILE_COMPATIBILITY_FLOOR } from "@kvitbit/api-contract";
+import {
+  APP_VERSION_HEADER,
+  MOBILE_COMPATIBILITY_FLOOR,
+  makeApiErrorBody,
+} from "@kvitbit/api-contract";
 import * as Effect from "effect/Effect";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
@@ -42,7 +46,7 @@ export const MobileVersionLive = HttpRouter.middleware(
     });
 
     return HttpServerResponse.jsonUnsafe(
-      { _tag: "UpgradeRequired", ...MOBILE_COMPATIBILITY_FLOOR, reason },
+      makeApiErrorBody(426, { _tag: "UpgradeRequired", ...MOBILE_COMPATIBILITY_FLOOR, reason }),
       { status: 426, headers: { "cache-control": "no-store" } },
     );
   }),

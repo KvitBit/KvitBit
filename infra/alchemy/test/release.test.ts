@@ -304,10 +304,10 @@ test("binds a release ID to its first accepted manifest even after rollback", as
   expect(retried.lkgManifest).toEqual(candidate);
 });
 
-test("recovery persists strict intent for a legacy adoption seed", async () => {
+test("explicit adopt() finishes a seeded adopting ledger via strict adoption and commits idle", async () => {
   const fixture = harness({
     generation: "1",
-    phase: "rolling_back",
+    phase: "adopting",
     lkgManifest: stable,
     candidateManifest: stable,
     history: [],
@@ -318,21 +318,16 @@ test("recovery persists strict intent for a legacy adoption seed", async () => {
       ...fixture.ports.alchemy,
       adopt: () =>
         Effect.sync(() => {
-          expect(fixture.ledger().adopting).toBe(true);
+          expect(fixture.ledger().phase).toBe("adopting");
           fixture.events.push("strict-adoption");
         }),
     },
   })
-    .rollback(stable.releaseId)
+    .adopt(stable)
     .pipe(Effect.runPromise);
-  expect(fixture.events).toEqual([
-    "rolling_back",
-    "strict-adoption",
-    "converge",
-    "active-smoke",
-    "idle",
-  ]);
-  expect(result.adopting).toBeUndefined();
+  expect(fixture.events).toEqual(["strict-adoption", "converge", "active-smoke", "idle"]);
+  expect(result.phase).toBe("idle");
+  expect(result.candidateManifest).toBeNull();
 });
 
 test.each(["rolling_out", "promoted"] as const)(
@@ -357,11 +352,10 @@ test.each(["rolling_out", "promoted"] as const)(
   },
 );
 
-test("recovery preserves strict adoption until the initial release converges", async () => {
+test("recovery finishes an interrupted adopting ledger via strict adoption until convergence", async () => {
   const fixture = harness({
     generation: "1",
-    phase: "rolling_back",
-    adopting: true,
+    phase: "adopting",
     lkgManifest: stable,
     candidateManifest: stable,
     history: [],
@@ -379,7 +373,7 @@ test("recovery preserves strict adoption until the initial release converges", a
     .rollback(stable.releaseId)
     .pipe(Effect.runPromise);
   expect(fixture.events).toEqual(["strict-adoption", "converge", "active-smoke", "idle"]);
-  expect(result.adopting).toBeUndefined();
+  expect(result.phase).toBe("idle");
 });
 
 test("an incomplete declared runner fleet blocks promotion and the LKG commit", async () => {

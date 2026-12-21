@@ -22,7 +22,7 @@ import { McpConfigLive, McpRoutesLive } from "./mcp";
  */
 export const BotProtectionLive = loadBotProtectionConfig.pipe(
   Effect.map((resolved) =>
-    resolved.mode === "altcha" && resolved.hmacKey !== undefined
+    resolved.mode === "altcha"
       ? AltchaBotProtection({ hmacKey: resolved.hmacKey })
       : NoopBotProtection,
   ),

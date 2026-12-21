@@ -20,12 +20,11 @@ import * as Str from "effect/String";
 import { act, type ReactElement } from "react";
 import { ApiProvider } from "../../runtime/api-provider-view";
 import { ApiContext } from "../../runtime/api-runtime";
-import { SessionProvider } from "../../session/session-provider";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { eventually } from "../../testing/eventually";
 import { expoRouterStandIn, installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { lookupResponse } from "../../testing/lookups";
-import { TestProviders } from "../../testing/providers";
+import { SignedInTestSession, TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
 import { installUiShim, restoreRealUi } from "../../testing/ui-stand-in";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
@@ -297,6 +296,7 @@ describe("bank-movements model", () => {
         {
           id: EXP_1,
           status: "complete",
+          supplierContactId: null,
           supplierName: "Cloud Hosting",
           supplierDocumentNumber: "INV-42",
           variableSymbol: "42",
@@ -312,6 +312,7 @@ describe("bank-movements model", () => {
         {
           id: ExpenseId.make("01937c7a-0000-7000-8000-000000000088"),
           status: "complete",
+          supplierContactId: null,
           supplierName: "Euro Vendor",
           supplierDocumentNumber: null,
           variableSymbol: null,
@@ -475,7 +476,7 @@ describe("Bank Movements screens", () => {
   const renderInWorkspace = (node: ReactElement) =>
     root.render(
       <TestProviders locale="en" overlay={recordedOverlay()}>
-        <SessionProvider origin={origin}>
+        <SignedInTestSession origin={origin} token={null}>
           <ApiProvider token={null} origin={origin}>
             <WorkspaceProvider
               workspace={WORKSPACE}
@@ -485,7 +486,7 @@ describe("Bank Movements screens", () => {
               {node}
             </WorkspaceProvider>
           </ApiProvider>
-        </SessionProvider>
+        </SignedInTestSession>
       </TestProviders>,
     );
 
@@ -628,7 +629,7 @@ describe("Bank Movements screens", () => {
 
     await root.render(
       <TestProviders locale="en" overlay={recordedOverlay()}>
-        <SessionProvider origin={origin}>
+        <SignedInTestSession origin={origin} token={null}>
           <ApiProvider token={null} origin={origin}>
             <ApiContext.Consumer>
               {(real) =>
@@ -648,7 +649,7 @@ describe("Bank Movements screens", () => {
               }
             </ApiContext.Consumer>
           </ApiProvider>
-        </SessionProvider>
+        </SignedInTestSession>
       </TestProviders>,
     );
 

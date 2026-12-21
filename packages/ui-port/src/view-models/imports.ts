@@ -5,10 +5,12 @@ import type {
   ImportInspectResponse,
   ImportProviderIdSchema,
 } from "@kvitbit/api-contract";
-import { byLocale, type Locale } from "@kvitbit/domain/contract";
+import { roleCan } from "@kvitbit/core/contract";
+import { byLocale, type Locale, Role } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
 import * as Rec from "effect/Record";
+import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import {
   type ExplainedImportWarning,
@@ -35,20 +37,32 @@ export const toggleImportCategory: {
   return { ...next, documents, payments: next.payments && (documents || next.expenses) };
 });
 
-const favicon = (domain: string) => `https://www.google.com/s2/favicons?domain=${domain}&sz=64`;
+export type ImportProviderOption =
+  | {
+      readonly id: Exclude<ImportProvider, "other">;
+      readonly name: string;
+      readonly monogram: string;
+    }
+  | {
+      readonly id: "other";
+      readonly name: null;
+      readonly monogram: null;
+    };
 
 export const importProviders = [
-  { id: "fakturoid", name: "Fakturoid", favicon: favicon("fakturoid.cz") },
-  { id: "idoklad", name: "iDoklad", favicon: favicon("idoklad.cz") },
-  { id: "vyfakturuj", name: "Vyfakturuj.cz", favicon: favicon("vyfakturuj.cz") },
-  { id: "mpohoda", name: "mPohoda / Pohoda", favicon: favicon("mpohoda.cz") },
-  { id: "superfaktura", name: "SuperFaktura", favicon: favicon("superfaktura.cz") },
-  { id: "fakturaonline", name: "FakturaOnline", favicon: favicon("fakturaonline.cz") },
-  { id: "other", name: "Another app or file", favicon: null },
-] as const satisfies readonly { id: ImportProvider; name: string; favicon: string | null }[];
+  { id: "fakturoid", name: "Fakturoid", monogram: "FA" },
+  { id: "idoklad", name: "iDoklad", monogram: "iD" },
+  { id: "vyfakturuj", name: "Vyfakturuj.cz", monogram: "VY" },
+  { id: "mpohoda", name: "mPohoda / Pohoda", monogram: "mP" },
+  { id: "superfaktura", name: "SuperFaktura", monogram: "SF" },
+  { id: "fakturaonline", name: "FakturaOnline", monogram: "FO" },
+  { id: "other", name: null, monogram: null },
+] as const satisfies readonly ImportProviderOption[];
+
+const isRole = Schema.is(Role);
 
 export const canImportData = (role: string | null | undefined) =>
-  role === "owner" || role === "admin";
+  isRole(role) && roleCan(role, "import.run");
 
 export type { ImportCopy, ImportGuide } from "./imports-copy";
 export type {

@@ -1,6 +1,6 @@
 import { Component, Mount } from "@effect/ui";
 import { Html } from "@effect/ui/html";
-import { reflectCustomAttributes } from "@kvitbit/effect-ui-jsx/runtime";
+import { reflectCustomAttributes, wrapCustomElement } from "@kvitbit/effect-ui-jsx/runtime";
 import { bindPersistentLayer, matchesShortcut } from "@ui-sdk/core";
 import { ariaKeyshortcuts, formatShortcut } from "@ui-sdk/core/shortcuts";
 import { createToaster } from "@ui-sdk/web";
@@ -107,263 +107,325 @@ const CheckedChangeDetail = Schema.Struct({
 });
 const PressedChangeDetail = Schema.Struct({ value: Schema.Boolean });
 
-export const UiButton = reflectCustomAttributes({
-  binding: Html.customElement({
-    tag: "ui-button",
+export const UiButton = wrapCustomElement(
+  reflectCustomAttributes({
+    binding: Html.customElement({
+      tag: "ui-button",
+      properties: {
+        disabled: Schema.Boolean,
+        focusableWhenDisabled: Schema.Boolean,
+        pendingAnnouncement: Schema.String,
+      },
+      events: {
+        action: ActionDetail,
+      },
+    }),
+    attributes: { disabled: "disabled", focusableWhenDisabled: "focusable-when-disabled" },
+  }),
+);
+
+export const UiField = wrapCustomElement(
+  reflectCustomAttributes({
+    binding: Html.customElement({
+      tag: "ui-field",
+      properties: {
+        name: Schema.String,
+        disabled: Schema.Boolean,
+        invalid: Schema.UndefinedOr(Schema.Boolean),
+      },
+    }),
+    attributes: { name: "name", disabled: "disabled", invalid: "invalid" },
+  }),
+);
+
+export const UiFieldLabel = wrapCustomElement(Html.customElement({ tag: "ui-field-label" }));
+export const UiFieldDescription = wrapCustomElement(
+  Html.customElement({ tag: "ui-field-description" }),
+);
+export const UiFieldError = wrapCustomElement(
+  Html.customElement({
+    tag: "ui-field-error",
     properties: {
-      disabled: Schema.Boolean,
-      focusableWhenDisabled: Schema.Boolean,
-      pendingAnnouncement: Schema.String,
-    },
-    events: {
-      action: ActionDetail,
+      match: Schema.Union([Schema.Boolean, Schema.String]),
     },
   }),
-  attributes: { disabled: "disabled", focusableWhenDisabled: "focusable-when-disabled" },
-});
+);
 
-export const UiField = reflectCustomAttributes({
-  binding: Html.customElement({
-    tag: "ui-field",
-    properties: {
-      name: Schema.String,
-      disabled: Schema.Boolean,
-      invalid: Schema.UndefinedOr(Schema.Boolean),
-    },
+export const UiInput = wrapCustomElement(
+  Html.customElement({
+    tag: "ui-input",
+    properties: { value: Schema.String },
+    events: { valuechange: StringValueChangeDetail },
   }),
-  attributes: { name: "name", disabled: "disabled", invalid: "invalid" },
-});
+);
 
-export const UiFieldLabel = Html.customElement({ tag: "ui-field-label" });
-export const UiFieldDescription = Html.customElement({ tag: "ui-field-description" });
-export const UiFieldError = Html.customElement({
-  tag: "ui-field-error",
-  properties: {
-    match: Schema.Union([Schema.Boolean, Schema.String]),
-  },
-});
-
-export const UiInput = Html.customElement({
-  tag: "ui-input",
-  properties: { value: Schema.String },
-  events: { valuechange: StringValueChangeDetail },
-});
-
-export const UiTextarea = Html.customElement({
-  tag: "ui-textarea",
-  properties: {
-    value: Schema.String,
-    autoResize: Schema.Boolean,
-  },
-  events: { valuechange: StringValueChangeDetail },
-});
-
-export const UiCheckbox = reflectCustomAttributes({
-  binding: Html.customElement({
-    tag: "ui-checkbox",
-    properties: {
-      checked: Schema.Union([Schema.Boolean, Schema.Literal("indeterminate")]),
-      disabled: Schema.Boolean,
-      name: Schema.String,
-    },
-    events: { checkedchange: CheckedChangeDetail },
-  }),
-  attributes: { checked: "checked", disabled: "disabled" },
-});
-
-export const UiCheckboxIndicator = Html.customElement({ tag: "ui-checkbox-indicator" });
-
-export const UiSelect = reflectCustomAttributes({
-  binding: Html.customElement({
-    tag: "ui-select",
-    properties: {
-      value: Schema.NullOr(Schema.String),
-      disabled: Schema.Boolean,
-      name: Schema.String,
-      placeholder: Schema.String,
-    },
-    events: {
-      valuechange: NullableValueChangeDetail,
-      openchange: OpenChangeDetail,
-    },
-  }),
-  attributes: { name: "name", value: "value", disabled: "disabled" },
-});
-
-export const UiSelectTrigger = Html.customElement({
-  tag: "ui-select-trigger",
-  properties: { disabled: Schema.Boolean },
-});
-export const UiSelectValue = Html.customElement({
-  tag: "ui-select-value",
-  properties: { placeholder: Schema.String },
-});
-export const UiSelectContent = Html.customElement({ tag: "ui-select-content" });
-export const UiSelectList = Html.customElement({ tag: "ui-select-list" });
-export const UiSelectInput = Html.customElement({ tag: "ui-select-input" });
-export const UiSelectEmpty = Html.customElement({ tag: "ui-select-empty" });
-export const UiSelectItem = reflectCustomAttributes({
-  binding: Html.customElement({
-    tag: "ui-select-item",
+export const UiTextarea = wrapCustomElement(
+  Html.customElement({
+    tag: "ui-textarea",
     properties: {
       value: Schema.String,
-      label: Schema.String,
+      autoResize: Schema.Boolean,
+    },
+    events: { valuechange: StringValueChangeDetail },
+  }),
+);
+
+export const UiCheckbox = wrapCustomElement(
+  reflectCustomAttributes({
+    binding: Html.customElement({
+      tag: "ui-checkbox",
+      properties: {
+        checked: Schema.Union([Schema.Boolean, Schema.Literal("indeterminate")]),
+        disabled: Schema.Boolean,
+        name: Schema.String,
+      },
+      events: { checkedchange: CheckedChangeDetail },
+    }),
+    attributes: { checked: "checked", disabled: "disabled" },
+  }),
+);
+
+export const UiCheckboxIndicator = wrapCustomElement(
+  Html.customElement({ tag: "ui-checkbox-indicator" }),
+);
+
+export const UiSelect = wrapCustomElement(
+  reflectCustomAttributes({
+    binding: Html.customElement({
+      tag: "ui-select",
+      properties: {
+        value: Schema.NullOr(Schema.String),
+        disabled: Schema.Boolean,
+        name: Schema.String,
+        placeholder: Schema.String,
+      },
+      events: {
+        valuechange: NullableValueChangeDetail,
+        openchange: OpenChangeDetail,
+      },
+    }),
+    attributes: { name: "name", value: "value", disabled: "disabled" },
+  }),
+);
+
+export const UiSelectTrigger = wrapCustomElement(
+  Html.customElement({
+    tag: "ui-select-trigger",
+    properties: { disabled: Schema.Boolean },
+  }),
+);
+export const UiSelectValue = wrapCustomElement(
+  Html.customElement({
+    tag: "ui-select-value",
+    properties: { placeholder: Schema.String },
+  }),
+);
+export const UiSelectContent = wrapCustomElement(Html.customElement({ tag: "ui-select-content" }));
+export const UiSelectList = wrapCustomElement(Html.customElement({ tag: "ui-select-list" }));
+export const UiSelectInput = wrapCustomElement(Html.customElement({ tag: "ui-select-input" }));
+export const UiSelectEmpty = wrapCustomElement(Html.customElement({ tag: "ui-select-empty" }));
+export const UiSelectItem = wrapCustomElement(
+  reflectCustomAttributes({
+    binding: Html.customElement({
+      tag: "ui-select-item",
+      properties: {
+        value: Schema.String,
+        label: Schema.String,
+        disabled: Schema.Boolean,
+      },
+    }),
+    attributes: { value: "value", label: "label" },
+  }),
+);
+export const UiSelectItemText = wrapCustomElement(
+  Html.customElement({ tag: "ui-select-item-text" }),
+);
+export const UiSelectItemIndicator = wrapCustomElement(
+  Html.customElement({ tag: "ui-select-item-indicator" }),
+);
+
+export const UiSegmentedControl = wrapCustomElement(
+  reflectCustomAttributes({
+    binding: Html.customElement({
+      tag: "ui-segmented-control",
+      properties: {
+        value: Schema.NullOr(Schema.String),
+        disabled: Schema.Boolean,
+        name: Schema.String,
+      },
+      events: { valuechange: NullableValueChangeDetail },
+    }),
+    attributes: { value: "value" },
+  }),
+);
+export const UiSegmentedControlIndicator = wrapCustomElement(
+  Html.customElement({
+    tag: "ui-segmented-control-indicator",
+  }),
+);
+export const UiSegmentedControlItem = wrapCustomElement(
+  reflectCustomAttributes({
+    binding: Html.customElement({
+      tag: "ui-segmented-control-item",
+      properties: {
+        value: Schema.String,
+        disabled: Schema.Boolean,
+      },
+    }),
+    attributes: { value: "value" },
+  }),
+);
+
+export const UiTabs = wrapCustomElement(
+  reflectCustomAttributes({
+    binding: Html.customElement({
+      tag: "ui-tabs",
+      properties: {
+        value: Schema.NullOr(Schema.String),
+        activation: Schema.Literals(["automatic", "manual"]),
+      },
+      events: { valuechange: NullableValueChangeDetail },
+    }),
+    attributes: { value: "value" },
+  }),
+);
+export const UiTabsList = wrapCustomElement(Html.customElement({ tag: "ui-tabs-list" }));
+export const UiTabsTab = wrapCustomElement(
+  reflectCustomAttributes({
+    binding: Html.customElement({
+      tag: "ui-tabs-tab",
+      properties: {
+        value: Schema.String,
+        disabled: Schema.Boolean,
+      },
+    }),
+    attributes: { value: "value" },
+  }),
+);
+export const UiTabsIndicator = wrapCustomElement(Html.customElement({ tag: "ui-tabs-indicator" }));
+
+export const UiDialog = wrapCustomElement(
+  reflectCustomAttributes({
+    binding: Html.customElement({
+      tag: "ui-dialog",
+      properties: {
+        open: Schema.Boolean,
+        dismissible: Schema.Boolean,
+      },
+      events: { openchange: OpenChangeDetail },
+    }),
+    attributes: { open: "open" },
+  }),
+);
+export const UiDialogBackdrop = wrapCustomElement(
+  Html.customElement({ tag: "ui-dialog-backdrop" }),
+);
+export const UiDialogContent = wrapCustomElement(Html.customElement({ tag: "ui-dialog-content" }));
+export const UiDialogTitle = wrapCustomElement(Html.customElement({ tag: "ui-dialog-title" }));
+
+export const UiAlertDialog = wrapCustomElement(
+  reflectCustomAttributes({
+    binding: Html.customElement({
+      tag: "ui-alert-dialog",
+      properties: {
+        open: Schema.Boolean,
+        dismissible: Schema.Boolean,
+      },
+      events: { openchange: OpenChangeDetail },
+    }),
+    attributes: { open: "open" },
+  }),
+);
+export const UiAlertDialogBackdrop = wrapCustomElement(
+  Html.customElement({ tag: "ui-alert-dialog-backdrop" }),
+);
+export const UiAlertDialogContent = wrapCustomElement(
+  Html.customElement({ tag: "ui-alert-dialog-content" }),
+);
+export const UiAlertDialogTitle = wrapCustomElement(
+  Html.customElement({ tag: "ui-alert-dialog-title" }),
+);
+
+export const UiMenu = wrapCustomElement(
+  reflectCustomAttributes({
+    binding: Html.customElement({
+      tag: "ui-menu",
+      properties: {
+        open: Schema.Boolean,
+      },
+      events: {
+        openchange: OpenChangeDetail,
+        action: Schema.Struct({ value: Schema.String }),
+      },
+    }),
+    attributes: { open: "open" },
+  }),
+);
+export const UiMenuTrigger = wrapCustomElement(
+  Html.customElement({
+    tag: "ui-menu-trigger",
+    properties: {
       disabled: Schema.Boolean,
+      shortcut: Schema.String,
     },
   }),
-  attributes: { value: "value", label: "label" },
-});
-export const UiSelectItemText = Html.customElement({ tag: "ui-select-item-text" });
-export const UiSelectItemIndicator = Html.customElement({ tag: "ui-select-item-indicator" });
+);
+export const UiMenuContent = wrapCustomElement(Html.customElement({ tag: "ui-menu-content" }));
+export const UiMenuItem = wrapCustomElement(
+  reflectCustomAttributes({
+    binding: Html.customElement({
+      tag: "ui-menu-item",
+      properties: {
+        value: Schema.String,
+        label: Schema.String,
+        disabled: Schema.Boolean,
+        destructive: Schema.Boolean,
+      },
+    }),
+    attributes: { value: "value", label: "label" },
+  }),
+);
+export const UiMenuSeparator = wrapCustomElement(Html.customElement({ tag: "ui-menu-separator" }));
 
-export const UiSegmentedControl = reflectCustomAttributes({
-  binding: Html.customElement({
-    tag: "ui-segmented-control",
-    properties: {
-      value: Schema.NullOr(Schema.String),
-      disabled: Schema.Boolean,
-      name: Schema.String,
-    },
-    events: { valuechange: NullableValueChangeDetail },
+export const UiToggle = wrapCustomElement(
+  reflectCustomAttributes({
+    binding: Html.customElement({
+      tag: "ui-toggle",
+      properties: {
+        pressed: Schema.Boolean,
+        disabled: Schema.Boolean,
+      },
+      events: { pressedchange: PressedChangeDetail },
+    }),
+    attributes: { pressed: "pressed", disabled: "disabled" },
   }),
-  attributes: { value: "value" },
-});
-export const UiSegmentedControlIndicator = Html.customElement({
-  tag: "ui-segmented-control-indicator",
-});
-export const UiSegmentedControlItem = reflectCustomAttributes({
-  binding: Html.customElement({
-    tag: "ui-segmented-control-item",
-    properties: {
-      value: Schema.String,
-      disabled: Schema.Boolean,
-    },
-  }),
-  attributes: { value: "value" },
-});
+);
 
-export const UiTabs = reflectCustomAttributes({
-  binding: Html.customElement({
-    tag: "ui-tabs",
-    properties: {
-      value: Schema.NullOr(Schema.String),
-      activation: Schema.Literals(["automatic", "manual"]),
-    },
-    events: { valuechange: NullableValueChangeDetail },
+export const UiSeparator = wrapCustomElement(
+  reflectCustomAttributes({
+    binding: Html.customElement({
+      tag: "ui-separator",
+      properties: {
+        orientation: Schema.Literals(["horizontal", "vertical"]),
+        decorative: Schema.Boolean,
+      },
+    }),
+    attributes: { orientation: "orientation", decorative: "decorative" },
   }),
-  attributes: { value: "value" },
-});
-export const UiTabsList = Html.customElement({ tag: "ui-tabs-list" });
-export const UiTabsTab = reflectCustomAttributes({
-  binding: Html.customElement({
-    tag: "ui-tabs-tab",
-    properties: {
-      value: Schema.String,
-      disabled: Schema.Boolean,
-    },
-  }),
-  attributes: { value: "value" },
-});
-export const UiTabsIndicator = Html.customElement({ tag: "ui-tabs-indicator" });
+);
 
-export const UiDialog = reflectCustomAttributes({
-  binding: Html.customElement({
-    tag: "ui-dialog",
-    properties: {
-      open: Schema.Boolean,
-      dismissible: Schema.Boolean,
-    },
-    events: { openchange: OpenChangeDetail },
+export const UiToastRegion = wrapCustomElement(
+  reflectCustomAttributes({
+    binding: Html.customElement({
+      tag: "ui-toast-region",
+      properties: {
+        maxVisible: Schema.Finite,
+        expanded: Schema.Boolean,
+      },
+    }),
+    attributes: { maxVisible: "max-visible" },
   }),
-  attributes: { open: "open" },
-});
-export const UiDialogBackdrop = Html.customElement({ tag: "ui-dialog-backdrop" });
-export const UiDialogContent = Html.customElement({ tag: "ui-dialog-content" });
-export const UiDialogTitle = Html.customElement({ tag: "ui-dialog-title" });
-
-export const UiAlertDialog = reflectCustomAttributes({
-  binding: Html.customElement({
-    tag: "ui-alert-dialog",
-    properties: {
-      open: Schema.Boolean,
-      dismissible: Schema.Boolean,
-    },
-    events: { openchange: OpenChangeDetail },
-  }),
-  attributes: { open: "open" },
-});
-export const UiAlertDialogBackdrop = Html.customElement({ tag: "ui-alert-dialog-backdrop" });
-export const UiAlertDialogContent = Html.customElement({ tag: "ui-alert-dialog-content" });
-export const UiAlertDialogTitle = Html.customElement({ tag: "ui-alert-dialog-title" });
-
-export const UiMenu = reflectCustomAttributes({
-  binding: Html.customElement({
-    tag: "ui-menu",
-    properties: {
-      open: Schema.Boolean,
-    },
-    events: {
-      openchange: OpenChangeDetail,
-      action: Schema.Struct({ value: Schema.String }),
-    },
-  }),
-  attributes: { open: "open" },
-});
-export const UiMenuTrigger = Html.customElement({
-  tag: "ui-menu-trigger",
-  properties: {
-    disabled: Schema.Boolean,
-    shortcut: Schema.String,
-  },
-});
-export const UiMenuContent = Html.customElement({ tag: "ui-menu-content" });
-export const UiMenuItem = reflectCustomAttributes({
-  binding: Html.customElement({
-    tag: "ui-menu-item",
-    properties: {
-      value: Schema.String,
-      label: Schema.String,
-      disabled: Schema.Boolean,
-      destructive: Schema.Boolean,
-    },
-  }),
-  attributes: { value: "value", label: "label" },
-});
-export const UiMenuSeparator = Html.customElement({ tag: "ui-menu-separator" });
-
-export const UiToggle = reflectCustomAttributes({
-  binding: Html.customElement({
-    tag: "ui-toggle",
-    properties: {
-      pressed: Schema.Boolean,
-      disabled: Schema.Boolean,
-    },
-    events: { pressedchange: PressedChangeDetail },
-  }),
-  attributes: { pressed: "pressed", disabled: "disabled" },
-});
-
-export const UiSeparator = reflectCustomAttributes({
-  binding: Html.customElement({
-    tag: "ui-separator",
-    properties: {
-      orientation: Schema.Literals(["horizontal", "vertical"]),
-      decorative: Schema.Boolean,
-    },
-  }),
-  attributes: { orientation: "orientation", decorative: "decorative" },
-});
-
-export const UiToastRegion = reflectCustomAttributes({
-  binding: Html.customElement({
-    tag: "ui-toast-region",
-    properties: {
-      maxVisible: Schema.Finite,
-      expanded: Schema.Boolean,
-    },
-  }),
-  attributes: { maxVisible: "max-visible" },
-});
+);
 
 const ToastEntry = Schema.Struct({
   id: Schema.Finite,

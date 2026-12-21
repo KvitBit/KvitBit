@@ -28,8 +28,8 @@ import {
   writeAsStringAsync,
 } from "expo-file-system/legacy";
 import { shareAsync } from "expo-sharing";
+import { appVersionHeaders, mobileApiFetch, observeApiUpgrade } from "../../runtime/app-version";
 import { fromMobilePromise, runMobileEffect } from "../../runtime/request-intent";
-import { appVersionHeaders, mobileApiFetch, observeApiUpgrade } from "../../updates/app-version";
 import { tryPlatform } from "../platform-effect";
 import {
   apiUrl,
@@ -38,6 +38,7 @@ import {
   downloadedFile,
   errorFromResponse,
   failed,
+  fileUriRef,
   isSuccess,
   jsonBody,
   parseJson,
@@ -60,10 +61,12 @@ const upload = Effect.fn("NativeTransfer.upload")(function* (
 ) {
   if (!allowsFile({ kind: "upload", method: "POST", path: `/api/v1${req.path}` }))
     return failed(UiError.unexpected());
+  if (req.file.ref._tag !== "FileUri") return failed(UiError.unexpected());
+  const fileUri = req.file.ref.uri;
   const task = yield* tryPlatform(() =>
     createUploadTask(
       apiUrl(target.origin, req.path),
-      req.file.ref,
+      fileUri,
       {
         httpMethod: "POST",
         uploadType: FileSystemUploadType.MULTIPART,
@@ -126,7 +129,7 @@ const postDownload = Effect.fn("NativeTransfer.postDownload")(function* (
   );
   return done(
     downloadedFile({
-      ref: uri,
+      ref: fileUriRef(uri),
       size: bytes.byteLength,
       request: req,
       disposition: response.headers.get("content-disposition"),
@@ -152,7 +155,7 @@ const download = Effect.fn("NativeTransfer.download")(function* (
   const info = yield* fromMobilePromise(() => getInfoAsync(response.uri));
   return done(
     downloadedFile({
-      ref: response.uri,
+      ref: fileUriRef(response.uri),
       size: info.exists ? info.size : 0,
       request: req,
       disposition: header(response.headers, "content-disposition"),
@@ -180,15 +183,19 @@ const discardFailedDownload = Effect.fn("NativeTransfer.discardFailedDownload")(
 });
 
 export const makeTransfer = (target: TransferTarget): Transfer => {
-  const share = (file: SavedFile) =>
-    runMobileEffect(
+  const share = (file: SavedFile) => {
+    if (file.ref._tag !== "FileUri")
+      return runMobileEffect(Effect.succeed(failed(UiError.unexpected())));
+    const uri = file.ref.uri;
+    return runMobileEffect(
       fromMobilePromise(() =>
-        shareAsync(file.ref, { mimeType: file.contentType, dialogTitle: file.name }),
+        shareAsync(uri, { mimeType: file.contentType, dialogTitle: file.name }),
       ).pipe(
         Effect.map(done),
         Effect.orElseSucceed(() => failed(UiError.unexpected())),
       ),
     );
+  };
   return {
     upload: (req) =>
       runMobileEffect(

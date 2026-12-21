@@ -147,26 +147,14 @@ describe("in-memory change log: recording (rule S8)", () => {
           Effect.gen(function* () {
             const p = yield* parents.insert(parent("p1"));
             const q = yield* parents.update({ ...p, title: "edited" }, p.revision);
-            yield* parents.overwrite({ ...q, title: "bookkeeping" });
+            yield* parents.update({ ...q, title: "final" }, q.revision);
           }),
         );
         return yield* log(store);
       }),
     );
     const result = successOf(exit);
-    expect(result).toEqual([entry(1, "p1", "upsert", 2)]);
-  });
-
-  test("an overwrite without a revision bump records an entry", async () => {
-    const exit = await run(({ store, parents }) =>
-      Effect.gen(function* () {
-        const p = yield* store.transaction(parents.insert(parent("p1")));
-        yield* store.transaction(parents.overwrite({ ...p, title: "bookkeeping" }));
-        return yield* log(store);
-      }),
-    );
-    const result = successOf(exit);
-    expect(result).toEqual([entry(1, "p1", "upsert", 1), entry(2, "p1", "upsert", 1)]);
+    expect(result).toEqual([entry(1, "p1", "upsert", 3)]);
   });
 
   test("a child-only write records its entity; a child of a missing entity records nothing", async () => {

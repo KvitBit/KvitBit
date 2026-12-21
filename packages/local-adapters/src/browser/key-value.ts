@@ -48,6 +48,14 @@ const make = (namespace: BrowserNamespace, environment: KeyValueEnvironment): Ke
   };
 };
 
+export const makeKeyValue = ({
+  namespace,
+  environment = browserKeyValueEnvironment,
+}: {
+  readonly namespace: BrowserNamespace;
+  readonly environment?: KeyValueEnvironment | undefined;
+}): KeyValueService => make(namespace, environment);
+
 export const keyValueLayer = ({
   namespace,
   environment = browserKeyValueEnvironment,

@@ -591,10 +591,14 @@ test("an expired session terminates the stream at the next recheck", async () =>
                   _tag: "Session" as const,
                   sessionId: "session",
                   authenticatedAt: "2026-01-01T00:00:00Z",
+                  transport: "bearer" as const,
                 },
               })
             : expired(),
         fromMcpBearer: expired,
+        fromApiKey: expired,
+        fromSessionCookie: () => Effect.succeedNone,
+        fromMcpGrant: () => Effect.succeedNone,
       }),
     ),
   });

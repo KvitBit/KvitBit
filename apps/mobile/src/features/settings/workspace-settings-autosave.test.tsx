@@ -18,7 +18,7 @@ import { SessionContext } from "../../session/session-context";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { eventually } from "../../testing/eventually";
 import { lookupResponse } from "../../testing/lookups";
-import { TestProviders } from "../../testing/providers";
+import { SignedInTestSession, TestProviders } from "../../testing/providers";
 import { installUiShim, restoreRealUi } from "../../testing/ui-stand-in";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import { useWorkspaceSettingsAutosave } from "./workspace-settings-save";
@@ -231,15 +231,17 @@ describe("Workspace settings autosave sections", () => {
   const renderInWorkspace = (node: React.ReactElement, role: Role = "owner") =>
     root.render(
       <TestProviders locale="en">
-        <ApiProvider token={null} origin={origin}>
-          <WorkspaceProvider
-            workspace={makeWorkspaceSummary({ role })}
-            workspaces={[makeWorkspaceSummary({ role })]}
-            reload={() => undefined}
-          >
-            {node}
-          </WorkspaceProvider>
-        </ApiProvider>
+        <SignedInTestSession origin={origin} token={null}>
+          <ApiProvider token={null} origin={origin}>
+            <WorkspaceProvider
+              workspace={makeWorkspaceSummary({ role })}
+              workspaces={[makeWorkspaceSummary({ role })]}
+              reload={() => undefined}
+            >
+              {node}
+            </WorkspaceProvider>
+          </ApiProvider>
+        </SignedInTestSession>
       </TestProviders>,
     );
 

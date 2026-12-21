@@ -17,7 +17,8 @@ import { navigate } from "../../navigation/routes";
 import { useApi, useManualStoreRemote } from "../../runtime/api-runtime";
 import { SessionContext } from "../../session/session-context";
 import { Button, useOverlay } from "../../ui";
-import { editReminders, requestedReview } from "./edit-model";
+import { editReminders } from "./edit-model";
+import { useEditorHandoff } from "./editor-handoff-context";
 import { forkFeatureEffect } from "./ui-effect";
 
 type Reminder = ReturnType<typeof editReminders>[number];
@@ -42,6 +43,7 @@ function ScopedReminders({
   readonly userId: string;
 }) {
   const api = useApi();
+  const handoff = useEditorHandoff();
   const { subscribe, store } = api;
   const read = useCallback(
     (local: LocalStoreService) => local.outbox({ _tag: "Workspace", workspaceId: workspace.id }),
@@ -73,7 +75,7 @@ function ScopedReminders({
           reload();
           return;
         }
-        requestedReview.set(api, review.requestKey);
+        handoff.requestReview(review.requestKey);
         openEditor(row, workspace);
       }),
     );

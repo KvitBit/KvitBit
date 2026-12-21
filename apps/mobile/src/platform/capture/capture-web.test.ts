@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { indexedDbBlobRef } from "../transfer/http";
 import { blobOf, deleteBlob, putBlob } from "./blob-store.web";
 import { onCaptureSessionActivate, onCaptureSessionSignOut } from "./capture-session";
 import { captureStorage } from "./capture-storage.web";
@@ -196,13 +197,13 @@ describe("web capture blob-store and capture-storage", () => {
   test("blob-store saves, reads, deletes, purges other users, and handles DB lifecycle", async () => {
     const blob = new Blob(["hello"], { type: "text/plain" });
     const ref1 = await putBlob("k1", blob);
-    expect(ref1).toBe("idb:u1:k1");
+    expect(ref1).toEqual(indexedDbBlobRef({ userId: "u1", key: "k1" }));
     const read1 = await blobOf(ref1);
     expect(read1).toBeInstanceOf(Blob);
 
     await onCaptureSessionActivate({ userId: "u2", ephemeral: false });
     const ref2 = await putBlob("k2", blob);
-    expect(ref2).toBe("idb:u2:k2");
+    expect(ref2).toEqual(indexedDbBlobRef({ userId: "u2", key: "k2" }));
 
     // Activating u2 purged u1's blobs
     expect(await blobOf(ref1)).toBeNull();

@@ -10,6 +10,7 @@ import type {
   FxRateView,
   Locale,
   NotFound,
+  OnClaimError,
   ReportQuery,
   RequestOptions,
   TaxExportQuery,
@@ -27,6 +28,7 @@ import {
   Reports,
 } from "@kvitbit/domain/contract";
 import { BlobStorage } from "@kvitbit/domain/ports";
+import * as EffectArray from "effect/Array";
 import * as Clock from "effect/Clock";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -92,8 +94,14 @@ const GROUPINGS = {
   receivables: [],
 } satisfies { readonly [K in ReportQuery["report"]]: ReadonlyArray<string> };
 
-const malformed = (path: ReadonlyArray<string>, reason: string) =>
-  Invalid.make({ issues: [{ path: [...path], code: "request.malformed", params: { reason } }] });
+const malformed = (
+  path: ReadonlyArray<string>,
+  reason: string,
+  code:
+    | "request.malformed"
+    | "report.period_invalid"
+    | "report.export_invalid" = "request.malformed",
+) => Invalid.make({ issues: [{ path: [...path], code, params: { reason } }] });
 
 const isIsoDate = Schema.is(IsoDate);
 
@@ -101,11 +109,14 @@ export const validatePeriod = (period: {
   readonly from: string;
   readonly to: string;
 }): Effect.Effect<Compute.Period, Invalid> => {
-  if (!isIsoDate(period.from)) return Effect.fail(malformed(["period", "from"], "date_invalid"));
-  if (!isIsoDate(period.to)) return Effect.fail(malformed(["period", "to"], "date_invalid"));
-  if (period.from > period.to) return Effect.fail(malformed(["period"], "from_after_to"));
+  if (!isIsoDate(period.from))
+    return Effect.fail(malformed(["period", "from"], "date_invalid", "report.period_invalid"));
+  if (!isIsoDate(period.to))
+    return Effect.fail(malformed(["period", "to"], "date_invalid", "report.period_invalid"));
+  if (period.from > period.to)
+    return Effect.fail(malformed(["period"], "from_after_to", "report.period_invalid"));
   if (daysBetween(period.from, period.to) > MAX_PERIOD_DAYS) {
-    return Effect.fail(malformed(["period"], "too_long"));
+    return Effect.fail(malformed(["period"], "too_long", "report.period_invalid"));
   }
   return Effect.succeed({ from: period.from, to: period.to });
 };
@@ -117,7 +128,10 @@ const validateQuery = Effect.fn("validateQuery")(function* (q: ReportQuery) {
   if (q.groupBy !== undefined && !allowed.includes(q.groupBy)) {
     return yield* malformed(["groupBy"], "not_supported");
   }
-  return { report: q.report, period, groupBy: q.groupBy };
+  if (q.contactId !== undefined && q.report !== "receivables") {
+    return yield* malformed(["contactId"], "not_supported");
+  }
+  return { report: q.report, period, groupBy: q.groupBy, contactId: q.contactId };
 });
 
 /** The method surface with honest error types (see the module comment). */
@@ -153,10 +167,10 @@ export interface ReportsImpl {
     caller: Caller,
     q: TaxExportQuery,
   ) => Effect.Effect<FileDownload, Invalid | Forbidden | Unavailable>;
-  readonly startExport: (
+  readonly startExport: <E extends OnClaimError = never>(
     caller: Caller,
-    opts?: RequestOptions,
-  ) => Effect.Effect<ExportJobView, Forbidden | ConflictError | Unavailable>;
+    opts?: RequestOptions<E>,
+  ) => Effect.Effect<ExportJobView, Forbidden | ConflictError | Unavailable | E>;
   readonly getExport: (
     caller: Caller,
     id: ExportId,
@@ -218,9 +232,13 @@ const readReport = Effect.fnUntraced(function* (
       return Compute.cashflow(value_1, period);
     }
     case "receivables": {
-      const value_1 = yield* source.openReceivables(workspaceId);
+      const open = yield* source.openReceivables(workspaceId);
+      const filtered =
+        q.contactId === undefined
+          ? open
+          : EffectArray.filter(open, (doc) => doc.contact.id === q.contactId);
       const today_1 = yield* today;
-      return Compute.receivables(value_1, period, today_1);
+      return Compute.receivables(filtered, period, today_1);
     }
     case "vat_summary": {
       const docs = yield* source.documents(workspaceId, { ...period, field: "taxPoint" });
@@ -342,7 +360,10 @@ const makeStartExport = (
   workflow: ExportRunner,
   ids: Context.Service.Shape<typeof IdGenerator>,
 ): ReportsImpl["startExport"] =>
-  Effect.fn("startExport")(function* (caller: Caller, opts) {
+  Effect.fn("startExport")(function* <E extends OnClaimError = never>(
+    caller: Caller,
+    opts?: RequestOptions<E>,
+  ) {
     const { caller: workspaceCaller, workspaceId } = yield* authorizeInWorkspace(
       caller,
       "report.export",
@@ -358,6 +379,7 @@ const makeStartExport = (
         {
           scope: { _tag: "Workspace", workspaceId },
           key: opts?.requestKey,
+          onClaim: opts?.onClaim,
           method: "Reports.startExport",
           payload: { schema: StartExportPayload, value: {} },
           result: ExportJobViewSchema,
@@ -489,12 +511,29 @@ const PROFILE_WITHHELD: TaxExportView["warnings"][number] = {
   severity: "warning",
 };
 
+const appendViewWarning = (
+  view: TaxExportView,
+  warning: TaxExportView["warnings"][number],
+): TaxExportView => {
+  const warnings = [...view.warnings, warning];
+  switch (view.form) {
+    case "DPHDP3":
+      return { ...view, warnings };
+    case "DPHKH1":
+      return { ...view, warnings };
+    case "DPHSHV":
+      return { ...view, warnings };
+    case "DPFDP7":
+      return { ...view, warnings };
+  }
+};
+
 const withWarning = (
   built: ReturnType<typeof buildTaxExport>,
   warning: TaxExportView["warnings"][number],
 ): ReturnType<typeof buildTaxExport> => ({
   ...built,
-  view: { ...built.view, warnings: [...built.view.warnings, warning] },
+  view: appendViewWarning(built.view, warning),
 });
 
 const taxExport = Effect.fnUntraced(function* (
@@ -542,7 +581,8 @@ const makeTaxExportFile = (
   Effect.fn("taxExportFile")(function* (caller: Caller, q) {
     const { view, xml } = yield* taxExport(store, source, caller, q, "file");
     // A blocked export (an `error` warning) would be rejected by EPO, so no file is produced.
-    if (view.blocked) return yield* malformed(["form"], "tax_export_blocked");
+    if (view.blocked)
+      return yield* malformed(["form"], "tax_export_blocked", "report.export_invalid");
     return {
       filename: view.filename,
       contentType: XML_CONTENT_TYPE,

@@ -491,7 +491,7 @@ Downloads:
 
 ### 3.5 Groups
 
-31 groups, 179 endpoints. In the tables, `{ws}` is `/api/v1/workspaces/{workspaceId}`, "If-Match" marks a required `If-Match` (412 and 428 apply), "Idem" marks an accepted `Idempotency-Key`, and "G<n>" marks an endpoint that waits on a core gap from section 9. Every Workspace group runs `Authentication` then `WorkspaceMember`, so its endpoints can also fail with `Unauthorized`, `OriginRejected`, `RateLimited`, `NotFound{Workspace}` and `Forbidden`; the tables list only the errors beyond those.
+31 groups, 180 endpoints. In the tables, `{ws}` is `/api/v1/workspaces/{workspaceId}`, "If-Match" marks a required `If-Match` (412 and 428 apply), "Idem" marks an accepted `Idempotency-Key`, and "G<n>" marks an endpoint that waits on a core gap from section 9. Every Workspace group runs `Authentication` then `WorkspaceMember`, so its endpoints can also fail with `Unauthorized`, `OriginRejected`, `RateLimited`, `NotFound{Workspace}` and `Forbidden`; the tables list only the errors beyond those.
 
 #### 3.5.1 Public groups (no credential)
 
@@ -576,6 +576,7 @@ These run `Authentication` then `SessionOnly`. The caller is an `AccountCaller`.
 | `me` | `updatePreferences` | `PATCH /api/v1/me/preferences` | Better Auth user record | If-Match | `AccountPreferences` (ETag) | `Invalid` |
 | `myWorkspaces` | `listMine` | `GET /api/v1/workspaces` | `Workspaces.listMine` | | `WorkspaceSummary[]` | |
 | `myWorkspaces` | `create` | `POST /api/v1/workspaces` | `Workspaces.create`, then `current` as the new owner | Idem | 201 `WorkspaceView` (ETag, Location) | `Invalid`, `Unavailable` |
+| `myWorkspaces` | `provision` | `POST /api/v1/workspaces/provision` | `Workspaces.provision` | Idem | 201 `WorkspaceView` (ETag, Location) | `Invalid`, `Conflict`, `Unavailable` |
 | `oauthConsent` | `getConsent` | `GET /api/v1/oauth/consents/{consentId}` | Better Auth OAuth provider + `listMine` | | `ConsentView` | `NotFound` |
 | `oauthConsent` | `decide` | `POST /api/v1/oauth/consents/{consentId}` | Better Auth OAuth provider + `Workspaces.enter` | | `ConsentResult` | `NotFound`, `Invalid`, `Forbidden` |
 | `registry` | `lookupCompany` | `GET /api/v1/registry/companies/{ico}` | G2 (`Workspaces.lookupCompany`) | | `RegistryResult` | `Invalid{ico.checksum}`, `NotFound`, `Unavailable`, `RateLimited` |
@@ -705,6 +706,7 @@ CLI browser sign-in (`cliAuth`, `kvitbit login`). The CLI starts a session, open
 | `cliAuth` | `getSession` | `GET /api/v1/cli-auth/sessions/{token}` | Session only | `CliAuthSessionView` (device name, default key name, `expiresAt`, owner and admin Workspaces with `grantableScopes`) | `NotFound` |
 | `cliAuth` | `decide` | `POST /api/v1/cli-auth/sessions/{token}` | Session only | `Approved` or `Denied` | `NotFound`, `Invalid`, `Forbidden` |
 | `cliAuth` | `whoami` | `GET /api/v1/cli-auth/whoami` | API Key only | Workspace, key and scopes of the calling key | `Unauthorized{credential_not_allowed}`, `NotFound` |
+| `cliAuth` | `revoke` | `POST /api/v1/cli-auth/revoke` | API Key only | 204 No Content (self-revokes the calling API key) | `Unauthorized{credential_not_allowed}`, `NotFound` |
 
 - Sessions live in `auth.verification` for 10 minutes. The row stores only SHA-256 hashes of the URL token (row id `cli-auth:<hash>`) and the poll token (`identifier`), never the tokens themselves. `start` also deletes a bounded batch of expired `cli-auth:` rows; every read still checks `expires_at`, so correctness does not depend on that cleanup.
 - The URL token is a bearer secret. `NotFound` names the fixed id `cli-auth-session` instead of echoing it. Log redaction covers `/cli-auth/sessions/` and `/cli/authorize`, and the `/cli/authorize` page is served with `Cache-Control: private, no-store` and `Referrer-Policy: no-referrer`.
@@ -1024,9 +1026,10 @@ Rules for the edge-owned administration endpoints:
 | `templates` | `removeSchedule` | `DELETE {ws}/templates/{templateId}/schedule` | `Templates.schedule(id, null, rev)` | If-Match | `TemplateView` (ETag) | `Conflict` |
 | `templates` | `resume` | `POST {ws}/templates/{templateId}/resume` | `Templates.resume` | | `TemplateView` (ETag) | `Conflict` |
 | `templates` | `runs` | `GET {ws}/templates/{templateId}/runs?cursor&limit` | `Templates.runs` | | `Page<RecurringRunView>` | `Invalid` |
+| `templates` | `previewUse` | `POST {ws}/templates/{templateId}/preview-use` | `Templates.previewUse` | | `DocumentInput` | `Conflict` |
 | `templates` | `use` | `POST {ws}/templates/{templateId}/documents` | `Templates.use` | Idem | 201 `DocumentView` | core errors |
-| `reports` | `run` | `GET {ws}/reports/{report}?from&to&groupBy` | `Reports.run` | | `ReportView` | `Invalid` |
-| `reports` | `export` | `GET {ws}/reports/{report}/export?format&from&to&groupBy` | `Reports.export` | | CSV or PDF bytes | `Invalid` |
+| `reports` | `run` | `GET {ws}/reports/{report}?from&to&groupBy&contactId` | `Reports.run` | | `ReportView` | `Invalid` |
+| `reports` | `export` | `GET {ws}/reports/{report}/export?format&from&to&groupBy&contactId` | `Reports.export` | | CSV or PDF bytes | `Invalid` |
 | `reports` | `dashboard` | `GET {ws}/reports/dashboard?from&to` | G6 | | `DashboardView` | `Invalid` |
 | `reports` | `fxRate` | `GET {ws}/fx-rates/{currency}?on` | G8 | | `FxRateView` | `Invalid{fx.rate_missing}`, `Unavailable` |
 | `reports` | `startExport` | `POST {ws}/exports` | G9 | Idem | 202 `ExportJobView` | |
@@ -1034,8 +1037,6 @@ Rules for the edge-owned administration endpoints:
 | `reports` | `exportFile` | `GET {ws}/exports/{exportId}/file` | G9 | | ZIP bytes | `Conflict{illegal_transition}` while running |
 | `reports` | `taxExportPreview` | `POST {ws}/tax-exports/{form}/preview` | `Reports.taxExportPreview` | `TaxExportQuery` without `form` (JSON body: corrective filings carry earlier EPO files) | `TaxExportView` | `Invalid` (period, workplace, filing type, corrective field not applicable or malformed) |
 | `reports` | `taxExport` | `POST {ws}/tax-exports/{form}` | `Reports.taxExportFile` | same body | EPO XML bytes (`application/xml; charset=utf-8`, `<FORM>-<period>.xml`) | `Invalid{request.malformed, reason tax_export_blocked}` while the preview has an `error` warning |
-| `reports` | `legacyTaxExportPreview` | `GET {ws}/tax-exports/{form}/preview?year&month&quarter&office&workplace&subjectType&filingType&expenseMode` | `Reports.taxExportPreview` | | `TaxExportView` with only the pre-corrective warning codes and summary keys | as `taxExportPreview`; `Invalid{request.malformed, reason corrective_filing_requires_post}` for filing types D, E and N. Deprecated query-string alias kept for existing clients |
-| `reports` | `legacyTaxExport` | `GET {ws}/tax-exports/{form}?…` (same query) | `Reports.taxExportFile` | | EPO XML bytes | as `taxExport`, and as `legacyTaxExportPreview` for filing types D, E and N. Deprecated query-string alias |
 | `imports` | `inspect` | `POST {ws}/imports/inspect` | import adapter over core services | | `ImportInspectResponse` (dry run) | core errors, `PayloadTooLarge`, `RateLimited` |
 | `imports` | `prepare` | `POST {ws}/imports/prepare` | import coordinator | provider, files and selection | opaque recovery handle | core errors, `PayloadTooLarge`, `RateLimited` |
 | `imports` | `status` | `POST {ws}/imports/status` | import coordinator | reference (handle, execution request or attempt ID) | `ImportStatus` | core errors, `PayloadTooLarge`, `RateLimited` |
@@ -1043,7 +1044,7 @@ Rules for the edge-owned administration endpoints:
 
 Persist the handle before execution. If delivery fails, query status before deciding how to proceed. An execution error can follow committed writes. Preparation reserves no business records and the handle alone grants no access. Status rechecks the submitting member's current access to every required action. See the [import diagnostics runbook](../runbooks/import-diagnostics.md) for retention and recovery.
 
-The POST preview and MCP `reports_tax_export_preview` return `dphdp3Rows` for DPHDP3 only. Each entry identifies one populated field in form order, for example `{"row":43,"record":"Veta4","column":"deduction","attribute":"od_zdp23","valueCzk":"40"}`. Group entries by `row` to pair a `base` with its `tax` or `deduction`. Totals use `column: "total"`. The signed whole-CZK strings match the XML attributes after row rounding. B/O show period values, D/E show differences including ř.66 even when zero. Fields omitted from XML are absent, so an empty regular return has `[]`. The deprecated GET preview omits the breakdown.
+The POST preview and MCP `reports_tax_export_preview` return `dphdp3Rows` for DPHDP3 only. Each entry identifies one populated field in form order, for example `{"row":43,"record":"Veta4","column":"deduction","attribute":"od_zdp23","valueCzk":"40"}`. Group entries by `row` to pair a `base` with its `tax` or `deduction`. Totals use `column: "total"`. The signed whole-CZK strings match the XML attributes after row rounding. B/O show period values, D/E show differences including ř.66 even when zero. Fields omitted from XML are absent, so an empty regular return has `[]`.
 
 The `addressBooks` group (owner or admin for book management, owner only for the backend switch, `contact.read` for browse, `contact.write` for adopt and refresh) takes `credentials` on create and update but returns only `hasCredentials`; no response carries a username or password. Refresh never bumps the Contact's revision. A changed `url` or `kind` drops stored credentials unless new ones are sent, and URLs with userinfo are rejected. `setBackend` switches the backend in one transaction with no data move; it is owner only (`contact.setBackend`), and an MCP token also needs `contacts:write`. The owner approved dropping the dry run, reconciliation and fresh confirmation of carddav-design §9 while production held no address books ([#229](https://github.com/KvitBit/KvitBit/issues/229)).
 

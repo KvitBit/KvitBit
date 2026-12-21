@@ -1,8 +1,9 @@
 /**
- * HKDF-derived keys for `ShareLinkKeys` and `InvitationTokens` from `BETTER_AUTH_SECRET`,
- * `KVITBIT_SHARE_KEY_VERSION`, and `APP_ORIGIN` (settled board contract #871/#899).
+ * HKDF-derived keys for `ShareLinkKeys`, `InvitationTokens`, and `BankMailTokens` from
+ * `BETTER_AUTH_SECRET`, `KVITBIT_SHARE_KEY_VERSION`, and `APP_ORIGIN`.
  */
 
+import type { ResolvedBankMailDomain } from "@kvitbit/config-contract";
 import { InvitationTokens, ShareLinkKeys } from "@kvitbit/core";
 import {
   type BankMailFeedId,
@@ -115,11 +116,30 @@ export const makeInvitationTokensLayer = (authSecret: Redacted.Redacted<string>)
     }),
   );
 
+const hashBankMailToken = Effect.fn("BankMailTokens.hash")((token: BankMailToken) =>
+  Effect.sync(() => new CryptoHasher("sha256").update(token).digest("hex")),
+);
+
 const makeBankMailTokensLayerImpl = (
   authSecret: Redacted.Redacted<string>,
-  domain: string | null,
-) =>
-  Layer.effect(
+  bankMail: ResolvedBankMailDomain,
+) => {
+  if (!bankMail.configured) {
+    return Layer.succeed(
+      BankMailTokens,
+      BankMailTokens.of({
+        domain: null,
+        derive: Effect.fn("BankMailTokens.derive")(() =>
+          Effect.die(
+            new Error("BankMailTokens.derive requires a configured KVITBIT_BANK_MAIL_DOMAIN"),
+          ),
+        ),
+        hash: hashBankMailToken,
+      }),
+    );
+  }
+  const { domain } = bankMail;
+  return Layer.effect(
     BankMailTokens,
     Effect.gen(function* () {
       const key = yield* Fn.pipe(authSecret, Redacted.value, deriveBankMailTokenKey);
@@ -132,24 +152,22 @@ const makeBankMailTokensLayerImpl = (
               .digest();
             const token = encodeBase36Token(digest);
             const tokenHash = new CryptoHasher("sha256").update(token).digest("hex");
-            const addressDomain = domain ?? "unconfigured.invalid";
-            return { token, address: `bank.${token}@${addressDomain}`, tokenHash };
+            return { token, address: `bank.${token}@${domain}`, tokenHash };
           }),
         ),
-        hash: Effect.fn("BankMailTokens.hash")((token: BankMailToken) =>
-          Effect.sync(() => new CryptoHasher("sha256").update(token).digest("hex")),
-        ),
+        hash: hashBankMailToken,
       });
     }),
   );
+};
 
 export const makeBankMailTokensLayer: {
   (
-    domain: string | null,
+    bankMail: ResolvedBankMailDomain,
   ): (authSecret: Redacted.Redacted<string>) => ReturnType<typeof makeBankMailTokensLayerImpl>;
   (
     authSecret: Redacted.Redacted<string>,
-    domain: string | null,
+    bankMail: ResolvedBankMailDomain,
   ): ReturnType<typeof makeBankMailTokensLayerImpl>;
 } = Fn.dual(2, makeBankMailTokensLayerImpl);
 
@@ -164,6 +182,6 @@ export const InvitationTokensLive = ShareSecretsConfigSchema.pipe(
 );
 
 export const BankMailTokensLive = ShareSecretsConfigSchema.pipe(
-  Effect.map((cfg) => makeBankMailTokensLayer(cfg.authSecret, cfg.bankMailDomain)),
+  Effect.map((cfg) => makeBankMailTokensLayer(cfg.authSecret, cfg.bankMail)),
   Layer.unwrap,
 );

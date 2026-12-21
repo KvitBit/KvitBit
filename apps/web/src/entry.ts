@@ -25,7 +25,7 @@ Effect.gen(function* () {
   yield* evaluate(() => import("./local"));
   yield* evaluate(() => import("./ui/sdk"));
   yield* evaluate(() => import("./app/i18n"));
-  yield* evaluate(() => import("./main.etsx"));
+  yield* evaluate(() => import("./main"));
   const { start } = yield* evaluate(() => import("./start"));
   return yield* start;
 }).pipe(Effect.runFork);

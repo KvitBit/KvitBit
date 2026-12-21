@@ -8,7 +8,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as EffectString from "effect/String";
 import { NativeModules } from "react-native";
-import { JS_API_VERSION } from "../../updates/app-version";
+import { JS_API_VERSION } from "../../runtime/app-version";
 import { fetchChallenge, isExpired, solveChallenge } from "./bot-proof";
 import { blake2b, bytesToHex, createArgon2id, hexToBytes, pbkdf2Sha256, sha256 } from "./kdf";
 
@@ -107,11 +107,41 @@ describe("fetchChallenge", () => {
     }
   });
 
-  test("maps 429 to RateLimited and network errors to Offline", async () => {
+  test("maps 429 to RateLimited, 503 wire errors faithfully, and network errors to Offline", async () => {
     const rate = await fetchChallenge("https://kvitbit.test", "sign_in", () =>
-      Promise.resolve(new Response("{}", { status: 429, headers: { "retry-after": "12" } })),
+      Promise.resolve(
+        Response.json(
+          { _tag: "RateLimited", retryAfterSeconds: 12 },
+          { status: 429, headers: { "retry-after": "12" } },
+        ),
+      ),
     );
-    expect(rate).toMatchObject({ _tag: "Err", error: { _tag: "RateLimited" } });
+    expect(rate).toMatchObject({
+      _tag: "Err",
+      error: { _tag: "RateLimited", retryAfterSeconds: 12 },
+    });
+
+    const unavailable = await fetchChallenge("https://kvitbit.test", "sign_in", () =>
+      Promise.resolve(
+        Response.json(
+          { _tag: "Unavailable", dependency: "company_registry", retryAfterSeconds: 7 },
+          { status: 503 },
+        ),
+      ),
+    );
+    expect(unavailable).toMatchObject({
+      _tag: "Err",
+      error: { _tag: "Unavailable", dependency: "company_registry", retryAfterSeconds: 7 },
+    });
+
+    // Bare 503 without a wire Unavailable body must not fabricate dependency: "database".
+    const bare503 = await fetchChallenge("https://kvitbit.test", "sign_in", () =>
+      Promise.resolve(new Response("{}", { status: 503, headers: { "x-request-id": "req-503" } })),
+    );
+    expect(bare503).toEqual({
+      _tag: "Err",
+      error: { _tag: "Unexpected", status: 503, requestId: "req-503" },
+    });
 
     const offline = await fetchChallenge("https://kvitbit.test", "sign_in", () =>
       Promise.reject(new TypeError("network down")),

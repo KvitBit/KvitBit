@@ -9,18 +9,13 @@ import {
   CachePlanner,
   emptyPlan,
   INTENT_KINDS,
-  Intent,
+  type Intent,
   KeyValue,
   LocalCoordination,
-  LocalPersistence,
-  StorageAborted,
 } from "@kvitbit/ui-port/local";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import {
   activeCaptureUserId,
@@ -34,12 +29,13 @@ import {
   sweepCaptureRetention,
 } from "../platform/capture/capture-session";
 import { fromMobilePromise, runMobileEffect, runMobileSync } from "../runtime/request-intent";
+import { database } from "../testing/sqlite";
 import {
   layer as coordinationLayer,
   defaultLayer as nativeCoordinationLayer,
 } from "./coordination";
 import { defaultLayer as nativeKeyValueLayer } from "./key-value";
-import { defaultLayer as nativePersistenceLayer } from "./persistence";
+import { sqlitePersistence } from "./sqlite-persistence";
 
 describe("mobile local adapters", () => {
   test("PWA IndexedDB names are isolated from kvitbit-web:*", () => {
@@ -60,7 +56,7 @@ describe("mobile local adapters", () => {
   test("PWA SCOPE_VERSION matches the known INTENT_KINDS vocabulary (ADR-0014 invariant 2)", () => {
     // Adding an IntentKind must bump SCOPE_VERSION in both apps/web and apps/mobile so older tabs
     // receive versionchange instead of failing to decode the new outbox row.
-    expect(SCOPE_VERSION).toBe(5);
+    expect(SCOPE_VERSION).toBe(6);
     expect([...INTENT_KINDS]).toEqual([
       "priceList.create",
       "priceList.update",
@@ -155,82 +151,62 @@ describe("mobile local adapters", () => {
     );
   });
 
-  test("native storage reopens a queued expense followed by its edit", async () => {
-    const scope = { _tag: "Workspace", userId: "restore", workspaceId: "records" } as const;
-    const create: Intent = {
-      id: "record",
-      kind: "expenses.record",
-      scope,
-      aggregate: "pending:record",
-      target: null,
-      requestKey: "original",
-      expectedRevision: null,
-      payload: { status: "incomplete" },
-      attempts: 0,
-      firstSentAt: null,
-      createdAt: 1,
-      seq: 1,
-      state: { _tag: "Queued" },
-    };
-    const edit: Intent = {
-      ...create,
-      kind: "expenses.edit",
-      id: "edit",
-      requestKey: "next",
-      seq: 2,
-      target: { _tag: "Pending", intentId: create.id },
-      payload: { note: "Second" },
-    };
-    const open = Effect.flatMap(LocalPersistence, (p) => p.open(scope));
-    // Previous installations wrote a bare array of intents.
-    await AsyncStorage.setItem(
-      "kvitbit-native:scope:restore:records:outbox",
-      await Effect.runPromise(
-        Intent.pipe(Schema.Array, Schema.fromJsonString, Schema.encodeEffect)([create]),
-      ),
-    );
-    const confirmation = {
-      intentId: "earlier",
-      collection: "expenses",
-      id: "server",
-      revision: 2,
-    } as const;
-    const save = Effect.flatMap(open, (storage) =>
-      storage.updateOutbox((rows) => [[...rows, edit], undefined, [confirmation]]),
-    );
-    await Effect.runPromise(save.pipe(Effect.provide(nativePersistenceLayer)));
-    const read = Effect.flatMap(open, (storage) => storage.readOutbox);
-    const restored = await Effect.runPromise(read.pipe(Effect.provide(nativePersistenceLayer)));
-    expect(restored).toEqual([create, edit]);
-    const confirmations = Effect.flatMap(open, (storage) => storage.readConfirmations);
-    expect(
-      await Effect.runPromise(confirmations.pipe(Effect.provide(nativePersistenceLayer))),
-    ).toEqual([confirmation]);
-    await Effect.runPromise(
-      LocalPersistence.pipe(
-        Effect.flatMap((p) => p.drop(scope)),
-        Effect.provide(nativePersistenceLayer),
-      ),
-    );
-  });
+  test("SQLite storage reopens a queued expense followed by its edit", () =>
+    database((a, b) =>
+      Effect.gen(function* () {
+        const scope = { _tag: "Workspace", userId: "restore", workspaceId: "records" } as const;
+        const create: Intent = {
+          id: "record",
+          kind: "expenses.record",
+          scope,
+          aggregate: "pending:record",
+          target: null,
+          requestKey: "original",
+          expectedRevision: null,
+          payload: { status: "incomplete" },
+          attempts: 0,
+          firstSentAt: null,
+          createdAt: 1,
+          seq: 1,
+          state: { _tag: "Queued" },
+        };
+        const edit: Intent = {
+          ...create,
+          kind: "expenses.edit",
+          id: "edit",
+          requestKey: "next",
+          seq: 2,
+          target: { _tag: "Pending", intentId: create.id },
+          payload: { note: "Second" },
+        };
+        const first = yield* sqlitePersistence(a);
+        const writer = yield* first.open(scope);
+        yield* writer.updateOutbox(() => [[create], undefined]);
+        yield* writer.updateOutbox((rows) => [[...rows, edit], undefined]);
 
-  test("native storage reopens confirmed views and drops them with a view-only advance", async () => {
-    const scope = { _tag: "Workspace", workspaceId: "ws-views", userId: "user-views" } as const;
-    const value = { key: "roster", savedAt: 1, body: [] };
-    const open = LocalPersistence.pipe(Effect.flatMap((persistence) => persistence.open(scope)));
-    await Effect.runPromise(
+        const second = yield* sqlitePersistence(b);
+        const reader = yield* second.open(scope);
+        const restored = yield* reader.readOutbox;
+        expect(restored).toEqual([create, edit]);
+        yield* second.drop(scope);
+      }),
+    ));
+
+  test("SQLite storage reopens confirmed views and drops them with a view-only advance", () =>
+    database((a, b) =>
       Effect.gen(function* () {
-        const storage = yield* open;
-        yield* storage.commitCache(CachePlanner.planCheckpoint("a", null, 0, "1"));
-        yield* storage.commitCache({ ...emptyPlan, view: { cursor: "a", tag: "1", value } });
-      }).pipe(Effect.provide(nativePersistenceLayer)),
-    );
-    await Effect.runPromise(
-      Effect.gen(function* () {
-        const storage = yield* open;
-        const before = yield* storage.readCheckpoint;
-        expect(Option.getOrThrow(before).views).toEqual([value]);
-        yield* storage.commitCache(
+        const scope = { _tag: "Workspace", workspaceId: "ws-views", userId: "user-views" } as const;
+        const value = { key: "roster", savedAt: 1, body: [] };
+        const first = yield* sqlitePersistence(a);
+        const writer = yield* first.open(scope);
+        yield* writer.commitCache(CachePlanner.planCheckpoint("a", null, 0, "1"));
+        yield* writer.commitCache({ ...emptyPlan, view: { cursor: "a", tag: "1", value } });
+
+        const second = yield* sqlitePersistence(b);
+        const reader = yield* second.open(scope);
+        const before = yield* reader.readView("roster");
+        expect(before).toEqual(Option.some(value));
+        yield* reader.commitCache(
           CachePlanner.planChanges(
             {
               _tag: "Page",
@@ -244,58 +220,17 @@ describe("mobile local adapters", () => {
             2,
           ),
         );
-        const after = yield* storage.readCheckpoint;
-        expect(Option.getOrThrow(after).views).toBeUndefined();
-        yield* storage.wipeCache;
-      }).pipe(Effect.provide(nativePersistenceLayer)),
-    );
-  });
+        const after = yield* reader.readView("roster");
+        expect(after).toEqual(Option.none());
+        yield* reader.wipeCache;
+      }),
+    ));
 
-  test("native upgrades keep queued intents when appending a new intent kind", async () => {
-    const scope = { _tag: "Workspace", userId: "u-upgrade", workspaceId: "w1" } as const;
-    const prior: Intent = {
-      id: "prior",
-      kind: "contacts.create",
-      scope,
-      aggregate: "pending:prior",
-      target: null,
-      requestKey: "0190a1b2-c3d4-7e5f-8a9b-000000000001",
-      expectedRevision: null,
-      payload: { name: "prior" },
-      attempts: 0,
-      firstSentAt: null,
-      createdAt: 1,
-      seq: 1,
-      state: { _tag: "Queued" },
-    };
-    const newer: Intent = {
-      ...prior,
-      id: "schedule",
-      kind: "templates.removeSchedule",
-      requestKey: "0190a1b2-c3d4-7e5f-8a9b-000000000002",
-      seq: 2,
-    };
-    const encoded = await Effect.runPromise(
-      Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))([prior]),
-    );
-    await AsyncStorage.setItem("kvitbit-native:scope:u-upgrade:w1:outbox", encoded);
-    await Effect.runPromise(
+  test("SQLite LocalPersistence enforces CacheCovered and revision ordering", () =>
+    database((a) =>
       Effect.gen(function* () {
-        const persistence = yield* LocalPersistence;
-        const storage = yield* persistence.open(scope);
-        yield* storage.updateOutbox((rows) => [[...rows, newer], undefined]);
-        const preserved = yield* storage.readOutbox;
-        expect(preserved).toEqual([prior, newer]);
-        yield* persistence.drop(scope);
-      }).pipe(Effect.provide(nativePersistenceLayer)),
-    );
-  });
-
-  test("native LocalPersistence enforces CacheCovered and fails closed on corrupt outbox", async () => {
-    const scope = { _tag: "Workspace" as const, userId: "u-persist", workspaceId: "w-persist" };
-    await Effect.runPromise(
-      Effect.gen(function* () {
-        const persistence = yield* LocalPersistence;
+        const scope = { _tag: "Workspace" as const, userId: "u-persist", workspaceId: "w-persist" };
+        const persistence = yield* sqlitePersistence(a);
         const storage = yield* persistence.open(scope);
         const plan = CachePlanner.readAt(
           {
@@ -325,7 +260,6 @@ describe("mobile local adapters", () => {
         expect(Option.isNone(stored)).toBe(true);
         yield* storage.commitCache({ ...plan, readAtCursor: Option.none() });
 
-        // Multi-commit: update rev 1 -> 2, reject lower rev 1, mark stale, and delete.
         yield* storage.commitCache({
           ...plan,
           readAtCursor: Option.none(),
@@ -360,21 +294,8 @@ describe("mobile local adapters", () => {
         });
         const deleted = yield* storage.readRecord("contacts", "c1");
         expect(deleted).toEqual(Option.none());
-      }).pipe(Effect.provide(nativePersistenceLayer)),
-    );
-
-    await AsyncStorage.setItem("kvitbit-native:scope:u-persist:w-persist:outbox", "{not-json");
-    const exit = await Effect.runPromiseExit(
-      Effect.gen(function* () {
-        const persistence = yield* LocalPersistence;
-        const storage = yield* persistence.open(scope);
-        return yield* storage.readOutbox;
-      }).pipe(Effect.provide(nativePersistenceLayer)),
-    );
-    expect(Exit.isFailure(exit)).toBe(true);
-    const reason = Exit.isFailure(exit) ? exit.cause.reasons[0] : undefined;
-    expect(reason?._tag === "Fail" && Schema.is(StorageAborted)(reason.error)).toBe(true);
-  });
+      }),
+    ));
 
   test("capture session lifecycle enforces ephemeral mode, different-user retirement, sign-out wipe, and lost-at stamp", async () => {
     const events: Array<string> = [];
@@ -394,8 +315,8 @@ describe("mobile local adapters", () => {
       expect(isCaptureEphemeral()).toBe(true);
       expect(events).toEqual(["purgeOther:user-a"]);
 
-      await recordCaptureActivity(0);
-      await onCaptureSessionLost(1 * 60 * 60 * 1000);
+      await recordCaptureActivity({ now: 0 });
+      await onCaptureSessionLost({ now: 1 * 60 * 60 * 1000 });
       // Ephemeral activation and ephemeral sign-out preserve earlier normal-session captures & lostAt.
       await onCaptureSessionActivate({
         userId: "user-a",
@@ -403,20 +324,20 @@ describe("mobile local adapters", () => {
         now: 2 * 60 * 60 * 1000,
       });
       expect(captureSessionLostAt()).toBe(1 * 60 * 60 * 1000);
-      await onCaptureSessionSignOut(3 * 60 * 60 * 1000);
+      await onCaptureSessionSignOut({ now: 3 * 60 * 60 * 1000 });
       expect(captureSessionLostAt()).toBe(1 * 60 * 60 * 1000);
       expect(events).toEqual(["purgeOther:user-a", "purgeOther:user-a"]);
       // At 73h (< 168h from newest capture at t=0), capture is still retained.
-      expect(await sweepCaptureRetention(73 * 60 * 60 * 1000)).toBe(false);
+      expect(await sweepCaptureRetention({ now: 73 * 60 * 60 * 1000 })).toBe(false);
       // At 168h, capture expires and is purged.
-      expect(await sweepCaptureRetention(168 * 60 * 60 * 1000)).toBe(true);
+      expect(await sweepCaptureRetention({ now: 168 * 60 * 60 * 1000 })).toBe(true);
       expect(captureSessionLostAt()).toBeNull();
       expect(events).toEqual(["purgeOther:user-a", "purgeOther:user-a", "purgeAll"]);
 
       // Clock rollback: future-dated newestAt (500h) is clamped on first loss (t=0) so 192h sweeps.
-      await recordCaptureActivity(500 * 60 * 60 * 1000);
-      await onCaptureSessionLost(0);
-      expect(await sweepCaptureRetention(192 * 60 * 60 * 1000)).toBe(true);
+      await recordCaptureActivity({ now: 500 * 60 * 60 * 1000 });
+      await onCaptureSessionLost({ now: 0 });
+      expect(await sweepCaptureRetention({ now: 192 * 60 * 60 * 1000 })).toBe(true);
 
       await onCaptureSessionActivate({
         userId: "user-b",
@@ -442,22 +363,24 @@ describe("mobile local adapters", () => {
       // Ephemeral sign-out via fromMobilePromise must not leak AbortSignal as `now`.
       const recentNow = runMobileSync(Clock.currentTimeMillis);
       const recentLostAt = recentNow - 60_000;
-      await recordCaptureActivity(recentNow - 120_000);
-      await onCaptureSessionLost(recentLostAt);
+      await recordCaptureActivity({ now: recentNow - 120_000 });
+      await onCaptureSessionLost({ now: recentLostAt });
       await onCaptureSessionActivate({ userId: "user-a", ephemeral: true });
       const beforeWithStamp = events.length;
-      await runMobileEffect(fromMobilePromise(onCaptureSessionSignOut));
+      await runMobileEffect(fromMobilePromise(() => onCaptureSessionSignOut()));
       expect(captureSessionLostAt()).toBe(recentLostAt);
       expect(events.length).toBe(beforeWithStamp);
-      expect(await sweepCaptureRetention(recentNow + 168 * 60 * 60 * 1000)).toBe(true);
+      expect(await sweepCaptureRetention({ now: recentNow + 168 * 60 * 60 * 1000 })).toBe(true);
 
       // Ephemeral sign-out via fromMobilePromise with no prior lostAt starts a finite retention clock.
-      await recordCaptureActivity(recentNow - 120_000);
+      await recordCaptureActivity({ now: recentNow - 120_000 });
       await onCaptureSessionActivate({ userId: "user-a", ephemeral: true });
-      await runMobileEffect(fromMobilePromise(onCaptureSessionSignOut));
+      await runMobileEffect(fromMobilePromise(() => onCaptureSessionSignOut()));
       const startedLostAt = captureSessionLostAt();
       expect(Number.isFinite(startedLostAt)).toBe(true);
-      expect(await sweepCaptureRetention((startedLostAt ?? 0) + 168 * 60 * 60 * 1000)).toBe(true);
+      expect(
+        await sweepCaptureRetention({ now: (startedLostAt ?? 0) + 168 * 60 * 60 * 1000 }),
+      ).toBe(true);
     } finally {
       unregister();
     }

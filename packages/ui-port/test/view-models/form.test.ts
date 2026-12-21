@@ -18,6 +18,7 @@ import {
   FormSpec,
   mapServerIssues,
   parseDecimalText,
+  withIssueCode,
 } from "../../src/view-models";
 
 interface Draft {
@@ -309,5 +310,25 @@ describe("Form: review round 2 regressions", () => {
     expect(Form.validate(Form.init(empty), spec, ctx)).toMatchObject({
       failure: { clientIssues: [{ path: "name", code: "form.required" }] },
     });
+    // typed issueCodeAnnotation via withIssueCode works on filters and literal unions
+    const annotatedSpec = FormSpec.make({
+      schema: () =>
+        Schema.Struct({
+          name: Schema.String.check(
+            Schema.makeFilter((value) => value.length > 0, withIssueCode("form.required")),
+          ),
+          color: Schema.String.pipe(
+            Schema.decodeTo(
+              Schema.Literals(["red", "blue"]).annotate(withIssueCode("branding.accent_invalid")),
+            ),
+          ),
+        }),
+    });
+    expect(FormSpec.decode(annotatedSpec, { name: "", color: "green" }, "cs")).toEqual(
+      Result.fail([
+        { path: "name", code: "form.required" },
+        { path: "color", code: "branding.accent_invalid" },
+      ]),
+    );
   });
 });

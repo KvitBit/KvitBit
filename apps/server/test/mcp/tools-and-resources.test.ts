@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { MCP_RESOURCES, MCP_TOOLS, McpExpenseInput, toolJsonSchema } from "@kvitbit/api-contract";
-import { CoreStore } from "@kvitbit/core/ports";
+import { CoreStore, type StoreUnavailable } from "@kvitbit/core/ports";
 import { MemoryBlobStorage, StartedDeliveries } from "@kvitbit/core/testing";
 import {
   BankAccountInput,
@@ -32,7 +32,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import { makeServerLogger } from "../../src/logging/logger";
 import { generatedHttpTools } from "../../src/mcp/httpToolsCatalog";
-import { RequestClaimCheck } from "../../src/persistence/CoreStoreSql";
 import { makeMcpHarness } from "./harness";
 
 setDefaultTimeout(15_000);
@@ -541,7 +540,7 @@ describe("MCP tools, resources, two-step confirmation, and scope enforcement", (
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         const rows =
-          yield* sql`select id from auth.oauth_consent where id = ${memberGrant.grantId}`;
+          yield* sql`select id from mcp_workspace_grants where id = ${memberGrant.grantId}`;
         return rows.length;
       }),
     );
@@ -1269,11 +1268,28 @@ describe("MCP tools, resources, two-step confirmation, and scope enforcement", (
       Effect.gen(function* () {
         const store = yield* CoreStore;
         const sql = yield* SqlClient.SqlClient;
-        const claim = (workspaceId: WorkspaceId, key: RequestKey) =>
+        const check = (replayed: boolean) =>
+          Effect.gen(function* () {
+            const transaction = yield* Effect.serviceOption(sql.transactionService);
+            const matching = yield* sql`
+              SELECT 1 FROM request_log
+              WHERE workspace_id = ${first.workspaceId} AND request_key = ${requestKey}
+            `.pipe(Effect.orDie);
+            observed.push({
+              inTransaction: Option.isSome(transaction) && transaction.value[1] === 0,
+              replayed,
+              hasClaim: matching.length === 1,
+            });
+          });
+        const claim = (
+          workspaceId: WorkspaceId,
+          key: RequestKey,
+          onClaim?: (replayed: boolean) => Effect.Effect<void, StoreUnavailable>,
+        ) =>
           store.transaction(
             Effect.gen(function* () {
               const scope = { _tag: "Workspace", workspaceId } as const;
-              const outcome = yield* store.requestLog.claim(scope, key, now);
+              const outcome = yield* store.requestLog.claim(scope, key, now, onClaim);
               if (outcome._tag === "Claimed") {
                 yield* store.requestLog.complete({
                   scope,
@@ -1288,31 +1304,11 @@ describe("MCP tools, resources, two-step confirmation, and scope enforcement", (
             }),
           );
 
-        yield* Effect.gen(function* () {
-          yield* claim(other.workspaceId, requestKey);
-          yield* claim(first.workspaceId, RequestKey.make("unrelated"));
-          expect(observed).toEqual([]);
-          yield* claim(first.workspaceId, requestKey);
-          yield* claim(first.workspaceId, requestKey);
-        }).pipe(
-          Effect.provideService(RequestClaimCheck, {
-            workspaceId: first.workspaceId,
-            requestKey,
-            check: (replayed) =>
-              Effect.gen(function* () {
-                const transaction = yield* Effect.serviceOption(sql.transactionService);
-                const matching = yield* sql`
-                  SELECT 1 FROM request_log
-                  WHERE workspace_id = ${first.workspaceId} AND request_key = ${requestKey}
-                `.pipe(Effect.orDie);
-                observed.push({
-                  inTransaction: Option.isSome(transaction) && transaction.value[1] === 0,
-                  replayed,
-                  hasClaim: matching.length === 1,
-                });
-              }),
-          }),
-        );
+        yield* claim(other.workspaceId, requestKey);
+        yield* claim(first.workspaceId, RequestKey.make("unrelated"));
+        expect(observed).toEqual([]);
+        yield* claim(first.workspaceId, requestKey, check);
+        yield* claim(first.workspaceId, requestKey, check);
       }),
     );
     expect(observed).toEqual([

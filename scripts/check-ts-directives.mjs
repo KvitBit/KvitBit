@@ -4,8 +4,8 @@ import { join } from "node:path";
 import process from "node:process";
 import { parse } from "@babel/parser";
 
-const sourceFile = /\.(?:[cm]?[jt]s|[jt]sx|etsx)$/;
-const typescriptFile = /\.(?:[cm]?ts|tsx|etsx)$/;
+const sourceFile = /\.(?:[cm]?[jt]s|[jt]sx)$/;
+const typescriptFile = /\.(?:[cm]?ts|tsx)$/;
 const ignoredDirectories = new Set([
   ".git",
   ".cache",
@@ -15,7 +15,7 @@ const ignoredDirectories = new Set([
   "node_modules",
 ]);
 const declarationFile = /\.d\.[cm]?ts$/;
-const jsxFile = /\.(?:[jt]sx|etsx|[cm]?js)$/;
+const jsxFile = /\.(?:[jt]sx|[cm]?js)$/;
 const lineBreak = /\r\n|[\n\r\u2028\u2029]/;
 // TypeScript accepts a suppression directive even when its explanation has no separator.
 const directive = /^[/\s*]*(@ts-(?:expect-error|ignore|nocheck))/i;

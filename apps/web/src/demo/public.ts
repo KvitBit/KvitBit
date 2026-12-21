@@ -384,6 +384,59 @@ const decodeWorkspace = Schema.decodeUnknownOption(
     name: Schema.optionalKey(Schema.String),
   }),
 );
+const decodeProvisionWorkspace = Schema.decodeUnknownOption(
+  Schema.Struct({
+    workspace: Schema.Struct({
+      slug: Schema.optionalKey(WorkspaceSlug),
+      name: Schema.optionalKey(Schema.String),
+    }),
+  }),
+);
+
+const createdWorkspaceResponse = (slug: WorkspaceSlug | undefined, name: string | undefined) => {
+  const workspaceName = name ?? "Nový prostor";
+  const created = wire(WorkspaceView, {
+    id: demoId(105),
+    slug: slug ?? "novy-prostor",
+    name: workspaceName,
+    closed: false,
+    issuingEntity: {
+      name: workspaceName,
+      ico: null,
+      dic: null,
+      legalForm: null,
+      address: { street: "", city: "", postalCode: "", country: "CZ" },
+      registerEntry: null,
+      email: null,
+      phone: null,
+      web: null,
+    },
+    taxRegime: "non_vat_payer",
+    taxRegimeHistory: [{ regime: "non_vat_payer", effectiveFrom: "2026-01-01" }],
+    defaults: {
+      currency: "CZK",
+      language: "cs",
+      dueDays: 14,
+      paymentMethod: "bank_transfer",
+      defaultNote: null,
+      paymentRounding: "none",
+      paymentTaxDocumentAutoSend: true,
+      preferredSeriesByKind: {},
+    },
+    reminderPolicy: { enabled: true, proformas: false, offsetsDays: [3, 10, 30] },
+    bankAccounts: [],
+    branding: {
+      pdfTemplate: "classic",
+      accentColor: "#111111",
+      footerText: null,
+      theme: null,
+      logo: null,
+      stamp: null,
+    },
+    revision: 1,
+  });
+  return isStatus(created) ? created : status(201, created);
+};
 
 const publicConfigRoutes: ReadonlyArray<DemoRoute> = [
   {
@@ -544,14 +597,23 @@ const consentRoutes: ReadonlyArray<DemoRoute> = [
   },
 ];
 
+const stripWhitespace = Str.replace(/\s+/g, "");
+const icoPattern = /^\d{8}$/;
+
 const onboardingRoutes: ReadonlyArray<DemoRoute> = [
   {
     method: "GET",
     path: "/api/v1/registry/companies/:ico",
     respond: ({ params }) => {
-      const ico = params["ico"] ?? "";
+      const ico = stripWhitespace(params["ico"] ?? "");
       if (ico === "99999999") {
         return status(503, { _tag: "Unavailable", dependency: "company_registry" });
+      }
+      if (!icoPattern.test(ico)) {
+        return status(422, {
+          _tag: "Invalid",
+          issues: [{ path: ["ico"], code: "ico.checksum" }],
+        });
       }
       const hit = DEMO_COMPANIES.get(ico);
       if (hit === undefined) {
@@ -560,53 +622,22 @@ const onboardingRoutes: ReadonlyArray<DemoRoute> = [
       return wire(RegistryResult, hit);
     },
   },
+  // Atomic workspace provisioning (onboarding)
+  {
+    method: "POST",
+    path: "/api/v1/workspaces/provision",
+    respond: ({ body }) => {
+      const input = Option.getOrUndefined(decodeProvisionWorkspace(body));
+      return createdWorkspaceResponse(input?.workspace.slug, input?.workspace.name);
+    },
+  },
   // Workspace creation (onboarding)
   {
     method: "POST",
     path: "/api/v1/workspaces",
     respond: ({ body }) => {
       const input = Option.getOrUndefined(decodeWorkspace(body));
-      const created = wire(WorkspaceView, {
-        id: demoId(105),
-        slug: input?.slug ?? "novy-prostor",
-        name: input?.name ?? "Nový prostor",
-        closed: false,
-        issuingEntity: {
-          name: input?.name ?? "Nový prostor",
-          ico: null,
-          dic: null,
-          legalForm: null,
-          address: { street: "", city: "", postalCode: "", country: "CZ" },
-          registerEntry: null,
-          email: null,
-          phone: null,
-          web: null,
-        },
-        taxRegime: "non_vat_payer",
-        taxRegimeHistory: [{ regime: "non_vat_payer", effectiveFrom: "2026-01-01" }],
-        defaults: {
-          currency: "CZK",
-          language: "cs",
-          dueDays: 14,
-          paymentMethod: "bank_transfer",
-          defaultNote: null,
-          paymentRounding: "none",
-          paymentTaxDocumentAutoSend: true,
-          preferredSeriesByKind: {},
-        },
-        reminderPolicy: { enabled: true, proformas: false, offsetsDays: [3, 10, 30] },
-        bankAccounts: [],
-        branding: {
-          pdfTemplate: "classic",
-          accentColor: "#111111",
-          footerText: null,
-          theme: null,
-          logo: null,
-          stamp: null,
-        },
-        revision: 1,
-      });
-      return isStatus(created) ? created : status(201, created);
+      return createdWorkspaceResponse(input?.slug, input?.name);
     },
   },
 ];

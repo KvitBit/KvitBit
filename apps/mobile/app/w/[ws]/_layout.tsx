@@ -26,6 +26,7 @@ import { forkFeatureEffect } from "../../../src/features/shared/ui-effect";
 import { useI18n } from "../../../src/i18n/i18n-provider";
 import { safeReturnTo } from "../../../src/navigation/return-to";
 import { hrefOf, param } from "../../../src/navigation/routes";
+import { useViewerPreferences } from "../../../src/preferences/viewer-preferences-context";
 import { useApi, useRemote } from "../../../src/runtime/api-runtime";
 import { useSession } from "../../../src/session/session-provider";
 import { AdaptiveWorkspaceNav } from "../../../src/shell/adaptive-nav";
@@ -44,7 +45,6 @@ import { Screen } from "../../../src/ui/screen";
 import { ScreenSkeleton } from "../../../src/ui/skeleton";
 import { EmptyState } from "../../../src/ui/surface";
 import { NO_TAB_BAR, TabBarClearance } from "../../../src/ui/tab-bar-clearance";
-import { lastWorkspace } from "../../../src/workspace/last-workspace";
 import { useWorkspace, WorkspaceProvider } from "../../../src/workspace/workspace-provider";
 
 const DOCK_ICON: Readonly<Partial<Record<NavSection, IconComponent>>> = {
@@ -152,11 +152,12 @@ export function WorkspaceTabs() {
 
 function useRememberAndPreloadWorkspace(slug: string, workspaceId: WorkspaceSummary["id"] | null) {
   const api = useApi();
+  const { saveLastWorkspace } = useViewerPreferences();
   useEffect(() => {
     if (workspaceId === null) return;
-    forkFeatureEffect(Effect.promise(() => lastWorkspace.write(slug)));
+    forkFeatureEffect(Effect.promise(() => saveLastWorkspace(slug)));
     forkFeatureEffect(Effect.promise(() => api.session((s) => s.sync(workspaceId))));
-  }, [api, slug, workspaceId]);
+  }, [api, saveLastWorkspace, slug, workspaceId]);
 }
 
 export default function WorkspaceLayout() {
