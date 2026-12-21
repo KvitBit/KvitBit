@@ -50,7 +50,7 @@ const parseJsonc = (file: string, text: string) =>
 const splitGlob = (pattern: string) => {
   const segments = Str.split("/")(pattern);
   const firstGlob = Arr.findFirstIndex(segments, (segment) => GLOB_META.test(segment));
-  if (firstGlob._tag === "None") return undefined;
+  if (firstGlob._tag === "None") return;
   return {
     dir: Arr.join(Arr.take(segments, firstGlob.value), "/"),
     glob: Arr.join(Arr.drop(segments, firstGlob.value), "/"),
