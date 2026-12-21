@@ -4,8 +4,8 @@ import type { OnlineClient } from "@kvitbit/ui-port/local";
 import { type InboxTab, inboxEmptyText, type NotificationItem } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
+import * as React from "react";
 import { useCallback } from "react";
-import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { useRemote } from "../../runtime/api-runtime";
 import { useSession } from "../../session/session-provider";
@@ -38,10 +38,10 @@ export function InboxScreen() {
       reminders={
         state.status === "signed-in"
           ? Arr.map(all, (workspace) => (
-              <View key={state.user.id + workspace.id}>
+              <React.Fragment key={state.user.id + workspace.id}>
                 <EditReminders workspace={workspace} />
                 <PendingWrites inbox workspaceId={workspace.id} />
-              </View>
+              </React.Fragment>
             ))
           : null
       }

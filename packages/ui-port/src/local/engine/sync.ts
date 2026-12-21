@@ -230,11 +230,23 @@ const refetch = Effect.fn("LocalEngine.refetch")(
             readAt,
           );
     yield* storage.commitCache(plan);
-    yield* publish(engine, { _tag: "Cache", scope, collections: [collection] });
   },
   (effect) => Effect.ignore(effect),
 );
 
+const collectionsOf = (
+  changes: FeedPage["changes"],
+  op: "upsert" | "delete",
+): ReadonlyArray<CachedCollection> =>
+  Arr.dedupe(
+    Arr.map(
+      Arr.filter(changes, (change) => change.op === op),
+      (change) => change.collection,
+    ),
+  );
+
+// Deletions are complete at commit time and wake subscribers before any slow refetch;
+// upserts publish only after refetches commit so cached detail reads do not flash stale.
 const applyPage = Effect.fn("LocalEngine.applyPage")(function* (
   engine: Engine,
   scope: StorageScope & { readonly _tag: "Workspace" },
@@ -244,14 +256,19 @@ const applyPage = Effect.fn("LocalEngine.applyPage")(function* (
 ) {
   const now = yield* engine.clock.now;
   yield* storage.commitCache(CachePlanner.planChanges(page, after, now));
-  if (page.changes.length > 0) yield* EngineContext.report(engine, scope.workspaceId, "incomplete");
-  const collections = Arr.dedupe(Arr.map(page.changes, (change) => change.collection));
-  yield* publish(engine, { _tag: "Cache", scope, collections });
+  if (page.changes.length === 0) {
+    return yield* publish(engine, { _tag: "Cache", scope, collections: [] });
+  }
+  yield* EngineContext.report(engine, scope.workspaceId, "incomplete");
+  const deleted = collectionsOf(page.changes, "delete");
+  if (deleted.length > 0) yield* publish(engine, { _tag: "Cache", scope, collections: deleted });
   const refs = CachePlanner.upsertedRefs(page);
   yield* Effect.forEach(refs, (ref) => refetch(engine, scope, storage, ref), {
     concurrency: 4,
     discard: true,
   });
+  const upserted = collectionsOf(page.changes, "upsert");
+  if (upserted.length > 0) yield* publish(engine, { _tag: "Cache", scope, collections: upserted });
 });
 
 const continueBackfill = Effect.fn("LocalEngine.continueBackfill")(function* (

@@ -444,9 +444,6 @@ const errorStateFrom = (
   };
 };
 
-const syncWorkspace = (api: ApiRunner, workspaceId: WorkspaceId) =>
-  forkFeatureEffect(fromMobilePromise(() => api.session((s) => s.sync(workspaceId))));
-
 const applyMovementSuccess = (
   ctx: MovementActionContext,
   updated: BankMovementView,
@@ -454,7 +451,6 @@ const applyMovementSuccess = (
 ) => {
   ctx.detailRemote.set(updated);
   ctx.setError(null);
-  syncWorkspace(ctx.api, ctx.workspaceId);
   ctx.overlay.toast(toastText);
 };
 
@@ -587,7 +583,6 @@ const runRemoveAllocationEffect = Effect.fn("bank-movement.removeAllocation")(fu
     return;
   }
   ctx.detailRemote.reload();
-  syncWorkspace(ctx.api, ctx.workspaceId);
   ctx.overlay.toast(t("common.toast.deleted"));
 });
 

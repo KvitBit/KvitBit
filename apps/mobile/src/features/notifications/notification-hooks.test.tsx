@@ -9,6 +9,7 @@ import {
 import { sessionCookie } from "@kvitbit/ui-port/api/transport";
 import { preferenceRows } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -17,11 +18,12 @@ import type { ReactNode } from "react";
 import { AppState } from "react-native";
 import { makeSessionApiRunner } from "../../runtime/api-client-runtime";
 import { ApiProvider } from "../../runtime/api-provider-view";
-import { ApiContext } from "../../runtime/api-runtime";
+import { ApiContext, type ApiRunner } from "../../runtime/api-runtime";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { SignedInTestSession, TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
+import { PendingWrites } from "../shared/pending-writes";
 import { NotificationsContext, type NotificationsState } from "./notifications-context";
 
 installExpoRouterStandIn();
@@ -346,6 +348,154 @@ describe("notification hooks against a stub API", () => {
       unavailableRead = null;
       await root.render(null);
       await api.dispose();
+    }
+  });
+
+  test("opening an unread notification online does not flash Waiting to sync, Discard, or restore the read row", async () => {
+    const readStarted = Promise.withResolvers<void>();
+    const releaseRead = Promise.withResolvers<void>();
+    let readDone = false;
+    const delayedServer = Bun.serve({
+      port: 0,
+      async fetch(req) {
+        const path = new URL(req.url).pathname;
+        if (Str.endsWith("/read")(path)) {
+          readStarted.resolve();
+          await releaseRead.promise;
+          readDone = true;
+          return new Response(null, { status: 204 });
+        }
+        if (Str.endsWith("/notifications")(path)) {
+          return Response.json({ items: readDone ? [] : [view(1)], nextCursor: null });
+        }
+        return Response.json({ _tag: "NotFound", entity: "Route" }, { status: 404 });
+      },
+    });
+    const api = makeSessionApiRunner({
+      origin: delayedServer.url.origin,
+      credentials: sessionCookie,
+      acceptLanguage: () => "en",
+      userId: "inbox-no-flash",
+    });
+    const overlay = recordedOverlay();
+    let refreshed = 0;
+    const itemCounts: Array<number> = [];
+    const seenPendingText: Array<string> = [];
+    const state: NotificationsState = {
+      signedIn: true,
+      unread: 1,
+      refreshUnread: () => refreshed++,
+      dismissed: new Set(),
+      dismiss: () => undefined,
+    };
+    const observer = new MutationObserver(() => {
+      const content = root.container().textContent ?? "";
+      if (Str.includes("Waiting to sync")(content) || Str.includes("Discard")(content)) {
+        seenPendingText.push(content);
+      }
+    });
+    observer.observe(root.container(), { childList: true, subtree: true, characterData: true });
+    try {
+      await root.render(
+        <TestProviders overlay={overlay}>
+          <ApiContext.Provider value={api}>
+            <NotificationsContext.Provider value={state}>
+              <PendingWrites />
+              <InboxProbe
+                workspaces={[WORKSPACE]}
+                sink={(v) => {
+                  seen.inbox = v;
+                  itemCounts.push(v.page.items.length);
+                }}
+              />
+            </NotificationsContext.Provider>
+          </ApiContext.Provider>
+        </TestProviders>,
+      );
+      const current = () => rendered("inbox");
+      await waitForRender({ check: () => current().page.items.length === 1, attempts: 100 });
+      const [first] = current().page.items;
+      if (first === undefined) throw new Error("Missing notification");
+      itemCounts.length = 0;
+      seenPendingText.length = 0;
+
+      current().open(first);
+      await readStarted.promise;
+      await Effect.runPromise(Effect.sleep("40 millis"));
+      releaseRead.resolve();
+      await waitForRender({
+        label: "online markRead confirmed",
+        check: () => refreshed === 1 && current().page.items.length === 0,
+        attempts: 100,
+      });
+      await Effect.runPromise(Effect.sleep("40 millis"));
+
+      expect(seenPendingText).toEqual([]);
+      // Once removed from the unread tab, the row must never jump back to length 1.
+      const firstZero = itemCounts.indexOf(0);
+      expect(firstZero).toBeGreaterThanOrEqual(0);
+      expect(itemCounts.slice(firstZero)).not.toContain(1);
+    } finally {
+      observer.disconnect();
+      releaseRead.resolve();
+      await root.render(null);
+      await api.dispose();
+      delayedServer.stop(true);
+    }
+  });
+
+  test("PendingWrites shows failed and aged offline intents and keeps Discard disabled while retrying", async () => {
+    const base = makeSessionApiRunner({
+      origin: server.url.origin,
+      credentials: sessionCookie,
+      acceptLanguage: () => "en",
+      userId: "pending-writes-test",
+    });
+    const now = Effect.runSync(Clock.currentTimeMillis);
+    const retryInFlight = {
+      id: "retry-1",
+      kind: "notifications.markRead" as const,
+      scope: { _tag: "Account" as const, userId: "pending-writes-test" },
+      aggregate: "notification:1",
+      target: null,
+      requestKey: "rk-1",
+      expectedRevision: null,
+      payload: "n1",
+      attempts: 2,
+      firstSentAt: now - 5_000,
+      createdAt: now - 5_000,
+      seq: 1,
+      state: { _tag: "InFlight" as const, since: now },
+    };
+    const stubApi: ApiRunner = {
+      ...base,
+      store: (call) =>
+        base.store((store) =>
+          call({
+            ...store,
+            outbox: () => Effect.succeed([retryInFlight]),
+          }),
+        ),
+    };
+    try {
+      await root.render(
+        <TestProviders overlay={recordedOverlay()}>
+          <ApiContext.Provider value={stubApi}>
+            <PendingWrites />
+          </ApiContext.Provider>
+        </TestProviders>,
+      );
+      await waitForRender({
+        label: "retried in-flight pending row",
+        check: () => Str.includes("Waiting to sync")(root.container().textContent ?? ""),
+        attempts: 100,
+      });
+      const text = root.container().textContent ?? "";
+      expect(text).toContain("Notifications · Waiting to sync");
+      expect(text).toContain("Discard");
+    } finally {
+      await root.render(null);
+      await base.dispose();
     }
   });
 

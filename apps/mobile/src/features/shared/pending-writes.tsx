@@ -12,16 +12,18 @@ import {
   TemplateConflicts,
 } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { useCallback } from "react";
+import * as Str from "effect/String";
+import { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
 import { type I18n, useI18n } from "../../i18n/i18n-provider";
 import { useApi, useManualStoreRemote, useStoreRemote } from "../../runtime/api-runtime";
 import { requestIntentReconciliationKey } from "../../runtime/request-intent";
 import { Button, Text, useOverlay } from "../../ui";
-import { forkFeatureEffect } from "./ui-effect";
+import { forkFeatureEffect, runFeatureCallback, runFeatureSync } from "./ui-effect";
 
 const named = Schema.decodeUnknownOption(Schema.Struct({ name: Schema.String }));
 
@@ -95,9 +97,12 @@ function PendingRow({ intent, scope, comparison }: RowProps) {
         {(intent.state._tag === "Blocked" || comparison?.canRetry === true) && (
           <Button kind="text" label={t("common.action.retry")} onPress={() => settle(true)} />
         )}
-        {intent.state._tag !== "InFlight" && (
-          <Button kind="text" label={t("common.action.discard")} onPress={() => settle(false)} />
-        )}
+        <Button
+          kind="text"
+          label={t("common.action.discard")}
+          disabled={intent.state._tag === "InFlight"}
+          onPress={() => settle(false)}
+        />
       </View>
     </View>
   );
@@ -128,6 +133,82 @@ const recovery = {
   "branding.updateBranding": "inbox",
 } satisfies Record<IntentKind, "records" | "templates" | "account" | "inbox">;
 
+const TRANSIENT_REVEAL_DELAY_MS = 600;
+
+/** Initial online sends leave the outbox within one round-trip; delay revealing them to avoid flashing. */
+const isTransientInitialSend = (intent: Intent): boolean =>
+  (intent.state._tag === "Queued" && intent.attempts === 0) ||
+  (intent.state._tag === "InFlight" && intent.attempts <= 1);
+
+const remainingRevealDelayMs = (intent: Intent, now: number): number => {
+  if (!isTransientInitialSend(intent)) return 0;
+  const age = Math.max(0, now - intent.createdAt);
+  return Math.max(0, TRANSIENT_REVEAL_DELAY_MS - age);
+};
+
+function useVisiblePendingRows(rows: ReadonlyArray<Intent>): ReadonlyArray<Intent> {
+  const [revealedIds, setRevealedIds] = useState<ReadonlySet<string>>(() => new Set());
+  const now = runFeatureSync(Clock.currentTimeMillis);
+  const delayed = Arr.filter(rows, (row) => {
+    if (revealedIds.has(row.id)) return false;
+    return remainingRevealDelayMs(row, now) > 0;
+  });
+  const nextDelay = Arr.reduce(delayed, Number.POSITIVE_INFINITY, (min, row) =>
+    Math.min(min, remainingRevealDelayMs(row, now)),
+  );
+  const dueIds = Arr.join(
+    Arr.map(
+      Arr.filter(delayed, (row) => remainingRevealDelayMs(row, now) <= nextDelay),
+      (row) => row.id,
+    ),
+    ",",
+  );
+
+  useEffect(() => {
+    if (dueIds === "" || !Number.isFinite(nextDelay)) return;
+    const idsToReveal = Str.split(",")(dueIds);
+    return runFeatureCallback({
+      effect: Effect.sleep(nextDelay),
+      onExit: (exit) => {
+        if (exit._tag !== "Success") return;
+        setRevealedIds((current) => {
+          const next = new Set(current);
+          for (const id of idsToReveal) next.add(id);
+          return next;
+        });
+      },
+    });
+  }, [dueIds, nextDelay]);
+
+  if (delayed.length === 0) return rows;
+  const hidden = new Set(Arr.map(delayed, (row) => row.id));
+  return Arr.filter(rows, (row) => !hidden.has(row.id));
+}
+
+const matchesPendingScope = (row: Intent, scope: OutboxScope, inbox: boolean): boolean => {
+  if (scope._tag === "Account") return recovery[row.kind] === "account";
+  if (row.scope._tag !== "Workspace" || row.scope.workspaceId !== scope.workspaceId) return false;
+  if (!inbox) return recovery[row.kind] === "templates";
+  if (hasEditReminder(row)) return false;
+  return recovery[row.kind] === "inbox" && OutboxReducer.needsAttention(row);
+};
+
+const selectPendingRows = (
+  rows: ReadonlyArray<Intent>,
+  scope: OutboxScope,
+  inbox: boolean,
+): ReadonlyArray<Intent> =>
+  Arr.filter(inbox ? OutboxReducer.heads(rows) : rows, (row) =>
+    matchesPendingScope(row, scope, inbox),
+  );
+
+function PendingItem({ intent, scope }: { readonly intent: Intent; readonly scope: OutboxScope }) {
+  if (scope._tag === "Workspace" && isTemplateConflict(intent)) {
+    return <ConflictRow workspaceId={scope.workspaceId} intent={intent} />;
+  }
+  return <PendingRow scope={scope} intent={intent} />;
+}
+
 export function PendingWrites({
   workspaceId,
   inbox = false,
@@ -143,25 +224,16 @@ export function PendingWrites({
     [workspaceId],
   );
   const { state } = useStoreRemote(read);
-  if (state._tag !== "Ready") return null;
   const scope: OutboxScope =
     workspaceId === undefined ? { _tag: "Account" } : { _tag: "Workspace", workspaceId };
-  const rows = Arr.filter(inbox ? OutboxReducer.heads(state.value) : state.value, (row) => {
-    if (scope._tag === "Account") return recovery[row.kind] === "account";
-    if (row.scope._tag !== "Workspace" || row.scope.workspaceId !== workspaceId) return false;
-    if (!inbox) return recovery[row.kind] === "templates";
-    if (hasEditReminder(row)) return false;
-    return recovery[row.kind] === "inbox" && OutboxReducer.needsAttention(row);
-  });
+  const allRows = state._tag === "Ready" ? selectPendingRows(state.value, scope, inbox) : [];
+  const rows = useVisiblePendingRows(allRows);
+  if (rows.length === 0) return null;
   return (
     <>
-      {Arr.map(rows, (intent) =>
-        scope._tag === "Workspace" && isTemplateConflict(intent) ? (
-          <ConflictRow key={intent.id} workspaceId={scope.workspaceId} intent={intent} />
-        ) : (
-          <PendingRow key={intent.id} scope={scope} intent={intent} />
-        ),
-      )}
+      {Arr.map(rows, (intent) => (
+        <PendingItem key={intent.id} scope={scope} intent={intent} />
+      ))}
     </>
   );
 }

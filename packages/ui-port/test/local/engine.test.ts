@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { BankAccountId, NotFound, WebhookId } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -519,6 +520,62 @@ describe("reads and sync", () => {
       }).pipe(Effect.timeout("3 seconds")),
     );
     expect(deleted).toEqual(Option.none());
+  });
+
+  test("an upserted cached record publishes Cache only after refetch commits the fresh revision", async () => {
+    const observed = await run(
+      Effect.gen(function* () {
+        const { tab, server } = yield* setup();
+        const id = "01932f5e-7b6a-7c3d-8e9f-000000000001";
+        Fake.serverPut(server, id, "Old");
+        yield* tab.session.sync(WS);
+        Fake.serverPut(server, id, "New");
+
+        const getStarted = yield* Deferred.make<void>();
+        const releaseGet = yield* Deferred.make<void>();
+        const storage = yield* tab.engine.persistence.open(scope);
+        const seen: Array<{ readonly revision: number | null; readonly stale: boolean | null }> =
+          [];
+
+        const watcher = yield* Stream.runForEach(tab.store.changes, (change) =>
+          Effect.gen(function* () {
+            if (change._tag !== "Cache") return;
+            const cached = yield* storage.readRecord("contacts", id);
+            seen.push({
+              revision: Option.match(cached, { onNone: () => null, onSome: (r) => r.revision }),
+              stale: Option.match(cached, { onNone: () => null, onSome: (r) => r.stale }),
+            });
+          }),
+        ).pipe(Effect.forkChild({ startImmediately: true }));
+
+        const session = LocalEngineTesting.makeSession({
+          ...tab.engine,
+          remote: {
+            ...tab.engine.remote,
+            get: (workspaceId, collection, recordId) =>
+              Effect.gen(function* () {
+                if (collection === "contacts" && recordId === id) {
+                  yield* Deferred.succeed(getStarted, undefined);
+                  yield* Deferred.await(releaseGet);
+                }
+                return yield* tab.engine.remote.get(workspaceId, collection, recordId);
+              }),
+          },
+        });
+
+        const syncing = yield* Effect.forkChild(session.sync(WS), { startImmediately: true });
+        yield* Deferred.await(getStarted);
+        yield* Effect.yieldNow;
+        const whileStale = [...seen];
+        yield* Deferred.succeed(releaseGet, undefined);
+        yield* Fiber.join(syncing);
+        yield* Effect.yieldNow;
+        yield* Fiber.interrupt(watcher);
+        return { whileStale, afterRefetch: seen };
+      }).pipe(Effect.timeout("3 seconds")),
+    );
+    expect(observed.whileStale).toEqual([]);
+    expect(observed.afterRefetch).toEqual([{ revision: 2, stale: false }]);
   });
 
   test("an omitted limit reads the warmed default page with its opaque cursor", async () => {

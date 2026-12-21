@@ -29,6 +29,7 @@ import * as Effect from "effect/Effect";
 import type * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import type * as Redacted from "effect/Redacted";
+import * as Schema from "effect/Schema";
 import {
   createContext,
   type Dispatch,
@@ -294,6 +295,33 @@ const remoteFromResult = <A>(current: Remote<A>, result: ApiResult<A>): Remote<A
     ? RemoteOps.fail(RemoteOps.idle, result.error)
     : RemoteOps.fromResult(current, result);
 
+const decodeVersioned = Schema.decodeUnknownOption(
+  Schema.Struct({ id: Schema.String, revision: Schema.Int }),
+);
+
+const isRegressedRecord = <A>(current: A, incoming: A): boolean => {
+  const prev = decodeVersioned(current);
+  const next = decodeVersioned(incoming);
+  return (
+    Option.isSome(prev) &&
+    Option.isSome(next) &&
+    prev.value.id === next.value.id &&
+    next.value.revision < prev.value.revision
+  );
+};
+
+// A cache-first read after an online mutation can still hold the previous revision while
+// sync refetches; keep the newer revision rather than regressing the screen.
+const storeRemoteFromResult = <A>(current: Remote<A>, result: ApiResult<A>): Remote<A> => {
+  if (result._tag === "Ok") {
+    const existing = Option.getOrUndefined(RemoteOps.value(current));
+    if (existing !== undefined && isRegressedRecord(existing, result.value)) {
+      return RemoteOps.ready(existing);
+    }
+  }
+  return remoteFromResult(current, result);
+};
+
 export function useStoreChanges(request: StoreChangeWatchRequest): void {
   const { subscribe } = useApi();
   const filterRef = useRef(request.filter);
@@ -315,6 +343,41 @@ export function useScopedStoreRemote<A, E>(
   return useStoreRemoteInternal(request.call, request);
 }
 
+const useStoreReadEffect = <A, E>(input: {
+  readonly call: StoreCall<A, E> | null;
+  readonly overrideCall: { current: StoreCall<A, E> | null };
+  readonly fork: ForkReloadEffect;
+  readonly store: ApiRunner["store"];
+  readonly setState: Dispatch<SetStateAction<Remote<A>>>;
+}) => {
+  const { call, overrideCall, fork, store, setState } = input;
+  const writes = useRef(0);
+  useEffect(() => {
+    const activeCall = overrideCall.current ?? call;
+    overrideCall.current = null;
+    if (activeCall === null) return;
+    const atStart = writes.current;
+    setState((s) => RemoteOps.load(s));
+    const apply = (result: ApiResult<A>) => {
+      if (atStart !== writes.current && !isAccessFailure(result)) return;
+      setState((s) => storeRemoteFromResult(s, result));
+    };
+    return fork(
+      fromMobilePromise(() => store(activeCall)).pipe(
+        Effect.orElseSucceed(() => err(UiError.offline)),
+        Effect.tap((result) => Effect.sync(() => apply(result))),
+      ),
+    );
+  }, [call, overrideCall, store, fork, setState]);
+  return useCallback(
+    (value: A) => {
+      writes.current += 1;
+      setState(RemoteOps.ready(value));
+    },
+    [setState],
+  );
+};
+
 function useStoreRemoteInternal<A, E>(
   call: StoreCall<A, E> | null,
   filter?: Pick<ScopedStoreRemoteRequest<A, E>, "workspaceId" | "collections">,
@@ -334,23 +397,7 @@ function useStoreRemoteInternal<A, E>(
     [reload],
   );
   useStoreChanges({ enabled: call !== null && refresh === "onChange", filter, onChange: reload });
-  useEffect(() => {
-    const activeCall = overrideCall.current ?? call;
-    overrideCall.current = null;
-    if (activeCall === null) return;
-    setState((s) => RemoteOps.load(s));
-    return fork(
-      fromMobilePromise(() => store(activeCall)).pipe(
-        Effect.orElseSucceed(() => err(UiError.offline)),
-        Effect.tap((result) =>
-          Effect.sync(() => {
-            setState((s) => remoteFromResult(s, result));
-          }),
-        ),
-      ),
-    );
-  }, [call, store, fork]);
-  const set = useCallback((value: A) => setState(RemoteOps.ready(value)), []);
+  const set = useStoreReadEffect({ call, overrideCall, fork, store, setState });
   return { state, reload, reloadWith, set };
 }
 
