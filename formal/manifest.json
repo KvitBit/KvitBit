@@ -650,6 +650,15 @@
           }
         },
         {
+          "name": "rollback-to-unreplayable",
+          "config": "formal/release/ReleaseRollback_mutant_rollback-to-unreplayable.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "RollbackTargetReplayable"
+          }
+        },
+        {
           "name": "ignore-default-rollback-order",
           "config": "formal/release/ReleaseRollback_mutant_ignore-default-rollback-order.cfg",
           "expect": "violation",
@@ -672,15 +681,15 @@
         },
         {
           "path": "infra/alchemy/src/release/orchestrator.ts",
-          "sha256": "2f2fe99faaf6d3ac7ab23001f292d8f4e8c37ad06f34a97258a4ab4473dab2d8"
+          "sha256": "13ffc3c44ac20cef3b2a1ca57bc57005ad50fb35b1520394041195ab43dbd65e"
         },
         {
           "path": "formal/release/ReleaseRollback.cfg",
-          "sha256": "84267c558a8f0f140eedd48791ff3f4d3faf668466dfcf969460c32fb28edddd"
+          "sha256": "1ee90e3bf0604d6cd10a3f3ed1a152380a2086a12c5b4305c99f5df2d5b3c2e3"
         },
         {
           "path": "formal/release/ReleaseRollback.tla",
-          "sha256": "e2e9b2c8f12873f0b35d87d7a38ce2131bf2d37c315a27dfa2d26340c72ac850"
+          "sha256": "5928b59e97b9ff642333e157e958a784ef74e10bdf42f3d8b94694a927eb1c16"
         },
         {
           "path": "formal/release/ReleaseRollback_mutant_delay-rollback-floor.cfg",
@@ -728,7 +737,11 @@
         },
         {
           "path": "formal/release/ReleaseRollback_wide.cfg",
-          "sha256": "8c81e947bd800ab177392d0b53f8c76a2bedf6d092cd80c9ba04a12cba7ff00a"
+          "sha256": "cf5331373b8706eead8006bd0edf5e2c35eb789e8102826e942314ef8a45508a"
+        },
+        {
+          "path": "formal/release/ReleaseRollback_mutant_rollback-to-unreplayable.cfg",
+          "sha256": "c9aa2992236e85ef0a750a0d4c3ac8ac6f3b6927cdde07d91072fd5327a25bf0"
         },
         {
           "path": "formal/release/ReleaseRollback_mutant_ignore-default-rollback-order.cfg",
@@ -739,6 +752,7 @@
       "bounds": "Base: three release or rollback claims and one crash. Both rollback-selection mutants use the base bounds. Wide: four claims and three crashes.",
       "assumptions": [
         "Release revisions are linearly ordered. The model over-approximates preflight by allowing any prerequisite at or before the active revision.",
+        "History starts with one release above the floor that the current graph cannot replay; activating it fails.",
         "Runtime tests exercise the production promotion and soak gate. Provider writes are serialized and rollback converges when uninterrupted."
       ],
       "toolVersions": {
@@ -767,7 +781,7 @@
         },
         {
           "path": "infra/alchemy/test/release.test.ts",
-          "sha256": "d83b012bb7be1878593374899a0e9762dcd5fdbb926accdbce9da1954e0d178f"
+          "sha256": "a31a5981dc5ca3e16c37152053ddeaecf12a90595dcb441dc4d06eb07239d560"
         },
         {
           "path": "infra/alchemy/src/release/contraction.ts",
@@ -779,11 +793,11 @@
         },
         {
           "path": "infra/alchemy/src/release/orchestrator.ts",
-          "sha256": "2f2fe99faaf6d3ac7ab23001f292d8f4e8c37ad06f34a97258a4ab4473dab2d8"
+          "sha256": "13ffc3c44ac20cef3b2a1ca57bc57005ad50fb35b1520394041195ab43dbd65e"
         },
         {
           "path": "formal/release/release.replay.test.ts",
-          "sha256": "e083cf4c91074c6f269c309d4b18caeaed3d99e814952d437d43d60641307c5d"
+          "sha256": "8003d6936b6e364cd5edc86d087013d212bda4afa41e8c58e9b88eec62755599"
         }
       ],
       "guardedSymbols": ["makeReleaseOrchestrator", "preflightContractions"],

@@ -27,7 +27,8 @@ Run this check if the change affects the model or the release ledger's CAS claim
 | Property | Promise |
 |---|---|
 | `NoIncompatibleTraffic` | Traffic serves a revision compatible with the applied expansions and contractions. |
-| `ManualRollbackSelectsHistoricalTarget` | Default requests use the first eligible historical entry. Explicit requests can select any historical entry at or above the rollback floor. |
+| `ManualRollbackSelectsHistoricalTarget` | Default requests use the first eligible historical entry. Explicit requests can select any replayable historical entry at or above the rollback floor. |
+| `RollbackTargetReplayable` | A rollback only targets a release whose graph the current code can replay. |
 | `RollbackFloorProtectsSchema` | The persisted floor covers all applied contractions and the LKG meets the floor. |
 | `RollbackFloorMonotonic` | The persisted floor only advances, including across failures and crashes. |
 | `LedgerMonotonicGeneration` | Every authorization claim advances from the current generation. |
@@ -46,6 +47,10 @@ Run this check if the change affects the model or the release ledger's CAS claim
 
 A crash after the traffic shift leaves the old LKG pinned in the ledger. A subsequent run reads that generation, takes ownership, restores the old manifest, and returns to idle. The crash can also interrupt rollback between restore and the idle write. Recovery repeats the persisted restore target under the existing rollback claim. Idle manual rollback accepts a historical release ID or defaults to the first eligible historical entry. A successful manual rollback excludes the displaced LKG from default selection until it becomes active again.
 
+## Unreplayable history
+
+History starts with `Legacy`, a release above the rollback floor that the current graph cannot replay, like the production releases sealed before the foundation/workload stack split. Activating it fails, so `Restore` never completes for it. Selection asks `AlchemyPort.restorable` before claiming the ledger: a default request passes over `Legacy`, and an explicit request for it fails without a claim. Restoring only its server would leave runners, mail ingress and Alchemy state on another release, which `PureAlchemyConsistencyAtRest` forbids.
+
 ## Mutants (each must fail)
 
 | Mutant config suffix | Break | Expected violation |
@@ -55,6 +60,7 @@ A crash after the traffic shift leaves the old LKG pinned in the ledger. A subse
 | `promote-before-smoke` | Skip candidate smoke before shifting traffic. | `CandidateSmokedBeforePromote` |
 | `skip-runner-converge` | Leave runners on their prior manifest during staging. | `RunnerConvergedBeforePromote` |
 | `split-brain-rollback` | Restore traffic alone and mark idle. | `PureAlchemyConsistencyAtRest` |
+| `rollback-to-unreplayable` | Let a manual rollback select the unreplayable history entry. | `RollbackTargetReplayable` |
 | `restore-old-schema` | Restore the schema recorded by the LKG manifest. | `RollbackPreservesSchema` |
 | `stale-heal` | Accept an old ledger read during recovery. | `RecoveryReadsCurrentGeneration` |
 | `skip-post-smoke` | Commit LKG immediately after shifting traffic. | `LkgRequiresPostSmoke` |
@@ -75,7 +81,7 @@ The model and replay sync commit is `cc1e062f`.
 
 ## Replay harness and seams
 
-The replay harness executes selected model paths against `makeReleaseOrchestrator` using in-memory ledger and provider ports. It checks service compatibility and convergence at each successful port transition and exercises snapshot ordering, both smoke gates, a stale CAS, recovery from persisted rollout and rollback states, and a contraction that applies before returning a migration error. It checks floor persistence before migration and rejection of older historical targets through both rollback selectors.
+The replay harness executes selected model paths against `makeReleaseOrchestrator` using in-memory ledger and provider ports. It checks service compatibility and convergence at each successful port transition and exercises snapshot ordering, both smoke gates, a stale CAS, recovery from persisted rollout and rollback states, and a contraction that applies before returning a migration error. It checks floor persistence before migration and rejection of older historical targets through both rollback selectors. It also replays a rollback over `Legacy`, which the `restorable` port refuses: the explicit request writes nothing, and the default request restores the next eligible release.
 
 The release suite also runs the runtime preflight tests for the exact
 24-hour boundary, soak through a promoted descendant of the
@@ -92,6 +98,6 @@ Keep the model's action boundaries aligned with the release operations and revie
 
 ## Coverage record
 
-- Sync commit: `d8f312f54` (in sync: `apps/mobile/release/ota-backend-closure.verify.test.ts` only refactored a nested ternary; `release.mobile-ota-closure`, `release.mobile-ota-gate`, `release.model`, and `release.replay` rerun green).
+- Sync commit: `9c58e533e` (updated: rollback refuses history the current graph cannot replay; the model adds `Legacy`, `RollbackTargetReplayable` and the `rollback-to-unreplayable` mutant, and the replay adds the `restorable` refusal. Base, wide and every mutant rerun green).
 
 The model checks the rollback floor through successful claims, aborted operations, partial migration failures, and crash recovery. The replay covers the runtime transitions at the provider boundaries; the TLC model checks eventual settlement within its stated fairness assumptions.
