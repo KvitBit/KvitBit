@@ -491,10 +491,17 @@ describe("reads and sync", () => {
         const old = yield* tab.store.list(request);
         yield* Fiber.join(waiting);
         const next = yield* tab.store.list(request);
-        return [old.source, nameOf(old.value.items[0]), next.source, nameOf(next.value.items[0])];
+        return [
+          old.source,
+          old.stale,
+          nameOf(old.value.items[0]),
+          next.source,
+          next.stale,
+          nameOf(next.value.items[0]),
+        ];
       }).pipe(Effect.timeout("3 seconds")),
     );
-    expect(result).toEqual(["cache", "Acme", "cache", "Updated"]);
+    expect(result).toEqual(["cache", true, "Updated", "cache", false, "Updated"]);
   });
 
   test("a deletion wakes subscribers before another record's stalled refetch", async () => {

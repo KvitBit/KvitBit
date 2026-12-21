@@ -210,7 +210,7 @@ const fetchList = Effect.fn("LocalEngine.fetchList")(function* <C extends Cached
 ): Effect.fn.Return<ListAnswer, UiError> {
   const { opened } = read;
   const key = listKeyOf(request);
-  const hasCreates = yield* hasRecentCreates(engine, opened, request.collection);
+  const hasCreates = yield* hasRecentCreates(engine, request, opened);
   const exact = yield* localList(engine, request, opened, key, hasCreates);
   const now = yield* engine.clock.now;
   const { cached, fresh } = availablePage(exact, now, hasCreates);
@@ -224,14 +224,12 @@ const fetchList = Effect.fn("LocalEngine.fetchList")(function* <C extends Cached
   return yield* requestList(engine, request, read, key, cached, tag, projected);
 });
 
-const hasRecentCreates = Effect.fn("LocalEngine.hasRecentCreates")(function* (
-  engine: Engine,
-  opened: Opened,
-  collection: CachedCollection,
-) {
-  if (Option.isNone(opened)) return false;
-  const bucket = (yield* Ref.get(engine.recentCreates)).get(
-    EngineContext.createBucketKey(opened.value[0], collection),
+const hasRecentCreates = Effect.fn("LocalEngine.hasRecentCreates")(function* <
+  C extends CachedCollection,
+>(engine: Engine, request: ListRequest<C>, opened: Opened) {
+  if (Option.isNone(opened) || !isUnfilteredFirstPage(request)) return false;
+  const bucket = (yield* Ref.get(engine.recentWrites)).creates.get(
+    EngineContext.createBucketKey(opened.value[0], request.collection),
   );
   return (bucket?.size ?? 0) > 0;
 });
@@ -311,6 +309,7 @@ const requestList = <C extends CachedCollection>(
 ): Effect.Effect<ListAnswer, UiError> =>
   Effect.gen(function* () {
     const { opened } = read;
+    const startedAtSeq = yield* EngineContext.writeSeq(engine);
     const readAt = yield* cursorBefore(opened);
     const reply = yield* readRemote(
       engine,
@@ -348,7 +347,10 @@ const requestList = <C extends CachedCollection>(
       const [scope, storage] = opened.value;
       const now = yield* engine.clock.now;
       const plan = CachePlanner.planList(request.collection, key, reply.success, now);
-      yield* EngineContext.pruneCreates(engine, scope, request.collection, reply.success.ids);
+      yield* EngineContext.pruneWrites(engine, scope, request.collection, {
+        includedIds: reply.success.ids,
+        settledBeforeSeq: isUnfilteredFirstPage(request) ? startedAtSeq : undefined,
+      });
       yield* storage
         .commitCache(CachePlanner.readAt(plan, readAt))
         .pipe(
@@ -374,6 +376,12 @@ const idOfItem = (item: Schema.Json): string | null =>
     ? String(Reflect.get(item, "id"))
     : null;
 
+const revisionOfItem = (item: Schema.Json): number | null => {
+  if (!Predicate.isReadonlyObject(item)) return null;
+  const rev = Reflect.get(item, "revision");
+  return Predicate.isNumber(rev) ? rev : null;
+};
+
 const isUnfilteredFirstPage = <C extends CachedCollection>(request: ListRequest<C>): boolean => {
   if ((request.localOffset ?? 0) > 0) return false;
   for (const [field, value] of Rec.toEntries<string, unknown>({ ...request.query })) {
@@ -382,45 +390,109 @@ const isUnfilteredFirstPage = <C extends CachedCollection>(request: ListRequest<
   return true;
 };
 
-/**
- * Keeps freshly confirmed creates visible in cached list reads until the refreshed server list
- * includes their permanent id (ADR-0018 Decision 2 create-to-list continuity).
- */
-const mergeRecentCreates = Effect.fn("LocalEngine.mergeRecentCreates")(function* <
-  C extends CachedCollection,
->(engine: Engine, request: ListRequest<C>, opened: Opened, answer: ListAnswer) {
-  if (Option.isNone(opened) || answer.source !== "cache" || !isUnfilteredFirstPage(request)) {
-    return answer.body;
+const extractListItems = (collection: CachedCollection, body: Schema.Json) =>
+  collection === "priceListItems"
+    ? Option.map(JsonArray(body), (items) => ({ items, nextCursor: null }))
+    : JsonPage(body);
+
+const packListItems = (
+  collection: CachedCollection,
+  items: ReadonlyArray<Schema.Json>,
+  nextCursor: string | null,
+): Schema.Json => (collection === "priceListItems" ? items : { items, nextCursor });
+
+/** Replaces any cached list row whose record-cache copy holds a strictly newer confirmed revision. */
+const overlayNewerRecords = Effect.fn("LocalEngine.overlayNewerRecords")(function* (
+  storage: ScopeStorage,
+  collection: CachedCollection,
+  items: ReadonlyArray<Schema.Json>,
+  checkAll: boolean,
+  recentIds: ReadonlyMap<string, number> | undefined,
+) {
+  if (!checkAll && (recentIds === undefined || recentIds.size === 0)) return items;
+  let changed = false;
+  const updated: Array<Schema.Json> = [];
+  for (const item of items) {
+    const id = idOfItem(item);
+    const rev = revisionOfItem(item);
+    const shouldCheck = id !== null && rev !== null && (checkAll || recentIds?.has(id) === true);
+    if (!shouldCheck) {
+      updated.push(item);
+      continue;
+    }
+    const cached = yield* storage
+      .readRecord(collection, id)
+      .pipe(Effect.orElseSucceed(() => Option.none()));
+    const summary =
+      Option.isSome(cached) && cached.value.raced !== true && cached.value.revision > rev
+        ? listSummaryOf(cached.value)
+        : undefined;
+    if (summary !== undefined) {
+      changed = true;
+      updated.push(summary);
+    } else {
+      updated.push(item);
+    }
   }
-  const [scope, storage] = opened.value;
-  const bucket = (yield* Ref.get(engine.recentCreates)).get(
-    EngineContext.createBucketKey(scope, request.collection),
-  );
-  if (bucket === undefined || bucket.size === 0) return answer.body;
-  const existing =
-    request.collection === "priceListItems"
-      ? Option.map(JsonArray(answer.body), (items) => ({ items, nextCursor: null }))
-      : JsonPage(answer.body);
-  if (Option.isNone(existing)) return answer.body;
+  return changed ? updated : items;
+});
+
+/** Prepends freshly confirmed creates missing from an unfiltered first-page cached list. */
+const prependMissingCreates = Effect.fn("LocalEngine.prependMissingCreates")(function* (
+  storage: ScopeStorage,
+  collection: CachedCollection,
+  items: ReadonlyArray<Schema.Json>,
+  creates: ReadonlyMap<string, number> | undefined,
+) {
+  if (creates === undefined || creates.size === 0) return items;
   const present = new Set(
-    Arr.getSomes(Arr.map(existing.value.items, (item) => Option.fromNullishOr(idOfItem(item)))),
+    Arr.getSomes(Arr.map(items, (item) => Option.fromNullishOr(idOfItem(item)))),
   );
-  const missingIds = Arr.filter([...bucket], (id) => !present.has(id));
-  if (missingIds.length === 0) return answer.body;
+  const missingIds = Arr.filter([...creates.keys()], (id) => !present.has(id));
+  if (missingIds.length === 0) return items;
   const added: Array<Schema.Json> = [];
   for (const id of missingIds) {
     const cached = yield* storage
-      .readRecord(request.collection, id)
+      .readRecord(collection, id)
       .pipe(Effect.orElseSucceed(() => Option.none()));
     if (Option.isNone(cached)) continue;
     const item = listSummaryOf(cached.value);
     if (item !== undefined) added.push(item);
   }
-  if (added.length === 0) return answer.body;
-  const merged = [...added, ...existing.value.items];
-  return request.collection === "priceListItems"
-    ? merged
-    : { items: merged, nextCursor: existing.value.nextCursor ?? null };
+  return added.length === 0 ? items : [...added, ...items];
+});
+
+/**
+ * Overlays newer confirmed record-cache revisions onto cached list rows (closing the post-settle
+ * After->Before->After list flip) and keeps freshly confirmed creates visible on unfiltered page 1
+ * until a fresh server first-page response supersedes them (ADR-0018 Decision 2).
+ */
+const overlayCachedList = Effect.fn("LocalEngine.overlayCachedList")(function* <
+  C extends CachedCollection,
+>(engine: Engine, request: ListRequest<C>, opened: Opened, answer: ListAnswer) {
+  if (Option.isNone(opened) || answer.source !== "cache") return answer.body;
+  const existing = extractListItems(request.collection, answer.body);
+  if (Option.isNone(existing)) return answer.body;
+  const [scope, storage] = opened.value;
+  const recent = yield* Ref.get(engine.recentWrites);
+  const bucketKey = EngineContext.createBucketKey(scope, request.collection);
+  const refreshed = yield* overlayNewerRecords(
+    storage,
+    request.collection,
+    existing.value.items,
+    answer.stale === true,
+    recent.updates.get(bucketKey),
+  );
+  const merged = isUnfilteredFirstPage(request)
+    ? yield* prependMissingCreates(
+        storage,
+        request.collection,
+        refreshed,
+        recent.creates.get(bucketKey),
+      )
+    : refreshed;
+  if (merged === existing.value.items) return answer.body;
+  return packListItems(request.collection, merged, existing.value.nextCursor ?? null);
 });
 
 const listThrough = <C extends CachedCollection>(
@@ -433,7 +505,7 @@ const listThrough = <C extends CachedCollection>(
     // Outbox before cache (ADR-0018 OverlayMonotone): prevents observing an absent intent with pre-mutation cache.
     const pending = yield* pendingOf(storage, inCollection(request.collection));
     const answer = yield* fetchList(engine, request, read);
-    const body = yield* mergeRecentCreates(engine, request, read.opened, answer);
+    const body = yield* overlayCachedList(engine, request, read.opened, answer);
     const value = yield* decodeList[request.collection](body).pipe(Effect.mapError(decodeFailure));
     const listed = { value, source: answer.source, pending, stale: answer.stale === true };
     return answer.nextLocalOffset === undefined

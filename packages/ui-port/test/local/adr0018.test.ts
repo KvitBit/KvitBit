@@ -17,6 +17,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import type * as Schema from "effect/Schema";
@@ -883,5 +884,213 @@ describe("ADR-0018 Decision 3: awaited lease, deferred counts, and pure presenta
     );
 
     expect(result).toEqual({ unsynced: 0, deferred: 0 });
+  });
+
+  test("awaited lease is released when caller is interrupted during publish before drainFor forks", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { tab, server } = yield* setup();
+        const armed = yield* Ref.make(false);
+        const entered = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        const persistence: typeof tab.engine.persistence = {
+          ...tab.engine.persistence,
+          open: (scope) =>
+            Effect.map(tab.engine.persistence.open(scope), (storage) => ({
+              ...storage,
+              updateOutbox: (f) => Effect.tap(storage.updateOutbox(f), () => Ref.set(armed, true)),
+              readOutbox: Effect.gen(function* () {
+                if (yield* Ref.getAndSet(armed, false)) {
+                  yield* Deferred.succeed(entered, undefined);
+                  yield* Deferred.await(release);
+                }
+                return yield* storage.readOutbox;
+              }),
+            })),
+        };
+        const engine = { ...tab.engine, persistence };
+        const store = LocalEngineTesting.makeStore(engine);
+
+        const caller = yield* Effect.forkScoped(
+          store.write("contacts.create", {
+            workspaceId: WS,
+            payload: { name: "Interrupted Co", roles: ["customer"], address: {} },
+          }),
+        );
+        yield* Deferred.await(entered);
+        const awaitedWhileBlocked = (yield* store.awaited).size;
+        const interrupter = yield* Effect.forkScoped(Fiber.interrupt(caller), {
+          startImmediately: true,
+        });
+        yield* Effect.sleep("10 millis");
+        yield* Deferred.succeed(release, undefined);
+        yield* Fiber.join(interrupter);
+
+        // Next write with server unreachable must leave zero leaked awaited leases.
+        server.up = false;
+        yield* store.write("contacts.create", {
+          workspaceId: WS,
+          payload: { name: "Second Co", roles: ["customer"], address: {} },
+        });
+        const status = yield* SubscriptionRef.get(engine.status);
+        return {
+          awaitedWhileBlocked,
+          awaitedFinal: (yield* store.awaited).size,
+          unsynced: status.unsynced,
+          deferred: status.deferred,
+          attention: status.attention,
+        };
+      }).pipe(Effect.scoped),
+    );
+
+    expect(result.awaitedWhileBlocked).toBe(1);
+    expect(result.awaitedFinal).toBe(0);
+    expect(result.deferred).toBe(result.unsynced - result.attention);
+  });
+
+  test("confirmed create sorting onto page 2 is not duplicated across pages after page 1 refreshes", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { tab, server } = yield* setup();
+        const other = ContactId.make("01932f5e-7b6a-7c3d-8e9f-aaaaaaaaaaaa");
+        Fake.serverPut(server, other, "Alpha");
+        const paged: LocalRemoteService = {
+          ...tab.engine.remote,
+          list: (workspaceId, collection, query, ifNoneMatch) => {
+            if (collection !== "contacts") {
+              return tab.engine.remote.list(workspaceId, collection, query, ifNoneMatch);
+            }
+            const rows = [...server.contacts.values()].sort((a, b) =>
+              Str.localeCompare(String(b.body["name"]))(String(a.body["name"])),
+            );
+            const rawCursor = Reflect.get(query, "cursor");
+            const index = Predicate.isString(rawCursor) ? Number(rawCursor) : 0;
+            const page = rows.slice(index, index + 1);
+            const next = index + 1 < rows.length ? String(index + 1) : null;
+            return Effect.succeed({
+              _tag: "Fresh" as const,
+              body: { items: Arr.map(page, (r) => r.body), nextCursor: next },
+              ids: Arr.map(page, (r) => String(r.body["id"])),
+              revisions: Arr.map(page, (r) => r.revision),
+              tag: `p${index}-${server.feed.length}`,
+            });
+          },
+        };
+        const engine = { ...tab.engine, remote: paged };
+        const store = LocalEngineTesting.makeStore(engine);
+        const session = LocalEngineTesting.makeSession(engine);
+        yield* session.sync(WS);
+
+        const written = yield* store.write("contacts.create", {
+          workspaceId: WS,
+          payload: { name: "Zeta", roles: ["customer"], address: {} },
+        });
+        const createdId = written._tag === "Confirmed" ? written.value.id : other;
+
+        // Before refresh, cached stale page 1 still keeps the freshly confirmed create visible.
+        server.up = false;
+        const stalePage1 = yield* store.list({
+          workspaceId: WS,
+          collection: "contacts",
+          query: {},
+        });
+        server.up = true;
+
+        // Fresh server page 1 ([Alpha]) prunes creates settled before the request started.
+        const fromServer = yield* store.list({
+          workspaceId: WS,
+          collection: "contacts",
+          query: {},
+          policy: "networkFirst",
+        });
+        const page1 = yield* store.list({ workspaceId: WS, collection: "contacts", query: {} });
+        const page2 = yield* store.list({
+          workspaceId: WS,
+          collection: "contacts",
+          query: { cursor: page1.value.nextCursor ?? "1" },
+          policy: "networkFirst",
+        });
+        const shown = Arr.map([...page1.value.items, ...page2.value.items], (c) => c.id);
+        return {
+          createdId,
+          staleIds: Arr.map(stalePage1.value.items, (c) => c.id),
+          serverPage1: Arr.map(fromServer.value.items, (c) => c.id),
+          duplicates: Arr.filter(shown, (id, i) => shown.indexOf(id) !== i),
+        };
+      }).pipe(Effect.scoped),
+    );
+
+    expect(result.staleIds).toContain(result.createdId);
+    expect(result.serverPage1).not.toContain(result.createdId);
+    expect(result.duplicates).toEqual([]);
+  });
+
+  test("listThrough overlays newer confirmed record-cache revisions after an edit (no After->Before->After)", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { tab, server } = yield* setup();
+        Fake.serverPut(server, CONTACT_1, "Before");
+        yield* tab.session.sync(WS);
+        yield* tab.store.list({
+          workspaceId: WS,
+          collection: "contacts",
+          query: {},
+          policy: "networkFirst",
+        });
+        const written = yield* tab.store.write("contacts.update", {
+          workspaceId: WS,
+          contactId: CONTACT_1,
+          expectedRevision: 1,
+          payload: { name: "After" },
+        });
+        server.up = false;
+        const after = yield* tab.store.list({ workspaceId: WS, collection: "contacts", query: {} });
+        const got = yield* tab.store.get({
+          workspaceId: WS,
+          collection: "contacts",
+          id: CONTACT_1,
+        });
+        return {
+          written: written._tag,
+          pending: after.pending.length,
+          listRow: Arr.map(after.value.items, (c) => `${c.name}@${c.revision}`),
+          record: `${got.value.name}@${got.value.revision}`,
+        };
+      }).pipe(Effect.scoped),
+    );
+
+    expect(result.written).toBe("Confirmed");
+    expect(result.pending).toBe(0);
+    expect(result.listRow).toEqual([result.record]);
+  });
+
+  test("a stale empty filtered page is not served merely because an unrelated create exists", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { tab, server } = yield* setup();
+        yield* tab.session.sync(WS);
+        // Warm an empty filtered query page.
+        const initial = yield* tab.store.list({
+          workspaceId: WS,
+          collection: "contacts",
+          query: { text: "nobody" },
+          policy: "networkFirst",
+        });
+        // Confirm a create (marks lists stale and records recent create).
+        yield* tab.store.write("contacts.create", {
+          workspaceId: WS,
+          payload: { name: "Acme", roles: ["customer"], address: {} },
+        });
+        // Offline read of the stale empty filtered query must fail offline rather than claim empty.
+        server.up = false;
+        const filtered = yield* Effect.result(
+          tab.store.list({ workspaceId: WS, collection: "contacts", query: { text: "nobody" } }),
+        );
+        return { initialCount: initial.value.items.length, filteredTag: filtered._tag };
+      }).pipe(Effect.scoped),
+    );
+
+    expect(result.initialCount).toBe(0);
+    expect(result.filteredTag).toBe("Failure");
   });
 });

@@ -40,7 +40,13 @@ import {
   type SyncStatus,
 } from "../store";
 import { Backfill } from "./backfill";
-import { type Engine, EngineContext, type SessionState, sessionUser } from "./context";
+import {
+  type Engine,
+  EngineContext,
+  emptyRecentWrites,
+  type SessionState,
+  sessionUser,
+} from "./context";
 import type { Drained } from "./drain";
 import { Intents } from "./intents";
 import { onlineIntercept } from "./landConfirmed";
@@ -126,7 +132,7 @@ const makeStore = (engine: Engine): LocalStoreService => ({
   snapshot: (workspaceId) => snapshot(engine, workspaceId),
   write: (kind, input) => Writes.write(engine, kind, input),
   outbox: (scope) => Intents.outbox(engine, scope),
-  awaited: Ref.get(engine.awaited),
+  awaited: EngineContext.awaitedSet(engine),
   discard: (scope, intentId, previousKey) => Intents.discard(engine, scope, intentId, previousKey),
   resolve: (scope, intentId, revision, edit) =>
     Intents.resolve(engine, scope, intentId, revision, edit),
@@ -307,8 +313,8 @@ const makeEngine = Effect.gen(function* () {
     drainGate: yield* Semaphore.make(1),
     syncGate: yield* Semaphore.make(1),
     fibers,
-    awaited: yield* Ref.make<ReadonlySet<string>>(new Set()),
-    recentCreates: yield* Ref.make<ReadonlyMap<string, ReadonlySet<string>>>(new Map()),
+    awaited: yield* Ref.make<ReadonlyMap<string, number>>(new Map()),
+    recentWrites: yield* Ref.make(emptyRecentWrites),
   };
   return engine;
 });

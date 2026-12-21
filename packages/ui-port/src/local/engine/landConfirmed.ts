@@ -138,6 +138,9 @@ const landConfirmed = Effect.fn("LocalEngine.landConfirmed")(
     const plan = confirmedPlan({ entries, now, sentAt: Option.some(prepared.sentAt) });
     yield* prepared.storage.value.commitCache(plan);
     if (!(yield* EngineContext.mayCache(engine, prepared.scope))) return;
+    for (const entry of entries) {
+      yield* EngineContext.rememberWrite(engine, prepared.scope, entry.collection, entry.id, false);
+    }
     yield* EngineContext.publish(engine, {
       _tag: "Cache",
       scope: prepared.scope,

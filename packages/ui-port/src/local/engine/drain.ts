@@ -271,16 +271,16 @@ const cacheWriteCollections = (effects: ReadonlyArray<SettleEffect>) =>
     ),
   );
 
-const rememberCreatedWrites = Effect.fn("LocalEngine.rememberCreatedWrites")(function* (
+const rememberConfirmedWrites = Effect.fn("LocalEngine.rememberConfirmedWrites")(function* (
   engine: Engine,
   scope: StorageScope,
   intent: Intent,
   effects: ReadonlyArray<SettleEffect>,
 ) {
-  if (!INTENT_SPECS[intent.kind].isCreate) return;
+  const isCreate = INTENT_SPECS[intent.kind].isCreate;
   for (const effect of effects) {
     if (effect._tag === "CacheWrite") {
-      yield* EngineContext.rememberCreate(engine, scope, effect.collection, effect.id);
+      yield* EngineContext.rememberWrite(engine, scope, effect.collection, effect.id, isCreate);
     }
   }
 });
@@ -295,7 +295,7 @@ const publishSettleEffects = Effect.fn("LocalEngine.publishSettleEffects")(funct
   effects: ReadonlyArray<SettleEffect>,
 ) {
   const { scope } = dispatch;
-  yield* rememberCreatedWrites(engine, scope, intent, effects);
+  yield* rememberConfirmedWrites(engine, scope, intent, effects);
   yield* Lookups.confirmed(engine, dispatch, intent, sent.reply, sentAt);
   const cacheCollections = cacheWriteCollections(effects);
   if (cacheCollections.length > 0) {

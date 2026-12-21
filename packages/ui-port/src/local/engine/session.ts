@@ -121,7 +121,7 @@ const clearUserState = (engine: Engine) =>
       Ref.set(engine.coverage, new Map()),
       Ref.set(engine.active, new Set<string>()),
       EngineContext.clearAwaited(engine),
-      EngineContext.clearCreates(engine),
+      EngineContext.clearWrites(engine),
     ],
     { concurrency: 1, discard: true },
   );

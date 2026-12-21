@@ -242,7 +242,7 @@ const sessionLost = Effect.fn("LocalEngine.sessionLost")(function* (engine: Engi
   engine.queryIndexes.clear();
   yield* Ref.set(engine.coverage, new Map());
   yield* EngineContext.clearAwaited(engine);
-  yield* EngineContext.clearCreates(engine);
+  yield* EngineContext.clearWrites(engine);
   const user = yield* Ref.modify(engine.session, (state) => [
     sessionUser(state),
     { ...state, paused: true },
