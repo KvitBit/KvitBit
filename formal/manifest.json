@@ -1694,7 +1694,7 @@
       "tier": 1,
       "kind": "tlc",
       "turboSlug": "numbering",
-      "syncCommit": "9f0d6b73a",
+      "syncCommit": "f8618cd82",
       "spec": "formal/numbering/Numbering.tla",
       "config": "formal/numbering/Numbering.cfg",
       "wideConfig": "formal/numbering/Numbering_wide.cfg",
@@ -1829,7 +1829,7 @@
         },
         {
           "path": "packages/core/test/numberReservationFk.pglite.test.ts",
-          "sha256": "13e7f4a0263b803eff3734e382acf717a0cde8d310c65527494647b253bdd703"
+          "sha256": "3c5276b2412a3c81ceac5e944261c75641991a55b472a4ef84d9cfde5dec6a96"
         }
       ],
       "guardedSymbols": [
@@ -4206,7 +4206,7 @@
       "skill": "verify-vat-numbering-math",
       "tier": 1,
       "kind": "property",
-      "syncCommit": "9680439dd",
+      "syncCommit": "f8618cd82",
       "command": "bun test --cwd packages/core ./test/engines/advance-chain.property.test.ts",
       "coveredFiles": [
         {
@@ -4247,7 +4247,7 @@
         },
         {
           "path": "packages/core/test/engines/advance-chain.property.test.ts",
-          "sha256": "1d97f755b923c413e8286097e20a9296f4f5cd5c8b6630f913e15f499c641694"
+          "sha256": "87aa1c1fc44d20b7575c58fbc9975898d1038ecd3456e0901dcf016a6c6411bd"
         },
         {
           "path": "packages/domain/src/engines/vat.ts",

@@ -79,6 +79,7 @@ Found by check 4 at `77a5bb7`, fixed in `2fa0670`. `compose.ts` stored a Final I
 
 ## Coverage record
 
+- Sync commit: `f8618cd82` (in sync: `packages/core/test/engines/advance-chain.property.test.ts` only switched barrel imports from `../../src/testing` and `../helpers` to direct repo/caller modules to decouple it from unrelated core mutants; all 22 VAT, numbering, and advance-chain checks re-run green).
 - Sync commit: `d8f312f54` (in sync: `engines/{numbering,calendar}.ts`, `documents/compose.ts`, `reports/compute.ts`, and the property tests only renamed `*Shape` types and refactored nested ternaries; all VAT, numbering, and advance-chain property checks pass on Bun 1.4.4).
 - Sync commit: `51f978db` (in sync: the advance-chain harness only adds `ContactsRepoMemory` to the `ReportsSourceLive` layer, which now reads supplier Contacts for Expenses; the harness records no Expenses, so no read changes; 10 tests pass on Bun 1.4.4). Before:
 - Sync commit: `8d40efb7`. Extended the advance-chain generator to emit unitless (`null`) supply lines alongside positive integer quantities (1-12) and added the unitless Final Invoice + full Credit Note preservation/reversal assertion. Before: `c603068c` (the advance-chain oracle asserted equality between stored and reported CZK VAT with positive integer quantities only).

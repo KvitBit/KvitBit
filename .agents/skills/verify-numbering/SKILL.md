@@ -139,6 +139,8 @@ After an intended change:
 
 ## Coverage record
 
+- Sync commit `f8618cd82` (in sync: `packages/core/test/numberReservationFk.pglite.test.ts` only switched barrel imports from `../src/testing` and `./helpers` to direct modules `../src/testing/documentsLayers`, `./helpers/callers`, and `./helpers/runTest` to decouple PGlite from unrelated core mutants; `numbering.allocator` 20,447 states + 6 mutants, `numbering.replay` 13/13, and `numberReservationFk.pglite.test.ts` all re-run green).
+
 - Sync commit `9f0d6b73a` (merge of `#877`). `numbering.allocator` (`20,447` distinct states + 6 mutants) is in sync; `numbering.replay` (`13` pass, `0` fail) updated the `#877` `importNumber` serial test's expected revision (`issued.revision === 2` after override, `next.revision === 1` when `importNumber` matches the direct-inserted number at revision 1 under WS-04A).
 
 - Sync commit `cc169fccf`. The allocator and standalone override model remain in sync. The additional serial replay checks both operations inside one imported issue, including rollback, permissions and permanent reservations. TLC schedules standalone overrides separately and does not cover interleavings of combined imports. The SQL regression in apps/server/test/persistence/import-replay.test.ts checks repeated conflicts after claim loss.
