@@ -8,19 +8,13 @@ import * as State from "alchemy/State";
 import * as Arr from "effect/Array";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
-import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import type * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Schema from "effect/Schema";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
-import {
-  isPreSplitManifest,
-  makeAlchemyRelease,
-  releaseReplayConfig,
-  validateManifest,
-} from "../src/release/alchemy";
+import { makeAlchemyRelease, releaseReplayConfig } from "../src/release/alchemy";
 import { ReleaseManifest } from "../src/release/ledger";
 import { executeReleasePlan } from "../src/release/native-release";
 
@@ -366,43 +360,10 @@ const sealedRelease = (releaseId: string, inputs: Readonly<Record<string, string
   imageDigest,
   inputs: { KVITBIT_APP_ORIGIN: "https://example.test", configSha256: fingerprint, ...inputs },
 });
-// The shape production serves: sealed by the last code before the stack split.
-const preSplit = sealedRelease("serving", {
-  replayInputsVersion: "2",
-  KVITBIT_EDGE_RESTRICT_DIRECT_INGRESS: "false",
-});
-const olderPreSplit = sealedRelease("older", { replayInputsVersion: "1" });
+// The shape of the production ledger's history: sealed by code before the stack split.
+const preSplit = sealedRelease("serving", { replayInputsVersion: "2" });
 const current = sealedRelease("candidate");
-const cannotReplay = (releaseId: string) =>
-  `Release ${releaseId} was sealed before the Alchemy stack split and cannot be replayed; deploy a new release instead`;
-
-const noop = () => {
-  /* intentionally empty */
-};
-
-const captureErrors = (written: Array<string>): Console.Console => ({
-  assert: noop,
-  clear: noop,
-  count: noop,
-  countReset: noop,
-  debug: noop,
-  dir: noop,
-  dirxml: noop,
-  error: (...args) => {
-    written.push(Arr.join(Arr.map(args, String), " "));
-  },
-  group: noop,
-  groupCollapsed: noop,
-  groupEnd: noop,
-  info: noop,
-  log: noop,
-  table: noop,
-  time: noop,
-  timeEnd: noop,
-  timeLog: noop,
-  trace: noop,
-  warn: noop,
-});
+const unsupportedInput = "Release manifest contains an unsupported input";
 
 interface Spawned {
   readonly args: ReadonlyArray<string>;
@@ -447,99 +408,96 @@ const runWithRecordedShell = async <A, E>(
   env: Readonly<Record<string, string>> = {},
 ) => {
   const spawned: Array<Spawned> = [];
-  const notices: Array<string> = [];
   const result = await makeAlchemyRelease("production").pipe(
     Effect.flatMap(use),
     Effect.result,
     Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, recordingSpawner(spawned)),
     Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromEnv({ env })),
-    Effect.provideService(Console.Console, captureErrors(notices)),
     Effect.runPromise,
   );
   // `bun --no-env-file src/release/native-release.ts <action> ...`, or `gcloud ...`.
   const actions = Arr.map(spawned, ({ args }) => (args[0] === "bun" ? args[3] : args[0]));
-  return { result, spawned, actions, notices };
+  return { result, spawned, actions };
 };
 
-test("manifest validation accepts only the pre-split replay markers as an extra input", async () => {
-  const check = (inputs: Readonly<Record<string, string>>) =>
-    validateManifest(sealedRelease("fixture", inputs)).pipe(Effect.result, Effect.runPromise);
-  expect(await check({ replayInputsVersion: "1" })).toMatchObject({ _tag: "Success" });
-  expect(await check({ replayInputsVersion: "2" })).toMatchObject({ _tag: "Success" });
-  expect(await check({ replayInputsVersion: "3" })).toMatchObject({
+test("a pre-split release is not restorable, and says why without running a command", async () => {
+  const refused = await runWithRecordedShell((alchemy) => alchemy.restorable(preSplit));
+  expect(refused.result).toMatchObject({
     _tag: "Failure",
-    failure: { message: "Release manifest contains an unsupported replay input version" },
+    failure: {
+      message:
+        "Release serving was sealed before the Alchemy stack split, so a rollback could restore only its web server, not its runners, mail ingress or Alchemy state. Roll forward with a revert commit instead.",
+    },
   });
-  expect(await check({ replayInputsVersion: "" })).toMatchObject({ _tag: "Failure" });
-  expect(await check({ replayInputsVersion: "2", KVITBIT_UNKNOWN: "1" })).toMatchObject({
-    _tag: "Failure",
-    failure: { message: "Release manifest contains an unsupported input" },
-  });
-  expect(isPreSplitManifest(preSplit)).toBe(true);
-  expect(isPreSplitManifest(olderPreSplit)).toBe(true);
-  expect(isPreSplitManifest(current)).toBe(false);
-});
+  expect(refused.actions).toEqual([]);
 
-test("verifying a pre-split release skips Alchemy and says so", async () => {
-  const skipped = await runWithRecordedShell((alchemy) => alchemy.verify(preSplit));
-  expect(skipped.result).toMatchObject({ _tag: "Success" });
-  expect(skipped.actions).toEqual([]);
-  expect(skipped.notices).toEqual([
-    "Release serving was sealed before the Alchemy stack split and cannot be replayed; replay verification is skipped",
-  ]);
-
-  const replayed = await runWithRecordedShell((alchemy) => alchemy.verify(current));
-  expect(replayed.result).toMatchObject({ _tag: "Success" });
-  expect(replayed.actions).toEqual(["verify"]);
-
-  const unsupported = await runWithRecordedShell((alchemy) =>
-    alchemy.verify(sealedRelease("serving", { replayInputsVersion: "3" })),
+  const older = await runWithRecordedShell((alchemy) =>
+    alchemy.restorable(sealedRelease("older", { replayInputsVersion: "1" })),
   );
-  expect(unsupported.result).toMatchObject({ _tag: "Failure" });
-  expect(unsupported.notices).toEqual([]);
+  expect(older.result).toMatchObject({ _tag: "Failure" });
+
+  const invalid = await runWithRecordedShell((alchemy) =>
+    alchemy.restorable(sealedRelease("other", { KVITBIT_UNKNOWN: "1" })),
+  );
+  expect(invalid.result).toMatchObject({ _tag: "Failure", failure: { message: unsupportedInput } });
+
+  const restorable = await runWithRecordedShell((alchemy) => alchemy.restorable(current));
+  expect(restorable.result).toMatchObject({ _tag: "Success" });
+  expect(restorable.actions).toEqual([]);
 });
 
+// The staged environment pins the serving release's revision and edge settings.
 test.each([
-  ["preflight", "plan"],
-  ["stage", "apply"],
-] as const)(
-  "%s replays a current candidate against a pre-split serving release",
-  async (operation, action) => {
-    const run = await runWithRecordedShell((alchemy) => alchemy[operation](current, preSplit));
-    expect(run.result).toMatchObject({ _tag: "Success" });
-    expect(run.actions).toEqual([action]);
-    expect(run.spawned[0]?.args.slice(4, 6)).toEqual(["production", fingerprint]);
-    expect(run.spawned[0]?.env).toMatchObject({
-      KVITBIT_APP_ORIGIN: "https://example.test",
-      KVITBIT_SERVER_REVISION: current.revision,
-      KVITBIT_SERVER_STAGED_REVISION: current.revision,
-      KVITBIT_SERVER_ACTIVE_REVISION: preSplit.revision,
-      KVITBIT_STAGED_SERVING_EDGE_PROVIDER: "gcp",
-      KVITBIT_STAGED_RESTRICT_DIRECT_INGRESS: "false",
-    });
-    expect(run.spawned[0]?.env["replayInputsVersion"]).toBeUndefined();
-  },
-);
+  ["preflight", ["verify", "plan"]],
+  ["stage", ["apply"]],
+] as const)("%s replays a candidate against the serving release", async (operation, actions) => {
+  const serving = sealedRelease("serving", { KVITBIT_EDGE_RESTRICT_DIRECT_INGRESS: "false" });
+  const run = await runWithRecordedShell((alchemy) => alchemy[operation](current, serving));
+  expect(run.result).toMatchObject({ _tag: "Success" });
+  expect(run.actions).toEqual([...actions]);
+  const replay = run.spawned.at(-1);
+  expect(replay?.args.slice(4, 6)).toEqual(["production", fingerprint]);
+  expect(replay?.env).toMatchObject({
+    KVITBIT_APP_ORIGIN: "https://example.test",
+    KVITBIT_SERVER_REVISION: current.revision,
+    KVITBIT_SERVER_STAGED_REVISION: current.revision,
+    KVITBIT_SERVER_ACTIVE_REVISION: serving.revision,
+    KVITBIT_STAGED_SERVING_EDGE_PROVIDER: "gcp",
+    KVITBIT_STAGED_RESTRICT_DIRECT_INGRESS: "false",
+  });
+});
+
+test("staging pins the serving edge provider, not the candidate's", async () => {
+  const serving = sealedRelease("serving", {
+    KVITBIT_EDGE_PROVIDER: "cloudflare",
+    CLOUDFLARE_ACCOUNT_ID: "account",
+  });
+  const run = await runWithRecordedShell((alchemy) => alchemy.stage(current, serving));
+  expect(run.result).toMatchObject({ _tag: "Success" });
+  expect(run.spawned.at(-1)?.env).toMatchObject({
+    KVITBIT_STAGED_SERVING_EDGE_PROVIDER: "cloudflare",
+  });
+});
 
 const preSplitReplays = {
-  preflight: (alchemy: AlchemyRelease) => alchemy.preflight(preSplit, olderPreSplit),
+  verify: (alchemy: AlchemyRelease) => alchemy.verify(preSplit),
+  preflight: (alchemy: AlchemyRelease) => alchemy.preflight(current, preSplit),
   stage: (alchemy: AlchemyRelease) => alchemy.stage(preSplit, current),
   activate: (alchemy: AlchemyRelease) => alchemy.activate(preSplit),
   // The orchestrator port declares adoption optional; a missing adopter fails the test below.
   adopt: (alchemy: AlchemyRelease) => alchemy.adopt?.(preSplit) ?? Effect.void,
+  seal: (alchemy: AlchemyRelease) =>
+    alchemy.seal({ ...current, inputs: { replayInputsVersion: "2" } }),
 };
 
-test.each(["preflight", "stage", "activate", "adopt"] as const)(
+test.each(["verify", "preflight", "stage", "activate", "adopt", "seal"] as const)(
   "%s of a pre-split release fails before any command runs",
   async (operation) => {
     // An edge cutover refreshes the GCP token first, so it would be the earliest command.
     const run = await runWithRecordedShell(preSplitReplays[operation], {
       KVITBIT_EDGE_CUTOVER: "true",
     });
-    expect(run.result).toMatchObject({
-      _tag: "Failure",
-      failure: { message: cannotReplay("serving") },
-    });
+    expect(run.result).toMatchObject({ _tag: "Failure", failure: { message: unsupportedInput } });
     expect(run.actions).toEqual([]);
 
     const control = await runWithRecordedShell((alchemy) => alchemy.activate(current), {
@@ -549,45 +507,3 @@ test.each(["preflight", "stage", "activate", "adopt"] as const)(
     expect(control.actions).toEqual(["gcloud", "apply"]);
   },
 );
-
-test("sealing rejects a draft that records a replay input version", async () => {
-  const draft = { ...current, inputs: { KVITBIT_APP_ORIGIN: "https://example.test" } };
-  const marked = await runWithRecordedShell((alchemy) =>
-    alchemy.seal({ ...draft, inputs: { ...draft.inputs, replayInputsVersion: "2" } }),
-  );
-  expect(marked.result).toMatchObject({
-    _tag: "Failure",
-    failure: { message: "Release manifest draft must not record a replay input version" },
-  });
-  expect(marked.actions).toEqual([]);
-
-  const sealed = await runWithRecordedShell((alchemy) => alchemy.seal(draft));
-  expect(sealed.actions).toEqual(["seal"]);
-  expect(sealed.result).toMatchObject({
-    _tag: "Success",
-    success: { inputs: { KVITBIT_APP_ORIGIN: "https://example.test", configSha256: fingerprint } },
-  });
-});
-
-test("release ConfigProvider pins a pre-split release's inputs and ignores its replay marker", async () => {
-  const ambient = ConfigProvider.fromEnv({
-    env: { KVITBIT_APP_ORIGIN: "https://ambient.test", KVITBIT_RUNNER_COUNT: "4" },
-  });
-  const replay = releaseReplayConfig(preSplit).pipe(
-    Effect.provideService(ConfigProvider.ConfigProvider, ambient),
-  );
-  const result = await Config.all({
-    origin: Config.String("KVITBIT_APP_ORIGIN"),
-    runners: Config.option(Config.String("KVITBIT_RUNNER_COUNT")),
-    marker: Config.option(Config.String("replayInputsVersion")),
-  }).pipe(
-    Effect.map(({ origin, runners, marker }) => ({
-      origin,
-      runners: runners._tag,
-      marker: marker._tag,
-    })),
-    Effect.provideServiceEffect(ConfigProvider.ConfigProvider, replay),
-    Effect.runPromise,
-  );
-  expect(result).toEqual({ origin: "https://example.test", runners: "None", marker: "None" });
-});

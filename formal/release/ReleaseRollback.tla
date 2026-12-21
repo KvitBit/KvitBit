@@ -4,8 +4,10 @@ EXTENDS Integers, Sequences
 CONSTANTS MaxReleases, MaxCrashes, Mutant
 VARIABLE s
 
-Manifest(revision, schema) == [revision |-> revision, schema |-> schema]
-Initial == Manifest(0, 0)
+Manifest(revision, schema) == [revision |-> revision, schema |-> schema, replayable |-> TRUE]
+\* A history release sealed by a graph the current code cannot replay (pre-split).
+Legacy == [revision |-> 0, schema |-> 0, replayable |-> FALSE]
+Initial == Manifest(1, 0)
 Services(manifest) ==
     [traffic |-> manifest, runners |-> manifest, mail |-> manifest, alchemy |-> manifest]
 
@@ -13,7 +15,7 @@ Init ==
     s = [phase |-> "idle", step |-> "done", alive |-> FALSE,
          generation |-> 0, observed |-> 0, releases |-> 0, crashes |-> 0,
          lkg |-> Initial, candidate |-> Initial, services |-> Services(Initial), staged |-> Initial,
-         history |-> <<>>, exclusions |-> {}, rollbackRequest |-> "none",
+         history |-> <<Legacy>>, exclusions |-> {}, rollbackRequest |-> "none",
          schema |-> 0, schemaFloor |-> 0, rollbackFloor |-> 0,
          contractionPrerequisite |-> 0, snapshot |-> -1, smoked |-> FALSE, postSmoked |-> FALSE]
 
@@ -29,7 +31,7 @@ Start ==
         \E prerequisite \in (IF migration = "contract" THEN 1..s.lkg.revision ELSE {0}):
           s' = [s EXCEPT !.phase = "rolling_out", !.alive = TRUE,
               !.generation = s.observed + 1, !.releases = @ + 1,
-              !.candidate = Manifest(s.releases + 1, s.schema + (IF migration = "none" THEN 0 ELSE 1)),
+              !.candidate = Manifest(s.releases + 2, s.schema + (IF migration = "none" THEN 0 ELSE 1)),
               !.rollbackRequest = "none", !.contractionPrerequisite = prerequisite,
               !.rollbackFloor = IF Mutant # "delay-rollback-floor" /\ prerequisite > s.rollbackFloor
                                  THEN prerequisite ELSE @,
@@ -43,18 +45,24 @@ AboveRollbackFloor(entry) == entry.revision >= s.rollbackFloor
 DefaultHistory ==
     SelectSeq(s.history, LAMBDA entry: entry.revision \notin s.exclusions)
 
+Restorable(entry) == AboveRollbackFloor(entry) /\ entry.replayable
+
 EligibleHistory ==
-    SelectSeq(DefaultHistory, LAMBDA entry: AboveRollbackFloor(entry))
+    SelectSeq(DefaultHistory, LAMBDA entry: Restorable(entry))
+
+Selectable(entry) ==
+    /\ AboveRollbackFloor(entry) \/ Mutant = "ignore-rollback-floor"
+    /\ entry.replayable \/ Mutant = "rollback-to-unreplayable"
 
 SelectableHistory ==
-    IF Mutant = "ignore-rollback-floor" THEN DefaultHistory ELSE EligibleHistory
+    SelectSeq(DefaultHistory, LAMBDA entry: Selectable(entry))
 
 ManualRollback ==
     /\ s.phase = "idle"
     /\ s.releases < MaxReleases
     /\ s.observed = s.generation
     /\ \E request \in {"default", "explicit"}, i \in DOMAIN s.history:
-        /\ AboveRollbackFloor(s.history[i]) \/ Mutant = "ignore-rollback-floor"
+        /\ Selectable(s.history[i])
         /\ request = "default" /\ Mutant # "ignore-default-rollback-order" =>
             IF SelectableHistory = <<>> THEN FALSE ELSE s.history[i] = Head(SelectableHistory)
         /\ s' = [s EXCEPT !.phase = "rolling_back", !.step = "restore",
@@ -120,8 +128,10 @@ Fail ==
                   !.services.runners = IF partial /\ s.step = "stage" THEN s.candidate ELSE @,
                   !.services.traffic = IF partial /\ s.step = "promote" THEN s.candidate ELSE @]
 
+\* Activating an unreplayable release fails, so its restore never completes.
 Restore ==
     /\ s.step = "restore"
+    /\ s.candidate.replayable
     /\ s' = [s EXCEPT !.step = "restored",
               !.services = IF Mutant = "split-brain-rollback"
                            THEN [@ EXCEPT !.traffic = s.candidate] ELSE Services(s.candidate),
@@ -179,9 +189,10 @@ ManualRollbackSelectsHistoricalTarget ==
     s.phase = "rolling_back" /\ s.rollbackRequest # "none" =>
         IF s.rollbackRequest = "default"
         THEN IF EligibleHistory = <<>> THEN FALSE ELSE s.candidate = Head(EligibleHistory)
-        ELSE /\ AboveRollbackFloor(s.candidate)
+        ELSE /\ Restorable(s.candidate)
              /\ \E i \in DOMAIN s.history: s.candidate = s.history[i]
 RunnerConvergedBeforePromote == s.phase = "promoted" => s.services.runners = s.candidate
+RollbackTargetReplayable == s.phase = "rolling_back" => s.candidate.replayable
 
 GenerationAdvances ==
     /\ (Start \/ ManualRollback \/ (Heal /\ s.phase # "rolling_back")) =>

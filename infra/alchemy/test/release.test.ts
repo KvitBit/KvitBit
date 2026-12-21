@@ -4,6 +4,7 @@ import * as BunServices from "@effect/platform-bun/BunServices";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Str from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
 import { makeConvergence } from "../src/release/convergence";
 import { ReleaseError, type ReleaseLedger, type ReleaseManifest } from "../src/release/ledger";
@@ -55,6 +56,7 @@ function harness(initial?: ReleaseLedger) {
     snapshots: { create: () => record("snapshot") },
     migrations: { pending: () => Effect.succeed(1), migrate: () => record("migrate") },
     alchemy: {
+      restorable: () => Effect.void,
       stage: () => record("stage"),
       activate: (release) => record(`activate:${release.releaseId}`),
     },
@@ -126,6 +128,7 @@ test("keeps the recovery target when automatic rollback also fails", async () =>
   const orchestrator = makeReleaseOrchestrator({
     ...fixture.ports,
     alchemy: {
+      restorable: () => Effect.void,
       stage: () => Effect.fail(ReleaseError.make({ message: "stage failed" })),
       activate: () => Effect.fail(ReleaseError.make({ message: "restore failed" })),
     },
@@ -236,6 +239,50 @@ test("default rollback steps through older healthy releases without reactivating
   expect(
     (await orchestrator.rollback("newest").pipe(Effect.runPromise)).lkgManifest.releaseId,
   ).toBe("newest");
+});
+
+const newestRefusal = /^pre-split-newer is not restorable$/;
+
+test("rollback refuses a release the current graph cannot restore before claiming the ledger", async () => {
+  const legacy = manifest("pre-split-newer");
+  const fixture = harness({
+    generation: "1",
+    phase: "idle",
+    lkgManifest: manifest("newest"),
+    candidateManifest: null,
+    history: [legacy, candidate, manifest("pre-split-older")],
+  });
+  const orchestrator = makeReleaseOrchestrator({
+    ...fixture.ports,
+    alchemy: {
+      ...fixture.ports.alchemy,
+      restorable: (release) =>
+        Str.startsWith("pre-split")(release.releaseId)
+          ? Effect.fail(ReleaseError.make({ message: `${release.releaseId} is not restorable` }))
+          : Effect.void,
+    },
+  });
+
+  await expect(orchestrator.rollback(legacy.releaseId).pipe(Effect.runPromise)).rejects.toThrow(
+    newestRefusal,
+  );
+  expect(fixture.events).toEqual([]);
+  expect(fixture.ledger().generation).toBe("1");
+
+  // A default rollback passes over the newest history entry when it cannot be restored.
+  expect((await orchestrator.rollback().pipe(Effect.runPromise)).lkgManifest).toEqual(candidate);
+  expect(fixture.events).toEqual([
+    "rolling_back",
+    "activate:candidate",
+    "converge",
+    "active-smoke",
+    "idle",
+  ]);
+
+  // With only unrestorable releases left, the refusal names the newest one.
+  fixture.events.length = 0;
+  await expect(orchestrator.rollback().pipe(Effect.runPromise)).rejects.toThrow(newestRefusal);
+  expect(fixture.events).toEqual([]);
 });
 
 test.each(["rolling_out", "promoted"] as const)(

@@ -5,6 +5,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Record from "effect/Record";
+import * as Result from "effect/Result";
 import { meetsRollbackFloor, preflightContractions, requireRollbackFloor } from "./contraction";
 import {
   type LedgerState,
@@ -32,6 +33,9 @@ export interface MigrationPort {
 
 export interface AlchemyPort {
   readonly adopt?: (release: ReleaseManifest) => Operation;
+  // Fails when the current graph cannot restore every service to the release. Rollback then
+  // skips the entry by default and refuses it as an explicit target, before claiming the ledger.
+  readonly restorable: (release: ReleaseManifest) => Operation;
   readonly stage: (candidate: ReleaseManifest, active: ReleaseManifest) => Operation;
   readonly activate: (release: ReleaseManifest) => Operation;
 }
@@ -173,18 +177,22 @@ const rollback = Effect.fn(function* (ports: ReleasePorts, targetReleaseId?: str
   const ledger = yield* recover(ports, current);
   if (targetReleaseId === ledger.lkgManifest.releaseId) return ledger;
   if (targetReleaseId === undefined && current.phase !== "idle") return ledger;
+  let refusal: ReleaseError | undefined;
   for (const entry of ledger.history) {
     const requested =
       targetReleaseId === undefined
         ? !Arr.contains(ledger.rollbackExclusions ?? [], entry.releaseId)
         : entry.releaseId === targetReleaseId;
-    if (requested && (yield* meetsRollbackFloor(ports, entry, ledger.minRollbackSourceSha))) {
+    if (!requested) continue;
+    const restorable = yield* Effect.result(ports.alchemy.restorable(entry));
+    if (Result.isFailure(restorable)) {
+      refusal ??= restorable.failure;
+    } else if (yield* meetsRollbackFloor(ports, entry, ledger.minRollbackSourceSha)) {
       return yield* startRollback(ports, ledger, entry);
     }
   }
-  return yield* ReleaseError.make({
-    message: "Rollback target is absent from eligible release history",
-  });
+  return yield* refusal ??
+    ReleaseError.make({ message: "Rollback target is absent from eligible release history" });
 });
 
 const checkDrift = Effect.fn(function* (ports: ReleasePorts) {
