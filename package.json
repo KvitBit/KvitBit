@@ -30,6 +30,7 @@
     "formal:tlc:idempotency": "bun formal/run-formal.ts --only idempotency.request-log-cas",
     "formal:tlc:local-outbox": "bun formal/run-formal.ts --only local-outbox.model",
     "formal:tlc:local-cache": "bun formal/run-formal.ts --only local-cache.model",
+    "formal:tlc:local-cache-reader": "bun formal/run-formal.ts --only local-cache-reader.model",
     "formal:tlc:local-session": "bun formal/run-formal.ts --only local-session.model",
     "formal:tlc:local-retention": "bun formal/run-formal.ts --only local-retention.model",
     "formal:tlc:local-resume": "bun formal/run-formal.ts --only local-resume.model",

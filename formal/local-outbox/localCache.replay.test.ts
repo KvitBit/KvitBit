@@ -90,6 +90,9 @@ import {
 
 const SPEC = Bun.fileURLToPath(new URL("./LocalCache.tla", import.meta.url));
 const CONFIG = Bun.fileURLToPath(new URL("./LocalCache_witness.cfg", import.meta.url));
+const READER_CONFIG = Bun.fileURLToPath(
+  new URL("./LocalCache_reader_witness.cfg", import.meta.url),
+);
 const T0 = 1_700_000_000_000;
 const X = "01932f5e-7b6a-7c3d-8e9f-000000000001";
 const TABS = ["a", "b"] as const;
@@ -818,9 +821,9 @@ const replay = (states: ReadonlyArray<TraceState>) =>
   });
 
 /** The steps played, or the divergence. */
-const witness = (name: string) =>
+const witness = (name: string, config = CONFIG) =>
   Effect.runPromise(
-    witnessTrace(SPEC, CONFIG, `NotW_${name}`).pipe(
+    witnessTrace(SPEC, config, `NotW_${name}`).pipe(
       Effect.flatMap(replay),
       Effect.match({
         onSuccess: (steps) => ({ steps, divergence: null }),
@@ -858,6 +861,13 @@ for (const [name, what] of WITNESSES) {
     expect(result.steps.length).toBeGreaterThan(0);
   }, 120_000);
 }
+
+test("W_OutboxFirstRead: outbox-first two-step read (ReadBegin -> ReadEnd) is reachable and holds OverlayMonotone", async () => {
+  const result = await witness("OutboxFirstRead", READER_CONFIG);
+  expect(result).toEqual({ steps: expect.any(Array), divergence: null });
+  expect(Arr.some(result.steps, (step) => Str.startsWith("ReadBegin")(step))).toBe(true);
+  expect(Arr.some(result.steps, (step) => Str.startsWith("ReadEnd")(step))).toBe(true);
+}, 120_000);
 
 // Exhaust every placement of one external change relative to one foreground HTTP read.
 // The later offline read must not expose a tombstone or a row from a lost session.

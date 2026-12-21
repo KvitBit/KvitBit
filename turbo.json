@@ -630,6 +630,19 @@
       "env": ["FORMAL_JAVA", "TLA2TOOLS"],
       "outputs": []
     },
+    "//#formal:tlc:local-cache-reader": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/manifest.json",
+        "formal/local-outbox/LocalCache.tla",
+        "formal/local-outbox/LocalCache_reader.cfg",
+        "formal/local-outbox/LocalCache_reader_mutant_cache_first.cfg"
+      ],
+      "passThroughEnv": ["JAVA_HOME"],
+      "env": ["FORMAL_JAVA", "TLA2TOOLS"],
+      "outputs": []
+    },
     "//#formal:tlc:local-session": {
       "inputs": [
         "formal/run-formal.ts",
@@ -921,6 +934,7 @@
         "formal/local-outbox/localCache.replay.test.ts",
         "formal/local-outbox/LocalCache.tla",
         "formal/local-outbox/LocalCache_witness.cfg",
+        "formal/local-outbox/LocalCache_reader_witness.cfg",
         "formal/local-outbox/tlcTrace.testkit.ts",
         "packages/ui-port/src/**",
         "packages/ui-port/test/local/support.ts",
@@ -1021,6 +1035,7 @@
         "//#formal:tlc:local-outbox",
         "//#formal:replay:local-outbox",
         "//#formal:tlc:local-cache",
+        "//#formal:tlc:local-cache-reader",
         "//#formal:replay:local-cache",
         "//#formal:tlc:local-session",
         "//#formal:tlc:local-retention",
@@ -1400,6 +1415,7 @@
         "//#formal:wide:local-outbox",
         "//#formal:replay:local-outbox",
         "//#formal:wide:local-cache",
+        "//#formal:tlc:local-cache-reader",
         "//#formal:replay:local-cache",
         "//#formal:wide:local-session",
         "//#formal:wide:local-retention",

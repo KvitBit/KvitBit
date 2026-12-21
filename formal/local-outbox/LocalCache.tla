@@ -767,6 +767,7 @@ W_HearSignedOut == act[1] = "Hear" /\ \A u \in Tabs : ~user[u]
 W_WriteThroughFresh == act[1] = "OnlineWriteLand" /\ act[3] = "fresh" /\ cache.rec > 1
 W_WriteThroughStale == act[1] = "OnlineWriteLand" /\ act[3] = "stale" /\ cache.cp > 0
 W_WriteThroughDropped == act[1] = "OnlineWriteLand" /\ act[3] = "dropped" /\ lostAt > 0
+W_OutboxFirstRead == act[1] = "ReadEnd" /\ act[3] = "cache"
 
 NotW_ExpiredFeed == ~W_ExpiredFeed
 NotW_Invalidated == ~W_Invalidated
@@ -786,4 +787,5 @@ NotW_HearSignedOut == ~W_HearSignedOut
 NotW_WriteThroughFresh == ~W_WriteThroughFresh
 NotW_WriteThroughStale == ~W_WriteThroughStale
 NotW_WriteThroughDropped == ~W_WriteThroughDropped
+NotW_OutboxFirstRead == ~W_OutboxFirstRead
 =============================================================================
