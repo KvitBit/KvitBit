@@ -77,7 +77,7 @@ History starts with `Legacy`, a release above the rollback floor that the curren
 - Staging and restoring group successful provider convergence into model steps. The model explores partial failures at migration, staging and promotion, and crashes between modeled steps. A rollback that runs without interruption is assumed to converge.
 - Weak fairness applies to observation, recovery and progress. Crashes can interrupt progress up to the configured bound. A subsequent recovery run is assumed to arrive.
 
-The model and replay sync commit is `cc1e062f`.
+The model and replay sync commit is the one in the coverage record below.
 
 ## Replay harness and seams
 
@@ -98,6 +98,6 @@ Keep the model's action boundaries aligned with the release operations and revie
 
 ## Coverage record
 
-- Sync commit: `a7fa76e1b` (updated: rollback refuses history the current graph cannot replay; the model adds `Legacy`, `RollbackTargetReplayable` and the `rollback-to-unreplayable` mutant, and the replay adds the `restorable` refusal, which `AlchemyPort` now requires. Base, wide and every mutant rerun green).
+- Sync commit: `2701de3e7` (updated: rollback refuses history the current graph cannot replay; the model adds `Legacy`, `RollbackTargetReplayable` and the `rollback-to-unreplayable` mutant, and the replay adds the `restorable` refusal, which `AlchemyPort` now requires. Base, wide and every mutant rerun green).
 
 The model checks the rollback floor through successful claims, aborted operations, partial migration failures, and crash recovery. The replay covers the runtime transitions at the provider boundaries; the TLC model checks eventual settlement within its stated fairness assumptions.
