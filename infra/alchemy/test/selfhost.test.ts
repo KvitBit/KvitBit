@@ -1277,6 +1277,17 @@ printf '%s %s %s\\n' "${tool}" "\${KVITBIT_MANAGE_NEON_PROJECT:-unset}" "$*"
     expect(release?.run).toContain("operation=adopt-active");
     const releaseRun = release?.run ?? "";
     expect(releaseRun).toContain('preflight "$manifest"');
+    // Only a deploy converges the foundation, and before sealing so the workload can reference it.
+    const foundationDeploy =
+      'if [[ "$operation" == deploy ]]; then\n  # Foundation grants and secret containers must exist before the workload references them.\n  (cd infra/alchemy && bun --no-env-file src/foundation-deploy.ts deploy --env-file=/dev/null)\nfi';
+    const foundationIdx = Option.getOrElse(Str.indexOf(foundationDeploy)(releaseRun), () => -1);
+    expect(foundationIdx).toBeGreaterThan(
+      Option.getOrElse(Str.indexOf("operation=adopt-active")(releaseRun), () => -1),
+    );
+    expect(foundationIdx).toBeLessThan(
+      Option.getOrElse(Str.indexOf('seal-manifest "$draft"')(releaseRun), () => -1),
+    );
+    expect(Str.split("foundation-deploy.ts")(releaseRun)).toHaveLength(2);
     const preflightIdx = Option.getOrElse(
       Str.indexOf('preflight "$manifest"')(releaseRun),
       () => -1,

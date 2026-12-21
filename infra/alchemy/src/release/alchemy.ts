@@ -7,7 +7,7 @@ import * as Option from "effect/Option";
 import * as Record from "effect/Record";
 import * as Str from "effect/String";
 import type { ReleaseError, ReleaseManifest } from "./ledger";
-import type { AlchemyPort } from "./orchestrator";
+import type { AlchemyPort, ConvergencePort } from "./orchestrator";
 import { type CommandRunner, config, failure, makeCommand } from "./support";
 
 const RELEASE_INPUT_KEYS: ReadonlyArray<string> = [
@@ -283,6 +283,32 @@ const presentOr = (value: string | undefined, fallback: string) => {
 /** A release sealed before the Alchemy stack split: it can serve, and can never be replayed. */
 export const isPreSplitManifest = (release: ReleaseManifest) =>
   release.inputs[preSplitKey] !== undefined;
+
+/**
+ * Rolling back to a pre-split release restores only its server revision. Runners keep the
+ * attempted release's image, as during staging, until the next deploy replaces them.
+ */
+export const withPreSplitRollback = <Port extends AlchemyPort>(ports: {
+  readonly alchemy: Port;
+  readonly convergence: ConvergencePort;
+  readonly restoreTraffic: (release: ReleaseManifest) => Effect.Effect<void, ReleaseError>;
+}) => ({
+  alchemy: {
+    ...ports.alchemy,
+    activate: (release: ReleaseManifest) =>
+      isPreSplitManifest(release)
+        ? Console.error(`${preSplitNotice(release)}; restoring its Cloud Run revision only`).pipe(
+            Effect.andThen(ports.restoreTraffic(release)),
+          )
+        : ports.alchemy.activate(release),
+  },
+  convergence: {
+    verify: (release: ReleaseManifest) =>
+      isPreSplitManifest(release)
+        ? Console.error(`${preSplitNotice(release)}; runner convergence is not checked`)
+        : ports.convergence.verify(release),
+  },
+});
 
 const preSplitNotice = (release: ReleaseManifest) =>
   `Release ${release.releaseId} was sealed before the Alchemy stack split and cannot be replayed`;

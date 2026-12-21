@@ -121,7 +121,9 @@ export const makeCloudRun = Effect.fn(function* (options: {
   const port: HealthProbePort & {
     readonly check: HealthProbePort["active"];
     readonly observeActive: HealthProbePort["active"];
+    readonly restoreTraffic: (release: ReleaseManifest) => Effect.Effect<void, ReleaseError>;
   } = {
+    restoreTraffic: (release) => restoreTraffic(release, { service, flags, shell, target }),
     candidate: Effect.fn(function* (release, serving) {
       const transport = yield* config(
         Config.String("KVITBIT_CANDIDATE_PROBE_COMMAND").pipe(Config.withDefault("")),
@@ -135,6 +137,34 @@ export const makeCloudRun = Effect.fn(function* (options: {
     check: (release) => active(release, true).pipe(Effect.asVoid),
   };
   return port;
+});
+
+// Routes all traffic back to a release's existing revision without rebuilding its template.
+const restoreTraffic = Effect.fn(function* (
+  release: ReleaseManifest,
+  cloud: {
+    readonly service: Effect.Effect<
+      { readonly status: { readonly traffic: readonly (typeof Traffic.Type)[] } },
+      ReleaseError
+    >;
+    readonly flags: readonly string[];
+    readonly shell: CommandRunner;
+    readonly target: CloudRunTarget;
+  },
+) {
+  const { status } = yield* cloud.service;
+  if (yield* Effect.isSuccess(assertServingTraffic(status.traffic, release.revision, true))) return;
+  yield* verifyImage(release, cloud.flags, cloud.shell, true);
+  yield* cloud.shell([
+    "gcloud",
+    "run",
+    "services",
+    "update-traffic",
+    `kvitbit-${cloud.target.stage}-server`,
+    ...cloud.flags,
+    `--to-revisions=${release.revision}=100`,
+    "--quiet",
+  ]);
 });
 
 const smokeActive = Effect.fn(function* (
