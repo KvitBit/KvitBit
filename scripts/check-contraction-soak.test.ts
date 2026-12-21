@@ -8,11 +8,13 @@ import * as Str from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
 import {
   type CommandResult,
+  checkLedger,
   type Decision,
   decide,
   formatInstant,
   type GitHubRequest,
   type GitHubResponse,
+  ledgerSummary,
   type Mode,
   migrationPaths,
   type Prerequisite,
@@ -278,14 +280,22 @@ describe("pure decisions", () => {
   test("parseMode accepts a PR number or a sweep", async () => {
     expect(await Effect.runPromise(parseMode(["--pr", "12"]))).toEqual({ kind: "pr", number: 12 });
     expect(await Effect.runPromise(parseMode(["--sweep"]))).toEqual({ kind: "sweep" });
+    expect(await Effect.runPromise(parseMode(["--check-ledger"]))).toEqual({
+      kind: "check-ledger",
+    });
   });
 
-  test.each([[[]], [["--pr", "1", "--sweep"]], [["--pr", "0"]], [["--pr", "x"]], [["--bogus"]]])(
-    "parseMode rejects %j",
-    async (args) => {
-      await expect(parseMode(args).pipe(Effect.runPromise)).rejects.toThrow("Usage");
-    },
-  );
+  test.each([
+    [[]],
+    [["--pr", "1", "--sweep"]],
+    [["--sweep", "--check-ledger"]],
+    [["--pr", "1", "--check-ledger"]],
+    [["--pr", "0"]],
+    [["--pr", "x"]],
+    [["--bogus"]],
+  ])("parseMode rejects %j", async (args) => {
+    await expect(parseMode(args).pipe(Effect.runPromise)).rejects.toThrow("Usage");
+  });
 
   test("runUrl links the workflow run only when one exists", () => {
     const server = "https://github.com";
@@ -525,5 +535,79 @@ describe("sweep", () => {
     expect(touches(requests, "/pulls/")).toHaveLength(1);
     expect(touches(requests, "deployments")).toEqual([]);
     expect(statusBody(requests)).toMatchObject({ state: "pending" });
+  });
+});
+
+describe("ledger probe", () => {
+  const location = "gs://bucket/release/prod.json";
+  const r1 = manifest("r1", older);
+  const r2 = manifest("r2", descendant);
+  const r3 = manifest("r3");
+
+  test("summarizes the serving release and the promotions the soak check can date", () => {
+    expect(ledgerSummary(idleLedger(r3, [r2, r1], { r3: now, r2: now - day }))).toEqual([
+      "Phase: idle",
+      "Serving release: r3",
+      "Serving source: unrecorded",
+      `Serving since: ${formatInstant(now)}`,
+      "Recorded promotions: 2",
+      "Releases the soak check can date (newest unbroken run): 0 of 3",
+    ]);
+  });
+
+  test("counts only the newest unbroken run of dated releases, as the soak walk does", () => {
+    const r0 = manifest("r0", older);
+    const lines = ledgerSummary(
+      idleLedger(r2, [r1, r3, r0], { r2: now, r1: now - day, r0: now - 2 * day }),
+    );
+    expect(lines).toContain("Releases the soak check can date (newest unbroken run): 2 of 4");
+  });
+
+  test("reports a mid-release ledger as undatable without failing", () => {
+    const rolling: LedgerState = {
+      ...idleLedger(r2, [r1], { r2: now }),
+      phase: "rolling_out",
+      candidateManifest: r3,
+    };
+    expect(ledgerSummary(rolling)).toEqual([
+      "Phase: rolling_out",
+      "Serving release: r2",
+      `Serving source: ${descendant}`,
+      `Serving since: ${formatInstant(now)}`,
+      "Recorded promotions: 1",
+      "Releases the soak check can date (newest unbroken run): 0 of 2",
+    ]);
+  });
+
+  test("reads the summary from a readable ledger", async () => {
+    const lines = await Effect.runPromise(
+      checkLedger({ location, read: Effect.succeed(idleLedger(r2, [], { r2: now })) }),
+    );
+    expect(lines[0]).toBe(`Read release ledger ${location}`);
+    expect(lines).toContain("Serving release: r2");
+  });
+
+  test("the probe needs no GitHub token", async () => {
+    const script = `${import.meta.dir}/check-contraction-soak.ts`;
+    const probe = Bun.spawn([process.execPath, script, "--check-ledger"], {
+      env: {},
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const stderr = await new Response(probe.stderr).text();
+    expect(await probe.exited).toBe(2);
+    expect(stderr).toContain("ALCHEMY_STATE_BUCKET");
+    expect(stderr).not.toContain("GITHUB_TOKEN");
+  });
+
+  test("fails when the ledger is missing or unreadable", async () => {
+    await expect(
+      Effect.runPromise(checkLedger({ location, read: Effect.undefined })),
+    ).rejects.toThrow(`Release ledger ${location} does not exist`);
+    await expect(
+      Effect.runPromise(
+        checkLedger({ location, read: Effect.fail(SoakError.make({ message: "403" })) }),
+      ),
+    ).rejects.toThrow("403");
   });
 });
