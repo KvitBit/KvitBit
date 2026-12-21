@@ -15,7 +15,9 @@ import {
   checkRootScriptTests,
   checkScriptCachePolicy,
   checkTurboCacheGraph,
+  checkTurboInputsExist,
   checkWorkspaceTestCoverage,
+  expandBraces,
   formatGuardReport,
   matchesTurboInputs,
   parseBunTestTargets,
@@ -176,6 +178,11 @@ const baseFixture = (): Record<string, string> => ({
   "packages/alpha/test/db.integration.ts": "export {};\n",
   "packages/alpha/test/lock.contention.ts": "export {};\n",
   "scripts/demo/demo.test.ts": "export {};\n",
+  "packages/alpha/src/core.ts": "export {};\n",
+  "formal/run-formal.ts": "export {};\n",
+  "formal/demo/Demo.tla": "---- MODULE Demo ----\n====\n",
+  "formal/demo/Demo.cfg": "\n",
+  "formal/demo/demo.replay.test.ts": "export {};\n",
 });
 
 afterEach(() =>
@@ -203,6 +210,7 @@ describe("repository turbo cache graph", () => {
     expect(report.stats.rootScriptTestFiles).toBeGreaterThan(0);
     expect(report.stats.formalChecksChecked).toBeGreaterThan(0);
     expect(report.stats.formalCoveredFilesChecked).toBeGreaterThan(0);
+    expect(report.stats.turboInputsChecked).toBeGreaterThan(0);
     expect(report.issues, formatGuardReport(report)).toEqual([]);
   });
 });
@@ -261,6 +269,62 @@ describe("helpers", () => {
         isRoot: false,
       }),
     ).toBe(false);
+  });
+});
+
+describe("turbo input existence", () => {
+  test("expandBraces splits each brace group into separate patterns", () => {
+    expect(expandBraces("src/{a.ts,b.tsx}")).toEqual(["src/a.ts", "src/b.tsx"]);
+    expect(expandBraces("{x,y}/*.{test,spec}.*")).toEqual([
+      "x/*.test.*",
+      "x/*.spec.*",
+      "y/*.test.*",
+      "y/*.spec.*",
+    ]);
+    expect(expandBraces("plain.ts")).toEqual(["plain.ts"]);
+  });
+
+  test("flags inputs left behind by a move and missing brace alternatives", async () => {
+    const files = baseFixture();
+    files["turbo.json"] = json({
+      tasks: {
+        test: { inputs: ["$TURBO_DEFAULT$", "src/**", "!**/*.md"], outputs: [] },
+        lint: { inputs: ["$TURBO_ROOT$/biome.jsonc", "nowhere/**"], outputs: [] },
+        "//#test:scripts": {
+          inputs: [
+            "scripts/demo/**",
+            "infra/old/moved.ts",
+            "packages/alpha/src/{core.ts,gone.ts}",
+            "packages/**/*.{test,spec}.*",
+            "packages/**/*.snap",
+            "vendor/**",
+            "!never/**",
+          ],
+          outputs: [],
+        },
+      },
+    });
+    files["biome.jsonc"] = "{}\n";
+    files["vendor/node_modules/dep/index.js"] = "\n";
+    files["packages/alpha/turbo.json"] = json({
+      tasks: { "test:a": { inputs: ["test/a.test.ts", "$TURBO_ROOT$/missing.json"], outputs: [] } },
+    });
+    const dir = await makeTempRepo(files);
+
+    const result = await checkTurboInputsExist(dir).pipe(
+      Effect.provide(BunServices.layer),
+      Effect.runPromise,
+    );
+
+    expect(Arr.map(result.issues, (issue) => issue.message)).toEqual([
+      'turbo.json lint: input "nowhere/**" matches no files',
+      'turbo.json //#test:scripts: input "infra/old/moved.ts" matches no files',
+      'turbo.json //#test:scripts: input "packages/alpha/src/{core.ts,gone.ts}" names missing file "packages/alpha/src/gone.ts"',
+      'turbo.json //#test:scripts: input "packages/**/*.snap" matches no files',
+      'turbo.json //#test:scripts: input "vendor/**" matches no files',
+      'packages/alpha/turbo.json test:a: input "$TURBO_ROOT$/missing.json" matches no files',
+    ]);
+    expect(result.turboInputsChecked).toBe(11);
   });
 });
 

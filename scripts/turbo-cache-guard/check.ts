@@ -5,6 +5,7 @@ import * as Fn from "effect/Function";
 import * as Order from "effect/Order";
 import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
+import * as EffectRecord from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
@@ -20,7 +21,8 @@ interface GuardIssue {
     | "workspace-tests"
     | "root-script-tests"
     | "formal-manifest"
-    | "script-cache-policy";
+    | "script-cache-policy"
+    | "turbo-inputs";
   readonly message: string;
 }
 
@@ -32,6 +34,7 @@ export interface GuardReport {
     readonly rootScriptTestFiles: number;
     readonly formalChecksChecked: number;
     readonly formalCoveredFilesChecked: number;
+    readonly turboInputsChecked: number;
   };
 }
 
@@ -1009,11 +1012,151 @@ export const checkScriptCachePolicy = Effect.fn("CacheGuard.checkScriptCachePoli
   return { issues };
 });
 
+const GLOB_META_PATTERN = /[*?[\]{}]/;
+const BRACE_GROUP_PATTERN = /\{([^{}]*)\}/;
+const TURBO_MICROSYNTAX_PATTERN = /^\$TURBO_[A-Z]+\$$/;
+const TURBO_ROOT_PREFIX = "$TURBO_ROOT$/";
+
+/** Expands `{a,b}` groups (unnested, as Turbo inputs here use them) into separate patterns. */
+export const expandBraces = (pattern: string): ReadonlyArray<string> => {
+  const group = BRACE_GROUP_PATTERN.exec(pattern);
+  if (group === null) return [pattern];
+  const head = Str.slice(0, group.index)(pattern);
+  const tail = Str.slice(group.index + group[0].length)(pattern);
+  return Arr.flatMap(Str.split(",")(group[1] ?? ""), (alt) => expandBraces(`${head}${alt}${tail}`));
+};
+
+const globMatchesAnyFile = (baseAbs: string, pattern: string): boolean => {
+  for (const rawPath of new Bun.Glob(pattern).scanSync({
+    cwd: baseAbs,
+    onlyFiles: true,
+    dot: true,
+  })) {
+    if (!IGNORED_SEGMENT_PATTERN.test(normalizeRelPath(rawPath))) return true;
+  }
+  return false;
+};
+
+const isFile = Effect.fn("CacheGuard.isFile")(function* (absPath: string) {
+  const fs = yield* FileSystem.FileSystem;
+  return yield* fs.stat(absPath).pipe(
+    Effect.map((info) => info.type === "File"),
+    Effect.orElseSucceed(() => false),
+  );
+});
+
+/** Returns the parts of one input pattern that match no file under any of `basesAbs`. */
+const findUnmatchedInputParts = Effect.fn("CacheGuard.findUnmatchedInputParts")(function* (
+  pattern: string,
+  basesAbs: ReadonlyArray<string>,
+) {
+  const path = yield* Path.Path;
+  const alternatives = expandBraces(pattern);
+  const globs = Arr.filter(alternatives, (alt) => GLOB_META_PATTERN.test(alt));
+  const literals = Arr.filter(alternatives, (alt) => !GLOB_META_PATTERN.test(alt));
+  const missing: Array<string> = [];
+  for (const literal of literals) {
+    const found = yield* Effect.forEach(basesAbs, (base) => isFile(path.join(base, literal)), {
+      concurrency: "unbounded",
+    });
+    if (!Arr.some(found, Fn.identity)) missing.push(literal);
+  }
+  const globMatched = Arr.some(globs, (glob) =>
+    Arr.some(basesAbs, (base) => globMatchesAnyFile(base, glob)),
+  );
+  if (globs.length > 0 && !globMatched) missing.push(pattern);
+  return missing;
+});
+
+interface TurboInputScope {
+  readonly location: string;
+  readonly tasks: Readonly<Record<string, TurboTask>>;
+  /** Base directories a plain (non-$TURBO_ROOT$) input of the task resolves against. */
+  readonly basesFor: (taskKey: string) => ReadonlyArray<string>;
+}
+
+const checkScopeInputs = Effect.fn("CacheGuard.checkScopeInputs")(function* (
+  scope: TurboInputScope,
+  rootAbs: string,
+  issues: Array<GuardIssue>,
+) {
+  let checked = 0;
+  for (const [taskKey, task] of EffectRecord.toEntries(scope.tasks)) {
+    for (const entry of task.inputs ?? []) {
+      if (Str.startsWith("!")(entry) || TURBO_MICROSYNTAX_PATTERN.test(entry)) continue;
+      const fromRoot = Str.startsWith(TURBO_ROOT_PREFIX)(entry);
+      const pattern = fromRoot ? Str.slice(TURBO_ROOT_PREFIX.length)(entry) : entry;
+      checked += 1;
+      const missing = yield* findUnmatchedInputParts(
+        pattern,
+        fromRoot ? [rootAbs] : scope.basesFor(taskKey),
+      );
+      for (const part of missing) {
+        issues.push({
+          scope: "turbo-inputs",
+          message:
+            part === pattern
+              ? `${scope.location} ${taskKey}: input "${entry}" matches no files`
+              : `${scope.location} ${taskKey}: input "${entry}" names missing file "${part}"`,
+        });
+      }
+    }
+  }
+  return checked;
+});
+
+/**
+ * Turbo hashes only the files an input matches, so an input left behind by a move silently
+ * stops invalidating the task. Every positive input must match a file that exists.
+ */
+export const checkTurboInputsExist = Effect.fn("CacheGuard.checkTurboInputsExist")(function* (
+  root: string,
+) {
+  const path = yield* Path.Path;
+  const rootAbs = path.resolve(root);
+  const rootPkg = yield* readJsonFile({
+    filePath: path.join(rootAbs, "package.json"),
+    decode: decodePackageJson,
+  });
+  const rootTurbo = yield* readJsonFile({
+    filePath: path.join(rootAbs, "turbo.json"),
+    decode: decodeTurboConfig,
+  });
+  const workspacesAbs = Arr.map(discoverWorkspaces(rootAbs, rootPkg, path), (ws) =>
+    path.join(rootAbs, ws),
+  );
+  const scopes: Array<TurboInputScope> = [
+    {
+      location: "turbo.json",
+      tasks: rootTurbo.tasks ?? {},
+      // Root tasks without `//#` run in each workspace, so one matching workspace suffices.
+      basesFor: (taskKey) => (Str.startsWith("//#")(taskKey) ? [rootAbs] : workspacesAbs),
+    },
+  ];
+  for (const wsAbs of workspacesAbs) {
+    const wsTurbo = yield* readOptionalTurboConfig(path.join(wsAbs, "turbo.json"));
+    if (wsTurbo === undefined) continue;
+    scopes.push({
+      location: `${path.relative(rootAbs, wsAbs)}/turbo.json`,
+      tasks: wsTurbo.tasks ?? {},
+      basesFor: () => [wsAbs],
+    });
+  }
+
+  const issues: Array<GuardIssue> = [];
+  let turboInputsChecked = 0;
+  for (const scope of scopes) {
+    turboInputsChecked += yield* checkScopeInputs(scope, rootAbs, issues);
+  }
+  return { issues, turboInputsChecked };
+});
+
 export const checkTurboCacheGraph = Effect.fn("CacheGuard.check")(function* (root: string) {
   const workspaceResult = yield* checkWorkspaceTestCoverage(root);
   const rootScriptsResult = yield* checkRootScriptTests(root);
   const formalResult = yield* checkFormalManifestCoverage(root);
   const scriptPolicyResult = yield* checkScriptCachePolicy(root);
+  const turboInputsResult = yield* checkTurboInputsExist(root);
 
   return {
     issues: [
@@ -1021,6 +1164,7 @@ export const checkTurboCacheGraph = Effect.fn("CacheGuard.check")(function* (roo
       ...rootScriptsResult.issues,
       ...formalResult.issues,
       ...scriptPolicyResult.issues,
+      ...turboInputsResult.issues,
     ],
     stats: {
       workspacesChecked: workspaceResult.workspacesChecked,
@@ -1028,6 +1172,7 @@ export const checkTurboCacheGraph = Effect.fn("CacheGuard.check")(function* (roo
       rootScriptTestFiles: rootScriptsResult.rootScriptTestFiles,
       formalChecksChecked: formalResult.formalChecksChecked,
       formalCoveredFilesChecked: formalResult.formalCoveredFilesChecked,
+      turboInputsChecked: turboInputsResult.turboInputsChecked,
     },
   };
 });
