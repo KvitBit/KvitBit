@@ -38,7 +38,7 @@ import {
   type CaptureJob,
   canRetryCapture,
 } from "./capture-queue";
-import { captureQueue } from "./capture-queue-instance";
+import { type CaptureQueueInstance, useCaptureQueue } from "./capture-queue-instance";
 import { InAppCameraHost } from "./in-app-camera-view";
 import { formatBytes } from "./model";
 import { useCaptureAccess, useCaptureNetwork } from "./use-expense-capture";
@@ -83,6 +83,7 @@ function CaptureForm(props: CaptureScreenProps & { readonly access: CaptureAcces
   const picker = props.picker ?? defaultReceiptPicker;
   const i18n = useI18n();
   const { t } = i18n;
+  const queue = useCaptureQueue();
   const network = useCaptureNetwork();
   const overlay = useOverlay();
   const [captureId, setCaptureId] = useState(props.captureId);
@@ -92,12 +93,13 @@ function CaptureForm(props: CaptureScreenProps & { readonly access: CaptureAcces
   const [submitting, setSubmitting] = useState(false);
   const busy = useRef(false);
   const [progress, setProgress] = useState<CaptureProgress | null>(null);
-  useCaptureJobs(access, t, setJobs, setBannerError);
+  useCaptureJobs(queue, access, t, setJobs, setBannerError);
   const job = findCaptureJob(jobs, targetExpenseId, captureId);
   const failure = job?.submission?.failure;
   const submitted = job?.submission !== undefined;
   const visibleFields = job?.submission?.fields ?? fields;
   const actions = {
+    queue,
     access,
     targetExpenseId,
     captureId,
@@ -178,6 +180,7 @@ function findCaptureJob(
 }
 
 function useCaptureJobs(
+  queue: CaptureQueueInstance,
   access: CaptureAccess,
   t: I18n["t"],
   setJobs: (jobs: readonly CaptureJob[]) => void,
@@ -187,7 +190,7 @@ function useCaptureJobs(
     let active = true;
     const refresh = () =>
       runFeatureEffect(
-        fromMobilePromise(() => captureQueue.load(access.scope)).pipe(
+        fromMobilePromise(() => queue.load(access.scope)).pipe(
           Effect.match({
             onSuccess: (loaded) => {
               if (active) setJobs(loaded);
@@ -198,7 +201,7 @@ function useCaptureJobs(
           }),
         ),
       );
-    const unsubscribe = captureQueue.subscribe((scope) => {
+    const unsubscribe = queue.subscribe((scope) => {
       if (
         scope.workspaceId === access.scope.workspaceId &&
         scope.principalId === access.scope.principalId
@@ -211,7 +214,7 @@ function useCaptureJobs(
       active = false;
       unsubscribe();
     };
-  }, [access, setBannerError, setJobs, t]);
+  }, [queue, access, setBannerError, setJobs, t]);
 }
 
 interface CaptureProgress {
@@ -220,6 +223,7 @@ interface CaptureProgress {
 }
 
 interface CaptureFormActions {
+  readonly queue: CaptureQueueInstance;
   readonly access: CaptureAccess;
   readonly targetExpenseId: ExpenseId | null;
   readonly captureId: string | undefined;
@@ -278,7 +282,7 @@ const stagePickedReceipts = Effect.fn("ExpenseCapture.stage")(function* (
       return;
     case "Picked": {
       const result = yield* fromMobilePromise(() =>
-        captureQueue.stage(access, targetExpenseId, outcome.files),
+        actions.queue.stage(access, targetExpenseId, outcome.files),
       );
       if (captureId !== undefined && result.job !== undefined) setCaptureId(result.job.key);
       for (const issue of result.issues) setBannerError(captureIssueText(i18n)(issue));
@@ -327,7 +331,7 @@ const submitCapture = Effect.fn("ExpenseCapture.submit")(function* (
     i18n: { t },
   } = actions;
   const result = yield* fromMobilePromise(() =>
-    captureQueue.submit(access, network, jobKey, fields, (key, value) =>
+    actions.queue.submit(access, network, jobKey, fields, (key, value) =>
       setProgress({ key, percent: Math.round(value * 100) }),
     ),
   );
@@ -366,7 +370,7 @@ const discardCapture = Effect.fn("ExpenseCapture.discard")(function* (actions: C
     }),
   );
   if (!(confirmed && access.canWrite())) return;
-  yield* fromMobilePromise(() => captureQueue.discard(access, job.key)).pipe(
+  yield* fromMobilePromise(() => actions.queue.discard(access, job.key)).pipe(
     Effect.match({
       onFailure: () => setBannerError(t("error.unknown")),
       onSuccess: () => {
@@ -385,7 +389,7 @@ function removeCaptureFile(actions: CaptureFormActions, jobKey: string, fileKey:
     i18n: { t },
   } = actions;
   if (!access.canWrite() || busy.current) return;
-  captureQueue.remove(access, jobKey, fileKey).catch(() => setBannerError(t("error.unknown")));
+  actions.queue.remove(access, jobKey, fileKey).catch(() => setBannerError(t("error.unknown")));
 }
 
 function CaptureFooter({

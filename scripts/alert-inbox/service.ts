@@ -29,7 +29,6 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { type DkimVerified, DnsTxtResolverLive, verifyAlertDkim } from "./dkim";
 import { formatVerifiedAlert, renderVerifiedAlertBodyText, type VerifiedAlert } from "./format";
-import { exportLegacySqlite, type LegacyAlertKeys } from "./legacy";
 
 const encodeJsonValue = Schema.encodeResult(Schema.fromJsonString(Schema.Unknown));
 const encodeJson = Fn.flow(encodeJsonValue, Result.getOrThrow);
@@ -623,16 +622,13 @@ const parseCliArgs = Effect.try({
         "allowed-domains": { type: "string", default: Arr.join(DEFAULT_ALLOWED_DOMAINS, ",") },
         "max-per-pass": { type: "string", default: "20" },
         "state-json": { type: "string" },
-        "export-legacy-sqlite": { type: "string" },
       },
     }),
   catch: (error) =>
     AlertInboxError.make({ reason: error instanceof Error ? error.message : String(error) }),
 });
 
-type CliOutput =
-  | LegacyAlertKeys
-  | (AlertPollResult & { readonly bucket: string; readonly prefix: string });
+type CliOutput = AlertPollResult & { readonly bucket: string; readonly prefix: string };
 
 const writeJson = (value: CliOutput) =>
   Effect.sync(() => {
@@ -641,16 +637,6 @@ const writeJson = (value: CliOutput) =>
 
 const main = Effect.gen(function* () {
   const { values } = yield* parseCliArgs;
-  const legacyPath = values["export-legacy-sqlite"];
-  if (legacyPath !== undefined) {
-    if (legacyPath === "") {
-      return yield* AlertInboxError.make({ reason: "--export-legacy-sqlite requires a path" });
-    }
-    const exported = yield* exportLegacySqlite(legacyPath).pipe(
-      Effect.mapError((error) => AlertInboxError.make({ reason: error.reason })),
-    );
-    return yield* writeJson(exported);
-  }
   const maxPerPass = Number(values["max-per-pass"]);
   if (!(mainPattern.test(values["max-per-pass"]) && Number.isSafeInteger(maxPerPass))) {
     return yield* AlertInboxError.make({ reason: "--max-per-pass must be a positive integer" });

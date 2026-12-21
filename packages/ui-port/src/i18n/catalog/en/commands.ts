@@ -1,7 +1,7 @@
 /**
- * Command palette copy, English: the source of truth for `CommandId`. Kept out of `MessageKey`
- * because the palette ships in Czech and English only; other locales read English (`sk` reads
- * Czech). `keywords` are extra search terms, space separated, never shown.
+ * Command palette copy, English: the source of truth for `CommandId`. Translated across all 6
+ * `Locale`s (`cs`, `en`, `pl`, `sk`, `uk`, `vi`). `keywords` are extra search terms, space
+ * separated, never shown.
  */
 
 export interface CommandCopy {

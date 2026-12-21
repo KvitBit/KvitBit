@@ -73,13 +73,6 @@ export const acquireRequestKey: {
   runMobileEffect(store.acquireRequestKey(owner, operation, payload)),
 );
 
-export const reuseRequestKey: {
-  <P>(operation: string, payload: P, key: RequestKey): (owner: string) => Promise<RequestKey>;
-  <P>(owner: string, operation: string, payload: P, key: RequestKey): Promise<RequestKey>;
-} = Fn.dual(4, <P>(owner: string, operation: string, payload: P, key: RequestKey) =>
-  runMobileEffect(store.reuseRequestKey(owner, operation, payload, key)),
-);
-
 export const completeRequestKey: {
   (operation: string, key: RequestKey): (owner: string) => Promise<void>;
   (owner: string, operation: string, key: RequestKey): Promise<void>;

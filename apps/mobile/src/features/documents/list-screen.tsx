@@ -1,4 +1,4 @@
-import { canImportData } from "@kvitbit/ui-port/view-models";
+import { canImportData, DocumentListQuery, roleCan } from "@kvitbit/ui-port/view-models";
 /**
  * Documents list screen (`app/w/[ws]/documents/index.tsx`): search, kind/status/settlement/overdue
  * filters, quick create (invoice, proforma, credit note), badges, and tabular currency amounts.
@@ -15,7 +15,6 @@ import {
 import { documentRowTitle, formatDate, formatMoney } from "@kvitbit/ui-port/format";
 import type { Translator } from "@kvitbit/ui-port/i18n";
 import type { LocalSnapshot, LocalStoreService, PendingCreate } from "@kvitbit/ui-port/local";
-import { DocumentListQuery } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Schema from "effect/Schema";
 import { router, useLocalSearchParams } from "expo-router";
@@ -100,7 +99,7 @@ function DocumentsList({
     workspaceId: workspace.id,
     collections: [],
   });
-  const canWrite = workspace.role !== "accountant";
+  const canWrite = roleCan(workspace.role, "document.draft");
 
   const resultCount =
     list.state._tag === "Ready" && !list.hasMore ? list.state.value.length : undefined;

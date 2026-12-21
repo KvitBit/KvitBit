@@ -15,7 +15,7 @@ import * as Option from "effect/Option";
 import { orUnavailable } from "../../../shared/errors";
 import { CoreStore } from "../../../store/CoreStore";
 import { DeliveriesRepo } from "../deliveries/repo";
-import { attachmentOf, queueDelivery, subjectOf } from "../deliveries/send";
+import { attachmentOf, brandingSnapshotOf, queueDelivery, subjectOf } from "../deliveries/send";
 import { DocumentContacts, DocumentIssuers } from "../ports";
 import type { DocumentRecord } from "../record";
 import { DocumentsRepo } from "../repo";
@@ -135,7 +135,8 @@ export const enqueueReminder = Effect.fn("enqueueReminder")(
             subject: subjectOf("reminder", record.language, record),
             template,
             replyTo: issuer.party.email,
-            attachment: attachmentOf(record),
+            attachment: attachmentOf(record, issuer.branding?.pdfTemplate ?? "classic"),
+            branding: brandingSnapshotOf(issuer.branding),
           },
           { dueOn: reminder.dueOn, offsetDays: reminder.offsetDays, armedBy: reminder.armedBy },
         );

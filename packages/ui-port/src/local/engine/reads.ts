@@ -456,7 +456,7 @@ const rememberStart = Effect.fn("LocalEngine.rememberStart")(function* (
   const kind = request.collection === "contacts" ? "contacts.update" : "documents.editDraft";
   if (
     (yield* Tracking.access(engine, scope)) !== "allowed" ||
-    (yield* Ref.get(engine.paused)) ||
+    (yield* Ref.get(engine.session)).paused ||
     read.generation !== (yield* Ref.get(engine.push.sessionGeneration))
   )
     return;

@@ -2,7 +2,7 @@
  * RFC 6376 / RFC 8301 / RFC 8463 cryptographic DKIM verifier for programmatic alert ingestion.
  *
  * Delegates canonicalization, tag parsing, body hashing, key validation, and signature
- * verification to `@kvitbit/alchemy/mail-auth`, adding alert-inbox domain allowlist checks,
+ * verification to `@kvitbit/mail-forwarder/dkim-core`, adding alert-inbox domain allowlist checks,
  * single-From alignment, and verified header extraction.
  */
 
@@ -18,7 +18,8 @@ import {
   splitRawMessage,
   verifyDkimBodyHash,
   verifyDkimSignatureAgainstTxtRecords,
-} from "@kvitbit/alchemy/mail-auth";
+} from "@kvitbit/mail-forwarder/dkim-core";
+import { decodeRfc2047, extractAddress, trimAsciiWsp } from "@kvitbit/mail-forwarder/mime";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -28,17 +29,12 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import {
-  decodeRfc2047,
-  extractAddress,
-  trimAsciiWsp,
-} from "../../infra/alchemy/src/mail-forwarder/mime";
 
 export {
   canonicalizeBody,
   canonicalizeHeaderField,
   parseTagList,
-} from "@kvitbit/alchemy/mail-auth";
+} from "@kvitbit/mail-forwarder/dkim-core";
 
 const enotfoundEnodataNxdomainPattern = /\b(?:ENOTFOUND|ENODATA|NXDOMAIN)\b/i;
 

@@ -51,7 +51,7 @@ export type NotificationTarget =
   | { readonly _tag: "Templates" }
   | { readonly _tag: "Dashboard" }
   | { readonly _tag: "Settings"; readonly section: "team" | "apiKeys" | "bankAccounts" }
-  /** A BYO address book (resource `carddav_server`); its contacts are listed under Contacts. */
+  /** A BYO address book (resource `carddav_server`); links to its address book settings. */
   | { readonly _tag: "CarddavServer"; readonly serverId: string };
 
 export interface NotificationItem {
@@ -108,6 +108,22 @@ const presentKnown = Match.type<AlertParams>().pipe(
     }),
     "bank_payment.matched": presentBankPaymentMatched,
     "bank_payment.unmatched": presentBankPaymentUnmatched,
+    "bank_mail_feed.failed": (p): Presented => {
+      const authRejected = p.reason === "auth_rejected";
+      return {
+        title: message(
+          authRejected
+            ? "notifications.topic.bank_payment.auth_rejected.title"
+            : "notifications.topic.bank_payment.parse_failed.title",
+        ),
+        body: message(
+          authRejected
+            ? "notifications.topic.bank_payment.auth_rejected.body"
+            : "notifications.topic.bank_payment.parse_failed.body",
+        ),
+        target: { _tag: "Settings", section: "bankAccounts" },
+      };
+    },
     "document.issued": presentDocumentIssued,
     "document.cancelled": (p): Presented => ({
       title: message("notifications.topic.document.cancelled.title"),
@@ -407,7 +423,7 @@ export const notificationRoute = ({
     case "Settings":
       return { _tag: "Settings", ws, section: target.section };
     case "CarddavServer":
-      return { _tag: "Contacts", ws, query: {} };
+      return { _tag: "Settings", ws, section: "addressBooks", serverId: target.serverId };
   }
 };
 
@@ -499,6 +515,7 @@ const TOPIC_LABELS = {
   "carddav.server_damaged": "account.notifications.topic.carddav.server_damaged",
   "bank_payment.matched": "account.notifications.topic.bank_payment.matched",
   "bank_payment.unmatched": "account.notifications.topic.bank_payment.unmatched",
+  "bank_mail_feed.failed": "account.notifications.topic.bank_mail_feed.failed",
   "document.issued": "account.notifications.topic.document.issued",
   "document.cancelled": "account.notifications.topic.document.cancelled",
   "document.paid": "account.notifications.topic.document.paid",
@@ -652,7 +669,7 @@ export const pushTestText = (sent: boolean): Text =>
 
 // --- System Notice -------------------------------------------------------------------------------
 
-/** System Notices are written in cs and en only; each locale names the one its readers get. */
+/** Fallback language when a System Notice only carries Czech and English copy. */
 const SYSTEM_NOTICE_LANGUAGE: Localized<"cs" | "en"> = {
   cs: "cs",
   en: "en",
@@ -662,23 +679,33 @@ const SYSTEM_NOTICE_LANGUAGE: Localized<"cs" | "en"> = {
   vi: "en",
 };
 
-/** Stable dismissal key: a changed notice text shows again after a dismissal. */
-export const systemNoticeKey = (notice: SystemNotice): string =>
-  `${notice.id}:${notice.severity}:${notice.text.en}:${notice.text.cs}`;
+type LocalizableSystemNotice = Omit<SystemNotice, "text"> & {
+  readonly text: { readonly cs: string; readonly en: string } & Readonly<
+    Partial<Record<Locale, string | undefined>>
+  >;
+};
+
+/** Stable dismissal key: a changed notice version shows again after a dismissal. */
+export const systemNoticeKey = (notice: LocalizableSystemNotice): string =>
+  `${notice.id}:${notice.version}`;
 
 export const systemNoticeText = ({
   notice,
   locale,
 }: {
-  readonly notice: SystemNotice;
+  readonly notice: LocalizableSystemNotice;
   readonly locale: Locale;
-}): string => notice.text[byLocale(locale, SYSTEM_NOTICE_LANGUAGE)];
+}): string => {
+  const direct = notice.text[locale];
+  if (direct !== undefined && direct !== "") return direct;
+  return notice.text[byLocale(locale, SYSTEM_NOTICE_LANGUAGE)];
+};
 
 /** Notices not yet dismissed in this session. */
-export const visibleSystemNotices = ({
+export const visibleSystemNotices = <N extends LocalizableSystemNotice>({
   notices,
   dismissed,
 }: {
-  readonly notices: ReadonlyArray<SystemNotice>;
+  readonly notices: ReadonlyArray<N>;
   readonly dismissed: ReadonlySet<string>;
-}): ReadonlyArray<SystemNotice> => Arr.filter(notices, (n) => !dismissed.has(systemNoticeKey(n)));
+}): ReadonlyArray<N> => Arr.filter(notices, (n) => !dismissed.has(systemNoticeKey(n)));

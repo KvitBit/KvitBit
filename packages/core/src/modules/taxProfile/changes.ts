@@ -68,14 +68,13 @@ const changedPaths = (
   return sameJson(before, after) ? [] : [path];
 };
 
-/** `taxProfile.<path>` changes with null before and after; none when nothing changed. */
+/** `taxProfile.<path>` redacted changes (`RedactedChange`); none when nothing changed. */
 export const taxProfileChanges: {
   (after: TaxProfile): (before: TaxProfile | null) => AuditEntry["changes"];
   (before: TaxProfile | null, after: TaxProfile): AuditEntry["changes"];
 } = Fn.dual(2, (before: TaxProfile | null, after: TaxProfile): AuditEntry["changes"] =>
   EffectArray.map(changedPaths(before ?? {}, after, "taxProfile"), (path) => ({
+    redacted: true as const,
     path,
-    before: null,
-    after: null,
   })),
 );

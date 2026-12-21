@@ -4,15 +4,15 @@ import * as Updates from "expo-updates";
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import { AppState, Platform } from "react-native";
 import { apiOrigin } from "../config/env";
-import { forkMobileEffect } from "../runtime/request-intent";
-import { type ApkUpdater, readApkUpdater } from "./apk-updater";
-import { readAndroidAppInfo } from "./app-info";
 import {
-  checkMobileConfig,
   getUpgradeRequired,
   subscribeUpgradeRequired,
   type UpgradeRequired,
-} from "./app-version";
+} from "../runtime/app-version";
+import { checkMobileConfig } from "../runtime/public-api";
+import { forkMobileEffect } from "../runtime/request-intent";
+import { type ApkUpdater, readApkUpdater } from "./apk-updater";
+import { readAndroidAppInfo } from "./app-info";
 import {
   type NativeReleaseCheck,
   type NativeUpdateOffer,

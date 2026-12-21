@@ -49,16 +49,16 @@ describe("quota policy (ADR-0014 invariant 4)", () => {
       storage.commitCache({ ...emptyPlan, backfill: "batch" }),
     );
     expect(exit).toEqual(Exit.fail(StorageQuota.make({})));
-    expect(log).toEqual(["readwrite:records,lists,meta"]);
+    expect(log).toEqual(["readwrite:records,lists,lookups,progress,views,meta"]);
   });
 
   test("lookup quota reaches the engine without wiping collection progress", async () => {
     const { storage, log } = await Effect.runPromise(quotaConnection(1));
-    const plan = CachePlanner.planRecord("lookups", "v1", 1, {}, 1);
+    const plan = CachePlanner.planLookup("v1", 1, {}, 1);
     expect(await Effect.runPromiseExit(storage.commitCache(plan))).toEqual(
       Exit.fail(StorageQuota.make({})),
     );
-    expect(log).toEqual(["readwrite:records,lists,meta"]);
+    expect(log).toEqual(["readwrite:records,lists,lookups,progress,views,meta"]);
   });
 
   test("warming a saved view cannot evict offline collections on quota", async () => {
@@ -67,7 +67,7 @@ describe("quota policy (ADR-0014 invariant 4)", () => {
     expect(await Effect.runPromiseExit(storage.commitCache({ ...emptyPlan, view }))).toEqual(
       Exit.fail(StorageQuota.make({})),
     );
-    expect(log).toEqual(["readwrite:records,lists,meta"]);
+    expect(log).toEqual(["readwrite:records,lists,lookups,progress,views,meta"]);
   });
 
   test("a cache commit over quota wipes the cache and retries once", async () => {
@@ -84,7 +84,11 @@ describe("quota policy (ADR-0014 invariant 4)", () => {
       Effect.runPromise,
     );
     expect(Exit.isSuccess(exit)).toBe(true);
-    expect(log).toEqual(["readwrite:records,lists,meta", "wipe", "readwrite:records,lists,meta"]);
+    expect(log).toEqual([
+      "readwrite:records,lists,lookups,progress,views,meta",
+      "wipe",
+      "readwrite:records,lists,lookups,progress,views,meta",
+    ]);
   });
 
   test("the retry after the wipe drops the checkpoint, so the engine rehydrates", async () => {
@@ -145,6 +149,6 @@ describe("quota policy (ADR-0014 invariant 4)", () => {
       Effect.runPromise,
     );
     expect(exit).toEqual(Exit.fail(StorageQuota.make({})));
-    expect(log).toEqual(["readwrite:outbox,retention"]);
+    expect(log).toEqual(["readwrite:outbox"]);
   });
 });

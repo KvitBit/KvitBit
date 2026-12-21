@@ -24,6 +24,7 @@ import {
   type Scope,
   type ScopeArea,
 } from "@kvitbit/api-contract";
+import { roleScopeCeiling as coreRoleScopeCeiling } from "@kvitbit/core/contract";
 import type { Role } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
@@ -128,12 +129,11 @@ export const ScopePicker = {
 const scopeOf = (area: ScopeArea, level: "read" | "write"): Scope => `${area}:${level}`;
 
 /**
- * Scopes a role may put on an API Key or MCP grant (core R1d, http-mcp-contracts A2): owner,
- * admin and member any of the twenty-four (role ∩ scopes is still enforced per call by core R1);
- * accountant only the twelve `<area>:read`. Who may create keys at all is `can(apiKey.manage)`.
+ * Scopes a role may put on an API Key or MCP grant (ADR-0017 / core R1d), backed by the shared
+ * Core `roleScopeCeiling` table: owner/admin all 24, member 21, accountant the 12 reads.
  */
 export const roleScopeCeiling = (role: Role): ReadonlySet<Scope> =>
-  new Set(role === "accountant" ? READ_SCOPES : ALL_SCOPES);
+  new Set(coreRoleScopeCeiling(role));
 
 const presetScopes = (preset: AccessPreset): ReadonlyArray<Scope> =>
   preset === "read" ? READ_SCOPES : ALL_SCOPES;

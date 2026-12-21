@@ -26,6 +26,29 @@ export const issues = {
   "issue.attachment.too_large": "Tệp quá lớn.",
   "issue.attachment.type_rejected": "Loại tệp này không được hỗ trợ.",
   "issue.schedule.cadence_invalid": "Chu kỳ lặp lại không hợp lệ.",
+  "issue.schedule.issue_as_invalid":
+    "Lịch định kỳ chỉ có thể phát hành hóa đơn hoặc hóa đơn tạm ứng.",
+  "issue.schedule.auto_send_invalid": "Chọn tùy chọn gửi tự động hợp lệ.",
+  "issue.schedule.template_name_required": "Nhập tên mẫu.",
+  "issue.tax_profile.birth_date_or_number_required": "Nhập ngày sinh hoặc mã số định danh cá nhân.",
+  "issue.tax_profile.birth_date_in_future": "Ngày sinh không thể ở trong tương lai.",
+  "issue.tax_profile.child_id_duplicate": "Mỗi người con phải có mã định danh duy nhất.",
+  "issue.tax_profile.child_unknown": "Người con này không có trong hồ sơ thuế.",
+  "issue.tax_profile.child_order_months_exceed":
+    "Tổng số tháng cho thứ tự con này không được vượt quá 12 trong năm.",
+  "issue.tax_profile.ztpp_months_exceed_months":
+    "Số tháng ZTP/P không được vượt quá tổng số tháng đã khai.",
+  "issue.tax_profile.spouse_required": "Thêm thông tin vợ/chồng trước khi khai số tháng giảm trừ.",
+  "issue.tax_profile.disability_required": "Chọn mức khuyết tật trước khi khai số tháng giảm trừ.",
+  "issue.address_book.in_use":
+    "Danh bạ này vẫn đang hoạt động hoặc được liên kết với danh bạ đồng bộ.",
+  "issue.address_book.not_remote": "Liên hệ này không được kết nối với danh bạ từ xa.",
+  "issue.address_book.url_refused": "URL danh bạ bị từ chối vì lý do bảo mật.",
+  "issue.contact.particulars_read_only":
+    "Không thể chỉnh sửa tại đây thông tin được đồng bộ từ danh bạ từ xa.",
+  "issue.report.period_invalid": "Chọn kỳ báo cáo hợp lệ.",
+  "issue.report.export_invalid": "Tham số xuất dữ liệu không hợp lệ.",
+  "issue.expense.vat_invalid": "Thông tin VAT của chi phí không hợp lệ.",
   "issue.schedule.missed_occurrences": "Lịch đã bị tạm dừng vì bỏ lỡ nhiều lần phát hành.",
   "issue.schedule.contact_email_required":
     "Thêm email nhận hóa đơn cho liên hệ trước khi tự động gửi email các chứng từ định kỳ.",

@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { HtmlServer } from "@effect/ui/html";
 import { PreconditionFailed } from "@kvitbit/api-contract";
+import { PriceListItemView } from "@kvitbit/domain";
 import type { LocalStoreService } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import { definePage } from "../../src/app/page";
-import * as PriceList from "../../src/page/records/price-list.etsx";
-import type { PriceListItemRecord } from "../../src/page/records/shared.etsx";
+import * as PriceList from "../../src/page/records/price-list";
+import type { PriceListItemRecord } from "../../src/page/records/shared";
 import { queuedIntent, queuingStore, type RecordedWrite, runCommand } from "../documents/fixtures";
 import { ctxFor, renderPath, WS } from "../support";
 import { testRunApi } from "../support/local-store";
@@ -401,7 +403,7 @@ const pendingSave = () => {
     PriceList.update(model, message, ctx);
   const pending = [
     {
-      id: "create",
+      id: SAMPLE_ITEM.id,
       revision: null,
       intentIds: ["create"],
       attention: false,
@@ -409,7 +411,7 @@ const pendingSave = () => {
     },
   ];
   const loaded = update(PriceList.init(route, ctx).model, msg.PendingChanged({ pending }));
-  const opened = update(loaded.model, msg.EditPending({ id: "create" }));
+  const opened = update(loaded.model, msg.EditPending({ id: SAMPLE_ITEM.id }));
   const change = (value: string) => msg.ChangedField({ field: "name", value });
   const edited = update(opened.model, change("Edited"));
   const save = update(edited.model, msg.BlurredEditor());
@@ -475,8 +477,14 @@ test("price-list uses its own replayed revision even if blur beats the outbox re
   const writes: RecordedWrite[] = [];
   const store: Partial<LocalStoreService> = {
     ...queuingStore({ writes, id: "edit" }),
-    confirmation: (_scope, id) =>
-      Effect.succeed(id === "edit" ? { id: SAMPLE_ITEM.id, revision: 4 } : null),
+    list: () =>
+      Schema.decodeEffect(Schema.toCodecJson(PriceListItemView))({
+        ...SAMPLE_ITEM,
+        revision: 4,
+      }).pipe(
+        Effect.orDie,
+        Effect.map((item) => ({ value: [item], source: "cache" as const, pending: [] })),
+      ),
   };
   const queued = update(
     save.model,
@@ -497,6 +505,5 @@ test("price-list uses its own replayed revision even if blur beats the outbox re
     expect(writes.at(-1)?.input).toMatchObject({ itemId: SAMPLE_ITEM.id, expectedRevision: 4 });
   };
   await assertBlur(changed);
-  expect(writes.at(-1)?.input).toMatchObject({ resolvedCreateId: "create" });
   await assertBlur(adopted);
 });

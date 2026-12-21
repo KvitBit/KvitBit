@@ -5,9 +5,7 @@ import { Secret } from "@alchemy.run/gcp/SecretManager";
 import * as GitHub from "@alchemy.run/github";
 import * as Neon from "@alchemy.run/neon";
 import * as BunServices from "@effect/platform-bun/BunServices";
-import * as Apply from "alchemy/Apply";
 import * as Output from "alchemy/Output";
-import * as Plan from "alchemy/Plan";
 import * as Provider from "alchemy/Provider";
 import * as Stack from "alchemy/Stack";
 import { Stage } from "alchemy/Stage";
@@ -29,17 +27,10 @@ import * as Str from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
 import { loadAlchemyStackConfig } from "../alchemy.run";
 import {
-  altchaSecretFqn,
-  assertTargetedSecretSelection,
-  BootstrapPopulatedStateError,
-  BootstrapSelectionError,
+  declareKvitbitFoundationStack,
   declareKvitbitStack,
-  feedbackSecretFqn,
-  foundationResourceIds,
+  KVITBIT_FOUNDATION_STACK_NAME,
   KVITBIT_STACK_NAME,
-  mobileSigningKeySecretFqn,
-  resendSecretFqn,
-  turboCacheSecretFqn,
 } from "../src/bootstrap";
 import {
   composeStackEnvLayers,
@@ -47,6 +38,7 @@ import {
   imageReference,
   KVITBIT_PROD_DEFAULTS,
   type KvitbitStackConfig,
+  loadFoundationStackConfig,
   loadStackConfig,
   makeStackEnvLayer,
   readAlchemyRawEnv,
@@ -59,7 +51,6 @@ import {
 import { validateDeployPreflight } from "../src/deploy-preflight";
 import { type PlainEnvVar, runnerPlainEnv, serverPlainEnv, serverSecretEnv } from "../src/env";
 import { makeConvergence } from "../src/release/convergence";
-import { DirectDatabaseBinding } from "../src/release/replay-config";
 import { declareReleaseAdoption } from "../src/resources/adoption";
 import {
   declareKvitbitEdge,
@@ -122,7 +113,6 @@ const PROD_DNS_ZONES = ["kvitbit.cz", "kvitbit.app", "kvitbit.com", "kvitbit.eu"
 
 const sampleProdConfig = (overrides: Partial<KvitbitStackConfig> = {}): KvitbitStackConfig => ({
   stage: "prod",
-  bootstrapFoundation: false,
   projectId: KVITBIT_PROD_DEFAULTS.projectId,
   projectNumber: KVITBIT_PROD_DEFAULTS.projectNumber,
   region: KVITBIT_PROD_DEFAULTS.region,
@@ -223,11 +213,12 @@ describe("Kvitbit Alchemy stack config", () => {
       ["dynamic disable blob flag", { KVITBIT_DISABLE_BLOB: "true" }],
       ["dynamic custom disable flag", { KVITBIT_DISABLE_ANYTHING: "1" }],
     ] as const) {
-      const provider = ConfigProvider.fromEnv({
-        env: { ...PROD_REQUIRED_ENV, ...overrides },
-      });
       const error = await Fn.pipe(
-        Effect.flip(loadStackConfig.pipe(Effect.provide(ConfigProvider.layer(provider)))),
+        Effect.flip(
+          loadStackConfig.pipe(
+            Effect.provide(makeStackEnvLayer({ ...PROD_REQUIRED_ENV, ...overrides })),
+          ),
+        ),
         Effect.runPromise,
       );
       expect(error, `expected failure for ${label}`).toMatchObject({ _tag: "InvalidStackConfig" });
@@ -344,10 +335,9 @@ describe("Kvitbit Alchemy stack config", () => {
     expect(Arr.map(grants, ({ workload }) => workload)).toEqual(["server"]);
   });
 
-  test("handles empty GitHub Actions vars, optional secret flags, and bootstrapFoundation mode", async () => {
+  test("handles empty GitHub Actions vars, optional secret flags, and foundation stack config", async () => {
     const provider = ConfigProvider.fromEnv({
       env: {
-        KVITBIT_BOOTSTRAP_FOUNDATION: "true",
         KVITBIT_DNS_ZONES: "",
         KVITBIT_RUNNER_COUNT: "",
         KVITBIT_ENABLE_RESEND_SECRET: "true",
@@ -359,9 +349,8 @@ describe("Kvitbit Alchemy stack config", () => {
       },
     });
     const config = await Effect.runPromise(
-      loadStackConfig.pipe(Effect.provide(ConfigProvider.layer(provider))),
+      loadFoundationStackConfig.pipe(Effect.provide(ConfigProvider.layer(provider))),
     );
-    expect(config.bootstrapFoundation).toBe(true);
     expect(config.imageDigest).toBe("");
     expect(config.dnsZones).toEqual([]);
     expect(config.runnerCount).toBe(KVITBIT_PROD_DEFAULTS.runnerCount);
@@ -543,13 +532,14 @@ describe("Kvitbit Alchemy stack config", () => {
       expect(res.failure).toMatchObject({ _tag: "InvalidStackConfig", field: expectedField });
     }
 
-    // Bare ConfigProvider.fromEnv also rejects empty exact KVITBIT_ALLOW_LOCAL_BLOBS alone.
-    const bareEmptyExact = await ConfigProvider.fromEnv({
-      env: { ...PROD_REQUIRED_ENV, KVITBIT_ALLOW_LOCAL_BLOBS: "" },
+    // Bare ConfigProvider.fromEnv rejects non-empty forbidden flags (empty keys are dropped by
+    // ConfigProvider.fromEnv and caught via makeStackEnvLayer / StackEnv above).
+    const bareNonEmptyExact = await ConfigProvider.fromEnv({
+      env: { ...PROD_REQUIRED_ENV, KVITBIT_ALLOW_LOCAL_BLOBS: "true" },
     }).pipe(ConfigProvider.layer, loadWithLayer);
-    expect(bareEmptyExact._tag).toBe("Failure");
-    if (bareEmptyExact._tag !== "Failure") throw new Error("Expected the asserted result");
-    expect(bareEmptyExact.failure).toMatchObject({
+    expect(bareNonEmptyExact._tag).toBe("Failure");
+    if (bareNonEmptyExact._tag !== "Failure") throw new Error("Expected the asserted result");
+    expect(bareNonEmptyExact.failure).toMatchObject({
       _tag: "InvalidStackConfig",
       field: "KVITBIT_ALLOW_LOCAL_BLOBS",
     });
@@ -624,9 +614,19 @@ describe("Kvitbit Alchemy stack config", () => {
         ),
         ConfigProvider.fromEnv({ env: PROD_REQUIRED_ENV }),
       );
+      const forbiddenRaw = await readAlchemyRawEnv({
+        argv: ["bun", "alchemy", "plan", "--env-file", forbiddenFile],
+        env: PROD_REQUIRED_ENV,
+        cwd: sandbox,
+      }).pipe(Effect.provide(BunServices.layer), Effect.runPromise);
       const forbiddenRes = await Effect.runPromise(
-        loadAlchemyStackConfig.pipe(
-          Effect.provide(ConfigProvider.layer(forbiddenCliProvider)),
+        loadStackConfig.pipe(
+          Effect.provide(
+            forbiddenCliProvider.pipe(
+              ConfigProvider.layer,
+              Layer.merge(Layer.succeed(StackEnv, forbiddenRaw)),
+            ),
+          ),
           Effect.result,
         ),
       );
@@ -980,519 +980,52 @@ describe("PostHog deployment configuration", () => {
   });
 });
 
-describe("Bootstrap state safety guard", () => {
-  const config = sampleProdConfig({ bootstrapFoundation: true, imageDigest: "" });
-  const compileBootstrap = (state: Layer.Layer<State.State>) =>
+describe("Native Alchemy 2.0 stack split (KvitbitFoundation + Kvitbit via Output.stackRef)", () => {
+  const compileFoundation = (config: KvitbitStackConfig) =>
+    Stack.Stack(
+      KVITBIT_FOUNDATION_STACK_NAME,
+      { state: State.inMemoryState(), providers: Layer.empty },
+      declareKvitbitFoundationStack(config).pipe(Effect.orDie),
+    ).pipe(Effect.provideService(Stage, config.stage), Effect.scoped, Effect.runPromise);
+
+  const compileWorkload = (config: KvitbitStackConfig) =>
     Stack.Stack(
       KVITBIT_STACK_NAME,
-      { state, providers: Layer.empty },
+      { state: State.inMemoryState(), providers: Layer.empty },
       declareKvitbitStack(config).pipe(Effect.orDie),
-    ).pipe(Effect.provideService(Stage, "prod"));
+    ).pipe(Effect.provideService(Stage, config.stage), Effect.scoped, Effect.runPromise);
 
-  const makeFakeResourceState = (logicalId: string) =>
-    ({
-      kind: "resource",
-      status: "created",
-      logicalId,
-      fqn: logicalId,
-      resourceType: "Test",
-      namespace: undefined,
-      instanceId: logicalId,
-      providerVersion: 0,
-      downstream: [],
-      bindings: [],
-      props: {},
-      attr: {},
-    }) satisfies State.CreatedResourceState;
-
-  test("hard-fails bootstrapFoundation when state already contains non-foundation production workloads", async () => {
-    const populatedStateLayer = State.inMemoryState({
-      [KVITBIT_STACK_NAME]: {
-        prod: {
-          KvitbitImages: makeFakeResourceState("KvitbitImages"),
-          KvitbitVpc: makeFakeResourceState("KvitbitVpc"),
-          KvitbitRunner0: makeFakeResourceState("KvitbitRunner0"),
-          KvitbitServer: makeFakeResourceState("KvitbitServer"),
-        },
-      },
-    });
-
-    const compiled = populatedStateLayer.pipe(compileBootstrap, Effect.scoped, Effect.runPromise);
-    await expect(compiled).rejects.toBeInstanceOf(BootstrapPopulatedStateError);
-    await expect(compiled).rejects.toMatchObject({
-      stackName: KVITBIT_STACK_NAME,
-      stage: "prod",
-      unexpectedResources: ["KvitbitRunner0", "KvitbitServer", "KvitbitVpc"],
-    });
-  });
-
-  test("selected feedback secret bootstrap adds only the container to populated state", async () => {
-    const target = { stack: KVITBIT_STACK_NAME, stage: "prod" };
-    const secretId = "kvitbit-prod-feedback-github-token";
-    const fqn = `Secret-${secretId}`;
-    const existing = {
-      KvitbitImages: makeFakeResourceState("KvitbitImages"),
-      KvitbitVpc: makeFakeResourceState("KvitbitVpc"),
-      KvitbitRunner0: makeFakeResourceState("KvitbitRunner0"),
-      KvitbitServer: makeFakeResourceState("KvitbitServer"),
-    };
-    const existingOutput = { serverService: "kvitbit-prod-server", repository: "kvitbit" };
-    const state = State.inMemoryState(
-      { [target.stack]: { [target.stage]: { ...existing } } },
-      { [target.stack]: { [target.stage]: existingOutput } },
-    );
-    const providers = Provider.succeed(Secret, {
-      read: () => Effect.undefined,
-      reconcile: ({ news }) => {
-        expect(news.secretId).toBe(secretId);
-        return Effect.succeed({
-          name: `projects/kvitbit-prod/secrets/${secretId}`,
-          secretId,
-          project: "kvitbit-prod",
-          labels: {},
-          annotations: {},
-          replication: { automatic: {} },
-          expireTime: undefined,
-          createTime: undefined,
-          etag: undefined,
-          topics: [],
-          rotation: undefined,
-          versionAliases: {},
-          versionDestroyTtl: undefined,
-          version: undefined,
-        });
-      },
-      delete: () => Effect.die("Unexpected secret deletion"),
-    });
-    const feedbackConfig = sampleProdConfig({
-      bootstrapFeedbackSecret: true,
-      appOrigin: undefined,
-      emailFrom: undefined,
-      edge: undefined,
-      secrets: defaultSecretBindings("prod", { enableFeedbackGitHubToken: true }),
-    });
-    // CLI selection guard enforces exact --include for feedback secret bootstrap.
-    expect(
-      await Fn.pipe(
-        Effect.result(assertTargetedSecretSelection(feedbackConfig, ["bun", "alchemy", "deploy"])),
-        Effect.runPromise,
-      ),
-    ).toMatchObject({ _tag: "Failure", failure: expect.any(BootstrapSelectionError) });
-    expect(
-      await Fn.pipe(
-        Effect.result(
-          assertTargetedSecretSelection(feedbackConfig, [
-            "bun",
-            "alchemy",
-            "deploy",
-            "--include",
-            fqn,
-            "--include",
-            "KvitbitServer",
-          ]),
-        ),
-        Effect.runPromise,
-      ),
-    ).toMatchObject({ _tag: "Failure", failure: expect.any(BootstrapSelectionError) });
-    expect(
-      await Fn.pipe(
-        Effect.result(
-          assertTargetedSecretSelection(feedbackConfig, [
-            "bun",
-            "alchemy",
-            "deploy",
-            "--include",
-            fqn,
-          ]),
-        ),
-        Effect.runPromise,
-      ),
-    ).toMatchObject({ _tag: "Success" });
-    expect(
-      await Fn.pipe(
-        Effect.result(
-          assertTargetedSecretSelection(feedbackConfig, [`--include=${feedbackSecretFqn("prod")}`]),
-        ),
-        Effect.runPromise,
-      ),
-    ).toMatchObject({ _tag: "Success" });
-
-    await Effect.runPromise(
-      Effect.gen(function* () {
-        const compiled = yield* Stack.Stack(
-          target.stack,
-          { state, providers },
-          declareKvitbitStack(feedbackConfig).pipe(Effect.orDie),
-        );
-        // Feedback bootstrap never declares server, runner, VPC, or edge workloads.
-        expect(EffectRecord.keys(compiled.resources)).toEqual([fqn]);
-        yield* Effect.gen(function* () {
-          const plan = yield* Plan.make(compiled, { include: [fqn] });
-          expect(EffectRecord.keys(plan.resources)).toEqual([fqn]);
-          expect(plan.resources[fqn]?.action).toBe("create");
-          expect(plan.deletions).toEqual({});
-          yield* Apply.apply(plan);
-
-          const stateService = yield* State.State;
-          const store = yield* stateService;
-          const listed = yield* store.list(target);
-          expect(Arr.sort(listed, Order.String)).toEqual(
-            [...EffectRecord.keys(existing), fqn].sort(Order.String),
-          );
-          const created = yield* store.get({ ...target, fqn });
-          expect(created).toMatchObject({
-            status: "created",
-            resourceType: Secret.Type,
-            attr: { secretId },
-          });
-          for (const [existingFqn, row] of EffectRecord.toEntries(existing)) {
-            const value_1 = yield* store.get({ ...target, fqn: existingFqn });
-            expect(value_1).toEqual(row);
-          }
-          const output = yield* store.getOutput(target);
-          expect(output).toEqual(existingOutput);
-        }).pipe(Effect.provideContext(compiled.services), Effect.provide(state));
-      }).pipe(Effect.provideService(Stage, target.stage), Effect.scoped),
-    );
-  });
-
-  test("selected ALTCHA secret bootstrap adds only the container to populated state", async () => {
-    const target = { stack: KVITBIT_STACK_NAME, stage: "prod" };
-    const secretId = "kvitbit-prod-altcha-hmac-key";
-    const fqn = altchaSecretFqn("prod");
-    const existing = {
-      KvitbitImages: makeFakeResourceState("KvitbitImages"),
-      KvitbitVpc: makeFakeResourceState("KvitbitVpc"),
-      KvitbitRunner0: makeFakeResourceState("KvitbitRunner0"),
-      KvitbitServer: makeFakeResourceState("KvitbitServer"),
-    };
-    const existingOutput = { serverService: "kvitbit-prod-server", repository: "kvitbit" };
-    const state = State.inMemoryState(
-      { [target.stack]: { [target.stage]: { ...existing } } },
-      { [target.stack]: { [target.stage]: existingOutput } },
-    );
-    const providers = Provider.succeed(Secret, {
-      read: () => Effect.undefined,
-      reconcile: ({ news }) => {
-        expect(news.secretId).toBe(secretId);
-        return Effect.succeed({
-          name: `projects/kvitbit-prod/secrets/${secretId}`,
-          secretId,
-          project: "kvitbit-prod",
-          labels: {},
-          annotations: {},
-          replication: { automatic: {} },
-          expireTime: undefined,
-          createTime: undefined,
-          etag: undefined,
-          topics: [],
-          rotation: undefined,
-          versionAliases: {},
-          versionDestroyTtl: undefined,
-          version: undefined,
-        });
-      },
-      delete: () => Effect.die("Unexpected secret deletion"),
-    });
-    const altchaConfig = sampleProdConfig({
-      bootstrapAltchaSecret: true,
-      appOrigin: undefined,
-      emailFrom: undefined,
-      edge: undefined,
-      secrets: defaultSecretBindings("prod", { enableAltchaHmacKey: true }),
-    });
-    expect(
-      await Fn.pipe(
-        Effect.result(assertTargetedSecretSelection(altchaConfig, ["bun", "alchemy", "deploy"])),
-        Effect.runPromise,
-      ),
-    ).toMatchObject({ _tag: "Failure", failure: expect.any(BootstrapSelectionError) });
-    expect(
-      await Fn.pipe(
-        Effect.result(
-          assertTargetedSecretSelection(altchaConfig, [
-            "bun",
-            "alchemy",
-            "deploy",
-            "--include",
-            fqn,
-          ]),
-        ),
-        Effect.runPromise,
-      ),
-    ).toMatchObject({ _tag: "Success" });
-
-    await Effect.runPromise(
-      Effect.gen(function* () {
-        const compiled = yield* Stack.Stack(
-          target.stack,
-          { state, providers },
-          declareKvitbitStack(altchaConfig).pipe(Effect.orDie),
-        );
-        expect(EffectRecord.keys(compiled.resources)).toEqual([fqn]);
-        yield* Effect.gen(function* () {
-          const plan = yield* Plan.make(compiled, { include: [fqn] });
-          expect(EffectRecord.keys(plan.resources)).toEqual([fqn]);
-          expect(plan.resources[fqn]?.action).toBe("create");
-          expect(plan.deletions).toEqual({});
-          yield* Apply.apply(plan);
-
-          const stateService = yield* State.State;
-          const store = yield* stateService;
-          const listed = yield* store.list(target);
-          expect(Arr.sort(listed, Order.String)).toEqual(
-            [...EffectRecord.keys(existing), fqn].sort(Order.String),
-          );
-          const created = yield* store.get({ ...target, fqn });
-          expect(created).toMatchObject({
-            status: "created",
-            resourceType: Secret.Type,
-            attr: { secretId },
-          });
-          const output = yield* store.getOutput(target);
-          expect(output).toEqual(existingOutput);
-        }).pipe(Effect.provideContext(compiled.services), Effect.provide(state));
-      }).pipe(Effect.provideService(Stage, target.stage), Effect.scoped),
-    );
-  });
-
-  test.each([
-    {
-      label: "Resend",
-      secretId: "kvitbit-prod-resend-api-key",
-      fqn: resendSecretFqn("prod"),
-      unrelatedFqn: altchaSecretFqn("prod"),
-      config: sampleProdConfig({
-        bootstrapResendSecret: true,
-        appOrigin: undefined,
-        emailFrom: undefined,
-        edge: undefined,
-        secrets: defaultSecretBindings("prod", { enableResend: true }),
-      }),
-    },
-    {
-      label: "Turbo Cache",
-      secretId: "kvitbit-prod-turbo-cache-token",
-      fqn: turboCacheSecretFqn("prod"),
-      unrelatedFqn: resendSecretFqn("prod"),
-      config: sampleProdConfig({
-        bootstrapTurboCacheSecret: true,
-        appOrigin: undefined,
-        emailFrom: undefined,
-        edge: undefined,
-        secrets: defaultSecretBindings("prod", { enableTurboCache: true }),
-      }),
-    },
-    {
-      label: "Mobile Signing Key",
-      secretId: "kvitbit-prod-mobile-updates-signing-key",
-      fqn: mobileSigningKeySecretFqn("prod"),
-      unrelatedFqn: turboCacheSecretFqn("prod"),
-      config: sampleProdConfig({
-        bootstrapMobileSigningKeySecret: true,
-        appOrigin: undefined,
-        emailFrom: undefined,
-        edge: undefined,
-        secrets: defaultSecretBindings("prod", { enableMobileSigningKey: true }),
-      }),
-    },
-  ])(
-    "selected $label secret bootstrap compiles only its expected container and rejects unrelated --include",
-    async ({ secretId, fqn, unrelatedFqn, config: targetConfig }) => {
-      const target = { stack: KVITBIT_STACK_NAME, stage: "prod" };
-      const existing = {
-        KvitbitImages: makeFakeResourceState("KvitbitImages"),
-        KvitbitVpc: makeFakeResourceState("KvitbitVpc"),
-        KvitbitRunner0: makeFakeResourceState("KvitbitRunner0"),
-        KvitbitServer: makeFakeResourceState("KvitbitServer"),
-      };
-      const existingOutput = { serverService: "kvitbit-prod-server", repository: "kvitbit" };
-      const state = State.inMemoryState(
-        { [target.stack]: { [target.stage]: { ...existing } } },
-        { [target.stack]: { [target.stage]: existingOutput } },
-      );
-      const providers = Provider.succeed(Secret, {
-        read: () => Effect.undefined,
-        reconcile: ({ news }) => {
-          expect(news.secretId).toBe(secretId);
-          return Effect.succeed({
-            name: `projects/kvitbit-prod/secrets/${secretId}`,
-            secretId,
-            project: "kvitbit-prod",
-            labels: {},
-            annotations: {},
-            replication: { automatic: {} },
-            expireTime: undefined,
-            createTime: undefined,
-            etag: undefined,
-            topics: [],
-            rotation: undefined,
-            versionAliases: {},
-            versionDestroyTtl: undefined,
-            version: undefined,
-          });
-        },
-        delete: () => Effect.die("Unexpected secret deletion"),
-      });
-
-      expect(
-        await Fn.pipe(
-          Effect.result(assertTargetedSecretSelection(targetConfig, ["bun", "alchemy", "deploy"])),
-          Effect.runPromise,
-        ),
-      ).toMatchObject({ _tag: "Failure", failure: expect.any(BootstrapSelectionError) });
-      expect(
-        await Fn.pipe(
-          Effect.result(
-            assertTargetedSecretSelection(targetConfig, [
-              "bun",
-              "alchemy",
-              "deploy",
-              "--include",
-              unrelatedFqn,
-            ]),
-          ),
-          Effect.runPromise,
-        ),
-      ).toMatchObject({ _tag: "Failure", failure: expect.any(BootstrapSelectionError) });
-      expect(
-        await Fn.pipe(
-          Effect.result(
-            assertTargetedSecretSelection(targetConfig, [
-              "bun",
-              "alchemy",
-              "deploy",
-              "--include",
-              fqn,
-            ]),
-          ),
-          Effect.runPromise,
-        ),
-      ).toMatchObject({ _tag: "Success" });
-
-      await Effect.runPromise(
-        Effect.gen(function* () {
-          const compiled = yield* Stack.Stack(
-            target.stack,
-            { state, providers },
-            declareKvitbitStack(targetConfig).pipe(Effect.orDie),
-          );
-          expect(EffectRecord.keys(compiled.resources)).toEqual([fqn]);
-          yield* Effect.gen(function* () {
-            const plan = yield* Plan.make(compiled, { include: [fqn] });
-            expect(EffectRecord.keys(plan.resources)).toEqual([fqn]);
-            expect(plan.resources[fqn]?.action).toBe("create");
-            expect(plan.deletions).toEqual({});
-            yield* Apply.apply(plan);
-
-            const stateService = yield* State.State;
-            const store = yield* stateService;
-            const listed = yield* store.list(target);
-            expect(Arr.sort(listed, Order.String)).toEqual(
-              [...EffectRecord.keys(existing), fqn].sort(Order.String),
-            );
-            const created = yield* store.get({ ...target, fqn });
-            expect(created).toMatchObject({
-              status: "created",
-              resourceType: Secret.Type,
-              attr: { secretId },
-            });
-            const output = yield* store.getOutput(target);
-            expect(output).toEqual(existingOutput);
-          }).pipe(Effect.provideContext(compiled.services), Effect.provide(state));
-        }).pipe(Effect.provideService(Stage, target.stage), Effect.scoped),
-      );
-    },
-  );
-
-  test.each([
-    ["empty", []],
-    ["foundation-only", ["KvitbitImages", "KvitbitBlobs", "EdgeTokenRouteExclusion"]],
-  ] as const)("lists %s state under the stack's active lease", async (_kind, existingFqns) => {
-    const lease = Symbol("stack state lease");
-    let activeLease: symbol | undefined;
-    const events: string[] = [];
-    const state = Layer.effect(
-      State.State,
-      Effect.acquireRelease(
-        Effect.sync(() => {
-          expect(activeLease).toBeUndefined();
-          activeLease = lease;
-          events.push("acquire");
-        }),
-        () =>
-          Effect.sync(() => {
-            activeLease = undefined;
-            events.push("release");
-          }),
-      ).pipe(
-        Effect.andThen(State.InMemoryService()),
-        Effect.map((memory) =>
-          Effect.succeed({
-            ...memory,
-            list: ({ stack, stage }) =>
-              Effect.sync(() => {
-                expect(activeLease).toBe(lease);
-                expect({ stack, stage }).toEqual({ stack: KVITBIT_STACK_NAME, stage: "prod" });
-                events.push("list");
-                return existingFqns;
-              }),
-          } satisfies State.StateService),
-        ),
-      ),
-    );
-
-    await Fn.pipe(
-      Effect.scoped(
-        Effect.gen(function* () {
-          const compiled = yield* compileBootstrap(state);
-          expect(EffectRecord.keys(compiled.resources).sort(Order.String)).toEqual(
-            [...foundationResourceIds(config)].sort(Order.String),
-          );
-          expect(activeLease).toBe(lease);
-          expect(events).toEqual(["acquire", "list"]);
-        }),
-      ),
-      Effect.runPromise,
-    );
-    expect(events).toEqual(["acquire", "list", "release"]);
-    expect(activeLease).toBeUndefined();
-  });
-
-  test("aborts bootstrap when listing state fails", async () => {
-    const listError = new State.StateStoreError({ message: "state listing failed" });
-    const state = Layer.succeed(
-      State.State,
-      State.InMemoryService().pipe(Effect.map((memory) => ({ ...memory, list: () => listError }))),
-    );
-
-    const bootstrap = state.pipe(compileBootstrap, Effect.scoped, Effect.runPromise);
-    await expect(bootstrap).rejects.toBe(listError);
-  });
-
-  test("bootstraps the Cloud DNS API without declaring zones, including on retry", async () => {
-    const dnsConfig = { ...config, dnsZones: PROD_DNS_ZONES };
-    const state = State.inMemoryState({
-      [KVITBIT_STACK_NAME]: { prod: { CloudDnsApi: makeFakeResourceState("CloudDnsApi") } },
-    });
-    const stack = Stack.Stack(
-      KVITBIT_STACK_NAME,
-      { state, providers: Layer.empty },
-      declareKvitbitStack(dnsConfig).pipe(Effect.orDie),
-    );
-    const compiled = await Effect.scoped(stack).pipe(
-      Effect.provideService(Stage, "prod"),
-      Effect.runPromise,
-    );
-    expect(EffectRecord.keys(compiled.resources).sort(Order.String)).toEqual(
-      [...foundationResourceIds(dnsConfig)].sort(Order.String),
-    );
+  test("KvitbitFoundation declares project primitives, deduped secrets, and optional CloudDnsApi without workloads or zones", async () => {
+    const dnsConfig = sampleProdConfig({ imageDigest: "", dnsZones: PROD_DNS_ZONES });
+    const compiled = await compileFoundation(dnsConfig);
+    expect(compiled.resources["KvitbitImages"]).toBeDefined();
+    expect(compiled.resources["KvitbitBlobs"]).toBeDefined();
+    expect(compiled.resources["KvitbitMobileAssets"]).toBeDefined();
+    expect(compiled.resources["KvitbitServerSa"]).toBeDefined();
+    expect(compiled.resources["KvitbitRunnerSa"]).toBeDefined();
+    expect(compiled.resources["CloudMonitoringApi"]).toBeDefined();
+    expect(compiled.resources["EdgeTokenRouteExclusion"]).toBeDefined();
     expect(compiled.resources["CloudDnsApi"]?.Props).toEqual({
       project: "kvitbit-prod",
       service: "dns.googleapis.com",
     });
+    expect(compiled.resources["KvitbitServer"]).toBeUndefined();
+    expect(compiled.resources["KvitbitVpc"]).toBeUndefined();
     expect(
       Arr.some(EffectRecord.keys(compiled.resources), (id) => Str.startsWith("DnsZone-")(id)),
+    ).toBe(false);
+  });
+
+  test("Kvitbit workload stack declares workloads referencing KvitbitFoundation via Output.stackRef without duplicating foundation primitives", async () => {
+    const compiled = await compileWorkload(sampleProdConfig());
+    expect(compiled.resources["KvitbitVpc"]).toBeDefined();
+    expect(compiled.resources["KvitbitRunner0"]).toBeDefined();
+    expect(compiled.resources["KvitbitServer"]).toBeDefined();
+    expect(compiled.resources["KvitbitImages"]).toBeUndefined();
+    expect(compiled.resources["KvitbitBlobs"]).toBeUndefined();
+    expect(compiled.resources["KvitbitServerSa"]).toBeUndefined();
+    expect(
+      Arr.some(EffectRecord.keys(compiled.resources), (id) => Str.startsWith("Secret-")(id)),
     ).toBe(false);
   });
 });
@@ -1530,10 +1063,8 @@ describe("Foundation resources", () => {
     expect(Arr.map(secrets, (s) => s.secretId)).toContain("kvitbit-prod-better-auth-secret");
 
     const grants = secretAccessorGrants(config);
-    const bootstrapGrants = secretAccessorGrants({ ...config, bootstrapFoundation: true });
     for (const secretId of ["kvitbit-prod-google-client-id", "kvitbit-prod-google-client-secret"]) {
       expect(Arr.map(secrets, (secret) => secret.secretId)).not.toContain(secretId);
-      expect(Arr.map(bootstrapGrants, (grant) => grant.secretId)).not.toContain(secretId);
       expect(
         Arr.map(
           Arr.filter(grants, (grant) => grant.secretId === secretId),
@@ -1556,14 +1087,19 @@ describe("Foundation resources", () => {
     );
     expect(runnerSecretNames).not.toContain("ALTCHA_HMAC_KEY");
     const dbGrants = Arr.filter(grants, (g) => g.secretId === "kvitbit-prod-database-url");
-    expect(Arr.map(dbGrants, (g) => g.workload).sort(Order.String)).toEqual(["runner", "server"]);
+    expect(Arr.map(dbGrants, (g) => g.workload).sort(Order.String)).toEqual(["server"]);
     const runnerUnpooledGrants = Arr.filter(
       grants,
       (g) => g.secretId === "kvitbit-prod-runner-database-url-unpooled",
     );
-    expect(Arr.map(runnerUnpooledGrants, (g) => g.workload)).toEqual(["runner", "server"]);
-    expect(serverEnvSecretNames).toContain("SERVER_DATABASE_URL_DIRECT");
-    expect(runnerSecretNames).not.toContain("SERVER_DATABASE_URL_DIRECT");
+    expect(Arr.map(runnerUnpooledGrants, (g) => g.workload).sort(Order.String)).toEqual([
+      "runner",
+      "server",
+    ]);
+    expect(serverEnvSecretNames).toContain("KVITBIT_DB_APP_POOL_URL");
+    expect(serverEnvSecretNames).toContain("KVITBIT_DB_APP_DIRECT_LISTEN_URL");
+    expect(runnerSecretNames).toContain("KVITBIT_DB_RUNNER_DIRECT_URL");
+    expect(runnerSecretNames).not.toContain("KVITBIT_DB_APP_DIRECT_LISTEN_URL");
   });
 
   test("constructs the full Alchemy stack with real Output proxies without coercion errors and wires explicit DAG dependencies", async () => {
@@ -1634,7 +1170,6 @@ describe("Foundation resources", () => {
         "KvitbitRunnerClusterIngress",
         "RunnerBlobsAdmin",
         "RunnerArtifactReader",
-        "SecretAccess-kvitbit-prod-database-url-runner",
         "SecretAccess-kvitbit-prod-runner-database-url-unpooled-runner",
         "SecretAccess-kvitbit-prod-better-auth-secret-runner",
       ]),
@@ -1782,7 +1317,6 @@ describe("Pure-Alchemy Compute Engine runner pool (#908)", () => {
     expect(workerConfigSha).toMatch(matchPattern);
     expect(Arr.map(workerConfig.secrets, (s) => s.secretId)).toEqual(
       expect.arrayContaining([
-        "kvitbit-prod-database-url",
         "kvitbit-prod-runner-database-url-unpooled",
         "kvitbit-prod-better-auth-secret",
       ]),
@@ -2204,7 +1738,7 @@ fi
         const env1 = await Effect.runPromise(
           fixtureFileSystem.readFileString(join(runDir, "worker.env")),
         );
-        expect(env1).toContain("DATABASE_URL_UNPOOLED=secret-val");
+        expect(env1).toContain("KVITBIT_DB_RUNNER_DIRECT_URL=secret-val");
         expect(env1).toContain("EMAIL_FROM=Kvitbit <no-reply@kvitbit.cz>");
         expect(env1).not.toContain("KVITBIT_SMTP_URL=");
         expect(
@@ -2852,7 +2386,8 @@ describe("Cloud Run server service", () => {
     }
 
     for (const requiredSecret of [
-      "DATABASE_URL",
+      "KVITBIT_DB_APP_POOL_URL",
+      "KVITBIT_DB_APP_DIRECT_LISTEN_URL",
       "BETTER_AUTH_SECRET",
       "RESEND_API_KEY",
       "KVITBIT_SMTP_URL",
@@ -2860,8 +2395,7 @@ describe("Cloud Run server service", () => {
     ]) {
       expect(secretNames).toContain(requiredSecret);
     }
-    // S5 reserves the direct connection on Cloud Run for LISTEN.
-    expect(secretNames).toContain("SERVER_DATABASE_URL_DIRECT");
+    expect(secretNames).not.toContain("KVITBIT_DB_RUNNER_DIRECT_URL");
     expect(secretNames).not.toContain("DATABASE_URL_UNPOOLED");
   });
 });
@@ -3029,37 +2563,42 @@ describe("Pure-Alchemy Edge (Cloud Armor + Cloud CDN + Token Log Exclusion)", ()
   });
 });
 
-test.each(["runner-only", "shared"] as const)(
-  "replays the %s database binding without deleting shared IAM",
-  async (binding) => {
-    const stack = Stack.Stack(
-      KVITBIT_STACK_NAME,
-      { state: State.inMemoryState(), providers: Layer.empty },
-      declareKvitbitStack(sampleProdConfig()).pipe(Effect.orDie),
-    );
-    const { resources } = await Effect.scoped(stack).pipe(
-      Effect.provideService(Stage, "prod"),
-      Effect.provideService(DirectDatabaseBinding, binding),
-      Effect.runPromise,
-    );
-    expect(
-      resources["SecretAccess-kvitbit-prod-runner-database-url-unpooled-server"],
-    ).toBeDefined();
-    const direct = expect.objectContaining({ name: "SERVER_DATABASE_URL_DIRECT" });
-    expect(resources["KvitbitServer"]?.Props).toMatchObject({
-      template: {
-        containers: [
-          {
-            env:
-              binding === "shared"
-                ? expect.arrayContaining([direct])
-                : expect.not.arrayContaining([direct]),
-          },
-        ],
-      },
-    });
-  },
-);
+test("wires explicit DB role secret env vars onto Cloud Run server and shared IAM onto KvitbitFoundation", async () => {
+  const config = sampleProdConfig();
+  const foundationStack = Stack.Stack(
+    KVITBIT_FOUNDATION_STACK_NAME,
+    { state: State.inMemoryState(), providers: Layer.empty },
+    declareKvitbitFoundationStack(config).pipe(Effect.orDie),
+  );
+  const workloadStack = Stack.Stack(
+    KVITBIT_STACK_NAME,
+    { state: State.inMemoryState(), providers: Layer.empty },
+    declareKvitbitStack(config).pipe(Effect.orDie),
+  );
+  const foundation = await Effect.scoped(foundationStack).pipe(
+    Effect.provideService(Stage, "prod"),
+    Effect.runPromise,
+  );
+  const workload = await Effect.scoped(workloadStack).pipe(
+    Effect.provideService(Stage, "prod"),
+    Effect.runPromise,
+  );
+  expect(
+    foundation.resources["SecretAccess-kvitbit-prod-runner-database-url-unpooled-server"],
+  ).toBeDefined();
+  expect(workload.resources["KvitbitServer"]?.Props).toMatchObject({
+    template: {
+      containers: [
+        {
+          env: expect.arrayContaining([
+            expect.objectContaining({ name: "KVITBIT_DB_APP_POOL_URL" }),
+            expect.objectContaining({ name: "KVITBIT_DB_APP_DIRECT_LISTEN_URL" }),
+          ]),
+        },
+      ],
+    },
+  });
+});
 
 describe("Pure-Alchemy Cloud DNS", () => {
   const compile = (config: KvitbitStackConfig, manageResend = false, servingEdge = config.edge) =>
@@ -3081,8 +2620,36 @@ describe("Pure-Alchemy Cloud DNS", () => {
       Effect.runPromise,
     );
 
+  const seededFoundationState = (stage: "prod" | "staging" = "prod") =>
+    State.inMemoryState(
+      {},
+      {
+        [KVITBIT_FOUNDATION_STACK_NAME]: {
+          [stage]: {
+            stage,
+            projectId: "kvitbit-prod",
+            region: "europe-west3",
+            repositoryName: "kvitbit",
+            blobsBucketName: `kvitbit-${stage}-blobs`,
+            mobileAssetsBucketName: `kvitbit-${stage}-mobile`,
+            serverServiceAccountEmail: `kvitbit-${stage}-server@kvitbit-prod.iam.gserviceaccount.com`,
+            runnerServiceAccountEmail: `kvitbit-${stage}-runner@kvitbit-prod.iam.gserviceaccount.com`,
+            monitoringApiState: "ENABLED",
+            dnsApiState: "ENABLED",
+            resendSecretName: undefined,
+            turboCacheTokenSecretName: undefined,
+            bankMailWebhookSecretName: undefined,
+            secretNames: {},
+            tokenRouteExclusion: "kvitbit-prod-edge-token-exclusion",
+          },
+        },
+      },
+    );
+
   const resolveOutputs = <Value>(value: Value, upstream: Readonly<Record<string, Schema.Json>>) =>
-    Effect.runPromise(Output.evaluate(value, upstream).pipe(Effect.provide(State.inMemoryState())));
+    Effect.runPromise(
+      Output.evaluate(value, upstream).pipe(Effect.provide(seededFoundationState())),
+    );
 
   test.each(["prod", "staging"] as const)(
     "keeps DNS opt-in for %s even when the edge is configured",
@@ -3098,10 +2665,19 @@ describe("Pure-Alchemy Cloud DNS", () => {
   );
 
   test("declares public zones and exports each zone's nameservers before edge setup", async () => {
-    const compiled = await compile(sampleProdConfig({ dnsZones: PROD_DNS_ZONES, edge: undefined }));
-    const api = compiled.resources["CloudDnsApi"];
+    const dnsConfig = sampleProdConfig({ dnsZones: PROD_DNS_ZONES, edge: undefined });
+    const foundation = await Effect.scoped(
+      Stack.Stack(
+        KVITBIT_FOUNDATION_STACK_NAME,
+        { state: State.inMemoryState(), providers: Layer.empty },
+        declareKvitbitFoundationStack(dnsConfig).pipe(Effect.orDie),
+      ),
+    ).pipe(Effect.provideService(Stage, "prod"), Effect.runPromise);
+    const api = foundation.resources["CloudDnsApi"];
     expect(api?.Type).toBe("GCP.ServiceUsage.ProjectService");
     expect(api?.Props).toEqual({ project: "kvitbit-prod", service: "dns.googleapis.com" });
+
+    const compiled = await compile(dnsConfig);
     expect(
       Arr.filter(
         EffectRecord.keys(compiled.resources),
@@ -3109,15 +2685,12 @@ describe("Pure-Alchemy Cloud DNS", () => {
       ),
     ).toEqual(Arr.map(PROD_DNS_ZONES, (domain) => `DnsZone-${domain}`));
 
-    const upstream = EffectRecord.singleton<string, Schema.Json>("CloudDnsApi", {
-      state: "ENABLED",
-    });
+    const upstream: Record<string, Schema.Json> = {};
     const expectedNameServers: Record<string, string[]> = {};
     for (const [index, domain] of PROD_DNS_ZONES.entries()) {
       const id = `DnsZone-${domain}`;
       const resource = compiled.resources[id];
       expect(resource?.Type).toBe("GCP.DNS.ManagedZone");
-      expect(EffectRecord.keys(Output.upstreamAny(resource?.Props))).toEqual(["CloudDnsApi"]);
       expect(await resolveOutputs(resource?.Props, upstream)).toMatchObject({
         zoneName: expect.stringMatching(
           new RegExp(`^kvitbit-prod-${Str.replace(".", "-")(domain)}-[0-9a-f]{12}$`),
@@ -3254,12 +2827,21 @@ describe("Pure-Alchemy Cloud DNS", () => {
       staticCdnEnabled: false,
       restrictDirectIngress: false,
     };
+    const foundation = await Effect.scoped(
+      Stack.Stack(
+        KVITBIT_FOUNDATION_STACK_NAME,
+        { state: State.inMemoryState(), providers: Layer.empty },
+        declareKvitbitFoundationStack(candidate, servingEdge).pipe(Effect.orDie),
+      ),
+    ).pipe(Effect.provideService(Stage, candidate.stage), Effect.runPromise);
+    expect(
+      foundation.resources["SecretAccess-kvitbit-prod-edge-origin-secret-server"],
+    ).toBeDefined();
     const { resources } = await compile(candidate, false, servingEdge);
     expect(resources["KvitbitServer"]?.Props).toMatchObject({
       ingress: "INGRESS_TRAFFIC_ALL",
       traffic: [{ revision: "kvitbit-prod-server-serving", percent: 100 }],
     });
-    expect(resources["SecretAccess-kvitbit-prod-edge-origin-secret-server"]).toBeDefined();
     expect(Arr.map(serverSecretEnv(candidate), ({ name }) => name)).not.toContain(
       "KVITBIT_EDGE_ORIGIN_SECRET",
     );
@@ -3612,7 +3194,38 @@ describe("Cloud Monitoring", () => {
   };
 
   const resolveOutputs = <Props>(props: Props, upstream: Readonly<Record<string, Schema.Json>>) =>
-    Effect.runPromise(Output.evaluate(props, upstream).pipe(Effect.provide(State.inMemoryState())));
+    Effect.runPromise(
+      Output.evaluate(props, upstream).pipe(
+        Effect.provide(
+          State.inMemoryState(
+            {},
+            {
+              [KVITBIT_FOUNDATION_STACK_NAME]: {
+                prod: {
+                  stage: "prod",
+                  projectId: "kvitbit-prod",
+                  region: "europe-west3",
+                  repositoryName: "kvitbit",
+                  blobsBucketName: "kvitbit-prod-blobs",
+                  mobileAssetsBucketName: "kvitbit-prod-mobile",
+                  serverServiceAccountEmail:
+                    "kvitbit-prod-server@kvitbit-prod.iam.gserviceaccount.com",
+                  runnerServiceAccountEmail:
+                    "kvitbit-prod-runner@kvitbit-prod.iam.gserviceaccount.com",
+                  monitoringApiState: "ENABLED",
+                  dnsApiState: "ENABLED",
+                  resendSecretName: undefined,
+                  turboCacheTokenSecretName: undefined,
+                  bankMailWebhookSecretName: undefined,
+                  secretNames: {},
+                  tokenRouteExclusion: "kvitbit-prod-edge-token-exclusion",
+                },
+              },
+            },
+          ),
+        ),
+      ),
+    );
 
   test("loads a single alert recipient and treats unset or blank values as absent", async () => {
     expect((await Effect.runPromise(load())).alertEmail).toBeUndefined();
@@ -3633,15 +3246,20 @@ describe("Cloud Monitoring", () => {
     }
   });
 
-  test("enables the Monitoring API during foundation bootstrap and passes project and email through deployment", async () => {
-    const config = sampleProdConfig({ bootstrapFoundation: true, imageDigest: "" });
-    const { resources } = await compile(config);
+  test("enables the Monitoring API in KvitbitFoundation and passes project and email through deployment", async () => {
+    const config = sampleProdConfig({ imageDigest: "" });
+    const { resources } = await Effect.scoped(
+      Stack.Stack(
+        KVITBIT_FOUNDATION_STACK_NAME,
+        { state: State.inMemoryState(), providers: Layer.empty },
+        declareKvitbitFoundationStack(config).pipe(Effect.orDie),
+      ),
+    ).pipe(Effect.provideService(Stage, config.stage), Effect.runPromise);
     expect(resources["CloudMonitoringApi"]?.Type).toBe("GCP.ServiceUsage.ProjectService");
     expect(resources["CloudMonitoringApi"]?.Props).toEqual({
       project: config.projectId,
       service: "monitoring.googleapis.com",
     });
-    expect(foundationResourceIds(config)).toContain("CloudMonitoringApi");
     expect(resources["MonitoringCloudRunErrors"]).toBeUndefined();
     expect(resources["MonitoringReadinessCheck"]).toBeUndefined();
     const server = serverPlainEnv({
@@ -3686,7 +3304,7 @@ describe("Cloud Monitoring", () => {
       EffectRecord.keys(
         Output.upstreamAny(fallback.resources["MonitoringReadinessCheck"]?.Props),
       ).sort(Order.String),
-    ).toEqual(["CloudMonitoringApi", "EdgeHttpsForwardingRule", "KvitbitServer"]);
+    ).toEqual(["EdgeHttpsForwardingRule", "KvitbitServer"]);
     expect(
       await resolveOutputs(fallback.resources["MonitoringReadinessCheck"]?.Props, upstream),
     ).toMatchObject({ host: "kvitbit.cz", port: 443 });
@@ -3767,7 +3385,7 @@ describe("Cloud Monitoring", () => {
       EffectRecord.keys(
         Output.upstreamAny(configured.resources["MonitoringReadinessFailure"]?.Props),
       ).sort(Order.String),
-    ).toEqual(["CloudMonitoringApi", "MonitoringEmail", "MonitoringReadinessCheck"]);
+    ).toEqual(["MonitoringEmail", "MonitoringReadinessCheck"]);
     expect(
       await resolveOutputs(configured.resources["MonitoringReadinessFailure"]?.Props, upstream),
     ).toMatchObject({
@@ -4038,13 +3656,14 @@ test("production Neon adoption declares both protected database bindings and the
     "NeonAdoptionFixture",
     { state: State.inMemoryState(), providers },
     Effect.gen(function* () {
-      const secrets = new Map<string, Secret>();
+      const secrets: Record<string, Output.Output<string>> = {};
       for (const binding of config.secrets) {
+        if (secrets[binding.secretId] !== undefined) continue;
         const secret = yield* Secret(`Test-${binding.secretId}`, {
           secretId: binding.secretId,
           replication: { automatic: {} },
         });
-        secrets.set(binding.secretId, secret);
+        secrets[binding.secretId] = secret.name;
       }
       return yield* declareReleaseAdoption(config, secrets);
     }).pipe(Effect.orDie),

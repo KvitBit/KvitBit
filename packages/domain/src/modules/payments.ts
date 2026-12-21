@@ -6,9 +6,10 @@ import * as Schema from "effect/Schema";
 import type { Caller } from "../caller";
 import type { Conflict, CoreError, Forbidden, Invalid, NotFound, Unavailable } from "../errors";
 import { BankMovementId, DocumentId, ExpenseId, PaymentId, ShareViewId } from "../ids";
+import type { RequestOptions } from "../ports";
 import type { FileDownload } from "../shared";
 import { StatutoryNote, VatBreakdown } from "../shared";
-import type { Page, PageRequest, RequestOptions } from "../vocabulary";
+import type { Page, PageRequest } from "../vocabulary";
 import {
   DocumentKind,
   DocumentSettlement,

@@ -1,11 +1,10 @@
-import * as FetchHttpClient from "effect/http/FetchHttpClient";
 /**
- * BotProof (ui-port-contracts 3, 5.2; ADR 0002): fetch an ALTCHA PoW v2 challenge and solve it in
- * pure TS, yielding to the JS thread between chunks. The payload is the base64 `X-Altcha` value.
+ * BotProof (ui-port-contracts 3, 5.2; ADR 0002): fetch an ALTCHA PoW v2 challenge via the typed
+ * runtime API transport and solve it in pure TS, yielding to the JS thread between chunks. The
+ * payload is the base64 `X-Altcha` value.
  */
 
-import { type BotScope, RateLimited } from "@kvitbit/api-contract";
-import { Unavailable } from "@kvitbit/domain/contract";
+import type { BotScope } from "@kvitbit/api-contract";
 import { UiError } from "@kvitbit/ui-port/api";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -16,8 +15,8 @@ import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as EffectString from "effect/String";
 import { DeviceEventEmitter, NativeModules, Platform } from "react-native";
+import { type BotChallengeFetch, issueBotChallenge } from "../../runtime/public-api";
 import { fromMobilePromise, runMobileEffect } from "../../runtime/request-intent";
-import { mobileApiFetch } from "../../updates/app-version";
 import { tryPlatform } from "../platform-effect";
 import { bytesToHex, createArgon2id, hexToBytes, pbkdf2Sha256, sha256, utf8ToBase64 } from "./kdf";
 
@@ -49,20 +48,6 @@ const Challenge = Schema.StructWithRest(
 );
 type ChallengeJson = typeof Challenge.Type;
 const isChallenge = Schema.is(Challenge);
-const decodeJson = Schema.decodeOption(Schema.fromJsonString(Schema.Unknown));
-const RetryAfter = Schema.Struct({
-  retryAfterSeconds: Schema.Finite.check(Schema.isGreaterThan(0)),
-});
-const isRetryAfter = Schema.is(RetryAfter);
-
-const parseRetryAfter = (header: string | null, body: typeof RetryAfter.Type | null): number => {
-  if (body !== null) return Math.ceil(body.retryAfterSeconds);
-  if (header !== null) {
-    const parsed = Number.parseInt(header, 10);
-    if (Number.isFinite(parsed) && parsed > 0) return parsed;
-  }
-  return 5;
-};
 
 /** Returns true when `expiresAt` (ISO timestamp) is within `marginMs` of `now` (epoch ms). */
 export const isExpired: {
@@ -77,85 +62,27 @@ export const isExpired: {
   },
 );
 
-const trailingSlash = /\/$/;
-type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
-
 const fetchProof = Effect.fn("BotProof.fetch")(function* (
   origin: string,
   scope: BotScope,
-  fetchImpl?: Fetch,
+  fetchImpl?: BotChallengeFetch,
 ): Effect.fn.Return<FetchedChallenge, never> {
-  const url = `${EffectString.replace(trailingSlash, "")(origin)}/api/v1/bot-protection/challenges/${encodeURIComponent(scope)}`;
-  const fetch = yield* fetchImpl === undefined
-    ? mobileApiFetch
-    : mobileApiFetch.pipe(
-        Effect.provideService(
-          FetchHttpClient.Fetch,
-          Object.assign(
-            (_input: RequestInfo | URL, init?: RequestInit) => fetchImpl(url, init),
-            globalThis.fetch,
-          ),
-        ),
-      );
-  const response = yield* fromMobilePromise(() =>
-    fetch(url, {
-      method: "GET",
-      headers: { accept: "application/json" },
-      credentials: "include",
-    }),
-  ).pipe(Effect.option);
-  if (Option.isNone(response)) return { _tag: "Err", error: UiError.offline };
-  return yield* readChallenge(response.value);
-});
-
-const readChallenge = Effect.fn("BotProof.readChallenge")(function* (
-  response: Response,
-): Effect.fn.Return<FetchedChallenge, never> {
-  if (response.status === 204) return { _tag: "NotRequired" };
-  const text = yield* fromMobilePromise(() => response.text()).pipe(Effect.orElseSucceed(() => ""));
-  const body = Option.getOrNull(decodeJson(text));
-
-  if (response.ok) {
-    if (!isChallenge(body)) {
-      return {
-        _tag: "Err",
-        error: UiError.unexpected(response.status, response.headers.get("x-request-id")),
-      };
-    }
-    return { _tag: "Challenge", challenge: body };
+  const result = yield* issueBotChallenge({ origin, scope, fetchImpl });
+  if (result._tag === "Err") return { _tag: "Err", error: result.error };
+  if (result.value === undefined) return { _tag: "NotRequired" };
+  if (!isChallenge(result.value)) {
+    return { _tag: "Err", error: UiError.unexpected(200, null) };
   }
-
-  const retryAfter = isRetryAfter(body) ? body : null;
-  if (response.status === 429) {
-    return {
-      _tag: "Err",
-      error: RateLimited.make({
-        retryAfterSeconds: parseRetryAfter(response.headers.get("retry-after"), retryAfter),
-      }),
-    };
-  }
-  if (response.status === 503) {
-    return {
-      _tag: "Err",
-      error: Unavailable.make({
-        dependency: "database",
-        retryAfterSeconds: parseRetryAfter(response.headers.get("retry-after"), retryAfter),
-      }),
-    };
-  }
-  return {
-    _tag: "Err",
-    error: UiError.unexpected(response.status, response.headers.get("x-request-id")),
-  };
+  return { _tag: "Challenge", challenge: result.value };
 });
 
 /** GET {origin}/api/v1/bot-protection/challenges/{scope}. */
 export const fetchChallenge: {
-  (scope: BotScope, fetchImpl?: Fetch): (origin: string) => Promise<FetchedChallenge>;
-  (origin: string, scope: BotScope, fetchImpl?: Fetch): Promise<FetchedChallenge>;
+  (scope: BotScope, fetchImpl?: BotChallengeFetch): (origin: string) => Promise<FetchedChallenge>;
+  (origin: string, scope: BotScope, fetchImpl?: BotChallengeFetch): Promise<FetchedChallenge>;
 } = Fn.dual(
   (args) => Predicate.isString(args[1]),
-  (origin: string, scope: BotScope, fetchImpl?: Fetch) =>
+  (origin: string, scope: BotScope, fetchImpl?: BotChallengeFetch) =>
     runMobileEffect(fetchProof(origin, scope, fetchImpl)),
 );
 

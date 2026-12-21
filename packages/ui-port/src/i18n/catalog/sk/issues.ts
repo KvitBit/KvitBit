@@ -21,6 +21,31 @@ export const issues = {
   "issue.attachment.too_large": "Súbor je príliš veľký.",
   "issue.attachment.type_rejected": "Tento typ súboru nie je podporovaný.",
   "issue.schedule.cadence_invalid": "Interval opakovania nie je platný.",
+  "issue.schedule.issue_as_invalid":
+    "Pravidelný rozvrh môže vystavovať len faktúry alebo zálohové faktúry.",
+  "issue.schedule.auto_send_invalid": "Vyberte platnú voľbu automatického odosielania.",
+  "issue.schedule.template_name_required": "Zadajte názov šablóny.",
+  "issue.tax_profile.birth_date_or_number_required": "Zadajte dátum narodenia alebo rodné číslo.",
+  "issue.tax_profile.birth_date_in_future": "Dátum narodenia nemôže byť v budúcnosti.",
+  "issue.tax_profile.child_id_duplicate": "Každé dieťa musí mať jedinečný identifikátor.",
+  "issue.tax_profile.child_unknown": "Toto dieťa nie je uvedené v daňovom profile.",
+  "issue.tax_profile.child_order_months_exceed":
+    "Súčet mesiacov pre toto poradie dieťaťa nesmie prekročiť 12 v roku.",
+  "issue.tax_profile.ztpp_months_exceed_months":
+    "Mesiace ZTP/P nesmú prekročiť celkový počet uplatnených mesiacov.",
+  "issue.tax_profile.spouse_required":
+    "Pred uplatnením mesiacov na manžela/manželku vyplňte jeho údaje.",
+  "issue.tax_profile.disability_required":
+    "Pred uplatnením mesiacov invalidity vyberte stupeň invalidity.",
+  "issue.address_book.in_use":
+    "Tento adresár je stále aktívny alebo naň odkazujú synchronizované kontakty.",
+  "issue.address_book.not_remote": "Tento kontakt nie je prepojený so vzdialeným adresárom.",
+  "issue.address_book.url_refused": "URL adresára bola z bezpečnostných dôvodov odmietnutá.",
+  "issue.contact.particulars_read_only":
+    "Údaje synchronizované zo vzdialeného adresára tu nemožno upravovať.",
+  "issue.report.period_invalid": "Vyberte platné obdobie pre prehľad.",
+  "issue.report.export_invalid": "Parametre exportu nie sú platné.",
+  "issue.expense.vat_invalid": "Údaje DPH pri náklade nie sú platné.",
   "issue.schedule.missed_occurrences": "Plán bol pozastavený, pretože viacero termínov neprebehlo.",
   "issue.schedule.contact_email_required":
     "Doplňte kontaktu fakturačný e-mail, skôr ako budete pravidelné doklady odosielať automaticky.",

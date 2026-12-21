@@ -1,6 +1,7 @@
 import type { DocumentId, TemplateId, WorkspaceId } from "@kvitbit/domain/contract";
 import { describeError } from "@kvitbit/ui-port/api";
 import type { LocalStoreService } from "@kvitbit/ui-port/local";
+import { roleCan } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -90,7 +91,7 @@ function useDocumentEditor(props: DocumentEditorProps) {
     workspaceId: workspace.id,
     taxRegime: workspace.taxRegime,
   });
-  const form = useEditorDraft({ props, references, requestOwner });
+  const form = useEditorDraft({ props, references });
   const canSubmit = useInitializeEditor({
     props,
     references,
@@ -302,24 +303,16 @@ export function DocumentEditorScreen(props: DocumentEditorProps) {
   const { originalDoc } = editor.references;
   const isLocked = originalDoc?.locked === true;
   const isIssued = originalDoc?.status === "issued";
-  const hasSavedTerms =
-    props.mode === "new" || (editor.references.cachedTemplate?.seed ?? null) !== null;
+  const hasSavedTerms = props.mode === "new";
   const isLoading =
     editor.form.draft === null &&
-    editor.form.templateLoadFailure === null &&
     editor.form.pendingDraftMissing === false &&
-    editor.controls.pendingCheckpoint === null &&
-    editor.references.sourceDocRemote.state._tag !== "Failed" &&
-    !(
-      editor.references.templateContactId !== null &&
-      editor.references.templateContactRemote.state._tag === "Failed"
-    );
+    editor.references.sourceDocRemote.state._tag !== "Failed";
   const showFooter =
     !editor.conflict.waiting &&
     editor.conflict.review === null &&
     editor.form.draft !== null &&
-    !isLocked &&
-    editor.controls.pendingCheckpoint === null;
+    !isLocked;
 
   let footer: ReactNode;
   if (showFooter && editor.canSubmit) {
@@ -408,24 +401,13 @@ interface EditorContentProps {
 
 function EditorContent({ editor, isLocked, isIssued, hasSavedTerms }: EditorContentProps) {
   const { t, text } = useI18n();
-  const { sourceDocRemote, templateContactId, templateContactRemote } = editor.references;
-  const { draft, templateLoadFailure, pendingDraftMissing } = editor.form;
+  const { sourceDocRemote } = editor.references;
+  const { draft, pendingDraftMissing } = editor.form;
   if (sourceDocRemote.state._tag === "Failed") {
     return (
       <RemoteView
         state={sourceDocRemote.state}
         onRetry={sourceDocRemote.reload}
-        loading={<DocumentEditorSkeleton label={t("common.state.loading")} />}
-      >
-        {() => null}
-      </RemoteView>
-    );
-  }
-  if (templateContactId !== null && templateContactRemote.state._tag === "Failed") {
-    return (
-      <RemoteView
-        state={templateContactRemote.state}
-        onRetry={templateContactRemote.reload}
         loading={<DocumentEditorSkeleton label={t("common.state.loading")} />}
       >
         {() => null}
@@ -450,8 +432,6 @@ function EditorContent({ editor, isLocked, isIssued, hasSavedTerms }: EditorCont
       />
     );
   }
-  if (editor.controls.pendingCheckpoint !== null)
-    return <CheckpointRecovery writes={editor.writes} />;
   if (draft !== null) {
     return (
       <>
@@ -465,9 +445,6 @@ function EditorContent({ editor, isLocked, isIssued, hasSavedTerms }: EditorCont
         />
       </>
     );
-  }
-  if (templateLoadFailure !== null) {
-    return <TemplateLoadError editor={editor} failure={templateLoadFailure} />;
   }
   return <DocumentEditorSkeleton label={t("common.state.loading")} />;
 }
@@ -500,48 +477,6 @@ function lookupFailureBanner(
   return null;
 }
 
-function CheckpointRecovery({ writes }: { readonly writes: DocumentEditor["writes"] }) {
-  const { t } = useI18n();
-  return (
-    <>
-      <Banner text={t("mobile.documents.theDocumentWasSavedBut")} />
-      <Button
-        label={t("common.action.retry")}
-        testID="editor-template-checkpoint-retry"
-        busy={writes.busyMode !== null}
-        onPress={() => writes.retryCheckpoint()}
-      />
-    </>
-  );
-}
-
-function TemplateLoadError({
-  editor,
-  failure,
-}: {
-  readonly editor: DocumentEditor;
-  readonly failure: "storage" | "revision";
-}) {
-  const { t } = useI18n();
-  return (
-    <Banner
-      text={
-        failure === "revision"
-          ? t("mobile.documents.theSavedTemplateSettingsDo")
-          : t("error.unknown")
-      }
-      action={{
-        label: t("common.action.retry"),
-        onPress: () => {
-          editor.form.setTemplateLoadFailure(null);
-          editor.references.sourceDocRemote.reload();
-          editor.form.reloadTemplate();
-        },
-      }}
-    />
-  );
-}
-
 function EditorForm({
   editor,
   draft,
@@ -572,7 +507,6 @@ function EditorForm({
           isLocked={isLocked}
           isIssued={isIssued}
           hasSavedTerms={hasSavedTerms}
-          draft={draft}
         />
         <ReviewField name="terms">
           <EditorPartiesSection
@@ -612,7 +546,7 @@ function EditorForm({
           showVat={showVat}
           isIssued={isIssued}
           hasSavedTerms={hasSavedTerms}
-          canAdmin={workspace.role === "owner" || workspace.role === "admin"}
+          canAdmin={roleCan(workspace.role, "document.overrideNumber")}
           bankAccounts={references.bankAccounts}
           seriesList={references.seriesList}
           fxStatus={{
@@ -644,13 +578,7 @@ function EditorForm({
   );
 }
 
-function EditorBanners({
-  editor,
-  draft,
-  isLocked,
-  isIssued,
-  hasSavedTerms,
-}: EditorContentProps & { readonly draft: EditorDraft }) {
+function EditorBanners({ editor, isLocked, isIssued, hasSavedTerms }: EditorContentProps) {
   const { t } = useI18n();
   const { bannerError, priceMismatchWarning } = editor.controls;
   return (
@@ -661,9 +589,6 @@ function EditorBanners({
       )}
       {bannerError !== null && <Banner text={bannerError} />}
       {!hasSavedTerms && <Banner text={t("mobile.documents.someSavedSettingsAreUnavailable")} />}
-      {editor.references.templateContactArchived && draft.contactId === null && (
-        <Banner tone="warning" text={t("mobile.documents.theTemplatesContactIsArchived")} />
-      )}
       {priceMismatchWarning !== null && <Banner tone="warning" text={priceMismatchWarning} />}
     </>
   );

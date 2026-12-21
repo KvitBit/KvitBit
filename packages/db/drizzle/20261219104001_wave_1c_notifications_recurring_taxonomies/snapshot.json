@@ -1,0 +1,522 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "cf585ca8-e3b1-4496-994c-9240e64e179b",
+  "prevIds": [
+    "59971870-331b-4e0a-b7e0-54a1dc5c6a25",
+    "d461e237-4245-4c30-91d1-f6a7ecf26aba"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_enum",
+      "statementTarget": [
+        "enum",
+        "public",
+        "notification_delivery_status"
+      ],
+      "writes": [
+        "s|enum|public.notification_delivery_status",
+        "n|enum|public.notification_delivery_status",
+        "e|enum|public.notification_delivery_status",
+        "n|type|public.notification_delivery_status"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_enum",
+      "statementTarget": [
+        "enum",
+        "public",
+        "personal_channel"
+      ],
+      "writes": [
+        "s|enum|public.personal_channel",
+        "n|enum|public.personal_channel",
+        "e|enum|public.personal_channel",
+        "n|type|public.personal_channel"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "alter_enum",
+      "statementTarget": [
+        "enum",
+        "public",
+        "entity_kind"
+      ],
+      "writes": [
+        "s|enum|public.entity_kind"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "notification_deliveries",
+        "target_email"
+      ],
+      "writes": [
+        "s|col|public.notification_deliveries.target_email",
+        "n|col|public.notification_deliveries.target_email",
+        "e|col|public.notification_deliveries.target_email"
+      ],
+      "reads": [
+        "n|tbl|public.notification_deliveries",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "notification_deliveries",
+        "target_device_id"
+      ],
+      "writes": [
+        "s|col|public.notification_deliveries.target_device_id",
+        "n|col|public.notification_deliveries.target_device_id",
+        "e|col|public.notification_deliveries.target_device_id"
+      ],
+      "reads": [
+        "n|tbl|public.notification_deliveries",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "notification_deliveries",
+        "target_personal_webhook_id"
+      ],
+      "writes": [
+        "s|col|public.notification_deliveries.target_personal_webhook_id",
+        "n|col|public.notification_deliveries.target_personal_webhook_id",
+        "e|col|public.notification_deliveries.target_personal_webhook_id"
+      ],
+      "reads": [
+        "n|tbl|public.notification_deliveries",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "notification_deliveries",
+        "delivery_status"
+      ],
+      "writes": [
+        "s|col|public.notification_deliveries.delivery_status",
+        "n|col|public.notification_deliveries.delivery_status",
+        "e|col|public.notification_deliveries.delivery_status"
+      ],
+      "reads": [
+        "n|tbl|public.notification_deliveries",
+        "n|sch|public",
+        "n|enum|public.notification_delivery_status"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "notifications",
+        "in_app_visible"
+      ],
+      "writes": [
+        "s|col|public.notifications.in_app_visible",
+        "n|col|public.notifications.in_app_visible",
+        "e|col|public.notifications.in_app_visible"
+      ],
+      "reads": [
+        "n|tbl|public.notifications",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "notifications",
+        "digested_at"
+      ],
+      "writes": [
+        "s|col|public.notifications.digested_at",
+        "n|col|public.notifications.digested_at",
+        "e|col|public.notifications.digested_at"
+      ],
+      "reads": [
+        "n|tbl|public.notifications",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "schedules",
+        "pause_reason_json"
+      ],
+      "writes": [
+        "s|col|public.schedules.pause_reason_json",
+        "n|col|public.schedules.pause_reason_json",
+        "e|col|public.schedules.pause_reason_json"
+      ],
+      "reads": [
+        "n|tbl|public.schedules",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "system_notices",
+        "bodies"
+      ],
+      "writes": [
+        "s|col|public.system_notices.bodies",
+        "n|col|public.system_notices.bodies",
+        "e|col|public.system_notices.bodies"
+      ],
+      "reads": [
+        "n|tbl|public.system_notices",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "notifications",
+        "notifications_inbox_visible_idx"
+      ],
+      "writes": [
+        "s|idx|public.notifications_inbox_visible_idx",
+        "n|idx|public.notifications_inbox_visible_idx",
+        "e|idx|public.notifications_inbox_visible_idx",
+        "n|rel|public.notifications_inbox_visible_idx"
+      ],
+      "reads": [
+        "n|tbl|public.notifications",
+        "n|sch|public",
+        "n|col|public.notifications.user_id",
+        "n|col|public.notifications.created_at",
+        "n|col|public.notifications.id"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "notification_deliveries"
+      ],
+      "writes": [
+        "s|ck|public.notification_deliveries.notification_deliveries_typed_target_consistent",
+        "n|ck|public.notification_deliveries.notification_deliveries_typed_target_consistent",
+        "e|ck|public.notification_deliveries.notification_deliveries_typed_target_consistent",
+        "n|con|public.notification_deliveries.notification_deliveries_typed_target_consistent"
+      ],
+      "reads": [
+        "n|tbl|public.notification_deliveries",
+        "n|sch|public",
+        "n|col|public.notification_deliveries.target_email",
+        "n|col|public.notification_deliveries.target_device_id",
+        "n|col|public.notification_deliveries.target_personal_webhook_id",
+        "n|col|public.notification_deliveries.channel"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "schedules"
+      ],
+      "writes": [
+        "s|ck|public.schedules.schedules_pause_json_needs_paused_at",
+        "n|ck|public.schedules.schedules_pause_json_needs_paused_at",
+        "e|ck|public.schedules.schedules_pause_json_needs_paused_at",
+        "n|con|public.schedules.schedules_pause_json_needs_paused_at"
+      ],
+      "reads": [
+        "n|tbl|public.schedules",
+        "n|sch|public",
+        "n|col|public.schedules.paused_at",
+        "n|col|public.schedules.pause_reason_json"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "notification_delivery_status",
+        "values": [
+          "queued",
+          "sending",
+          "sent",
+          "failed",
+          "skipped",
+          "deferred"
+        ],
+        "entityType": "enums"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "personal_channel",
+        "values": [
+          "in_app",
+          "email",
+          "push",
+          "webhook"
+        ],
+        "entityType": "enums"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "notification_deliveries",
+        "name": "target_email",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "notification_deliveries",
+        "name": "target_device_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "notification_deliveries",
+        "name": "target_personal_webhook_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "notification_deliveries",
+        "name": "delivery_status",
+        "type": "notification_delivery_status",
+        "typeSchema": "public",
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'queued'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "notifications",
+        "name": "in_app_visible",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "true",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "notifications",
+        "name": "digested_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "schedules",
+        "name": "pause_reason_json",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "system_notices",
+        "name": "bodies",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "notifications",
+        "name": "notifications_inbox_visible_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "user_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "created_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"in_app_visible\" = true and \"archived_at\" is null",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "notification_deliveries",
+        "name": "notification_deliveries_typed_target_consistent",
+        "value": "(\"target_email\" is null and \"target_device_id\" is null and \"target_personal_webhook_id\" is null) or (\"target_email\" is not null and \"target_device_id\" is null and \"target_personal_webhook_id\" is null and \"channel\" = 'email') or (\"target_email\" is null and \"target_device_id\" is not null and \"target_personal_webhook_id\" is null and \"channel\" = 'push') or (\"target_email\" is null and \"target_device_id\" is null and \"target_personal_webhook_id\" is not null and \"channel\" = 'webhook')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "schedules",
+        "name": "schedules_pause_json_needs_paused_at",
+        "value": "\"paused_at\" is not null or \"pause_reason_json\" is null",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "enums\u0000[\"public\",\"entity_kind\"]",
+      "set": {
+        "values": [
+          "Workspace",
+          "Member",
+          "Invitation",
+          "Contact",
+          "PriceListItem",
+          "Document",
+          "Payment",
+          "Expense",
+          "Attachment",
+          "Template",
+          "Schedule",
+          "NumberingSeries",
+          "BankAccount",
+          "BankMailFeed",
+          "BankMovement",
+          "ShareLink",
+          "BrandingImage",
+          "Export",
+          "ApiKey",
+          "McpGrant",
+          "TaxProfile",
+          "Notification",
+          "PushDevice",
+          "Webhook",
+          "AddressBook",
+          "Delivery",
+          "CliAuthSession",
+          "OAuthConsent"
+        ]
+      }
+    }
+  ]
+}

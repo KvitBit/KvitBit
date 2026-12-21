@@ -79,7 +79,7 @@ const run = <A, E>(
 ) => runTest(caller, Effect.provide(body, ReportsTestLayer), { fixings });
 
 const reportView = (value: ReportView) =>
-  Schema.decodeOption(ReportViewData)(value).pipe(Option.getOrThrow);
+  Schema.decodeUnknownOption(ReportViewData)(value).pipe(Option.getOrThrow);
 const receivablesView = (value: ReportView) =>
   Schema.decodeUnknownOption(ReceivablesView)(value).pipe(Option.getOrThrow);
 const revenueView = (value: ReportView) =>
@@ -113,7 +113,7 @@ const seedBoth = Effect.gen(function* () {
   });
 });
 
-const bodyText = (bytes: Stream.Stream<Uint8Array>) =>
+const bodyText = <E>(bytes: Stream.Stream<Uint8Array, E>) =>
   bytes.pipe(
     Stream.runCollect,
     Effect.map((chunks) =>
@@ -459,9 +459,10 @@ describe("run", () => {
       member("owner"),
       Effect.flatMap(Reports, (r) => r.export(member("owner"), query, "csv")),
     );
+    const code = path[0] === "period" ? "report.period_invalid" : "request.malformed";
     const invalid = Exit.fail(
       Invalid.make({
-        issues: [{ path: [...path], code: "request.malformed", params: { reason } }],
+        issues: [{ path: [...path], code, params: { reason } }],
       }),
     );
     expect(download.pipe(withoutStackTrace)).toEqual(invalid);

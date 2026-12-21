@@ -3,6 +3,7 @@ import {
   type CurrencyCode,
   IssuingEntityPatch,
   NewWorkspace,
+  type ProvisionWorkspaceInput,
   type TaxRegime,
   WorkspaceSlug,
 } from "@kvitbit/domain/contract";
@@ -13,14 +14,23 @@ import type { OnboardingFormFields } from "./onboarding-persistence";
 
 const withoutWhitespace = Str.replace(/\s+/g, "");
 
-export function onboardingInput(fields: OnboardingFormFields) {
+interface ProvisionPayload {
+  workspace: NewWorkspace;
+  issuingEntity?: IssuingEntityPatch;
+  bankAccount?: BankAccountInput;
+}
+
+export function onboardingInput(fields: OnboardingFormFields): ProvisionWorkspaceInput {
   const name = Str.trim(fields.name);
   const ico = withoutWhitespace(fields.ico);
-  return {
+  const payload: ProvisionPayload = {
     workspace: workspaceInput(fields, name, ico),
-    issuingEntity: issuingEntityInput(fields, name, ico),
-    bank: bankAccountInput(fields),
   };
+  const issuingEntity = issuingEntityInput(fields, name, ico);
+  if (issuingEntity !== null) payload.issuingEntity = issuingEntity;
+  const bankAccount = bankAccountInput(fields);
+  if (bankAccount !== null) payload.bankAccount = bankAccount;
+  return payload;
 }
 
 function workspaceInput(fields: OnboardingFormFields, name: string, ico: string) {

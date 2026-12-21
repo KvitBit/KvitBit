@@ -11,9 +11,9 @@ import { KIND_OPS, type KindOps } from "@kvitbit/ui-port/testing";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import type { PageCommand } from "../../src/app/commands";
-import * as Expenses from "../../src/page/records/expenses.etsx";
+import * as Expenses from "../../src/page/records/expenses";
 import { pendingRecords } from "../../src/page/records/pending-records";
-import * as Price from "../../src/page/records/price-list.etsx";
+import * as Price from "../../src/page/records/price-list";
 import { ctxFor, WS } from "../support";
 import { testLocalStore, testRunApi } from "../support/local-store";
 
@@ -120,7 +120,7 @@ test("a pending price is editable after restart without a fake server revision",
 
 test("expense autosave chains trailing edits and reopens the latest payload after restart", async () => {
   const { store, inputs, restart, rows } = offline();
-  const route: Expenses.Route = { _tag: "Expense", ws: WS, id: "new", mode: "edit" };
+  const route: Expenses.Route = { _tag: "ExpenseNew", ws: WS };
   const ctx = ctxFor({ route });
   let model = Expenses.init(route, ctx).model;
   model = Expenses.update(

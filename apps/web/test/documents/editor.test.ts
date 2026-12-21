@@ -7,6 +7,7 @@ import {
   IsoDate,
   LineView,
   StatutoryNote,
+  TemplateId,
 } from "@kvitbit/domain";
 import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
 import { Api, ViewModels } from "@kvitbit/ui-port";
@@ -30,8 +31,8 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import type { ReviewAction } from "../../src/app/edit-review";
 import type { PendingEdit } from "../../src/app/pending";
-import * as Editor from "../../src/page/documents/editor.etsx";
-import { ContactOptionData } from "../../src/page/documents/shared.etsx";
+import * as Editor from "../../src/page/documents/editor";
+import { ContactOptionData, TemplateViewData } from "../../src/page/documents/shared";
 import { ctxFor, DEMO_USER, DEMO_WORKSPACE, renderPath, WS } from "../support";
 import { testLocalStore, testRunApi } from "../support/local-store";
 import {
@@ -1786,4 +1787,205 @@ test("conflicting draft lines stay atomic and a manual combination needs a fresh
   const changed = update(preview.model, Editor.Message.ChangedNote({ value: "Changed again" }));
   expect(act(changed.model, { _tag: "Submit" }).commands).toBeUndefined();
   expect((await renderEditor(changed.model, ctx)).html).toContain("I reviewed the preview");
+});
+
+describe("Templates.previewUse seeding", () => {
+  const tplId = TemplateId.make("0193a000-0000-7000-8000-000000000801");
+  const seededInputJson = {
+    kind: "invoice",
+    contact: sampleContact.id,
+    currency: "EUR",
+    due: { inDays: 21 },
+    note: "Server-resolved seed note",
+    lines: [
+      {
+        description: "Server-resolved retainer",
+        quantity: "2",
+        unit: "h",
+        unitPrice: "1500",
+        vat: "standard",
+      },
+    ],
+  };
+  const cachedTemplate = Effect.runSync(
+    Schema.decodeEffect(Schema.toCodecJson(TemplateViewData))({
+      id: tplId,
+      name: "Cached Retainer",
+      revision: 1,
+      archived: false,
+      input: {
+        name: "Cached Retainer",
+        kind: "invoice",
+        contact: sampleContact.id,
+        currency: "CZK",
+        due: { inDays: 14 },
+        note: "Offline cached note",
+        lines: [
+          {
+            description: "Cached offline line",
+            quantity: "1",
+            unit: "ks",
+            unitPrice: "900",
+            vat: "standard",
+          },
+        ],
+      },
+      schedule: null,
+    }),
+  );
+
+  test("opening DocumentNew from a template calls templates.previewUse and seeds the editor", async () => {
+    const route: Editor.Route = {
+      _tag: "DocumentNew",
+      ws: WS,
+      kind: "invoice",
+      from: { _tag: "Template", id: tplId },
+    };
+    const ctx = ctxFor({ route, locale: "en" });
+    const initialized = Editor.init(route, ctx);
+    expect(initialized.commands).toHaveLength(2);
+    const previewCmd = initialized.commands?.[1];
+    expect(previewCmd).toBeDefined();
+
+    const seen: Array<{ method: string; pathname: string }> = [];
+    const reply = await runCommand({
+      commands: previewCmd === undefined ? [] : [previewCmd],
+      fetch: (request) => {
+        seen.push({ method: request.method, pathname: new URL(request.url).pathname });
+        return Response.json(seededInputJson);
+      },
+    });
+    expect(seen).toEqual([
+      {
+        method: "POST",
+        pathname: `/api/v1/workspaces/${DEMO_WORKSPACE.id}/templates/${tplId}/preview-use`,
+      },
+    ]);
+    expect(reply._tag).toBe("LoadedTemplateSeed");
+
+    const seeded = Editor.update(initialized.model, reply, ctx);
+    expect(seeded.model.contactId).toBe(sampleContact.id);
+    expect(seeded.model.currencyOverride).toBe("EUR");
+    expect(seeded.model.dueDaysOverride).toBe("21");
+    expect(seeded.model.noteOverride).toBe("Server-resolved seed note");
+    expect(seeded.model.lines[0]).toMatchObject({
+      description: "Server-resolved retainer",
+      quantity: "2",
+      unit: "h",
+      unitPrice: "1500",
+    });
+  });
+
+  test("selecting a template calls templates.previewUse and falls back to cached template when offline", async () => {
+    const ctx = ctxFor({ route: newInvoiceRoute, locale: "en" });
+    const initialized = Editor.init(newInvoiceRoute, ctx);
+    const withLookups = Editor.update(
+      initialized.model,
+      Editor.Message.LoadedLookups({
+        seq: 1,
+        data: {
+          workspace: null,
+          contacts: [sampleContact],
+          priceList: [],
+          series: [],
+          bankAccounts: [],
+          templates: [],
+        },
+      }),
+      ctx,
+    );
+    const withSynced = Editor.update(
+      withLookups.model,
+      Editor.Message.LoadedSyncedLookups({
+        seq: 1,
+        data: {
+          workspace: null,
+          series: [],
+          bankAccounts: [],
+          templates: [cachedTemplate],
+        },
+      }),
+      ctx,
+    );
+
+    // Online selection uses server previewUse
+    const selected = Editor.update(
+      withSynced.model,
+      Editor.Message.SelectedTemplate({ templateId: tplId }),
+      ctx,
+    );
+    expect(selected.commands).toHaveLength(1);
+    const previewCmd = selected.commands?.[0];
+    expect(previewCmd).toBeDefined();
+    const onlineReply = await runCommand({
+      commands: previewCmd === undefined ? [] : [previewCmd],
+      fetch: () => Response.json(seededInputJson),
+    });
+    const onlineApplied = Editor.update(selected.model, onlineReply, ctx);
+    expect(onlineApplied.model.noteOverride).toBe("Server-resolved seed note");
+    expect(onlineApplied.model.dirty).toBe(true);
+
+    // Offline selection falls back gracefully to cached template
+    const offlineSelected = Editor.update(
+      withSynced.model,
+      Editor.Message.SelectedTemplate({ templateId: tplId }),
+      ctx,
+    );
+    const offlineReply = await runCommand({
+      commands: offlineSelected.commands,
+      store: { online: () => Effect.fail({ _tag: "Offline" }) },
+    });
+    expect(offlineReply._tag).toBe("FailedTemplateSeed");
+    const fallbackApplied = Editor.update(offlineSelected.model, offlineReply, ctx);
+    expect(fallbackApplied.model.noteOverride).toBe("Offline cached note");
+    expect(fallbackApplied.model.lines[0]?.description).toBe("Cached offline line");
+
+    // Opening from a template route while offline falls back once syncedLookups loads
+    const fromTemplateRoute: Editor.Route = {
+      _tag: "DocumentNew",
+      ws: WS,
+      kind: "invoice",
+      from: { _tag: "Template", id: tplId },
+    };
+    const fromTemplateCtx = ctxFor({ route: fromTemplateRoute, locale: "en" });
+    const opened = Editor.init(fromTemplateRoute, fromTemplateCtx);
+    const openedPreviewCmd = opened.commands?.[1];
+    const offlineInitReply = await runCommand({
+      commands: openedPreviewCmd === undefined ? [] : [openedPreviewCmd],
+      store: { online: () => Effect.fail({ _tag: "Offline" }) },
+    });
+    const waitingFallback = Editor.update(opened.model, offlineInitReply, fromTemplateCtx);
+    expect(waitingFallback.model.templateSeed.fallbackId).toBe(tplId);
+    const afterLookups = Editor.update(
+      waitingFallback.model,
+      Editor.Message.LoadedLookups({
+        seq: 1,
+        data: {
+          workspace: null,
+          contacts: [sampleContact],
+          priceList: [],
+          series: [],
+          bankAccounts: [],
+          templates: [],
+        },
+      }),
+      fromTemplateCtx,
+    );
+    const afterSynced = Editor.update(
+      afterLookups.model,
+      Editor.Message.LoadedSyncedLookups({
+        seq: 1,
+        data: {
+          workspace: null,
+          series: [],
+          bankAccounts: [],
+          templates: [cachedTemplate],
+        },
+      }),
+      fromTemplateCtx,
+    );
+    expect(afterSynced.model.templateSeed.fallbackId).toBeNull();
+    expect(afterSynced.model.noteOverride).toBe("Offline cached note");
+    expect(afterSynced.model.lines[0]?.description).toBe("Cached offline line");
+  });
 });

@@ -21,12 +21,6 @@ export {
   toUiError,
   UiError,
 } from "./errors";
-export type { ObservedResponse } from "./observer";
-export {
-  emptyResponseCell,
-  ResponseObserver,
-} from "./observer";
-
 export { optimisticList } from "./optimistic";
 
 export {
@@ -45,12 +39,14 @@ export {
   ifMatchHeaders,
   uuidV7,
 } from "./request-key";
-export type { ApiResult } from "./result";
+export type { ApiResult, ObservedResponse } from "./result";
 export {
   attempt,
   DEFAULT_TIMEOUT,
   err,
+  observedResponseOf,
   ok,
+  responseMetaOf,
 } from "./result";
 export { Connectivity } from "./retry";
 export { inWorkspace } from "./workspace";

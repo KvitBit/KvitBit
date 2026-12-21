@@ -1,5 +1,6 @@
 import type { ExportFormat, ReportGroupBy } from "@kvitbit/api-contract";
 import { IsoDate, type ReportKind } from "@kvitbit/domain/contract";
+import { daysInMonth } from "@kvitbit/domain/engines";
 import { Period } from "@kvitbit/ui-port/view-models";
 import * as DateTime from "effect/DateTime";
 import * as Fn from "effect/Function";
@@ -41,12 +42,6 @@ export const parseReportKind = (segment: string | undefined): ReportKind =>
 
 const pad2 = (n: number): string => Str.padStart(2, "0")(String(n));
 const yearText = (year: number): string => Str.padStart(4, "0")(String(year));
-
-const daysInMonth = (year: number, month1: number): number =>
-  DateTime.makeUnsafe({ year, month: month1, day: 1 }).pipe(
-    DateTime.endOf("month"),
-    DateTime.toPartsUtc,
-  ).day;
 
 export const isValidPeriod = Schema.is(Period);
 

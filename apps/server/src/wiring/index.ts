@@ -3,17 +3,20 @@
  * combines all external ports required by `CoreLive` (except `UserDirectory`, which is provided
  * by `PersistenceLive`).
  */
-import { CnbDaily, MemoryCache, SqlCache } from "@kvitbit/adapters/fx";
+import { generateApiKey } from "@kvitbit/adapters/auth";
+import { CnbDaily, MemoryCache } from "@kvitbit/adapters/fx";
 import { AresV3 } from "@kvitbit/adapters/registry";
-import type {
-  CoreExternalPorts,
-  CoreStore,
-  DocumentsRepo,
-  UserDirectory,
-  WorkspacesRepo,
+import {
+  ApiKeyGenerator,
+  type CoreExternalPorts,
+  type CoreStore,
+  type DocumentsRepo,
+  type UserDirectory,
+  type WorkspacesRepo,
 } from "@kvitbit/core";
 import type { BlobUnavailable } from "@kvitbit/domain/ports";
 import type * as Config from "effect/Config";
+import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type * as WorkflowEngine from "effect/workflow/WorkflowEngine";
@@ -48,12 +51,16 @@ export {
 
 type ServerExternalPorts = Exclude<CoreExternalPorts, UserDirectory>;
 
-const ExchangeRatesLive = MemoryCache.layer.pipe(
-  Layer.provide(SqlCache.layer),
-  Layer.provide(CnbDaily.layerFetch),
-);
+const ExchangeRatesLive = MemoryCache.layer.pipe(Layer.provide(CnbDaily.layerFetch));
 
 const PdfSupportingPortsLive = Layer.mergeAll(BlobStorageLive, ShareLinkKeysLive);
+
+export const ApiKeyGeneratorLive: Layer.Layer<ApiKeyGenerator> = Layer.succeed(
+  ApiKeyGenerator,
+  ApiKeyGenerator.of({
+    generate: Effect.sync(generateApiKey),
+  }),
+);
 
 /**
  * Live driven-port layer for `apps/server` (`main.ts` and `worker.ts`), plus the push and
@@ -80,6 +87,7 @@ export const CoreExternalPortsLive: Layer.Layer<
   PdfSupportingPortsLive,
   InvitationTokensLive,
   BankMailTokensLive,
+  ApiKeyGeneratorLive,
   PdfRenderersLive.pipe(Layer.provide(PdfSupportingPortsLive)),
   WorkflowStartersLive,
   AddressBookPortsLive,

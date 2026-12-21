@@ -94,6 +94,7 @@ const snapshotWith = (status: DocumentSummary["status"]): LocalSnapshot => ({
       id: EXPENSE,
       revision: 1,
       status: "complete",
+      supplierContactId: null,
       supplierName: "Shell",
       supplierDocumentNumber: "FV-7",
       variableSymbol: null,

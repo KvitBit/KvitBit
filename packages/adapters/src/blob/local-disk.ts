@@ -186,7 +186,11 @@ const commit = Effect.fn("LocalDiskBlobStorage.commit")(function* (
 });
 
 const makePut = (disk: Disk): BlobStorage["Service"]["put"] =>
-  Effect.fn("LocalDiskBlobStorage.put")(function* (key, body, meta) {
+  Effect.fn("LocalDiskBlobStorage.put")(function* <E = never>(
+    key: BlobKey,
+    body: Stream.Stream<Uint8Array, E>,
+    meta: { readonly contentType: string; readonly maxBytes: number },
+  ) {
     const { fs, path, partial } = disk;
     const { dirs, target } = yield* pathsOf(disk, key);
     const temporaryDir = yield* Effect.acquireRelease(
@@ -216,7 +220,7 @@ const streamFile = (
   dirs: ReadonlyArray<string>,
   target: string,
   key: BlobKey,
-) => {
+): Stream.Stream<Uint8Array, BlobUnavailable> => {
   const handle = Effect.gen(function* () {
     if (!(yield* ancestorsExist(fs, dirs))) return yield* BlobMissing.make({ key });
     return yield* fs.open(target, { noFollow: true });
@@ -234,7 +238,7 @@ const streamFile = (
         ),
       ),
     ),
-  ).pipe(Stream.orDie);
+  ).pipe(Stream.mapError((cause) => BlobUnavailable.make({ cause })));
 };
 
 const makeGet = (disk: Disk): BlobStorage["Service"]["get"] =>

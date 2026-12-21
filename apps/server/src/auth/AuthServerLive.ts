@@ -290,6 +290,8 @@ const makeAuthObserver = (analytics: Analytics["Service"], runAuthEffect: AuthEf
           ? Effect.void
           : analytics.capture({ event: "user_signed_up", userId, method });
       }),
+    captureUser: (userId: string, method: SignUpMethod) =>
+      analytics.capture({ event: "user_signed_up", userId, method }),
   };
 };
 
@@ -382,6 +384,7 @@ export const makeAuthServerLayer = (overrides: AuthServerOverrides = {}) =>
       ).pipe(Effect.orDie);
       const withInvitations = yield* makeAuthWithInvitationSignUp(
         auth,
+        sql,
         authConfig,
         workspaces,
         clock,

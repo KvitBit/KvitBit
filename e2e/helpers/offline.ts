@@ -26,7 +26,12 @@ export const waitForWarmWorkspace = async (page: Page, expected: WarmWorkspace) 
             open.onerror = () => reject(open.error);
             open.onsuccess = () => {
               const db = open.result;
-              const tx = db.transaction(["meta", "records", "lists"]);
+              if (!db.objectStoreNames.contains("lookups")) {
+                db.close();
+                resolve(false);
+                return;
+              }
+              const tx = db.transaction(["meta", "records", "lists", "lookups"]);
               const records = tx.objectStore("records");
               const lists = tx.objectStore("lists").index("collection");
               const required = [
@@ -38,7 +43,7 @@ export const waitForWarmWorkspace = async (page: Page, expected: WarmWorkspace) 
               if (contactId) required.push(records.count(["contacts", contactId]));
               if (expenseId) required.push(records.count(["expenses", expenseId]));
               if (documentId) required.push(records.count(["documents", documentId]));
-              const lookups = records.get(["lookups", "v1"]);
+              const lookups = tx.objectStore("lookups").get("v1");
               tx.onabort = () => reject(tx.error);
               tx.oncomplete = () => {
                 const row:

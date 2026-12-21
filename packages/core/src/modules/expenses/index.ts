@@ -18,7 +18,7 @@ export type {
   SupplierRef,
 } from "./model";
 export { AttachmentRow, ExpenseRow, settlementOf } from "./model";
-export type { PaidState, Payable } from "./payables";
+export type { ExpensePayableCandidate, PaidState, Payable } from "./payables";
 export { ExpensePayables, ExpensePayablesLive } from "./payables";
 export type { ExpenseRange, ExpenseRecord } from "./records";
 export { ExpenseRecords, ExpenseRecordsLive } from "./records";

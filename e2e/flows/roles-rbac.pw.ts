@@ -281,7 +281,7 @@ const accountantSeesReadOnlyDocument = async (
   await openDocument(page, scene.ws, doc.id);
   await expect(page.getByText(doc.number).first()).toBeVisible();
   await expect(page.locator('[data-testid^="document-action-"]')).toHaveCount(0);
-  // Unlock is the only lock control a locked document can offer (detail.etsx documentActions).
+  // Unlock is the only lock control a locked document can offer (detail.tsx documentActions).
   await expect(roleButton(page, "Unlock")).toHaveCount(0);
 };
 

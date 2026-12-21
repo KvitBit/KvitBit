@@ -250,7 +250,11 @@ describe("session loss and sign-out (LocalCache.tla CachesStayEmpty, NoSilentLos
           store: "session",
           generation: 1,
         });
-        return { before, after: yield* cacheOf(origin), paused: yield* Ref.get(b.engine.paused) };
+        return {
+          before,
+          after: yield* cacheOf(origin),
+          paused: (yield* Ref.get(b.engine.session)).paused,
+        };
       }),
     );
     expect(result.before).toBeGreaterThan(0);
@@ -314,7 +318,9 @@ describe("session loss and sign-out (LocalCache.tla CachesStayEmpty, NoSilentLos
         const pausing = {
           ...storage,
           commitCache: (plan: CachePlan) =>
-            Ref.set(a.engine.paused, true).pipe(Effect.andThen(storage.commitCache(plan))),
+            Ref.update(a.engine.session, (state) => ({ ...state, paused: true })).pipe(
+              Effect.andThen(storage.commitCache(plan)),
+            ),
         };
         yield* EngineContext.guardCache(a.engine, scope, pausing).commitCache(
           CachePlanner.planRecord("contacts", "01932f5e-7b6a-7c3d-8e9f-000000000001", 1, {}, T0),
@@ -335,11 +341,11 @@ describe("session loss and sign-out (LocalCache.tla CachesStayEmpty, NoSilentLos
         const { origin, a } = yield* twoTabs(failing);
         yield* seed(origin, scope);
         const fresh = yield* Effect.exit(a.session.signOut("discardUnsynced"));
-        yield* Ref.set(a.engine.paused, true);
+        yield* Ref.update(a.engine.session, (state) => ({ ...state, paused: true }));
         const after401 = yield* Effect.exit(a.session.signOut("discardUnsynced"));
         return {
           failed: Exit.isFailure(fresh) && Exit.isFailure(after401),
-          paused: yield* Ref.get(a.engine.paused),
+          paused: (yield* Ref.get(a.engine.session)).paused,
         };
       }),
     );
@@ -356,7 +362,10 @@ describe("session loss and sign-out (LocalCache.tla CachesStayEmpty, NoSilentLos
         const { origin, a } = yield* twoTabs(failing);
         yield* seed(origin, scope);
         const exit = yield* Effect.exit(a.session.signOut("discardUnsynced"));
-        return { failed: Exit.isFailure(exit), paused: yield* Ref.get(a.engine.paused) };
+        return {
+          failed: Exit.isFailure(exit),
+          paused: (yield* Ref.get(a.engine.session)).paused,
+        };
       }),
     );
     expect(result).toEqual({ failed: true, paused: false });

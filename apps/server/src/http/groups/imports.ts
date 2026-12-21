@@ -10,40 +10,60 @@ import {
   previewImportBundle,
 } from "@kvitbit/adapters/importers";
 import { Api, RequestCaller } from "@kvitbit/api-contract";
-import { can } from "@kvitbit/core";
-import { type Action, Contacts, Forbidden } from "@kvitbit/domain/contract";
+import { can, roleCan } from "@kvitbit/core";
+import { type Action, type Caller, Contacts, Forbidden } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as Option from "effect/Option";
 import { rejection } from "../../imports/coordinator";
 import type { Input } from "../../imports/journal";
-import { importService } from "../../imports/service";
+import { type ImportOperations, importService } from "../../imports/service";
 
-const requireAdminOrOwner = Effect.fn("requireAdminOrOwner")(function* () {
-  const caller = yield* RequestCaller;
-  if (caller._tag !== "Member" || (caller.role !== "owner" && caller.role !== "admin")) {
-    return yield* Forbidden.make({ action: "document.edit" });
+const requireInspectCaller = Effect.fn("requireInspectCaller")(function* (
+  caller: Caller,
+  bundle: ImportBundle,
+) {
+  if (caller._tag !== "Member" || !roleCan(caller.role, "import.run")) {
+    return yield* Forbidden.make({ action: "import.run" });
+  }
+  const missing = EffectArray.findFirst(
+    importInspectRequirements(bundle),
+    (action) => !can(caller, action),
+  );
+  if (Option.isSome(missing)) return yield* Forbidden.make({ action: missing.value });
+  return caller;
+});
+
+const requireStatusCaller = Effect.fn("requireStatusCaller")(function* (caller: Caller) {
+  if (caller._tag !== "Member" || !roleCan(caller.role, "import.run")) {
+    return yield* Forbidden.make({ action: "import.run" });
   }
   return caller;
 });
 
 /**
- * Checks every grant the parsed files need before any read or write. Execution re-parses and
- * re-derives, so a grant narrowed after inspection fails here instead of part-way.
+ * Checks Core's `"import.run"` gate and every grant the parsed files need before any write.
+ * Execution re-parses and re-derives, so a grant narrowed after inspection fails whole.
  */
-const requireImportGrants = Effect.fn("requireImportGrants")(function* (
-  requirements: (bundle: ImportBundle) => ReadonlyArray<Action>,
-  bundle: ImportBundle,
-) {
-  const caller = yield* requireAdminOrOwner();
-  const missing = EffectArray.findFirst(requirements(bundle), (action) => !can(caller, action));
+const authorizeExecute = Effect.fn("imports.authorize")(function* (caller: Caller, payload: Input) {
+  const { bundle } = inspectImportFiles(payload);
+  if (caller._tag !== "Member" || !can(caller, "import.run")) {
+    return yield* Forbidden.make({ action: "import.run" });
+  }
+  const requested: ReadonlyArray<Action> = [
+    "import.run",
+    ...importExecuteRequirements({ bundle, include: payload.include }),
+  ];
+  const grants = EffectArray.dedupe(requested);
+  const missing = EffectArray.findFirst(grants, (action) => !can(caller, action));
   if (Option.isSome(missing)) return yield* Forbidden.make({ action: missing.value });
-  return caller;
+  return { caller, bundle, grants };
 });
 
-const runInspect = Effect.fn("imports.runInspect")(function* (
+export const runImportInspect = Effect.fn("imports.runInspect")(function* (
   contacts: Contacts["Service"],
+  caller: Caller,
   payload: {
     readonly provider: ImportProviderId;
     readonly files: ReadonlyArray<ImportFileInput>;
@@ -53,9 +73,9 @@ const runInspect = Effect.fn("imports.runInspect")(function* (
     provider: payload.provider,
     files: payload.files,
   });
-  const caller = yield* requireImportGrants(importInspectRequirements, inspected.bundle);
+  const member = yield* requireInspectCaller(caller, inspected.bundle);
   const preview = yield* previewImportBundle({
-    caller,
+    caller: member,
     bundle: inspected.bundle,
   }).pipe(Effect.provideService(Contacts, contacts));
   return {
@@ -65,11 +85,33 @@ const runInspect = Effect.fn("imports.runInspect")(function* (
   };
 });
 
-const authorize = Effect.fn("imports.authorize")(function* (payload: Input) {
-  const { bundle } = inspectImportFiles(payload);
-  const grants = importExecuteRequirements({ bundle, include: payload.include });
-  const caller = yield* requireImportGrants(() => grants, bundle);
-  return { caller, bundle, grants };
+export const runImportPrepare = Effect.fn("imports.runPrepare")(function* (
+  services: ImportOperations,
+  caller: Caller,
+  payload: Input,
+) {
+  const authorized = yield* authorizeExecute(caller, payload);
+  return yield* services.prepare(payload, authorized);
+});
+
+export const runImportStatus = Effect.fn("imports.runStatus")(function* (
+  services: ImportOperations,
+  caller: Caller,
+  reference: string,
+) {
+  const member = yield* requireStatusCaller(caller);
+  return yield* services.status(member, reference);
+});
+
+export const runImportExecute = Effect.fn("imports.runExecute")(function* (
+  services: ImportOperations,
+  caller: Caller,
+  payload: Input,
+) {
+  const authorized = yield* authorizeExecute(caller, payload).pipe(
+    Effect.tapError(rejection({ operation: "imports.execute", provider: payload.provider })),
+  );
+  return yield* services.execute(payload, authorized);
 });
 
 export const ImportsGroupLive = HttpApiBuilder.group(
@@ -79,31 +121,24 @@ export const ImportsGroupLive = HttpApiBuilder.group(
     const services = yield* importService;
     return handlers
       .handle("inspect", ({ payload }) =>
-        runInspect(services.contacts, payload).pipe(
+        Effect.flatMap(RequestCaller, (caller) =>
+          runImportInspect(services.contacts, caller, payload),
+        ).pipe(
           Effect.tapError(rejection({ operation: "imports.inspect", provider: payload.provider })),
         ),
       )
       .handle("prepare", ({ payload }) =>
-        Effect.flatMap(authorize(payload), (authorized) =>
-          services.prepare(payload, authorized),
-        ).pipe(
+        Effect.flatMap(RequestCaller, (caller) => runImportPrepare(services, caller, payload)).pipe(
           Effect.tapError(rejection({ operation: "imports.prepare", provider: payload.provider })),
         ),
       )
       .handle("status", ({ payload }) =>
-        Effect.flatMap(requireAdminOrOwner(), (caller) =>
-          services.status(caller, payload.reference),
+        Effect.flatMap(RequestCaller, (caller) =>
+          runImportStatus(services, caller, payload.reference),
         ).pipe(Effect.tapError(rejection({ operation: "imports.status" }))),
       )
       .handle("execute", ({ payload }) =>
-        Effect.flatMap(
-          authorize(payload).pipe(
-            Effect.tapError(
-              rejection({ operation: "imports.execute", provider: payload.provider }),
-            ),
-          ),
-          (authorized) => services.execute(payload, authorized),
-        ),
+        Effect.flatMap(RequestCaller, (caller) => runImportExecute(services, caller, payload)),
       );
   }),
 );

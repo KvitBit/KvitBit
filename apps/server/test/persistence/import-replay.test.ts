@@ -94,8 +94,8 @@ test("an invoice number protects a legacy import after its request expired befor
         (select sum(next_counter)::int from numbering_counters) as counter,
         (select count(*)::int from import_effects) as effects`;
       const before = yield* snapshot;
-      expect(before).toMatchObject([{ documents: 1, reservations: 2, effects: 0 }]);
-      const run = coordinate(sql, caller, source, ["document.issue"], (observe) =>
+      expect(before).toMatchObject([{ documents: 1, reservations: 1, effects: 0 }]);
+      const run = coordinate(sql, caller, source, ["import.run"], (observe) =>
         executeImportBundle({ caller, bundle, observe }),
       );
       for (let attempt = 0; attempt < 2; attempt++) {
@@ -111,13 +111,13 @@ test("an invoice number protects a legacy import after its request expired befor
         ],
       };
       const next = inspectImportFiles(corrected).bundle;
-      const retry = coordinate(sql, caller, corrected, ["document.issue"], (observe) =>
+      const retry = coordinate(sql, caller, corrected, ["import.run"], (observe) =>
         executeImportBundle({ caller, bundle: next, observe }),
       );
       expect((yield* retry).outcome).toMatchObject({ committed: 1, created: 1 });
       expect((yield* retry).outcome).toMatchObject({ committed: 0, replayed: 1 });
       const saved = yield* snapshot;
-      expect(saved).toMatchObject([{ documents: 2, reservations: 4, effects: 1 }]);
+      expect(saved).toMatchObject([{ documents: 2, reservations: 2, effects: 1 }]);
       const changed = yield* Effect.flip(run);
       expect(changed).toMatchObject({
         _tag: "Conflict",

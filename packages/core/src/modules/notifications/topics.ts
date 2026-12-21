@@ -98,6 +98,13 @@ export const TOPIC_POLICY = {
     severity: "warning",
     defaultEnabled: topicDefaultEnabled("bank_payment.unmatched"),
   },
+  "bank_mail_feed.failed": {
+    targetRoles: POLICY["payment.write"].roles,
+    includeActor: false,
+    mandatoryInApp: false,
+    severity: "warning",
+    defaultEnabled: topicDefaultEnabled("bank_mail_feed.failed"),
+  },
   "document.issued": businessTopic("document.issued"),
   "document.cancelled": businessTopic("document.cancelled"),
   "document.paid": businessTopic("document.paid"),

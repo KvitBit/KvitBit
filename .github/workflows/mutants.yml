@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  mutants:
+  mutants-domain:
     if: github.event.pull_request.draft == false
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -41,14 +41,40 @@ jobs:
         run: |
           bun run mutants:domain -- \
             --in-diff-range "origin/${{ github.base_ref }}...HEAD" \
+            --max-mutants 400 \
             --advisory \
             --format github \
-            --jobs 2
+            --jobs 4
+
+  mutants-core:
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+      - uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
+      - run: bun install --frozen-lockfile
       - name: Run diff-scoped mutants on @kvitbit/core
         run: |
           bun run mutants:core -- \
             --in-diff-range "origin/${{ github.base_ref }}...HEAD" \
             --exclude "**/fakes.ts" \
+            --exclude "**/testing/**" \
+            --max-mutants 120 \
             --advisory \
             --format github \
-            --jobs 2
+            --jobs 4

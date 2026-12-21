@@ -21,6 +21,7 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as Network from "expo-network";
 import { act, type ReactElement } from "react";
+import { fileUriRef } from "../../platform/transfer";
 import {
   fakeTransfer,
   useFakeTransfer as installFakeTransfer,
@@ -38,7 +39,7 @@ import {
   installExpoImagePickerStandIn,
 } from "../../testing/expo-modules-stand-in";
 import { expoRouterStandIn, installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
-import { SignedInFixture, TestProviders } from "../../testing/providers";
+import { SignedInFixture, SignedInTestSession, TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
 import { installUiShim, restoreRealUi, uiShim } from "../../testing/ui-stand-in";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
@@ -180,6 +181,7 @@ describe("expenses model", () => {
           id: EXP_1,
           revision: 1,
           status: "complete",
+          supplierContactId: null,
           supplierName: "CloudHost s.r.o.",
           supplierDocumentNumber: "INV-99",
           variableSymbol: null,
@@ -195,6 +197,7 @@ describe("expenses model", () => {
           id: EXP_2,
           revision: 1,
           status: "incomplete",
+          supplierContactId: null,
           supplierName: "Cafe Praha",
           supplierDocumentNumber: null,
           variableSymbol: null,
@@ -363,6 +366,7 @@ describe("expenses screens and API/transfer integration", () => {
   let paymentConfirmed = false;
   let paymentRemoved = false;
   let rejectPaymentRemoval = false;
+  let expenseRevision = sampleExpenseView.revision;
   const requests: Array<{
     readonly method: string;
     readonly path: string;
@@ -400,6 +404,7 @@ describe("expenses screens and API/transfer integration", () => {
                     id: EXP_1,
                     revision: 3,
                     status: "complete",
+                    supplierContactId: null,
                     supplierName: "CloudHost s.r.o.",
                     supplierDocumentNumber: "INV-2026-99",
                     variableSymbol: null,
@@ -425,12 +430,14 @@ describe("expenses screens and API/transfer integration", () => {
                 paymentConfirmed
                   ? {
                       ...sampleExpenseWire,
+                      revision: expenseRevision,
                       supplier: { ...sampleExpenseWire.supplier, name: "Refreshed supplier" },
                     }
-                  : sampleExpenseWire,
+                  : { ...sampleExpenseWire, revision: expenseRevision },
               );
             }
             if (Str.endsWith(`/expenses/${EXP_1}`)(url.pathname) && req.method === "PATCH") {
+              expenseRevision = 4;
               return Response.json({ ...sampleExpenseWire, revision: 4, note: "Updated note" });
             }
             if (Str.endsWith(`/expenses/${EXP_1}/payments`)(url.pathname) && req.method === "GET") {
@@ -501,6 +508,7 @@ describe("expenses screens and API/transfer integration", () => {
     paymentConfirmed = false;
     paymentRemoved = false;
     rejectPaymentRemoval = false;
+    expenseRevision = sampleExpenseView.revision;
     await root.render(null);
     await tokenStore.clear();
   });
@@ -851,6 +859,7 @@ describe("expenses screens and API/transfer integration", () => {
       return {
         id: `01937c7a-0000-7000-8000-${Str.padStart(12, "0")(String(number))}`,
         status: "complete" as const,
+        supplierContactId: null,
         supplierName: `Vendor${number}`,
         supplierDocumentNumber: `INV-${number}`,
         variableSymbol: null,
@@ -1048,6 +1057,7 @@ describe("expenses screens and API/transfer integration", () => {
     const clients: ClientRefs = {};
     let loadedCount = 0;
 
+    await tokenStore.write("expenses-test-session");
     await root.render(
       within(
         <ExpensesProbe
@@ -1057,6 +1067,8 @@ describe("expenses screens and API/transfer integration", () => {
             loadedCount = count;
           }}
         />,
+        WORKSPACE,
+        true,
       ),
     );
     await Effect.runPromise(eventually(() => loadedCount === 1 && clients.current !== undefined));
@@ -1104,7 +1116,7 @@ describe("expenses screens and API/transfer integration", () => {
     const up = await transfer.upload({
       path: `/workspaces/${WS_ID}/expenses/${EXP_2}/attachments`,
       file: {
-        ref: "file:///tmp/receipt.jpg",
+        ref: fileUriRef("file:///tmp/receipt.jpg"),
         name: "receipt.jpg",
         contentType: "image/jpeg",
         size: 4096,
@@ -1143,7 +1155,7 @@ describe("expenses screens and API/transfer integration", () => {
     const failedUp = await failTransfer.upload({
       path: `/workspaces/${WS_ID}/expenses/${EXP_2}/attachments`,
       file: {
-        ref: "file:///tmp/receipt.jpg",
+        ref: fileUriRef("file:///tmp/receipt.jpg"),
         name: "receipt.jpg",
         contentType: "image/jpeg",
         size: 100,
@@ -1437,7 +1449,7 @@ describe("expenses screens and API/transfer integration", () => {
     try {
       await root.render(
         <TestProviders>
-          <SessionProvider origin={localServer.url.origin}>
+          <SignedInTestSession origin={localServer.url.origin}>
             <ApiProvider token="tok" origin={localServer.url.origin}>
               <WorkspaceProvider
                 workspace={WORKSPACE}
@@ -1447,7 +1459,7 @@ describe("expenses screens and API/transfer integration", () => {
                 <ExpenseDetailScreen expenseId={EXP_1} initialMode="edit" />
               </WorkspaceProvider>
             </ApiProvider>
-          </SessionProvider>
+          </SignedInTestSession>
         </TestProviders>,
       );
 
@@ -1536,7 +1548,7 @@ describe("expenses screens and API/transfer integration", () => {
     try {
       await root.render(
         <TestProviders>
-          <SessionProvider origin={localServer.url.origin}>
+          <SignedInTestSession origin={localServer.url.origin} token="tok">
             <ApiProvider token="tok" origin={localServer.url.origin}>
               <WorkspaceProvider
                 workspace={WORKSPACE}
@@ -1546,7 +1558,7 @@ describe("expenses screens and API/transfer integration", () => {
                 <ExpenseDetailScreen expenseId={EXP_1} initialMode="edit" />
               </WorkspaceProvider>
             </ApiProvider>
-          </SessionProvider>
+          </SignedInTestSession>
         </TestProviders>,
       );
 

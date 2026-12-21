@@ -1,7 +1,8 @@
 /**
  * What the local store knows about each cached collection and each queueable write: the
- * contract schemas that encode a value into storage and decode it back out, and the aggregate
- * an intent drains behind (ADR-0014 "Ordering"). Values cross storage only as JSON.
+ * contract schemas that encode a value into storage and decode it back out, structural conflict
+ * handling metadata, and the aggregate an intent drains behind (ADR-0014 "Ordering"). Values
+ * cross storage only as JSON.
  */
 
 import {
@@ -24,7 +25,7 @@ import {
   BrandingPatch,
   ContactInput,
   ContactView,
-  DocumentInput,
+  CreateDraftInput,
   DocumentPatch,
   DocumentSummary,
   DocumentView,
@@ -35,6 +36,7 @@ import {
   Page,
   PriceListItemInput,
   PriceListItemView,
+  TemplateCreateInput,
   TemplateInput,
   TemplateView,
   UpdateBankMailFeedInput,
@@ -48,7 +50,7 @@ import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
-import type { CachedCollection, IntentKind, TargetRef } from "./schema";
+import type { CachedCollection, Intent, IntentKind, TargetRef } from "./schema";
 
 /** The generated typed client's shape (a type only: this module never builds or calls one). */
 export type ContractClient = HttpApiClient.ForApi<typeof Api>;
@@ -84,15 +86,25 @@ export type RecordValue<C extends GettableCollection> =
 /** A record reference that may still be a queued create's placeholder. */
 export type RecordRef<Id extends string> = Id | { readonly pendingIntentId: string };
 
+/**
+ * How conflicts and retries are governed structurally for a write kind:
+ * - `"review"`: explicit field-by-field user conflict review (`contacts.update`, `documents.editDraft`)
+ * - `"stale"`: standard `If-Match` revisioned write (412 → `Stale` until user retry/discard)
+ * - `"idempotent"`: creates (`Idempotency-Key` + client-minted UUIDv7) or revisionless idempotent writes
+ */
+type ConflictStrategy = "review" | "stale" | "idempotent";
+
 export interface Spec<Input, Payload extends Schema.Top, Value extends Schema.Top> {
   readonly payload: Payload;
   readonly value: Value;
   /** The cached collection the confirmed reply lands in, if any. */
   readonly collection: CachedCollection | null;
   readonly scope: "Workspace" | "Account";
+  readonly isCreate: boolean;
+  readonly conflictStrategy: ConflictStrategy;
   readonly payloadOf: (input: Input) => Payload["Type"];
   readonly target: (input: Input) => TargetRef | null;
-  /** `null` for creates, whose aggregate is their own intent id. */
+  /** `null` for creates, whose aggregate is derived from their client-minted UUIDv7. */
   readonly aggregate: (input: Input) => string | null;
   readonly expectedRevision: (input: Input) => number | null;
   /** A caller's own Idempotency-Key (a retried MCP tool call); `null` mints one. */
@@ -105,6 +117,8 @@ interface SpecDefinition {
   readonly value: Schema.Top;
   readonly collection: CachedCollection | null;
   readonly scope: "Workspace" | "Account";
+  readonly isCreate: boolean;
+  readonly conflictStrategy: ConflictStrategy;
   readonly payloadOf: (input: never) => unknown;
   readonly target: (input: never) => TargetRef | null;
   readonly aggregate: (input: never) => string | null;
@@ -139,7 +153,7 @@ export const aggregateKey = {
 
 interface TemplateCreate {
   readonly workspaceId: WorkspaceId;
-  readonly payload: TemplateInput;
+  readonly payload: TemplateCreateInput;
   readonly requestKey?: string;
 }
 interface TemplateChange {
@@ -154,6 +168,8 @@ const templateChange = {
   value: TemplateView,
   collection: null,
   scope: "Workspace",
+  isCreate: false,
+  conflictStrategy: "stale",
   target: (input: TemplateChange) => targetOf(input.templateId),
   aggregate: (input: TemplateChange) => aggregateKey.template(input.templateId),
   expectedRevision: (input: TemplateChange) => input.expectedRevision,
@@ -167,9 +183,6 @@ interface PriceListItemCreate {
   readonly payload: PriceListItemInput;
 }
 interface PriceListItemUpdate {
-  /** Original placeholder when this save resolved the server id before admission. */
-  readonly resolvedCreateId?: string | undefined;
-  readonly afterIntentId?: string | undefined;
   readonly workspaceId: WorkspaceId;
   readonly itemId: RecordRef<string>;
   readonly expectedRevision: number | null;
@@ -182,9 +195,6 @@ interface ExpenseCreate {
   readonly payload: ExpenseInput;
 }
 interface ExpenseUpdate {
-  /** Original placeholder when this save resolved the server id before admission. */
-  readonly resolvedCreateId?: string | undefined;
-  readonly afterIntentId?: string | undefined;
   readonly workspaceId: WorkspaceId;
   readonly expenseId: RecordRef<string>;
   readonly expectedRevision: number | null;
@@ -206,7 +216,7 @@ interface DocumentsCreateDraft {
   readonly workspaceId: WorkspaceId;
   /** The caller's Idempotency-Key, so a retry with the same key cannot create twice. */
   readonly requestKey?: string;
-  readonly payload: DocumentInput;
+  readonly payload: CreateDraftInput;
 }
 interface DocumentsEdit {
   readonly workspaceId: WorkspaceId;
@@ -260,12 +270,15 @@ export const DraftPatch = DocumentPatch.mapFields(Struct.omit(["number", "refres
 const Empty = Schema.Struct({});
 const NoValue = Schema.Null;
 
+/** Idempotent field-level writes that carry no optimistic revision (`expectedRevision === null`). */
 const UNREVISIONED_PATCH_SPECS = {
   "notifications.markRead": {
     payload: Schema.String,
     value: NoValue,
     collection: null,
     scope: "Account",
+    isCreate: false,
+    conflictStrategy: "idempotent",
     payloadOf: (input: { readonly id: string }) => input.id,
     target: () => null,
     aggregate: (input: { readonly id: string }) => `notification:${input.id}`,
@@ -277,6 +290,8 @@ const UNREVISIONED_PATCH_SPECS = {
     value: NotificationPreferences,
     collection: null,
     scope: "Account",
+    isCreate: false,
+    conflictStrategy: "idempotent",
     payloadOf: (input: NotificationUpdatePreferences) => input.payload,
     target: () => null,
     aggregate: () => aggregateKey.notificationPreferences,
@@ -292,6 +307,8 @@ const UNREVISIONED_PATCH_SPECS = {
     value: WorkspaceNotificationPreferences,
     collection: null,
     scope: "Workspace",
+    isCreate: false,
+    conflictStrategy: "idempotent",
     payloadOf: (input: WorkspaceNotificationUpdatePreferences) => input.payload,
     target: () => null,
     aggregate: () => aggregateKey.workspaceNotificationPreferences,
@@ -307,6 +324,8 @@ const UNREVISIONED_PATCH_SPECS = {
     value: WebhookView,
     collection: null,
     scope: "Workspace",
+    isCreate: false,
+    conflictStrategy: "idempotent",
     payloadOf: (input: WorkspaceWebhookUpdate) => input.payload,
     target: (input: WorkspaceWebhookUpdate) => targetOf(input.webhookId),
     aggregate: (input: WorkspaceWebhookUpdate) => aggregateKey.webhook(input.webhookId),
@@ -318,6 +337,8 @@ const UNREVISIONED_PATCH_SPECS = {
     value: BankMailFeedView,
     collection: null,
     scope: "Workspace",
+    isCreate: false,
+    conflictStrategy: "idempotent",
     payloadOf: (input: BankMailFeedUpdate) => input.payload,
     target: (input: BankMailFeedUpdate) => targetOf(input.bankAccountId),
     aggregate: (input: BankMailFeedUpdate) => aggregateKey.bankMailFeed(input.bankAccountId),
@@ -328,16 +349,18 @@ const UNREVISIONED_PATCH_SPECS = {
 
 export const INTENT_SPECS = {
   "templates.create": {
-    payload: TemplateInput,
+    payload: TemplateCreateInput,
     value: TemplateView,
     collection: null,
     scope: "Workspace",
+    isCreate: true,
+    conflictStrategy: "idempotent",
     payloadOf: (input: TemplateCreate) => input.payload,
     target: () => null,
     aggregate: () => null,
     expectedRevision: () => null,
     requestKey: (input) => input.requestKey ?? null,
-  } satisfies Spec<TemplateCreate, typeof TemplateInput, typeof TemplateView>,
+  } satisfies Spec<TemplateCreate, typeof TemplateCreateInput, typeof TemplateView>,
   "templates.update": {
     ...templateChange,
     payload: TemplateInput,
@@ -354,6 +377,8 @@ export const INTENT_SPECS = {
     value: PriceListItemView,
     collection: "priceListItems",
     scope: "Workspace",
+    isCreate: true,
+    conflictStrategy: "idempotent",
     payloadOf: (input: PriceListItemCreate) => input.payload,
     target: () => null,
     aggregate: () => null,
@@ -365,6 +390,8 @@ export const INTENT_SPECS = {
     value: PriceListItemView,
     collection: "priceListItems",
     scope: "Workspace",
+    isCreate: false,
+    conflictStrategy: "stale",
     payloadOf: (input: PriceListItemUpdate) => input.payload,
     target: (input: PriceListItemUpdate) => targetOf(input.itemId),
     aggregate: (input: PriceListItemUpdate) => aggregateKey.item(targetOf(input.itemId)),
@@ -376,6 +403,8 @@ export const INTENT_SPECS = {
     value: ExpenseView,
     collection: "expenses",
     scope: "Workspace",
+    isCreate: true,
+    conflictStrategy: "idempotent",
     payloadOf: (input: ExpenseCreate) => input.payload,
     target: () => null,
     aggregate: () => null,
@@ -387,6 +416,8 @@ export const INTENT_SPECS = {
     value: ExpenseView,
     collection: "expenses",
     scope: "Workspace",
+    isCreate: false,
+    conflictStrategy: "stale",
     payloadOf: (input: ExpenseUpdate) => input.payload,
     target: (input: ExpenseUpdate) => targetOf(input.expenseId),
     aggregate: (input: ExpenseUpdate) => aggregateKey.expense(targetOf(input.expenseId)),
@@ -398,6 +429,8 @@ export const INTENT_SPECS = {
     value: ContactView,
     collection: "contacts",
     scope: "Workspace",
+    isCreate: true,
+    conflictStrategy: "idempotent",
     payloadOf: (input: ContactsCreate) => input.payload,
     target: () => null,
     aggregate: () => null,
@@ -409,6 +442,8 @@ export const INTENT_SPECS = {
     value: ContactView,
     collection: "contacts",
     scope: "Workspace",
+    isCreate: false,
+    conflictStrategy: "review",
     payloadOf: (input: ContactsUpdate) => input.payload,
     target: (input: ContactsUpdate) => targetOf(input.contactId),
     aggregate: (input: ContactsUpdate) => aggregateKey.contact(targetOf(input.contactId)),
@@ -416,21 +451,25 @@ export const INTENT_SPECS = {
     requestKey: () => null,
   } satisfies Spec<ContactsUpdate, typeof ContactInput, typeof ContactView>,
   "documents.createDraft": {
-    payload: DocumentInput,
+    payload: CreateDraftInput,
     value: DocumentView,
     collection: "documents",
     scope: "Workspace",
+    isCreate: true,
+    conflictStrategy: "idempotent",
     payloadOf: (input: DocumentsCreateDraft) => input.payload,
     target: () => null,
     aggregate: () => null,
     expectedRevision: () => null,
     requestKey: (input) => input.requestKey ?? null,
-  } satisfies Spec<DocumentsCreateDraft, typeof DocumentInput, typeof DocumentView>,
+  } satisfies Spec<DocumentsCreateDraft, typeof CreateDraftInput, typeof DocumentView>,
   "documents.editDraft": {
     payload: DraftPatch,
     value: DocumentView,
     collection: "documents",
     scope: "Workspace",
+    isCreate: false,
+    conflictStrategy: "review",
     payloadOf: (input: DocumentsEdit) => input.payload,
     target: (input: DocumentsEdit) => targetOf(input.documentId),
     aggregate: (input: DocumentsEdit) => aggregateKey.document(targetOf(input.documentId)),
@@ -442,6 +481,8 @@ export const INTENT_SPECS = {
     value: NoValue,
     collection: "documents",
     scope: "Workspace",
+    isCreate: false,
+    conflictStrategy: "stale",
     payloadOf: (_input: DocumentsDiscardDraft) => ({}),
     target: (input: DocumentsDiscardDraft) => targetOf(input.documentId),
     aggregate: (input: DocumentsDiscardDraft) => aggregateKey.document(targetOf(input.documentId)),
@@ -453,6 +494,8 @@ export const INTENT_SPECS = {
     value: WorkspaceView,
     collection: null,
     scope: "Workspace",
+    isCreate: false,
+    conflictStrategy: "stale",
     payloadOf: (input: WorkspaceUpdateSettings) => input.payload,
     target: () => null,
     aggregate: () => aggregateKey.workspace,
@@ -464,6 +507,8 @@ export const INTENT_SPECS = {
     value: BrandingView,
     collection: null,
     scope: "Workspace",
+    isCreate: false,
+    conflictStrategy: "stale",
     payloadOf: (input: BrandingUpdate) => input.payload,
     target: () => null,
     aggregate: () => aggregateKey.workspace,
@@ -475,6 +520,8 @@ export const INTENT_SPECS = {
     value: AccountPreferences,
     collection: null,
     scope: "Account",
+    isCreate: false,
+    conflictStrategy: "stale",
     payloadOf: (input: AccountUpdatePreferences) => input.payload,
     target: () => null,
     aggregate: () => aggregateKey.account,
@@ -486,6 +533,46 @@ export const INTENT_SPECS = {
     typeof AccountPreferences
   >,
 } as const satisfies Record<IntentKind, SpecDefinition>;
+
+/** Kinds whose structural `conflictStrategy` requires explicit field-by-field review. */
+export type ReviewKind = {
+  [K in IntentKind]: (typeof INTENT_SPECS)[K]["conflictStrategy"] extends "review" ? K : never;
+}[IntentKind];
+
+/** Narrows an intent kind using its structural `conflictStrategy: "review"` declaration. */
+export const hasReviewConflict = (kind: IntentKind): kind is ReviewKind =>
+  INTENT_SPECS[kind].conflictStrategy === "review";
+
+/** The permanent aggregate key for a record-creating intent given its canonical record id. */
+export const serverAggregate = ({
+  kind,
+  id,
+}: {
+  readonly kind: IntentKind;
+  readonly id: string;
+}): string => {
+  if (kind === "templates.create") return aggregateKey.template(id);
+  const ref = { _tag: "Server", id } as const;
+  switch (INTENT_SPECS[kind].collection) {
+    case "contacts":
+      return aggregateKey.contact(ref);
+    case "expenses":
+      return aggregateKey.expense(ref);
+    case "priceListItems":
+      return aggregateKey.item(ref);
+    default:
+      return aggregateKey.document(ref);
+  }
+};
+
+const RECORD_AGGREGATE_PREFIX = /^(?:contact|document|item|expense|template):(.+)$/;
+
+/** Permanent record id of a create or record-targeted intent, or null for non-record intents. */
+export const recordIdOf = (intent: Intent): string | null => {
+  if (intent.target?._tag === "Server") return intent.target.id;
+  const match = RECORD_AGGREGATE_PREFIX.exec(intent.aggregate);
+  return match?.[1] ?? null;
+};
 
 type Specs = typeof INTENT_SPECS;
 /** The page's input for one queueable write. */

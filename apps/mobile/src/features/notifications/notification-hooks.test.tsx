@@ -20,7 +20,7 @@ import { ApiProvider } from "../../runtime/api-provider-view";
 import { ApiContext } from "../../runtime/api-runtime";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
-import { TestProviders } from "../../testing/providers";
+import { SignedInTestSession, TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
 import { NotificationsContext, type NotificationsState } from "./notifications-context";
 
@@ -104,6 +104,7 @@ const respond = (req: Request, path: string): Response => {
       notices: [
         {
           id: WS,
+          version: "0123456789abcdef",
           severity: "warning",
           dismissible: true,
           text: { cs: "Údržba", en: "Maintenance" },
@@ -145,9 +146,11 @@ describe("notification hooks against a stub API", () => {
     };
     return (
       <TestProviders>
-        <ApiProvider token="tok" origin={server.url.origin}>
-          <NotificationsContext.Provider value={state}>{node}</NotificationsContext.Provider>
-        </ApiProvider>
+        <SignedInTestSession origin={server.url.origin}>
+          <ApiProvider token="tok" origin={server.url.origin}>
+            <NotificationsContext.Provider value={state}>{node}</NotificationsContext.Provider>
+          </ApiProvider>
+        </SignedInTestSession>
       </TestProviders>
     );
   };

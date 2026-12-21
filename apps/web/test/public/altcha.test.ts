@@ -8,6 +8,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import { fetchAndSolveBotProof } from "../../src/page/public/_altcha";
@@ -70,8 +71,11 @@ test.each(["ARGON2ID", "PBKDF2/SHA-256"] as const)(
   async (algorithm) => {
     const program = Effect.gen(function* () {
       const protection = yield* BotProtection;
-      const challenge =
-        algorithm === "ARGON2ID" ? defaultArgon2id : yield* protection.issue("sign_up");
+      const issued =
+        algorithm === "ARGON2ID"
+          ? Option.some(defaultArgon2id)
+          : yield* protection.issue("sign_up");
+      const challenge = Option.getOrThrow(issued);
       const proof = yield* asChallenge(challenge).pipe(Effect.flatMap(solveAltchaChallenge));
       const mismatch = yield* Effect.flip(protection.verify("sign_in", proof));
       expect(mismatch).toMatchObject({ _tag: "InvalidBotProof", reason: "wrong_scope" });

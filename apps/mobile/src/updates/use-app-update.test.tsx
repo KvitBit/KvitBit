@@ -3,9 +3,9 @@ import * as Arr from "effect/Array";
 import * as Str from "effect/String";
 import { act } from "react";
 import { AppState, type AppStateStatus, NativeModules } from "react-native";
+import type { UpgradeRequired } from "../runtime/app-version";
+import * as appVersion from "../runtime/app-version";
 import { clientRoot, waitForRender } from "../testing/client-root";
-import type { UpgradeRequired } from "./app-version";
-import * as appVersion from "./app-version";
 import { installExpoUpdatesStandIn } from "./expo-updates-stand-in";
 
 installExpoUpdatesStandIn();

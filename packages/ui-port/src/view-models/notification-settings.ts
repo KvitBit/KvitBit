@@ -16,6 +16,7 @@ import {
   type WebhookView,
   type WorkspaceNotificationPreferences,
 } from "@kvitbit/api-contract";
+import { roleCan } from "@kvitbit/core/contract";
 import {
   AlertTopic,
   type DigestMode,
@@ -253,15 +254,15 @@ export const overrideResetPatch = ({
 }: OverrideIntent & { readonly rows: ReadonlyArray<OverrideRow> }) =>
   findOverrideCell(rows, { topic, channel }).pipe(
     Option.filter((c) => !c.inherited),
-    Option.map((c) => ({
-      preferences: [{ topic, channel, enabled: c.enabled, inherit: true }] as const,
+    Option.map(() => ({
+      preferences: [{ topic, channel, inherit: true as const }] as const,
     })),
   );
 
 // --- Webhooks ------------------------------------------------------------------------------------
 
-/** Webhook management is owner/admin only; the server answers 403 to anyone else. */
-export const canManageWebhooks = (role: Role): boolean => role === "owner" || role === "admin";
+/** Webhook management follows the shared Core policy (`webhook.manage`). */
+export const canManageWebhooks = (role: Role): boolean => roleCan(role, "webhook.manage");
 
 export interface WebhookRotationCheck {
   readonly previousSecretExpiresAt: string | null;

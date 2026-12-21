@@ -21,7 +21,13 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import { Keyring, type KeyringService } from "../../packages/cli/src/keyring";
-import { readStored, type StoredConfig, saveStoredConfig } from "../../packages/cli/src/settings";
+import {
+  keyringAccountOf,
+  readStored,
+  type StoredConfig,
+  saveStoredConfig,
+} from "../../packages/cli/src/settings";
+import { WorkspaceId } from "../../packages/domain/src/ids";
 
 const BASE_URL = "https://kvitbit.com";
 type Op = "read" | "remove" | "set" | "get" | "write";
@@ -30,7 +36,8 @@ type Outcome = "ok" | "readfail" | "setfail";
 type LoginId = 1 | 2;
 
 const keyOf = (login: LoginId) => `kvb_key_${login}`;
-const workspaceOf = (login: LoginId) => `ws-${login}`;
+const workspaceOf = (login: LoginId): WorkspaceId =>
+  WorkspaceId.make(`0192f0c4-1b2c-7d3e-8f40-00000000000${login}`);
 
 const makeWorld = Effect.fn("replay.makeWorld")(function* () {
   const fs = yield* FileSystem.FileSystem;
@@ -103,12 +110,9 @@ const makeWorld = Effect.fn("replay.makeWorld")(function* () {
   const saveAs = (id: LoginId, outcome: Outcome = "ok", writeFails = false) =>
     saveStoredConfig({
       file,
-      apiKey: Option.some(keyOf(id)),
+      credential: Option.some({ apiKey: keyOf(id), workspaceId: workspaceOf(id) }),
       baseUrl: Option.some(BASE_URL),
-      build: ({ baseUrl: _baseUrl, ...current }) => ({
-        ...current,
-        workspaceId: workspaceOf(id),
-      }),
+      build: ({ baseUrl: _baseUrl, ...current }) => current,
     }).pipe(
       Effect.map(({ storage }) => Option.getOrUndefined(storage)),
       Effect.provide(Layer.succeed(Keyring, Keyring.of(keyringFor(id, outcome)))),
@@ -142,10 +146,13 @@ const run = <A, E>(
   );
 
 /** PointerResolves: the entry the config points to, and the key of the login that wrote it. */
-const pointed = (world: World, stored: StoredConfig) => ({
-  entry: stored.keyringAccount === undefined ? undefined : world.store.get(stored.keyringAccount),
-  key: keyOf(stored.workspaceId === workspaceOf(1) ? 1 : 2),
-});
+const pointed = (world: World, stored: StoredConfig) => {
+  const account = keyringAccountOf(stored);
+  return {
+    entry: account === undefined ? undefined : world.store.get(account),
+    key: keyOf(stored.credential?.workspaceId === workspaceOf(1) ? 1 : 2),
+  };
+};
 
 describe("CliKeyring replay", () => {
   test("K1 one login: Begin Write Check Save stores a pointer that resolves", () =>
@@ -161,7 +168,7 @@ describe("CliKeyring replay", () => {
         const l1Storage = yield* Fiber.join(l1);
         expect(l1Storage).toBe("keychain");
         const stored = yield* world.config;
-        expect(stored.apiKey).toBeUndefined();
+        expect(stored.credential?._tag).toBe("Keychain");
         const resolved = pointed(world, stored);
         expect(resolved.entry).toBe(resolved.key);
         expect(world.store.size).toBe(1);
@@ -191,7 +198,7 @@ describe("CliKeyring replay", () => {
         const l2Storage = yield* Fiber.join(l2);
         expect(l2Storage).toBe("keychain");
         const second = yield* world.config;
-        expect(second.keyringAccount).not.toBe(first.keyringAccount);
+        expect(keyringAccountOf(second)).not.toBe(keyringAccountOf(first));
         const resolved = pointed(world, second);
         expect(resolved.entry).toBe(resolved.key);
         expect(world.store.size).toBe(1);
@@ -210,7 +217,9 @@ describe("CliKeyring replay", () => {
           const l1Storage = yield* Fiber.join(l1);
           expect(l1Storage).toBe("config");
           const stored = yield* world.config;
-          expect(stored).toEqual({ apiKey: keyOf(1), workspaceId: workspaceOf(1) });
+          expect(stored).toEqual({
+            credential: { _tag: "Config", apiKey: keyOf(1), workspaceId: workspaceOf(1) },
+          });
           expect([...world.store.values()]).not.toContain(keyOf(1));
         }),
       ));
@@ -237,7 +246,7 @@ describe("CliKeyring replay", () => {
         const l2Storage = yield* Fiber.join(l2);
         expect(l2Storage).toBe("keychain");
         const stored = yield* world.config;
-        expect(stored.workspaceId).toBe(workspaceOf(2));
+        expect(stored.credential?.workspaceId).toBe(workspaceOf(2));
         const resolved = pointed(world, stored);
         expect(resolved.entry).toBe(resolved.key);
       }),
@@ -316,7 +325,7 @@ describe("CliKeyring replay", () => {
         const l2Exit = yield* Fiber.await(l2);
         expect(Exit.isFailure(l2Exit)).toBe(true);
         const stored = yield* world.config;
-        expect(stored.workspaceId).toBe(workspaceOf(1));
+        expect(stored.credential?.workspaceId).toBe(workspaceOf(1));
         const resolved = pointed(world, stored);
         expect(resolved.entry).toBe(resolved.key);
         // Known limit: the failed login's own entry stays behind.

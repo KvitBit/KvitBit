@@ -6,9 +6,13 @@ import * as Linking from "expo-linking";
 import * as Updates from "expo-updates";
 import { useEffect, useEffectEvent, useRef } from "react";
 import { AppState } from "react-native";
+import {
+  getUpgradeRequired,
+  reportUpgradeRequired,
+  type UpgradeRequired,
+} from "../runtime/app-version";
 import { fromMobilePromise } from "../runtime/request-intent";
 import type { ApkUpdater } from "./apk-updater";
-import { getUpgradeRequired, reportUpgradeRequired, type UpgradeRequired } from "./app-version";
 import {
   checkNativeRelease,
   type NativeReleaseCheck,

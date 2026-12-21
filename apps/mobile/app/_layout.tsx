@@ -15,6 +15,7 @@ import { Animated, Platform, StyleSheet } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { NotificationsProvider } from "../src/features/notifications/notifications-provider";
 import { SystemNoticeFrame } from "../src/features/notifications/system-notice-bar";
+import { EditorHandoffProvider } from "../src/features/shared/editor-handoff";
 import { forkFeatureEffect } from "../src/features/shared/ui-effect";
 import { I18nProvider } from "../src/i18n/i18n-provider";
 import {
@@ -22,9 +23,11 @@ import {
   unregisterBackgroundCaptureDrain,
 } from "../src/platform/capture/background-drain";
 import { defaultKeyValueStorage, KeyValueStorageContext } from "../src/platform/key-value-storage";
+import { ViewerPreferencesProvider } from "../src/preferences/viewer-preferences-provider";
 import { trackWebPageview } from "../src/runtime/analytics-platform";
 import { ApiProvider } from "../src/runtime/api-provider-view";
 import { forkMobileEffect, fromMobilePromise } from "../src/runtime/request-intent";
+import { viewerPreferencesKeyValue } from "../src/runtime/viewer-preferences-key-value";
 import { SessionProvider, useSession } from "../src/session/session-provider";
 import { ThemeProvider, useAppTheme } from "../src/theme/theme-provider";
 import { navigationTheme } from "../src/theme/theme-state";
@@ -157,26 +160,28 @@ function AppRoutes({
   return (
     <NavigationThemeProvider value={navTheme}>
       <ApiProvider token={token}>
-        <NotificationsProvider>
-          <OverlayProvider>
-            <StatusBar style={native.dark ? "light" : "dark"} />
-            <SystemNoticeFrame>
-              <Stack
-                screenOptions={{
-                  headerShown: false,
-                  contentStyle: { backgroundColor: native.colors.surface },
-                }}
+        <EditorHandoffProvider>
+          <NotificationsProvider>
+            <OverlayProvider>
+              <StatusBar style={native.dark ? "light" : "dark"} />
+              <SystemNoticeFrame>
+                <Stack
+                  screenOptions={{
+                    headerShown: false,
+                    contentStyle: { backgroundColor: native.colors.surface },
+                  }}
+                />
+              </SystemNoticeFrame>
+              <UpdateBannerView
+                prompt={appUpdate.prompt}
+                activity={appUpdate.activity}
+                onAccept={appUpdate.accept}
+                onDismiss={appUpdate.dismiss}
+                onFallback={appUpdate.fallback}
               />
-            </SystemNoticeFrame>
-            <UpdateBannerView
-              prompt={appUpdate.prompt}
-              activity={appUpdate.activity}
-              onAccept={appUpdate.accept}
-              onDismiss={appUpdate.dismiss}
-              onFallback={appUpdate.fallback}
-            />
-          </OverlayProvider>
-        </NotificationsProvider>
+            </OverlayProvider>
+          </NotificationsProvider>
+        </EditorHandoffProvider>
       </ApiProvider>
     </NavigationThemeProvider>
   );
@@ -208,14 +213,16 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <KeyValueStorageContext.Provider value={defaultKeyValueStorage}>
-        <I18nProvider>
-          <ThemeProvider>
-            <SessionProvider>
-              {Platform.OS === "web" && <WebPageviews />}
-              <Navigator />
-            </SessionProvider>
-          </ThemeProvider>
-        </I18nProvider>
+        <ViewerPreferencesProvider keyValue={viewerPreferencesKeyValue}>
+          <I18nProvider>
+            <ThemeProvider>
+              <SessionProvider>
+                {Platform.OS === "web" && <WebPageviews />}
+                <Navigator />
+              </SessionProvider>
+            </ThemeProvider>
+          </I18nProvider>
+        </ViewerPreferencesProvider>
       </KeyValueStorageContext.Provider>
     </SafeAreaProvider>
   );

@@ -9,6 +9,7 @@
 
 export type {
   IssuerBankAccount,
+  IssuerBranding,
   IssuerForDocument,
 } from "./issuer";
 export {
@@ -37,7 +38,9 @@ export {
   SeriesByKind,
   SettingsPatchFields,
   SlugAliasRow,
+  StoredImageRef,
   TaxRegimePeriod,
+  toPublicBranding,
   WorkspaceDefaults,
   WorkspaceRow,
   WorkspaceViewFields,
@@ -49,6 +52,7 @@ export {
   BrandingPreview,
   InvitationDelivery,
   InvitationTokens,
+  MemberCredentialsRevoker,
   UserDirectory,
 } from "./ports";
 export {

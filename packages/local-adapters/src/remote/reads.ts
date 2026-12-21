@@ -3,7 +3,7 @@
  * collection tag, record gets, and the change feed. Bodies leave here encoded as JSON.
  */
 
-import { type NotModified, strongTag } from "@kvitbit/api-contract";
+import { type IfNoneMatchHeaders, type NotModified, strongTag } from "@kvitbit/api-contract";
 import {
   BankMovementId,
   type ChangeFeedPage,
@@ -12,7 +12,13 @@ import {
   ExpenseId,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
-import { isCursorMismatch, type ObservedResponse, toUiError, UiError } from "@kvitbit/ui-port/api";
+import {
+  isCursorMismatch,
+  type ObservedResponse,
+  observedResponseOf,
+  toUiError,
+  UiError,
+} from "@kvitbit/ui-port/api";
 import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import {
   type CachedCollection,
@@ -29,7 +35,11 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import { ItemStamp, stampOf, type UnexpectedBody } from "./reply";
-import { callFailure, encodeBody, IfNoneMatch, observed } from "./wire";
+import { callFailure, encodeResponse, ifNoneMatchHeaders } from "./wire";
+
+const WITH_RESPONSE = "decoded-and-response" as const;
+type ConditionalHeaders = typeof IfNoneMatchHeaders.Type;
+type EncodedReply = readonly [Schema.Json, ObservedResponse];
 
 /** `LocalRemote.list`: a 304 for the tag sent, else the encoded page with its ids and tag. */
 export const listWith =
@@ -43,9 +53,8 @@ export const listWith =
     decodeId(WorkspaceId, workspaceId).pipe(
       Effect.flatMap((workspace) => {
         const lister: Lister[C] = LISTS[collection];
-        return observed(lister(api, workspace, query));
+        return lister(api, workspace, query, ifNoneMatchHeaders(ifNoneMatch));
       }),
-      Effect.provideService(IfNoneMatch, ifNoneMatch),
       Effect.flatMap(([body, response]) => freshList(body, response)),
       Effect.catchTag("NotModified", () => Effect.succeed<ListReply>({ _tag: "NotModified" })),
       Effect.mapError(uiErrorOf),
@@ -60,7 +69,7 @@ export const getWith = (api: KvitbitApiClient) =>
     id: string,
   ) {
     const workspace = yield* decodeId(WorkspaceId, workspaceId);
-    return yield* observed(GETS[collection](api, workspace, id)).pipe(
+    return yield* GETS[collection](api, workspace, id).pipe(
       Effect.flatMap(([body, response]) => found(body, response)),
       Effect.catch((failure) => gone(uiErrorOf(failure))),
     );
@@ -76,12 +85,18 @@ export const changesWith = (api: KvitbitApiClient) =>
   ) {
     const workspace = yield* decodeId(WorkspaceId, workspaceId);
     const query = cursor === null ? { limit } : { cursor, limit };
-    const headers = ifNoneMatch === null ? {} : { "if-none-match": ifNoneMatch };
-    const call = api.sync.changes({ params: { workspaceId: workspace }, query, headers });
+    const headers = ifNoneMatchHeaders(ifNoneMatch);
+    const call = api.sync.changes({
+      params: { workspaceId: workspace },
+      query,
+      headers,
+      responseMode: WITH_RESPONSE,
+    });
     return yield* call.pipe(
-      Effect.mapError(callFailure),
-      observed,
-      Effect.map(([page, response]) => changesPage(page, response)),
+      Effect.mapBoth({
+        onFailure: callFailure,
+        onSuccess: ([page, response]) => changesPage(page, observedResponseOf(response)),
+      }),
       Effect.catch(changesFailure),
     );
   });
@@ -91,44 +106,45 @@ type Lister = {
     api: KvitbitApiClient,
     workspaceId: WorkspaceId,
     query: ListQuery<C>,
-  ) => Effect.Effect<Schema.Json, NotModified | UiError | UnexpectedBody>;
+    headers: ConditionalHeaders,
+  ) => Effect.Effect<EncodedReply, NotModified | UiError | UnexpectedBody>;
 };
 
 export const LISTS: Lister = {
-  contacts: (api, workspaceId, query) =>
+  contacts: (api, workspaceId, query, headers) =>
     api.contacts
-      .search({ params: { workspaceId }, query })
+      .search({ params: { workspaceId }, headers, query, responseMode: WITH_RESPONSE })
       .pipe(
         Effect.mapError(callFailure),
-        Effect.flatMap(encodeBody(COLLECTION_SCHEMAS.contacts.list)),
+        Effect.flatMap(encodeResponse(COLLECTION_SCHEMAS.contacts.list)),
       ),
-  priceListItems: (api, workspaceId, query) =>
+  priceListItems: (api, workspaceId, query, headers) =>
     api.priceList
-      .list({ params: { workspaceId }, query })
+      .list({ params: { workspaceId }, headers, query, responseMode: WITH_RESPONSE })
       .pipe(
         Effect.mapError(callFailure),
-        Effect.flatMap(encodeBody(COLLECTION_SCHEMAS.priceListItems.list)),
+        Effect.flatMap(encodeResponse(COLLECTION_SCHEMAS.priceListItems.list)),
       ),
-  expenses: (api, workspaceId, query) =>
+  expenses: (api, workspaceId, query, headers) =>
     api.expenses
-      .list({ params: { workspaceId }, query })
+      .list({ params: { workspaceId }, headers, query, responseMode: WITH_RESPONSE })
       .pipe(
         Effect.mapError(callFailure),
-        Effect.flatMap(encodeBody(COLLECTION_SCHEMAS.expenses.list)),
+        Effect.flatMap(encodeResponse(COLLECTION_SCHEMAS.expenses.list)),
       ),
-  documents: (api, workspaceId, query) =>
+  documents: (api, workspaceId, query, headers) =>
     api.documents
-      .list({ params: { workspaceId }, query })
+      .list({ params: { workspaceId }, headers, query, responseMode: WITH_RESPONSE })
       .pipe(
         Effect.mapError(callFailure),
-        Effect.flatMap(encodeBody(COLLECTION_SCHEMAS.documents.list)),
+        Effect.flatMap(encodeResponse(COLLECTION_SCHEMAS.documents.list)),
       ),
-  bankMovements: (api, workspaceId, query) =>
+  bankMovements: (api, workspaceId, query, headers) =>
     api.bankMovements
-      .list({ params: { workspaceId }, query })
+      .list({ params: { workspaceId }, headers, query, responseMode: WITH_RESPONSE })
       .pipe(
         Effect.mapError(callFailure),
-        Effect.flatMap(encodeBody(COLLECTION_SCHEMAS.bankMovements.list)),
+        Effect.flatMap(encodeResponse(COLLECTION_SCHEMAS.bankMovements.list)),
       ),
 };
 
@@ -137,37 +153,52 @@ type Getter = {
     api: KvitbitApiClient,
     workspaceId: WorkspaceId,
     id: string,
-  ) => Effect.Effect<Schema.Json, UiError | UnexpectedBody>;
+  ) => Effect.Effect<EncodedReply, UiError | UnexpectedBody>;
 };
 
 export const GETS: Getter = {
   contacts: (api, workspaceId, id) =>
     decodeId(ContactId, id).pipe(
       Effect.flatMap((contactId) =>
-        Effect.mapError(api.contacts.get({ params: { workspaceId, contactId } }), toUiError),
+        Effect.mapError(
+          api.contacts.get({ params: { workspaceId, contactId }, responseMode: WITH_RESPONSE }),
+          toUiError,
+        ),
       ),
-      Effect.flatMap(encodeBody(COLLECTION_SCHEMAS.contacts.record)),
+      Effect.flatMap(encodeResponse(COLLECTION_SCHEMAS.contacts.record)),
     ),
   expenses: (api, workspaceId, id) =>
     decodeId(ExpenseId, id).pipe(
       Effect.flatMap((expenseId) =>
-        Effect.mapError(api.expenses.get({ params: { workspaceId, expenseId } }), toUiError),
+        Effect.mapError(
+          api.expenses.get({ params: { workspaceId, expenseId }, responseMode: WITH_RESPONSE }),
+          toUiError,
+        ),
       ),
-      Effect.flatMap(encodeBody(COLLECTION_SCHEMAS.expenses.record)),
+      Effect.flatMap(encodeResponse(COLLECTION_SCHEMAS.expenses.record)),
     ),
   documents: (api, workspaceId, id) =>
     decodeId(DocumentId, id).pipe(
       Effect.flatMap((documentId) =>
-        Effect.mapError(api.documents.get({ params: { workspaceId, documentId } }), toUiError),
+        Effect.mapError(
+          api.documents.get({ params: { workspaceId, documentId }, responseMode: WITH_RESPONSE }),
+          toUiError,
+        ),
       ),
-      Effect.flatMap(encodeBody(COLLECTION_SCHEMAS.documents.record)),
+      Effect.flatMap(encodeResponse(COLLECTION_SCHEMAS.documents.record)),
     ),
   bankMovements: (api, workspaceId, id) =>
     decodeId(BankMovementId, id).pipe(
       Effect.flatMap((movementId) =>
-        Effect.mapError(api.bankMovements.get({ params: { workspaceId, movementId } }), toUiError),
+        Effect.mapError(
+          api.bankMovements.get({
+            params: { workspaceId, movementId },
+            responseMode: WITH_RESPONSE,
+          }),
+          toUiError,
+        ),
       ),
-      Effect.flatMap(encodeBody(COLLECTION_SCHEMAS.bankMovements.record)),
+      Effect.flatMap(encodeResponse(COLLECTION_SCHEMAS.bankMovements.record)),
     ),
 };
 
@@ -178,7 +209,7 @@ function decodeId<T, E>(schema: Schema.Codec<T, E>, id: string): Effect.Effect<T
 
 /** A 2xx whose body did not encode back to JSON is unexpected, like one that did not decode. */
 const uiErrorOf = (failure: UiError | UnexpectedBody): UiError =>
-  failure._tag === "UnexpectedBody" ? UiError.unexpected(200) : failure;
+  failure._tag === "UnexpectedBody" ? UiError.unexpected(failure.status ?? 200) : failure;
 
 const ListStamps = Schema.Union([
   Schema.Array(ItemStamp),
@@ -187,8 +218,8 @@ const ListStamps = Schema.Union([
 const decodeStamps = Schema.decodeUnknownOption(ListStamps);
 
 /** The raw `ETag`, when the response sent a non-empty one. */
-const tagOf = (response: ObservedResponse | null): string | null =>
-  response === null || response.tag === "" ? null : response.tag;
+const tagOf = (response: ObservedResponse): string | null =>
+  response.tag === "" ? null : response.tag;
 
 /**
  * Item ids and revisions in body order (`Page` has items; the price list is an array). An item
@@ -196,10 +227,10 @@ const tagOf = (response: ObservedResponse | null): string | null =>
  */
 const freshList = (
   body: Schema.Json,
-  response: ObservedResponse | null,
+  response: ObservedResponse,
 ): Effect.Effect<ListReply, UiError> =>
   Option.match(decodeStamps(body), {
-    onNone: () => Effect.fail(UiError.unexpected(response?.status ?? 200)),
+    onNone: () => Effect.fail(UiError.unexpected(response.status)),
     onSome: (list) => {
       const stamps = "items" in list ? list.items : list;
       return Effect.succeed({
@@ -213,13 +244,10 @@ const freshList = (
   });
 
 /** The body's revision, else the strong `ETag`; a record without either is unexpected. */
-const found = (
-  body: Schema.Json,
-  response: ObservedResponse | null,
-): Effect.Effect<GetReply, UiError> => {
-  const revision = stampOf(body).revision ?? response?.etag ?? null;
+const found = (body: Schema.Json, response: ObservedResponse): Effect.Effect<GetReply, UiError> => {
+  const revision = stampOf(body).revision ?? response.etag ?? null;
   return revision === null
-    ? Effect.fail(UiError.unexpected(response?.status ?? 200))
+    ? Effect.fail(UiError.unexpected(response.status))
     : Effect.succeed({ _tag: "Found", revision, body });
 };
 
@@ -230,7 +258,7 @@ const gone = (error: UiError): Effect.Effect<GetReply, UiError> =>
     : Effect.fail(error);
 
 /** The page's tag as sent back in `If-None-Match`: the response `ETag`, else the quoted body tag. */
-const changesPage = (page: ChangeFeedPage, response: ObservedResponse | null): ChangesReply => ({
+const changesPage = (page: ChangeFeedPage, response: ObservedResponse): ChangesReply => ({
   _tag: "Page",
   changes: Arr.map(page.changes, ({ seq, collection, id, op, revision }) => ({
     seq,

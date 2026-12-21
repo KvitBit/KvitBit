@@ -138,6 +138,7 @@ interface World {
   readonly applied: Array<number>;
   /** Real intent ids by model intent index, and every request key each one used. */
   readonly ids: Map<number, string>;
+  createAggregate: string | null;
   readonly keys: Map<number, Array<string>>;
 }
 
@@ -349,6 +350,7 @@ const makeWorld = (locksAvailable: boolean) =>
       created: [0, 0, 0, 0, 0],
       applied: [0, 0, 0, 0, 0],
       ids: new Map(),
+      createAggregate: null,
       keys: new Map(),
     };
     // LocalOutbox starts with a confirmed contact. LocalCache separately covers
@@ -461,8 +463,10 @@ const write = (world: World, tab: Tab, i: number, model: ReadonlyMap<string, Tla
         })
       : update(world, tab, i, model),
     (written) => {
-      if (written._tag !== "Confirmed" && written.intent !== null)
+      if (written._tag !== "Confirmed" && written.intent !== null) {
         world.ids.set(i, written.intent.id);
+        if (i === 1) world.createAggregate = written.intent.aggregate;
+      }
     },
   );
 
@@ -638,7 +642,7 @@ const observeIntent = (world: World, rows: ReadonlyArray<Intent>, i: number) =>
       gen: keyGen(world, i, row.requestKey),
       exp: row.expectedRevision ?? 0,
       tgt: targetOf(row),
-      aggregate: row.aggregate === `pending:${world.ids.get(1)}` ? "pending" : row.aggregate,
+      aggregate: row.aggregate === world.createAggregate ? "pending" : row.aggregate,
       first: tickOf(row.firstSentAt),
       att: row.attempts,
     })),

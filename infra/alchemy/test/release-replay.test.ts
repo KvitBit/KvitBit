@@ -216,55 +216,16 @@ test("replays recorded inputs across processes and rejects changes to invariant 
   const versioned = await Schema.decodeEffect(Schema.fromJsonString(ReleaseManifest))(
     sealed.output,
   ).pipe(Effect.runPromise);
-  const {
-    KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET: _altcha,
-    KVITBIT_ALERT_EMAIL: _alert,
-    replayInputsVersion: _version,
-    ...legacyInputs
-  } = versioned.inputs;
-  expect(_version).toBe("2");
-  // Sealed by 830fc889f with the synthetic environment above, before SSE.
-  const configSha256 = "sha256:52e84fc6aecad9344795bff94af2e732be3b7770f94a65a54ae87223fc6365f1";
-  const historical = (replayInputsVersion: string) =>
-    Schema.encodeEffect(Schema.fromJsonString(ReleaseManifest))({
-      ...versioned,
-      inputs: { ...versioned.inputs, replayInputsVersion, configSha256 },
-    }).pipe(Effect.runPromise);
-  const [v1, v2, legacy] = await Promise.all([
-    historical("1"),
-    historical("2"),
-    Schema.encodeEffect(Schema.fromJsonString(ReleaseManifest))({
-      ...versioned,
-      inputs: { ...legacyInputs, configSha256 },
-    }).pipe(Effect.runPromise),
-  ]);
-
-  const [
-    verifyCandidate,
-    verifyRecorded,
-    verifyWrongProject,
-    verifyV1,
-    verifyV1WrongProject,
-    verifyV2,
-    verifyLegacy,
-    verifyUnsealed,
-  ] = await Promise.all([
+  expect(versioned.inputs["replayInputsVersion"]).toBeUndefined();
+  const [verifyCandidate, verifyRecorded, verifyWrongProject, verifyUnsealed] = await Promise.all([
     runProcess("verify", candidate.output, env),
     runProcess("verify", recorded, changed),
     runProcess("verify", recorded, { ...changed, KVITBIT_GCP_PROJECT_ID: "different-project" }),
-    runProcess("verify", v1, changed),
-    runProcess("verify", v1, { ...env, KVITBIT_GCP_PROJECT_ID: "different-project" }),
-    runProcess("verify", v2, env),
-    runProcess("verify", legacy, env),
     runProcess("verify", manifest, env),
   ]);
   expect(verifyCandidate).toMatchObject({ code: 0 });
   expect(verifyRecorded).toMatchObject({ code: 0 });
   expect(verifyWrongProject).toMatchObject({ code: 1 });
-  expect(verifyV1).toMatchObject({ code: 0 });
-  expect(verifyV1WrongProject).toMatchObject({ code: 1 });
-  expect(verifyV2).toMatchObject({ code: 1 });
-  expect(verifyLegacy).toMatchObject({ code: 0 });
   expect(verifyUnsealed).toMatchObject({ code: 1 });
 }, 20_000);
 

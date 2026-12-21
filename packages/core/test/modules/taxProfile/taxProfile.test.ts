@@ -23,7 +23,7 @@ import { MemoryTables } from "../../../src/store/tables";
 import { TaxProfilesRepoMemory } from "../../../src/testing";
 import { TestCore } from "../../../src/testing/TestCore";
 import { TEST_NOW } from "../../helpers";
-import { as, failure, history, seed, USERS, W } from "../workspaces/harness";
+import { as, failure, historyOf, seed, USERS, W } from "../workspaces/harness";
 import { ruleOf } from "./ruleOf";
 
 const layer = TestCore({ users: USERS }).pipe(Layer.provideMerge(TestClock.layer()));
@@ -307,7 +307,7 @@ describe("TaxProfiles", () => {
         };
         yield* as(s.owner)(t.save(s.owner, reordered, 1));
         yield* as(s.owner)(t.save(s.owner, reordered, 2));
-        const all = yield* history(s.workspaceId);
+        const all = yield* historyOf({ entity: "TaxProfile", id: s.workspaceId })(s.workspaceId);
         const entries = EffectArray.filter(all, (e) => e.action === "workspace.taxProfile.update");
         const paths = (i: number) => EffectArray.map(entries[i]?.changes ?? [], (c) => c.path);
         expect(EffectArray.map(entries, (e) => e.revision)).toEqual([1, 2]);
@@ -320,7 +320,7 @@ describe("TaxProfiles", () => {
           "taxProfile.years",
         ]);
         expect(paths(1)).toEqual(["taxProfile.birthNumber", "taxProfile.children.c2"]);
-        expect(entries[1]?.subject).toEqual({ entity: "Workspace", id: s.workspaceId });
+        expect(entries[1]?.subject).toEqual({ entity: "TaxProfile", id: s.workspaceId });
         const serialized = JSON.stringify(entries);
         for (const secret of [...SECRETS, "8551019999", "2020-05-05"]) {
           expect(serialized).not.toContain(secret);
@@ -344,7 +344,7 @@ describe("TaxProfiles", () => {
           },
         };
         yield* as(s.owner)(t.save(s.owner, moved, 1));
-        const all = yield* history(s.workspaceId);
+        const all = yield* historyOf({ entity: "TaxProfile", id: s.workspaceId })(s.workspaceId);
         const entries = EffectArray.filter(all, (e) => e.action === "workspace.taxProfile.update");
         expect(EffectArray.map(entries[1]?.changes ?? [], (c) => c.path)).toEqual([
           "taxProfile.years.2025.children.c1.order",
@@ -410,7 +410,7 @@ describe("TaxProfiles", () => {
         yield* as(s.owner)(
           t.save(s.owner, withChildren([child("constructor", "Ema"), child("toString", "Ola")]), 1),
         );
-        const all = yield* history(s.workspaceId);
+        const all = yield* historyOf({ entity: "TaxProfile", id: s.workspaceId })(s.workspaceId);
         const entries = EffectArray.filter(all, (e) => e.action === "workspace.taxProfile.update");
         expect(EffectArray.map(entries[0]?.changes ?? [], (c) => c.path)).toEqual([
           "taxProfile.children",

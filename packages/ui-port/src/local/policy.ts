@@ -19,8 +19,8 @@ import {
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import type { LookupKind } from "./lookups";
-import { type CachedCollection, type Intent, type IntentKind, isReviewKind } from "./schema";
-import type { ContractClient, GettableCollection } from "./specs";
+import type { CachedCollection, Intent, IntentKind } from "./schema";
+import { type ContractClient, type GettableCollection, hasReviewConflict } from "./specs";
 
 export type ViewCodec = Schema.Top & {
   readonly DecodingServices: never;
@@ -91,6 +91,7 @@ export const LOCAL_POLICY = {
     },
     decide: { kind: "write", ...server("Device approval requires a live authorization session") },
     whoami: { kind: "read", ...server("Device approval requires a live authorization session") },
+    revoke: { kind: "write", ...server("API key revocation is authoritative on the server") },
   },
   me: {
     getPreferences: { kind: "lookup", lookup: "preferences" },
@@ -99,6 +100,10 @@ export const LOCAL_POLICY = {
   myWorkspaces: {
     listMine: { kind: "read", ...server("The session needs current workspace membership") },
     create: { kind: "write", ...server("Membership and workspace creation are authoritative") },
+    provision: {
+      kind: "write",
+      ...server("Atomic workspace provisioning is authoritative on the server"),
+    },
   },
   oauthConsent: {
     getConsent: { kind: "read", ...server("Consent applies to a pending authorization") },
@@ -458,6 +463,10 @@ export const LOCAL_POLICY = {
     removeSchedule: { kind: "queue", intent: "templates.removeSchedule" },
     resume: { kind: "write", ...server("Resume can issue and send overdue occurrences") },
     runs: RecurringRunView.pipe(Page, snapshot),
+    previewUse: {
+      kind: "read",
+      ...server("Template preview resolves current template defaults on the server"),
+    },
     use: {
       kind: "write",
       ...server("Instantiation resolves current template and document defaults"),
@@ -475,14 +484,6 @@ export const LOCAL_POLICY = {
       ...server("Exports and exchange rates use authoritative financial data"),
     },
     taxExport: {
-      kind: "download",
-      ...server("Exports and exchange rates use authoritative financial data"),
-    },
-    legacyTaxExportPreview: {
-      kind: "read",
-      ...server("Exports and exchange rates use authoritative financial data"),
-    },
-    legacyTaxExport: {
       kind: "download",
       ...server("Exports and exchange rates use authoritative financial data"),
     },
@@ -588,4 +589,4 @@ export const retainsStaleConflict = (
   outcome._tag === "Stale" &&
   (outcome.intent.kind === "priceList.update" ||
     outcome.intent.kind === "expenses.edit" ||
-    (outcome.intent.target?._tag === "Server" && isReviewKind(outcome.intent.kind)));
+    (outcome.intent.target?._tag === "Server" && hasReviewConflict(outcome.intent.kind)));

@@ -92,6 +92,7 @@ describe("Expenses.record", () => {
       name: "Dodavatel s.r.o.",
       ico: "27074358",
       dic: "CZ27074358",
+      country: "CZ",
     });
     const buckets = view.totals?.buckets ?? [];
     expect(EffectArray.map(buckets, (b) => [b.treatment, fmt(b.ratePercent), fmt(b.vat)])).toEqual([
@@ -136,7 +137,7 @@ describe("Expenses.record", () => {
     expect(issues).toEqual([
       {
         path: ["vat"],
-        code: "request.malformed",
+        code: "expense.vat_invalid",
         params: { reason: "vat_total_mismatch", expected: "122", actual: "121" },
       },
     ]);
@@ -430,6 +431,7 @@ describe("authorization and Workspace scoping", () => {
           name: "Dodavatel s.r.o.",
           ico: "27074358",
           dic: "CZ27074358",
+          country: "CZ",
         },
         { contactId: null, name: "Foreign GmbH", country: "DE", ico: null, dic: "DE123" },
       ]),
@@ -805,5 +807,39 @@ describe("Expenses.list", () => {
     expect(v.incomplete).toEqual(["incomplete"]);
     expect(v.mismatch).toEqual(["page.cursor_mismatch"]);
     expect(v.garbage).toEqual(["request.malformed"]);
+  });
+
+  test("Expenses.record accepts client-minted UUIDv7 id, replays cleanly, and rejects collisions", async () => {
+    const clientId = ExpenseId.make("0193aaaa-0000-7000-8000-000000000005");
+    const exit = await scenario(
+      Effect.gen(function* () {
+        const created = yield* recordWithKey("expense-client-id-1")({
+          ...czkInput,
+          id: clientId,
+        });
+        const replayed = yield* recordWithKey("expense-client-id-1")({
+          ...czkInput,
+          id: clientId,
+        });
+        const collision = yield* Effect.flip(record({ ...czkInput, id: clientId }));
+        const crossWs = yield* record({
+          ...czkInput,
+          supplier: { contact: SUPPLIER_CONTACT_B },
+          id: clientId,
+        }).pipe(asCaller(ownerB), Effect.flip);
+        return {
+          createdId: expenseId(created),
+          replayedId: expenseId(replayed),
+          collision,
+          crossWs,
+        };
+      }),
+    );
+    expect(Exit.isSuccess(exit)).toBe(true);
+    if (!Exit.isSuccess(exit)) return;
+    expect(exit.value.createdId).toBe(clientId);
+    expect(exit.value.replayedId).toBe(clientId);
+    expect(exit.value.collision).toMatchObject({ _tag: "Conflict", reason: "duplicate" });
+    expect(exit.value.crossWs).toMatchObject({ _tag: "Conflict", reason: "duplicate" });
   });
 });

@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
-import { CoreStore, NotificationsRepo } from "@kvitbit/core";
+import { CoreStore, NotificationsRepo, SystemNoticesRepo } from "@kvitbit/core";
 import {
   AlertEventId,
   NotificationDeliveryId,
   NotificationId,
+  PushDeviceId,
   UserId,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
@@ -11,13 +12,15 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Order from "effect/Order";
 import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 import { PgliteTestDatabase } from "../../src/persistence";
 import { CoreStoreSql } from "../../src/persistence/CoreStoreSql";
 import { NotificationsRepoSql } from "../../src/persistence/repos/notifications";
+import { SystemNoticesRepoSql } from "../../src/persistence/repos/systemNotices";
 
-const Database = Layer.mergeAll(CoreStoreSql, NotificationsRepoSql).pipe(
+const Database = Layer.mergeAll(CoreStoreSql, NotificationsRepoSql, SystemNoticesRepoSql).pipe(
   Layer.provideMerge(PgliteTestDatabase),
 );
 
@@ -71,6 +74,8 @@ const seed = Effect.gen(function* () {
             params: { topic: "member.joined" },
             resourceType: null,
             resourceId: null,
+            inAppVisible: true,
+            digestedAt: null,
             readAt: null,
             archivedAt: null,
             createdAt: at(day),
@@ -145,12 +150,16 @@ test("SQL inbox: keyset paging, workspace filter, unread summary, markRead, pref
   );
 });
 
-const delivery = (n: number, channel: "email" | "push", targetAddress: string) => ({
+const delivery = (
+  n: number,
+  target:
+    | { readonly _tag: "Email"; readonly address: string }
+    | { readonly _tag: "PushDevice"; readonly deviceId: PushDeviceId },
+) => ({
   id: NotificationDeliveryId.make(id(900 + n)),
   workspaceId: ws,
   notificationId: NotificationId.make(id(1)),
-  channel,
-  targetAddress,
+  target,
   status: "queued" as const,
   revision: 1,
   workflowAttempt: 0,
@@ -169,11 +178,23 @@ test("SQL deliveries: email plus one push row per device; a retried insert retur
     Effect.gen(function* () {
       const { repo, store } = yield* seed;
       const email = yield* store.transaction(
-        repo.insertDelivery(delivery(1, "email", "u@example.test")),
+        repo.insertDelivery(delivery(1, { _tag: "Email", address: "u@example.test" })),
       );
-      const phone = yield* store.transaction(repo.insertDelivery(delivery(2, "push", id(501))));
-      const tablet = yield* store.transaction(repo.insertDelivery(delivery(3, "push", id(502))));
-      const retried = yield* store.transaction(repo.insertDelivery(delivery(4, "push", id(501))));
+      const phone = yield* store.transaction(
+        repo.insertDelivery(
+          delivery(2, { _tag: "PushDevice", deviceId: PushDeviceId.make(id(501)) }),
+        ),
+      );
+      const tablet = yield* store.transaction(
+        repo.insertDelivery(
+          delivery(3, { _tag: "PushDevice", deviceId: PushDeviceId.make(id(502)) }),
+        ),
+      );
+      const retried = yield* store.transaction(
+        repo.insertDelivery(
+          delivery(4, { _tag: "PushDevice", deviceId: PushDeviceId.make(id(501)) }),
+        ),
+      );
       expect([email.id, phone.id, tablet.id]).toEqual([
         NotificationDeliveryId.make(id(901)),
         NotificationDeliveryId.make(id(902)),
@@ -182,6 +203,142 @@ test("SQL deliveries: email plus one push row per device; a retried insert retur
       expect(retried.id).toBe(phone.id);
       const all = yield* repo.deliveriesOfEvent(ws, AlertEventId.make(id(101)));
       expect(all.length).toBe(3);
+
+      // Verify expand-phase dual-write columns and digested_at stamp without sentinel rows.
+      const sql = yield* SqlClient.SqlClient;
+      const rawDeliveries = yield* sql<{
+        readonly id: string;
+        readonly channel: string;
+        readonly target_address: string;
+        readonly target_email: string | null;
+        readonly target_device_id: string | null;
+        readonly status: string;
+        readonly delivery_status: string | null;
+      }>`
+        SELECT id::text, channel::text, target_address, target_email,
+          target_device_id::text, status::text, delivery_status::text
+        FROM notification_deliveries
+        ORDER BY id ASC
+      `;
+      expect(rawDeliveries[0]).toMatchObject({
+        channel: "email",
+        target_address: "u@example.test",
+        target_email: "u@example.test",
+        target_device_id: null,
+        status: "queued",
+        delivery_status: "queued",
+      });
+      expect(rawDeliveries[1]).toMatchObject({
+        channel: "push",
+        target_address: id(501),
+        target_email: null,
+        target_device_id: id(501),
+        status: "queued",
+        delivery_status: "queued",
+      });
+
+      yield* store.transaction(repo.markDigested([NotificationId.make(id(2))], at(27)));
+      const emailed = yield* repo.emailedAmong([
+        NotificationId.make(id(1)),
+        NotificationId.make(id(2)),
+        NotificationId.make(id(3)),
+      ]);
+      expect(Arr.sort(emailed, Order.String)).toEqual([
+        NotificationId.make(id(1)),
+        NotificationId.make(id(2)),
+      ]);
+    }).pipe(Effect.provide(Database), Effect.scoped),
+  );
+});
+
+test("SQL inbox hides inAppVisible=false separately from archivedAt; SystemNoticesRepoSql dual-writes 6 locales", async () => {
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const { repo, store } = yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const notices = yield* SystemNoticesRepo;
+      yield* store.transaction(
+        Effect.andThen(
+          repo.insertEvent({
+            id: AlertEventId.make(id(110)),
+            workspaceId: ws,
+            revision: 1,
+            topic: "bank_mail_feed.failed",
+            severity: "warning",
+            actorUserId: null,
+            params: {
+              topic: "bank_mail_feed.failed",
+              version: 1,
+              bankAccountId: id(301),
+              inboundLogId: null,
+              reason: "auth_rejected",
+            },
+            resourceType: "BankAccount",
+            resourceId: id(301),
+            dedupeKey: "bmf-1",
+            status: "fanned_out",
+            workflowAttempt: 0,
+            updatedAt: at(24),
+            createdAt: at(24),
+          }),
+          repo.insertNotification({
+            id: NotificationId.make(id(10)),
+            workspaceId: ws,
+            revision: 1,
+            alertEventId: AlertEventId.make(id(110)),
+            userId: user,
+            topic: "bank_mail_feed.failed",
+            severity: "warning",
+            params: {
+              topic: "bank_mail_feed.failed",
+              version: 1,
+              bankAccountId: id(301),
+              inboundLogId: null,
+              reason: "auth_rejected",
+            },
+            resourceType: "BankAccount",
+            resourceId: id(301),
+            inAppVisible: false,
+            digestedAt: null,
+            readAt: null,
+            archivedAt: null,
+            createdAt: at(24),
+          }),
+        ),
+      );
+      const visible = yield* repo.listInbox({
+        userId: user,
+        workspaceIds: [ws],
+        unreadOnly: false,
+        limit: 10,
+        after: null,
+      });
+      expect(Arr.map(visible, (r): string => r.id)).toEqual([id(3), id(2), id(1)]);
+      const stored = yield* repo.getNotification(ws, NotificationId.make(id(10)));
+      expect(stored.inAppVisible).toBe(false);
+      expect(stored.archivedAt).toBeNull();
+
+      yield* notices.insert({
+        id: id(801),
+        severity: "warning",
+        bodies: { cs: "Údržba", en: "Maintenance", pl: "Konserwacja", sk: "Údržba SK" },
+        startsAt: at(19),
+        endsAt: at(29),
+        dismissible: true,
+        createdAt: at(19),
+      });
+      const active = yield* notices.listActive(at(25));
+      expect(active).toHaveLength(1);
+      expect(active[0]?.bodies).toEqual({
+        cs: "Údržba",
+        en: "Maintenance",
+        pl: "Konserwacja",
+        sk: "Údržba SK",
+      });
+      const legacyCols = yield* sql<{ readonly body_cs: string; readonly body_en: string }>`
+        SELECT body_cs, body_en FROM system_notices WHERE id = ${id(801)}::uuid
+      `;
+      expect(legacyCols[0]).toEqual({ body_cs: "Údržba", body_en: "Maintenance" });
     }).pipe(Effect.provide(Database), Effect.scoped),
   );
 });

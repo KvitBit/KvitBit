@@ -3,6 +3,7 @@ export {
   type ApiCredentials,
   type ApiRunner,
   editorWrite,
+  type ForkReloadEffect,
   type RemoteHandle,
   type StoreCall,
   type StoreChangeFilter,

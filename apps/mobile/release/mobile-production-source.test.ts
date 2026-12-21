@@ -35,44 +35,70 @@ const fixture = `
   git update-ref refs/remotes/origin/main "\${!main_ref}"
 
   export deployed="\${!deployed_ref:-}" fixture_published="\${!published_ref:-}" initial
-  export marker_file="$dir/marker.json" marker_status="$dir/marker.status"
-  export marker_environment="kvitbit-mobile-$marker_channel-android"
-  export GITHUB_REPOSITORY=fixture/repo GITHUB_OUTPUT="$dir/output"
+  export gcs_store="$dir/gcs"
+  mkdir -p "$gcs_store/fixture/release"
+  export KVITBIT_ALCHEMY_STATE_BUCKET=fixture
+  export GITHUB_OUTPUT="$dir/output"
 
-  gh() {
-    case "$2" in
-      */deployments[?]environment="$marker_environment&"*)
-        if [[ -s "$marker_file" ]]; then
-          cat "$marker_file"
-        else
-          jq -n --arg sha "$fixture_published" --arg before "$initial" '
-            if $sha == "" then [] else [{id:8,sha:$sha,payload:{previous_source_sha:$before}}] end'
+  ledger_phase="idle"
+  if [[ "$state" != "success" ]]; then
+    ledger_phase="rolling_out"
+  fi
+  jq -n --arg phase "$ledger_phase" --arg deployed "$deployed" --arg before "$initial" \
+    '{phase:$phase,lkgManifest:{sourceSha:$deployed},history:[{sourceSha:$before}]}' \
+    > "$gcs_store/fixture/release/prod.json"
+  printf '1' > "$gcs_store/fixture/release/prod.json.gen"
+
+  if [[ -n "$fixture_published" ]]; then
+    mkdir -p "$gcs_store/fixture/release/mobile/$marker_channel"
+    jq -n --arg sha "$fixture_published" --arg before "$initial" \
+      '{sourceSha:$sha,previousSourceSha:$before,runtime:"",completed:true}' \
+      > "$gcs_store/fixture/release/mobile/$marker_channel/android.json"
+    printf '1' > "$gcs_store/fixture/release/mobile/$marker_channel/android.json.gen"
+  fi
+
+  gcloud() {
+    local cmd="$1"; shift
+    [[ "$cmd" == "storage" ]] || return 1
+    local sub="$1"; shift
+    case "$sub" in
+      objects)
+        local action="$1"; shift
+        [[ "$action" == "describe" ]] || return 1
+        local uri="$1"; shift
+        local path="$gcs_store/\${uri#gs://}"
+        [[ -f "$path.gen" ]] || return 1
+        cat "$path.gen"
+        ;;
+      cat)
+        local uri="$1"
+        local path="$gcs_store/\${uri#gs://}"
+        [[ -f "$path" ]] || return 1
+        cat "$path"
+        ;;
+      cp)
+        local src="$1" dst="$2"; shift 2
+        local expected_gen=""
+        for arg in "$@"; do
+          case "$arg" in
+            --if-generation-match=*) expected_gen="\${arg#--if-generation-match=}" ;;
+          esac
+        done
+        local path="$gcs_store/\${dst#gs://}"
+        mkdir -p "$(dirname "$path")"
+        local current_gen=0
+        if [[ -f "$path.gen" ]]; then current_gen="$(cat "$path.gen")"; fi
+        if [[ -n "$expected_gen" && "$expected_gen" != "$current_gen" ]]; then
+          echo "412 Precondition Failed" >&2
+          return 1
         fi
-        ;;
-      */deployments[?]environment=kvitbit-mobile-*)
-        echo '[]'
-        ;;
-      */deployments/8/statuses[?]*)
-        if [[ -e "$marker_status" || ! -s "$marker_file" ]]; then echo '[{"state":"success"}]'; else echo '[]'; fi
-        ;;
-      */deployments/8/statuses)
-        [[ "$*" == *"state=success"* ]]
-        touch "$marker_status"
-        ;;
-      */deployments)
-        jq -e 'select(.environment == "kvitbit-mobile-production-android") | [{id:8,sha:.ref,payload:.payload}]' > "$marker_file"
-        rm -f "$marker_status"
-        ;;
-      */deployments[?]environment=kvitbit-production-backend*)
-        jq -n --arg before "$initial" '[{id:7,payload:{previous_source_sha:$before}}]'
-        ;;
-      */deployments/7/statuses[?]*)
-        jq -n --arg deployed "$deployed" --arg state "$state" '[{state:$state, description:$deployed}]'
+        if [[ "$src" == "-" ]]; then cat > "$path"; else cp "$src" "$path"; fi
+        printf '%s' "$((current_gen + 1))" > "$path.gen"
         ;;
       *) return 1 ;;
     esac
   }
-  export -f gh
+  export -f gcloud
   if [[ "$verify" == runtime ]]; then
     git checkout --quiet --detach "$plugin"
     MOBILE_RELEASE_RUNTIME=alternate-runtime bash "$REPO/scripts/release/mobile-production-source.sh" --reserve

@@ -1,5 +1,4 @@
 import * as Arr from "effect/Array";
-import * as Fn from "effect/Function";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
@@ -22,27 +21,25 @@ export type FormalDispatchPlan =
       readonly turboPassThrough: ReadonlyArray<string>;
     };
 
-const PackageJsonSchema = Schema.Struct({
-  scripts: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+const FormalDispatchCheckSchema = Schema.Struct({
+  id: Schema.String,
+  kind: Schema.String,
+  status: Schema.optionalKey(Schema.String),
+  wideConfig: Schema.optionalKey(Schema.String),
+  turboSlug: Schema.optionalKey(Schema.String),
 });
 
-const TurboTaskSchema = Schema.Struct({
-  dependsOn: Fn.pipe(Schema.Array(Schema.String), Schema.optionalKey),
+const FormalDispatchManifestSchema = Schema.Struct({
+  checks: Schema.Array(FormalDispatchCheckSchema),
 });
 
-const TurboConfigSchema = Schema.Struct({
-  tasks: Schema.optionalKey(Schema.Record(Schema.String, TurboTaskSchema)),
-});
+export type FormalDispatchCheck = typeof FormalDispatchCheckSchema.Type;
 
-const decodeRootPackageJsonRaw = Schema.decodeUnknownResult(
-  Schema.fromJsonString(PackageJsonSchema),
+const decodeFormalManifestRaw = Schema.decodeUnknownResult(
+  Schema.fromJsonString(FormalDispatchManifestSchema),
 );
-const decodeRootTurboConfigRaw = Schema.decodeUnknownResult(
-  Schema.fromJsonString(TurboConfigSchema),
-);
 
-export const parseRootPackageJson = (text: string) => decodeRootPackageJsonRaw(text);
-export const parseRootTurboConfig = (text: string) => decodeRootTurboConfigRaw(text);
+export const parseFormalManifest = (text: string) => decodeFormalManifestRaw(text);
 
 const parseFormalCliArgs = (
   argv: ReadonlyArray<string>,
@@ -93,38 +90,19 @@ const parseFormalCliArgs = (
   return Result.succeed({ wide, mode, only, formalArgs, turboPassThrough });
 };
 
-const ONLY_ID_PATTERN = /--only(?:=|\s+)([^\s]+)/;
+const isSkippedCheck = (check: FormalDispatchCheck): boolean =>
+  check.status === "blocked" || (check.kind !== "tlc" && check.kind !== "replay");
 
-const extractOnlyIdFromScript = (script: string): string | undefined => {
-  const match = ONLY_ID_PATTERN.exec(script);
-  return match?.[1];
-};
-
-const buildCheckIdMap = (params: {
-  readonly aggregateTask: string;
-  readonly rootScripts: Readonly<Record<string, string>>;
-  readonly rootTasks: Readonly<Record<string, { readonly dependsOn?: ReadonlyArray<string> }>>;
-}): ReadonlyMap<string, string> => {
-  const map = new Map<string, string>();
-  const deps = params.rootTasks[params.aggregateTask]?.dependsOn ?? [];
-  for (const dep of deps) {
-    if (!Str.startsWith("//#")(dep)) continue;
-    const scriptName = Str.slice(3)(dep);
-    const scriptBody = params.rootScripts[scriptName];
-    if (scriptBody === undefined) continue;
-    const onlyId = extractOnlyIdFromScript(scriptBody);
-    if (onlyId !== undefined) {
-      map.set(onlyId, dep);
-    }
-  }
-  return map;
+const taskForCheck = (check: FormalDispatchCheck, wide: boolean): string | undefined => {
+  if (check.turboSlug === undefined || check.turboSlug === "") return undefined;
+  const taskKind =
+    wide && check.kind === "tlc" && check.wideConfig !== undefined ? "wide" : check.kind;
+  return `//#formal:${taskKind}:${check.turboSlug}`;
 };
 
 export const resolveFormalDispatch = (params: {
-  readonly skippedIds?: ReadonlySet<string>;
   readonly argv: ReadonlyArray<string>;
-  readonly rootScripts: Readonly<Record<string, string>>;
-  readonly rootTasks: Readonly<Record<string, { readonly dependsOn?: ReadonlyArray<string> }>>;
+  readonly checks: ReadonlyArray<FormalDispatchCheck>;
 }): FormalDispatchPlan => {
   const parsed = parseFormalCliArgs(params.argv);
   if (Result.isFailure(parsed)) {
@@ -162,30 +140,43 @@ export const resolveFormalDispatch = (params: {
     };
   }
 
-  const byId = buildCheckIdMap({
-    aggregateTask,
-    rootScripts: params.rootScripts,
-    rootTasks: params.rootTasks,
-  });
+  const byId = new Map<string, FormalDispatchCheck>();
+  for (const check of params.checks) {
+    byId.set(check.id, check);
+  }
 
   const tasks: Array<string> = [];
   const seen = new Set<string>();
   const unknown: Array<string> = [];
+  const missingSlug: Array<string> = [];
   const skipped = new Set<string>();
 
   for (const id of args.only) {
-    const task = byId.get(id);
-    if (task === undefined) {
-      if (params.skippedIds?.has(id) === true) skipped.add(id);
-      else unknown.push(id);
-    } else if (!seen.has(task)) {
-      seen.add(task);
-      tasks.push(task);
+    const check = byId.get(id);
+    if (check === undefined) {
+      unknown.push(id);
+    } else if (isSkippedCheck(check)) {
+      skipped.add(id);
+    } else {
+      const task = taskForCheck(check, args.wide);
+      if (task === undefined) {
+        missingSlug.push(id);
+      } else if (!seen.has(task)) {
+        seen.add(task);
+        tasks.push(task);
+      }
     }
   }
 
   if (tasks.length === 0 && skipped.size > 0 && args.turboPassThrough.length > 0) {
     return { kind: "error", message: "Turbo arguments require a runnable formal check" };
+  }
+
+  if (missingSlug.length > 0) {
+    return {
+      kind: "error",
+      message: `--only: formal/manifest.json check missing turboSlug: ${Arr.join(missingSlug, ", ")}`,
+    };
   }
 
   if (unknown.length > 0) {

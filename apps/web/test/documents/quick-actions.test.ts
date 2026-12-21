@@ -6,7 +6,7 @@ import {
   emptyQuickActionModel,
   QuickActionMessage as Msg,
   updateQuickAction,
-} from "../../src/page/documents/quick-actions.etsx";
+} from "../../src/page/documents/quick-actions";
 import { ctxFor, WS } from "../support";
 import { DOC_ID, jsonDocument, runCommand, sampleProforma, sessionWithRole } from "./fixtures";
 
@@ -88,39 +88,45 @@ describe("Invoice row actions", () => {
   test("payment requires confirmation, uses the current balance and reuses the key on retry", async () => {
     const selected = updateQuickAction(emptyQuickActionModel, select("payment"), ctx);
     const outstanding = { amount: "123.45", currency: "CZK" };
+    const receivablesQueries: Array<string | null> = [];
     const loaded = await runCommand({
       commands: selected.commands,
-      fetch: (request) =>
-        Str.endsWith("/receivables")(new URL(request.url).pathname)
-          ? Response.json({
-              report: "receivables",
-              period: { from: "2026-01-01", to: "2026-12-31" },
-              asOf: "2026-12-01",
-              buckets: [
-                {
-                  bucket: "not_due",
-                  count: 1,
-                  total: outstanding,
-                  documents: [
-                    {
-                      id: DOC_ID,
-                      kind: "invoice",
-                      number: "2026-0001",
-                      contact: { id: invoice.contact.contactId, name: invoice.contact.name },
-                      currency: "CZK",
-                      dueOn: "2026-12-15",
-                      daysOverdue: 0,
-                      outstanding,
-                      outstandingCzk: outstanding,
-                    },
-                  ],
-                },
-              ],
-              total: outstanding,
-              overdue: { total: { amount: "0", currency: "CZK" }, count: 0 },
-            })
-          : jsonDocument(invoice),
+      fetch: (request) => {
+        const url = new URL(request.url);
+        if (Str.endsWith("/receivables")(url.pathname)) {
+          receivablesQueries.push(url.searchParams.get("contactId"));
+          return Response.json({
+            report: "receivables",
+            period: { from: "2026-01-01", to: "2026-12-31" },
+            asOf: "2026-12-01",
+            buckets: [
+              {
+                bucket: "not_due",
+                count: 1,
+                total: outstanding,
+                documents: [
+                  {
+                    id: DOC_ID,
+                    kind: "invoice",
+                    number: "2026-0001",
+                    contact: { id: invoice.contact.contactId, name: invoice.contact.name },
+                    currency: "CZK",
+                    dueOn: "2026-12-15",
+                    daysOverdue: 0,
+                    outstanding,
+                    outstandingCzk: outstanding,
+                  },
+                ],
+              },
+            ],
+            total: outstanding,
+            overdue: { total: { amount: "0", currency: "CZK" }, count: 0 },
+          });
+        }
+        return jsonDocument(invoice);
+      },
     });
+    expect(receivablesQueries).toEqual(["0193a000-0000-7000-8000-000000000201"]);
     const ready = updateQuickAction(selected.model, loaded, ctx);
     expect(ready.commands).toBeUndefined();
     expect(ready.model.action?.kind).toBe("payment");

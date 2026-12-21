@@ -1262,14 +1262,14 @@ printf '%s\\n' "$KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET" "$KVITBIT_IMAGE_DI
         BOOTSTRAP_FOUNDATION: "true",
       });
       expect(conflicting.exitCode).toBe(1);
-      expect(conflicting.stdout).toContain("Select only one");
+      expect(conflicting.stdout).toContain("has been retired");
 
       const conflictingAltcha = await run("Validate GCP deployment variables", {
         ...altchaBootstrap,
         BOOTSTRAP_FEEDBACK_SECRET: "true",
       });
       expect(conflictingAltcha.exitCode).toBe(1);
-      expect(conflictingAltcha.stdout.toString()).toContain("Select only one");
+      expect(conflictingAltcha.stdout.toString()).toContain("has been retired");
     } finally {
       await Effect.runPromise(fs.remove(sandbox, { recursive: true, force: true }));
     }
@@ -1611,9 +1611,7 @@ printf '%s\\n' "$KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET" "$KVITBIT_IMAGE_DI
       await Effect.runPromise(fs.writeFileString(ghEnv, ""));
       const baseVars = {
         KVITBIT_STAGE: "prod",
-        BOOTSTRAP_FOUNDATION: "false",
-        BOOTSTRAP_FEEDBACK_SECRET: "false",
-        BOOTSTRAP_ALTCHA_SECRET: "false",
+        KVITBIT_DEPLOY_STACK: "workload",
         GCP_PROJECT_ID: "kvitbit-prod",
         GCP_PROJECT_NUMBER: String(449_188_423_567),
         GCP_REGION: "europe-west3",

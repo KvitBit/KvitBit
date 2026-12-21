@@ -19,8 +19,8 @@ import type { PageCommand } from "../../src/app/commands";
 import type { ReviewAction } from "../../src/app/edit-review";
 import { definePage } from "../../src/app/page";
 import { pendingEdit } from "../../src/app/pending";
-import * as Contacts from "../../src/page/records/contacts.etsx";
-import { normalizeContact } from "../../src/page/records/shared.etsx";
+import * as Contacts from "../../src/page/records/contacts";
+import { normalizeContact } from "../../src/page/records/shared";
 import { ctxFor, DEMO_USER, DEMO_WORKSPACE, testLocalStore, WS } from "../support";
 import { testRunApi } from "../support/local-store";
 
@@ -112,7 +112,7 @@ const serve = (body: Schema.Json, status = 200) => {
 const submitted = (id: string | null) => {
   const route: Contacts.Route =
     id === null
-      ? { _tag: "Contact", ws: WS, id: "new", mode: "edit" }
+      ? { _tag: "ContactNew", ws: WS }
       : { _tag: "Contact", ws: WS, id: ContactId.make(id), mode: "edit" };
   const ctx = ctxFor({ route, locale: "en" });
   const initial = Contacts.init(route, ctx).model;
@@ -167,6 +167,7 @@ describe("Contacts over LocalStore", () => {
           intentId: intent.id,
           kind: "contacts.update",
           targetId: CONTACT_ID,
+          recordId: CONTACT_ID,
           attention: false,
         },
       }),

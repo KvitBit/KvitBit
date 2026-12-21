@@ -26,11 +26,15 @@ import {
 } from "./dpfdp7Relief";
 import { type DpfoRelief, dpfoRelief } from "./dpfoRelief";
 import { type Attachment1, attachment1, type DpfoTax, dpfoTax, dpfoYearSupported } from "./dpfoTax";
-import { amountLine, type EpoBuilder, type EpoContext } from "./model";
+import { amountLine, type Dpfdp7Query, type EpoBuilder, type EpoContext } from "./model";
 import { dpfoTaxpayerAttrs } from "./party";
 import { amount2, integerText, nonZero, veta, type XmlAttr, type XmlElement } from "./xml";
 
-const vetaD = (ctx: EpoContext, x: ReliefXml, difference: DpfoDifference): XmlElement => {
+const vetaD = (
+  ctx: EpoContext<Dpfdp7Query>,
+  x: ReliefXml,
+  difference: DpfoDifference,
+): XmlElement => {
   const { tax } = x;
   return veta("VetaD", [
     ["dokument", "DP7"],
@@ -101,12 +105,15 @@ const vetaT = (x: ReliefXml, a1: Attachment1): XmlElement =>
     ["kc_zd7p", integerText(a1.base)],
   ]);
 
-const yearWarnings = (ctx: EpoContext): ReadonlyArray<TaxExportWarning> =>
+const yearWarnings = (ctx: EpoContext<Dpfdp7Query>): ReadonlyArray<TaxExportWarning> =>
   dpfoYearSupported(ctx.query.period.year)
     ? []
     : [{ code: "dpfo_year_unsupported", severity: "error" }];
 
-const expenseWarnings = (ctx: EpoContext, a1: Attachment1): ReadonlyArray<TaxExportWarning> => {
+const expenseWarnings = (
+  ctx: EpoContext<Dpfdp7Query>,
+  a1: Attachment1,
+): ReadonlyArray<TaxExportWarning> => {
   if (a1.capped !== null) {
     return [{ code: "flat_rate_cap_applied", severity: "info", amount: czk(a1.capped) }];
   }
@@ -140,7 +147,7 @@ const reliefSummary = (tax: DpfoTax, relief: DpfoRelief): ReadonlyArray<TaxSumma
       ]
     : [];
 
-const profileUse = (ctx: EpoContext): TaxExportProfileUse => {
+const profileUse = (ctx: EpoContext<Dpfdp7Query>): TaxExportProfileUse => {
   const profile = ctx.taxProfile;
   if (profile === null) return { applied: false };
   return {
@@ -151,7 +158,7 @@ const profileUse = (ctx: EpoContext): TaxExportProfileUse => {
   };
 };
 
-export const dpfdp7: EpoBuilder = (ctx) => {
+export const dpfdp7: EpoBuilder<"DPFDP7"> = (ctx) => {
   const a1 = attachment1(ctx.income, ctx.query.expenseMode);
   const year = ctx.query.period.year;
   const relief = dpfoRelief({
@@ -165,6 +172,7 @@ export const dpfdp7: EpoBuilder = (ctx) => {
   const difference = dpfoDifference(ctx, tax);
   const taxpayer = dpfoTaxpayerAttrs(ctx.taxpayer, ctx.query.workplace);
   return {
+    form: "DPFDP7",
     vety: [
       vetaD(ctx, x, difference),
       veta("VetaP", withProfileTaxpayer(taxpayer, ctx.taxProfile)),

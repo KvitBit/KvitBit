@@ -5,6 +5,7 @@ import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { type PageServices, RecoveryLocks, StartupConfig } from "./api";
+import { ViewerPreferences } from "./viewer-preferences";
 
 class ApiOperation {
   readonly effect: Effect.Effect<unknown, never, PageServices>;
@@ -26,13 +27,17 @@ export class RunApi extends Command.Service<RunApi>()("@kvitbit/web/RunApi", {
   static readonly fromClient = this.toLayer(
     Effect.gen(function* () {
       const store = yield* LocalStore;
+      const prefs = yield* ViewerPreferences;
       const config = yield* Effect.serviceOption(StartupConfig);
       const recoveryLocks = yield* Effect.serviceOption(RecoveryLocks);
       return ({ operation }) => {
-        const withStore = Effect.provideService(operation.effect, LocalStore, store);
+        const withBase = operation.effect.pipe(
+          Effect.provideService(LocalStore, store),
+          Effect.provideService(ViewerPreferences, prefs),
+        );
         const withConfig = Option.isSome(config)
-          ? Effect.provideService(withStore, StartupConfig, config.value)
-          : withStore;
+          ? Effect.provideService(withBase, StartupConfig, config.value)
+          : withBase;
         return Option.isSome(recoveryLocks)
           ? Effect.provideService(withConfig, RecoveryLocks, recoveryLocks.value)
           : withConfig;

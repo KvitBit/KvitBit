@@ -1,15 +1,15 @@
 /**
- * `apiKeys` group handlers (http-mcp-contracts 2.2 & 3.5.3): thin HTTP adapters over
+ * `apiKeys` group handlers (http-mcp-contracts 2.2 & 3.5.3; ADR-0017): thin HTTP adapters over
  * `ApiKeysService` with Location header and analytics.
  */
 
-import { API_PREFIX, Api, CurrentPrincipal } from "@kvitbit/api-contract";
+import { API_PREFIX, Api } from "@kvitbit/api-contract";
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import { ApiKeysService } from "../../auth/apiKeysService";
 import { Analytics } from "../../runtime/analytics";
 import { setLocation } from "../conventions";
-import { authorizeMember } from "./credentials/helpers";
+import { requireMemberCaller } from "./credentials/helpers";
 
 export const ApiKeysGroupLive = HttpApiBuilder.group(
   Api,
@@ -22,16 +22,15 @@ export const ApiKeysGroupLive = HttpApiBuilder.group(
       .handle(
         "listApiKeys",
         Effect.fnUntraced(function* () {
-          const caller = yield* authorizeMember("apiKey.manage");
+          const caller = yield* requireMemberCaller;
           return yield* apiKeys.list(caller);
         }),
       )
       .handle(
         "createApiKey",
         Effect.fnUntraced(function* ({ params, payload }) {
-          const caller = yield* authorizeMember("apiKey.manage");
-          const principal = yield* CurrentPrincipal;
-          const created = yield* apiKeys.create(caller, principal, payload);
+          const caller = yield* requireMemberCaller;
+          const created = yield* apiKeys.create(caller, payload);
           yield* setLocation(
             `${API_PREFIX}/workspaces/${params.workspaceId}/api-keys/${created.key.id}`,
           );
@@ -47,7 +46,7 @@ export const ApiKeysGroupLive = HttpApiBuilder.group(
       .handle(
         "revokeApiKey",
         Effect.fnUntraced(function* ({ params }) {
-          const caller = yield* authorizeMember("apiKey.manage");
+          const caller = yield* requireMemberCaller;
           const revokedAccess = yield* apiKeys.revoke(caller, params.keyId);
           yield* analytics.capture({
             event: "api_key_revoked",

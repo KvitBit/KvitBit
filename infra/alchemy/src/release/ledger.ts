@@ -4,6 +4,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as Schema from "effect/Schema";
+import * as SchemaTransformation from "effect/SchemaTransformation";
 
 export class ReleaseError extends Schema.TaggedError<
   ReleaseError,
@@ -29,31 +30,87 @@ export const sameReleaseManifest: {
   (manifest: ReleaseManifest, other: ReleaseManifest): boolean;
 } = Fn.dual(2, Schema.toEquivalence(ReleaseManifest));
 
-const LedgerState = Schema.Struct({
-  phase: Schema.Literals(["idle", "rolling_out", "promoted", "rolling_back"]),
+const LedgerCommonFields = {
   lkgManifest: ReleaseManifest,
-  candidateManifest: Schema.NullOr(ReleaseManifest),
   history: Schema.Array(ReleaseManifest),
   operationId: Schema.NonEmptyString.pipe(Schema.optionalKey),
-  adopting: Schema.Boolean.pipe(Schema.optionalKey),
   attemptedReleases: Schema.Array(ReleaseManifest).pipe(Schema.optionalKey),
   rollbackExclusions: Schema.Array(Schema.NonEmptyString).pipe(Schema.optionalKey),
   minRollbackSourceSha: SourceCommit.pipe(Schema.optionalKey),
   promotedAt: Schema.Record(Schema.String, Schema.Finite).pipe(Schema.optionalKey),
+};
+
+const IdleLedgerState = Schema.Struct({
+  phase: Schema.Literal("idle"),
+  candidateManifest: Schema.Null,
+  ...LedgerCommonFields,
 });
+
+const RollingOutLedgerState = Schema.Struct({
+  phase: Schema.Literal("rolling_out"),
+  candidateManifest: ReleaseManifest,
+  ...LedgerCommonFields,
+});
+
+const PromotedLedgerState = Schema.Struct({
+  phase: Schema.Literal("promoted"),
+  candidateManifest: ReleaseManifest,
+  ...LedgerCommonFields,
+});
+
+const RollingBackLedgerState = Schema.Struct({
+  phase: Schema.Literal("rolling_back"),
+  candidateManifest: ReleaseManifest,
+  ...LedgerCommonFields,
+});
+
+const AdoptingLedgerState = Schema.Struct({
+  phase: Schema.Literal("adopting"),
+  candidateManifest: ReleaseManifest,
+  ...LedgerCommonFields,
+});
+type AdoptingLedgerState = typeof AdoptingLedgerState.Type;
+
+// Legacy in-flight adoption ledgers persisted `{ phase: "rolling_back", adopting: true }`.
+// Decode them into `adopting` and always encode as `adopting`.
+const LegacyAdoptingLedgerState = Schema.Struct({
+  phase: Schema.Literal("rolling_back"),
+  adopting: Schema.Literal(true),
+  candidateManifest: ReleaseManifest,
+  ...LedgerCommonFields,
+}).pipe(
+  Schema.decodeTo(
+    AdoptingLedgerState,
+    SchemaTransformation.transform({
+      decode: ({ adopting: _adopting, phase: _phase, ...rest }): AdoptingLedgerState => ({
+        phase: "adopting",
+        ...rest,
+      }),
+      encode: ({ phase: _phase, ...rest }) => ({
+        phase: "rolling_back" as const,
+        adopting: true as const,
+        ...rest,
+      }),
+    }),
+  ),
+);
+
+/**
+ * Discriminated union for release ledger state:
+ * - `idle`: steady state (`candidateManifest: null`)
+ * - `rolling_out` / `promoted` / `rolling_back`: active transitions with non-null `candidateManifest`
+ * - `adopting`: explicit initial adoption state (decodes legacy `rolling_back` + `adopting: true`)
+ */
+export const LedgerState = Schema.Union([
+  IdleLedgerState,
+  RollingOutLedgerState,
+  PromotedLedgerState,
+  AdoptingLedgerState,
+  LegacyAdoptingLedgerState,
+  RollingBackLedgerState,
+]);
 export type LedgerState = typeof LedgerState.Type;
 export type ReleaseLedger = LedgerState & { readonly generation: string };
-
-// The original adoption seed recorded the same serving manifest twice without an operation ID.
-export const isAdoptionRecovery = (ledger: ReleaseLedger): boolean =>
-  ledger.phase === "rolling_back" &&
-  (ledger.adopting === true ||
-    (ledger.adopting === undefined &&
-      ledger.operationId === undefined &&
-      ledger.attemptedReleases === undefined &&
-      ledger.history.length === 0 &&
-      ledger.candidateManifest !== null &&
-      sameReleaseManifest(ledger.lkgManifest, ledger.candidateManifest)));
 
 export interface ReleaseLedgerPort {
   readonly read: Effect.Effect<ReleaseLedger, ReleaseError>;

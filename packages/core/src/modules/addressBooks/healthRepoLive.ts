@@ -1,8 +1,7 @@
 /**
  * `AddressBookHealthRepo` over `AddressBooksRepo` and `ContactsRepo`, so the memory and SQL
- * compositions share it. Each write locks the row and `overwrite`s it in its own transaction
- * (a savepoint inside the caller's): health and missing marks are not user edits and keep
- * `revision`.
+ * compositions share it. Bookkeeping writes target `address_book_health_states` and
+ * `contact_sync_state` without touching revisioned aggregates.
  */
 import type { ContactId, WorkspaceId } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
@@ -50,31 +49,11 @@ export const AddressBookHealthRepoLive: Layer.Layer<
       // A book deleted since it was listed has no health left to write.
       writeHealth: Effect.fn("AddressBookHealthRepo.writeHealth")(
         (workspaceId: WorkspaceId, bookId: string, patch: AddressBookHealthPatch) =>
-          books.lock(workspaceId, bookId).pipe(
-            Effect.flatMap((row) => books.overwrite({ ...row, ...patch })),
-            Effect.asVoid,
-            store.transaction,
-            Effect.catchTag("NotFound", () => Effect.void),
-          ),
+          books.writeHealth(workspaceId, bookId, patch).pipe(store.transaction),
       ),
       markMissing: Effect.fn("AddressBookHealthRepo.markMissing")(
         (workspaceId: WorkspaceId, contactId: ContactId, at: string) =>
-          contacts.lock(workspaceId, contactId).pipe(
-            Effect.flatMap((row) =>
-              row.remote === undefined
-                ? Effect.void
-                : contacts
-                    .overwrite({
-                      ...row,
-                      remote: { ...row.remote, missingAt: row.remote.missingAt ?? at },
-                    })
-                    .pipe(
-                      Effect.catchTag("UniqueViolation", (v) => Effect.die(v)),
-                      Effect.asVoid,
-                    ),
-            ),
-            store.transaction,
-          ),
+          contacts.markRemoteMissing(workspaceId, contactId, at).pipe(store.transaction),
       ),
     });
   }),

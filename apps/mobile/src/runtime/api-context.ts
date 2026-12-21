@@ -26,6 +26,7 @@ import type {
 import { retainsStaleConflict } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import type * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import type * as Redacted from "effect/Redacted";
 import {
@@ -35,6 +36,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -62,6 +64,7 @@ export interface ApiRunner {
   /** Creates a short-lived runner with a different bearer/cookie token (e.g. post-signup invite accept). */
   readonly withToken?: (
     token: string | null,
+    userId?: string | null,
   ) => ApiRunner & { readonly dispose: () => Promise<void> };
   readonly origin: string;
   readonly credentials: ApiCredentials;
@@ -162,51 +165,66 @@ const useWorkspaceCacheWatch = (
   }, [enabled, subscribe, reload]);
 };
 
+export type ForkReloadEffect = <A, E>(effect: Effect.Effect<A, E>) => () => void;
+
 const useApiReadEffect = <A, E>(input: {
   readonly call: ApiCall<A, E> | null;
-  readonly signal: AbortSignal;
+  readonly fork: ForkReloadEffect;
   readonly run: ApiRunner["run"];
   readonly setState: Dispatch<SetStateAction<Remote<A>>>;
 }) => {
-  const { call, signal, run, setState } = input;
+  const { call, fork, run, setState } = input;
   const writes = useRef(0);
   useEffect(() => {
-    if (call === null || signal.aborted) return;
+    if (call === null) return;
     const atStart = writes.current;
-    let live = true;
     setState((current) => RemoteOps.load(current));
     const update = (result: ApiResult<A>) => {
-      if (!live || signal.aborted) return;
       // A confirmed mutation supersedes earlier reads, but never a live access denial.
       if (atStart !== writes.current && !isAccessFailure(result)) return;
       setState((current) => remoteFromResult(current, result));
     };
-    forkMobileEffect(
+    return fork(
       fromMobilePromise(() => run(call)).pipe(
         Effect.orElseSucceed(() => err(UiError.offline)),
         Effect.tap((result) => Effect.sync(() => update(result))),
       ),
     );
-    return () => {
-      live = false;
-    };
-  }, [call, run, signal, setState]);
+  }, [call, run, fork, setState]);
   return useCallback(() => {
     writes.current += 1;
     setState((current) => (current._tag === "Ready" ? RemoteOps.ready(current.value) : current));
   }, [setState]);
 };
 
-export function useReloadSignal() {
-  const [controller, setController] = useState(() => new AbortController());
-  const latest = useRef(controller);
-  const reload = useCallback(() => {
-    latest.current.abort();
-    const next = new AbortController();
-    latest.current = next;
-    setController(next);
+export function useReloadSignal(): readonly [ForkReloadEffect, () => void] {
+  const [generation, setGeneration] = useState(0);
+  const latest = useRef(0);
+  const active = useRef<Fiber.Fiber<unknown, unknown> | null>(null);
+  const interrupt = useCallback(() => {
+    const current = active.current;
+    active.current = null;
+    if (current !== null) current.interruptUnsafe();
   }, []);
-  return [controller.signal, reload] as const;
+  const reload = useCallback(() => {
+    latest.current += 1;
+    interrupt();
+    setGeneration(latest.current);
+  }, [interrupt]);
+  const fork = useMemo<ForkReloadEffect>(
+    () => (effect) => {
+      if (generation !== latest.current) return () => undefined;
+      interrupt();
+      const fiber = forkMobileEffect(effect);
+      active.current = fiber;
+      return () => {
+        if (active.current === fiber) active.current = null;
+        fiber.interruptUnsafe();
+      };
+    },
+    [generation, interrupt],
+  );
+  return [fork, reload] as const;
 }
 
 /**
@@ -221,10 +239,10 @@ export function useRemote<A, E>(
   const [state, setState] = useState<Remote<A>>(() =>
     call === null ? RemoteOps.idle : RemoteOps.load(RemoteOps.idle),
   );
-  const [signal, reload] = useReloadSignal();
+  const [fork, reload] = useReloadSignal();
   const watchScope = call !== null && filter?.workspaceId !== undefined;
   useWorkspaceCacheWatch(watchScope, filter, subscribe, reload);
-  const confirmWrite = useApiReadEffect({ call, signal, run, setState });
+  const confirmWrite = useApiReadEffect({ call, fork, run, setState });
   const set = useCallback(
     (value: A) => {
       confirmWrite();
@@ -307,7 +325,7 @@ function useStoreRemoteInternal<A, E>(
   const [state, setState] = useState<Remote<A>>(() =>
     call === null ? RemoteOps.idle : RemoteOps.load(RemoteOps.idle),
   );
-  const [signal, reload] = useReloadSignal();
+  const [fork, reload] = useReloadSignal();
   const reloadWith = useCallback(
     (nextCall: StoreCall<A, E>) => {
       overrideCall.current = nextCall;
@@ -319,23 +337,19 @@ function useStoreRemoteInternal<A, E>(
   useEffect(() => {
     const activeCall = overrideCall.current ?? call;
     overrideCall.current = null;
-    if (activeCall === null || signal.aborted) return;
-    let live = true;
+    if (activeCall === null) return;
     setState((s) => RemoteOps.load(s));
-    forkMobileEffect(
+    return fork(
       fromMobilePromise(() => store(activeCall)).pipe(
         Effect.orElseSucceed(() => err(UiError.offline)),
         Effect.tap((result) =>
           Effect.sync(() => {
-            if (live && !signal.aborted) setState((s) => remoteFromResult(s, result));
+            setState((s) => remoteFromResult(s, result));
           }),
         ),
       ),
     );
-    return () => {
-      live = false;
-    };
-  }, [call, store, signal]);
+  }, [call, store, fork]);
   const set = useCallback((value: A) => setState(RemoteOps.ready(value)), []);
   return { state, reload, reloadWith, set };
 }

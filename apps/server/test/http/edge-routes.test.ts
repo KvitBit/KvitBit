@@ -212,7 +212,7 @@ describe("Edge routes: health, config, botProtection, invitations, oauthConsent,
     expect(html).toContain("Scalar.createApiReference");
   });
 
-  test("publishes the versioning and quota policies in the public OpenAPI document", async () => {
+  test("publishes the versioning, quota policies and native error envelopes in OpenAPI", async () => {
     harness = makeHarness();
     const response = await harness.fetch("/api/v1/openapi.json");
     expect(response.status).toBe(200);
@@ -224,40 +224,42 @@ describe("Edge routes: health, config, botProtection, invitations, oauthConsent,
     );
     expect(info.description).toContain("Kvitbit gives at least 90 days of public notice");
     expect(info.description).toContain('"api-key";q=600;w=60');
-    const headers = {
-      RateLimit: { $ref: "#/components/headers/RateLimit" },
-      "RateLimit-Policy": { $ref: "#/components/headers/RateLimit-Policy" },
-    };
-    const meteredError = { description: expect.stringContaining("RateLimit and RateLimit-Policy") };
     expect(document).toMatchObject({
       components: {
-        headers: {
-          RateLimit: { schema: { type: "string" } },
-          "RateLimit-Policy": { schema: { type: "string" } },
+        schemas: {
+          RateLimitedHttpError: {
+            description: expect.stringContaining("Retry-After gives the wait in seconds"),
+          },
         },
       },
       paths: {
-        "/api/v1/config": {
-          get: {
-            description: expect.stringContaining(
-              "HTTP 429 (RateLimited) with RateLimit, RateLimit-Policy and Retry-After",
-            ),
-            responses: { 200: { headers } },
-          },
-        },
         "/api/v1/workspaces": {
           get: {
             responses: {
-              200: { headers },
               429: {
-                description: expect.stringContaining("Retry-After gives the wait in seconds"),
+                content: {
+                  "application/json": {
+                    schema: { $ref: "#/components/schemas/RateLimitedHttpError" },
+                  },
+                },
               },
-              426: { description: "Upgrade required" },
             },
           },
         },
-        "/api/v1/invitations/{token}": { get: { responses: { 404: meteredError } } },
-        "/api/v1/registry/companies/{ico}": { get: { responses: { 422: meteredError } } },
+        "/api/v1/invitations/{token}": {
+          get: {
+            responses: {
+              404: { content: { "application/json": { schema: expect.any(Object) } } },
+            },
+          },
+        },
+        "/api/v1/registry/companies/{ico}": {
+          get: {
+            responses: {
+              422: { content: { "application/json": { schema: expect.any(Object) } } },
+            },
+          },
+        },
       },
     });
     for (const onboarding of [
@@ -288,20 +290,19 @@ describe("Edge routes: health, config, botProtection, invitations, oauthConsent,
     });
   });
 
-  test("falls back to the error envelope for an invalid JSON handler response", async () => {
+  test("falls back to the error envelope for a non-JSON handler error response", async () => {
     const route = HttpRouter.add(
       "GET",
-      "/api/malformed-error",
-      HttpServerResponse.text("{", {
+      "/api/plain-error",
+      HttpServerResponse.text("bad request", {
         status: 400,
-        contentType: "application/json",
       }),
     );
     const app = HttpRouter.toWebHandler(Layer.merge(route, RequestIdsLive), {
       disableLogger: true,
     });
     try {
-      const response = await app.handler(new Request("https://kvitbit.test/api/malformed-error"));
+      const response = await app.handler(new Request("https://kvitbit.test/api/plain-error"));
       expect(response.status).toBe(400);
       expect(await response.json()).toMatchObject({
         _tag: "BadRequest",

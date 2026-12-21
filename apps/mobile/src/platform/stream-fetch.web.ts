@@ -1,1 +1,1 @@
-export { mobileApiFetch as streamFetch } from "../updates/app-version";
+export { mobileApiFetch as streamFetch } from "../runtime/app-version";

@@ -11,7 +11,11 @@ import type {
   IsoDate,
   Locale,
   MemberCaller,
+  NewWorkspace,
+  OnClaimError,
+  ProvisionWorkspaceInput,
   RegistryResult,
+  RequestOptions,
   TaxRegime,
   WorkspaceId,
   WorkspaceSummary,
@@ -20,23 +24,32 @@ import {
   CurrencyCode,
   Forbidden,
   NotFound,
+  ProvisionSeriesInput,
   WorkspaceId as WorkspaceIdSchema,
   WorkspaceSlug,
+  WorkspaceView,
 } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
+import * as EffectRecord from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as EffectString from "effect/String";
 import { authorize, authorizeInWorkspace } from "../../policy/Policy";
-import { type IdempotencyOptions, withIdempotency } from "../../shared/idempotency";
+import { type IdempotencyOptions, lookupReplay, withIdempotency } from "../../shared/idempotency";
 import { newId } from "../../shared/ids";
+import { bankIdentifiers, saveBankAccountLocked, type WorkspaceBankServices } from "./bankAccounts";
 import {
+  BankAccountFields,
+  type BankAccountRow,
   DEFAULT_BRANDING,
   DEFAULT_REMINDERS,
   type IssuingEntity,
+  IssuingEntityPatchFields,
   NewWorkspaceFields,
   type WorkspaceRow,
+  WorkspaceViewFields,
 } from "./model";
 import { WORKSPACE_SLUG_UNIQUE } from "./repo";
 import {
@@ -50,6 +63,7 @@ import {
   today,
   withSuffix,
 } from "./rules";
+import { applyIssuingEntityPatch } from "./settings";
 import {
   audit,
   MemberCallerSchema,
@@ -60,13 +74,23 @@ import {
   slugFree,
   type WorkspaceServices,
   type WorkspacesImpl,
+  workspaceViewFields,
 } from "./support";
 
-/** Internal: the create probe found no committed key, so the registry must be consulted. */
-class RegistryNeeded extends Schema.TaggedError<
-  RegistryNeeded,
-  { readonly brand: unique symbol }
->()("RegistryNeeded", {}) {}
+const ProvisionSeriesArray = Schema.Array(ProvisionSeriesInput);
+
+const ProvisionPayload = Schema.Struct({
+  workspace: NewWorkspaceFields,
+  issuingEntity: Schema.optional(IssuingEntityPatchFields),
+  bankAccount: Schema.optional(BankAccountFields),
+  series: Schema.optional(ProvisionSeriesArray),
+});
+type ProvisionPayload = typeof ProvisionPayload.Type;
+
+const ProvisionReplay = Schema.Struct({
+  workspaceId: WorkspaceIdSchema,
+  view: WorkspaceViewFields,
+});
 
 /** W6: generated-slug inserts retried on a concurrent unique violation before giving up. */
 const SLUG_INSERT_ATTEMPTS = 20;
@@ -270,30 +294,28 @@ const createBody = Effect.fn("createBody")(function* (
   return yield* registerWorkspaceOwner(services, caller, row, regime, slug);
 });
 
-const resolveWorkspaceRegistry = Effect.fnUntraced(function* (
+const resolveWorkspaceRegistry = Effect.fnUntraced(function* <Result, Payload>(
   services: Pick<WorkspaceServices, "registry">,
   ico: string | undefined,
   locale: Locale,
-  idempotency: IdempotencyOptions<MemberCaller, NewWorkspaceFields>,
+  idempotency: IdempotencyOptions<Result, Payload, OnClaimError>,
 ) {
   if (ico === undefined || ico === "") return { _tag: "Create", record: null } as const;
 
-  // C3: replay a committed key before registry I/O. A miss rolls back the claim,
-  // and the lookup runs outside the transaction.
+  // C3: replay a committed key before registry I/O using a read-only lookup.
   if (idempotency.key !== undefined) {
-    const probe = yield* Effect.result(
-      withIdempotency(idempotency, Effect.fail(RegistryNeeded.make({}))),
-    );
-    if (probe._tag === "Success") return { _tag: "Replay", caller: probe.success } as const;
-    if (probe.failure._tag !== "RegistryNeeded") return yield* probe.failure;
+    const replayed = yield* lookupReplay(idempotency);
+    if (Option.isSome(replayed)) return { _tag: "Replay", value: replayed.value } as const;
   }
   const record = yield* services.registry.lookup(ico, locale);
   return { _tag: "Create", record } as const;
 });
 
-export const create = Effect.fnUntraced(function* (
+export const create = Effect.fnUntraced(function* <E extends OnClaimError = never>(
   services: CreateWorkspaceServices & Pick<WorkspaceServices, "registry">,
-  ...[caller, input, opts]: Parameters<WorkspacesImpl["create"]>
+  caller: Caller,
+  input: NewWorkspace,
+  opts?: RequestOptions<E>,
 ) {
   yield* authorize(caller, "workspace.create");
   if (caller._tag !== "Account") return yield* Forbidden.make({ action: "workspace.create" });
@@ -303,6 +325,7 @@ export const create = Effect.fnUntraced(function* (
   const idempotency = {
     scope: { _tag: "User", userId: caller.userId } as const,
     key: opts?.requestKey,
+    onClaim: opts?.onClaim,
     method: "Workspaces.create",
     // The decoded fields: the slug is a plain string here, so an invalid slug reaches
     // the slug rule below instead of failing the fingerprint encoding.
@@ -313,7 +336,7 @@ export const create = Effect.fnUntraced(function* (
   const resolved = yield* resolveWorkspaceRegistry(services, ico, registryLocale, idempotency);
   const created =
     resolved._tag === "Replay"
-      ? resolved.caller
+      ? resolved.value
       : yield* withIdempotency(
           idempotency,
           createBody(services, caller, fields, ico, resolved.record),
@@ -333,6 +356,123 @@ export const create = Effect.fnUntraced(function* (
     channel: caller.channel,
     client: null,
   });
+});
+
+type ProvisionWorkspaceServices = CreateWorkspaceServices &
+  WorkspaceBankServices &
+  Pick<WorkspaceServices, "registry">;
+
+const decodeProvisionBankAccount = Effect.fnUntraced(function* (
+  input: ProvisionWorkspaceInput["bankAccount"],
+) {
+  if (input === undefined) return { bankAccount: undefined, bankIds: undefined };
+  const bankAccount = yield* decodeInput(BankAccountFields, input);
+  if (bankAccount.id !== undefined) {
+    return yield* invalid(["bankAccount", "id"], "request.malformed");
+  }
+  const bankIds = yield* bankIdentifiers(bankAccount);
+  return { bankAccount, bankIds };
+});
+
+const decodeProvisionInput = Effect.fnUntraced(function* (input: ProvisionWorkspaceInput) {
+  const workspace = yield* decodeInput(NewWorkspaceFields, input.workspace);
+  const issuingEntity =
+    input.issuingEntity === undefined
+      ? undefined
+      : yield* decodeInput(IssuingEntityPatchFields, input.issuingEntity);
+  const { bankAccount, bankIds } = yield* decodeProvisionBankAccount(input.bankAccount);
+  const series =
+    input.series === undefined ? undefined : yield* decodeInput(ProvisionSeriesArray, input.series);
+  const payload = {
+    workspace,
+    ...EffectRecord.filter({ issuingEntity, bankAccount, series }, Predicate.isNotUndefined),
+  } satisfies ProvisionPayload;
+  return { payload, bankIds };
+});
+
+const applyProvisionSeries = Effect.fnUntraced(function* (
+  services: Pick<WorkspaceServices, "repo" | "series">,
+  member: MemberCaller,
+  series: ReadonlyArray<ProvisionSeriesInput>,
+) {
+  const date = yield* today;
+  const workspace = yield* storeOnly(services.repo.lockWorkspace(member.workspaceId));
+  for (const item of series) {
+    const { view, before } = yield* services.series
+      .configure(member.workspaceId, item, date)
+      .pipe(Effect.catchTag("NotFound", Effect.die));
+    yield* audit(member, member.workspaceId, "workspace.series.configure", workspace.revision, [
+      { path: `series.${view.id}`, before, after: view },
+    ]);
+  }
+});
+
+const provisionBody = Effect.fn("provisionBody")(function* (
+  services: CreateWorkspaceServices & WorkspaceBankServices,
+  caller: AccountCaller,
+  payload: ProvisionPayload,
+  bankIds: Pick<BankAccountRow, "iban" | "bic"> | undefined,
+  ico: string | undefined,
+  record: RegistryResult | null,
+) {
+  const member = yield* createBody(services, caller, payload.workspace, ico, record);
+  if (payload.issuingEntity !== undefined) {
+    const row = yield* storeOnly(services.repo.lockWorkspace(member.workspaceId));
+    yield* applyIssuingEntityPatch(services, member, row, payload.issuingEntity);
+  }
+  if (payload.bankAccount !== undefined && bankIds !== undefined) {
+    yield* saveBankAccountLocked(
+      services,
+      member,
+      member,
+      member.workspaceId,
+      payload.bankAccount,
+      bankIds,
+    ).pipe(Effect.catchTag("NotFound", Effect.die));
+  }
+  if (payload.series !== undefined && payload.series.length > 0) {
+    yield* applyProvisionSeries(services, member, payload.series);
+  }
+  const finalRow = yield* storeOnly(services.repo.getWorkspace(member.workspaceId));
+  const view = yield* workspaceViewFields(services, finalRow);
+  return { workspaceId: member.workspaceId, view };
+});
+
+export const provision = Effect.fnUntraced(function* <E extends OnClaimError = never>(
+  services: ProvisionWorkspaceServices,
+  caller: Caller,
+  input: ProvisionWorkspaceInput,
+  opts?: RequestOptions<E>,
+) {
+  yield* authorize(caller, "workspace.create");
+  if (caller._tag !== "Account") return yield* Forbidden.make({ action: "workspace.create" });
+  const { payload, bankIds } = yield* decodeProvisionInput(input);
+  const ico =
+    payload.workspace.ico === undefined || payload.workspace.ico === null
+      ? undefined
+      : EffectString.trim(payload.workspace.ico);
+  const idempotency = {
+    scope: { _tag: "User", userId: caller.userId } as const,
+    key: opts?.requestKey,
+    onClaim: opts?.onClaim,
+    method: "Workspaces.provision",
+    payload: { schema: ProvisionPayload, value: payload },
+    result: ProvisionReplay,
+  };
+  const registryLocale = payload.workspace.defaults?.language ?? caller.locale;
+  const resolved = yield* resolveWorkspaceRegistry(services, ico, registryLocale, idempotency);
+  const provisioned =
+    resolved._tag === "Replay"
+      ? resolved.value
+      : yield* withIdempotency(
+          idempotency,
+          provisionBody(services, caller, payload, bankIds, ico, resolved.record),
+        );
+  const membership = yield* services.repo.findMembership(provisioned.workspaceId, caller.userId);
+  if (Option.isNone(membership)) {
+    return yield* Forbidden.make({ action: "workspace.enter" });
+  }
+  return WorkspaceView.make(provisioned.view);
 });
 
 export const listMine = Effect.fnUntraced(function* (

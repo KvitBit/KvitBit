@@ -26,6 +26,20 @@ const SERVER_FEED: BankMailFeedView = {
   revision: 2,
 };
 
+const UNPROVISIONED_FEED: BankMailFeedView = {
+  id: null,
+  bankAccountId: SERVER_FEED.bankAccountId,
+  configured: true,
+  enabled: false,
+  address: null,
+  tokenEpoch: 0,
+  allowForwarded: false,
+  allowedSenders: [],
+  lastReceivedAt: null,
+  lastOutcome: null,
+  revision: 0,
+};
+
 describe("bank-mail-feed view-model helpers", () => {
   test("parseAllowedSenders splits lines, commas, and semicolons, lowercases, and dedupes", () => {
     expect(parseAllowedSenders(" Faktury@Firma.cz,\n@gmail.com; faktury@firma.cz \n")).toEqual([
@@ -84,7 +98,7 @@ describe("bank-mail-feed view-model helpers", () => {
     ).toBe(false);
     expect(
       isOlderFeedRevision({
-        incoming: { ...SERVER_FEED, id: null, revision: 0 },
+        incoming: UNPROVISIONED_FEED,
         current: SERVER_FEED,
       }),
     ).toBe(true);
@@ -124,5 +138,14 @@ describe("bank-mail-feed view-model helpers", () => {
     expect(merged.allowForwarded).toBe(true);
     expect(merged.address).toBe(SERVER_FEED.address);
     expect(merged.revision).toBe(SERVER_FEED.revision);
+  });
+
+  test("mergeFeedWithDraft keeps an unprovisioned feed disabled until its PATCH replies", () => {
+    const merged = mergeFeedWithDraft({
+      server: UNPROVISIONED_FEED,
+      draft: { enabled: true, allowForwarded: true },
+    });
+    expect(merged).toEqual(UNPROVISIONED_FEED);
+    expect(merged).not.toBe(UNPROVISIONED_FEED);
   });
 });

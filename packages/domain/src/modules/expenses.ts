@@ -18,9 +18,10 @@ import {
   ScheduleId,
   TemplateId,
 } from "../ids";
+import type { RequestOptions } from "../ports";
 import type { FileDownload, ScheduleRule } from "../shared";
 import { VatBreakdown, VatBucket } from "../shared";
-import type { Page, RequestOptions } from "../vocabulary";
+import type { Page } from "../vocabulary";
 import { CurrencyCode, IsoDate, Money, PageRequest, VatTreatment } from "../vocabulary";
 import type { DocumentPatch, DocumentView } from "./documents";
 import { DocumentInput } from "./documents";
@@ -99,6 +100,7 @@ const optionalNullable = <S extends Schema.Top>(schema: S) =>
 
 /** Supplier, dates, VAT breakdown, category, tags; `status?: ExpenseStatus` (default "complete"). */
 export const ExpenseInput = Schema.Struct({
+  id: Schema.optional(ExpenseId),
   status: Schema.optional(ExpenseStatus),
   supplier: optionalNullable(ExpenseSupplierRef),
   supplierDocumentNumber: optionalNullable(Schema.String),
@@ -200,12 +202,12 @@ export const ExpenseView = Schema.Struct({
   updatedAt: Schema.String,
 });
 export type ExpenseView = typeof ExpenseView.Type;
-
-/** Carries `status: ExpenseStatus`. */
+/** Carries `status: ExpenseStatus` and `supplierContactId: ContactId | null`. */
 export const ExpenseSummary = Schema.Struct({
   id: ExpenseId,
   revision: Schema.Int,
   status: ExpenseStatus,
+  supplierContactId: Schema.NullOr(ContactId),
   supplierName: Schema.NullOr(Schema.String),
   supplierDocumentNumber: Schema.NullOr(Schema.String),
   variableSymbol: Schema.NullOr(Schema.String),
@@ -220,9 +222,10 @@ export const ExpenseSummary = Schema.Struct({
 });
 export type ExpenseSummary = typeof ExpenseSummary.Type;
 
-/** `incomplete?: boolean` plus cursor and limit (PageRequest). */
+/** `incomplete?: boolean`, `supplierContactId?: ContactId`, plus cursor and limit (PageRequest). */
 export const ExpenseQuery = Schema.Struct({
   incomplete: Schema.optional(Schema.Boolean), // true lists only incomplete Expenses
+  supplierContactId: Schema.optional(ContactId),
   ...PageRequest.fields,
 });
 export type ExpenseQuery = typeof ExpenseQuery.Type;
@@ -247,15 +250,15 @@ export class Expenses extends Context.Service<
       id: ExpenseId,
       expectedRevision: number,
     ) => Effect.Effect<void, NotFound | Conflict | Unavailable | Forbidden>;
-    readonly attach: (
+    readonly attach: <E = never>(
       caller: Caller,
       id: ExpenseId,
       file: {
         readonly name: string;
         readonly contentType: string;
-        readonly bytes: Stream.Stream<Uint8Array>;
+        readonly bytes: Stream.Stream<Uint8Array, E>;
       },
-    ) => Effect.Effect<AttachmentView, NotFound | Invalid | Unavailable | Forbidden>;
+    ) => Effect.Effect<AttachmentView, NotFound | Invalid | Unavailable | Forbidden | E>;
     readonly detach: (
       caller: Caller,
       id: ExpenseId,
@@ -284,6 +287,13 @@ export const TemplateInput = Schema.Struct({
   due: Schema.optional(Schema.Struct({ inDays: Schema.Int })),
 });
 export type TemplateInput = typeof TemplateInput.Type;
+/** Template creation payload: accepts an optional client-minted UUIDv7 `id`. */
+export const TemplateCreateInput = Schema.Struct({
+  ...TemplateInput.fields,
+  id: Schema.optional(TemplateId),
+});
+export type TemplateCreateInput = typeof TemplateCreateInput.Type;
+
 export const ScheduleView = Schema.Struct({
   id: ScheduleId,
   every: Schema.Union([
@@ -342,8 +352,11 @@ export class Templates extends Context.Service<
   {
     readonly save: (
       caller: Caller,
-      input: TemplateInput & { readonly id?: TemplateId; readonly expectedRevision?: number },
-      opts?: RequestOptions,
+      input: TemplateInput & {
+        readonly id?: TemplateId | undefined;
+        readonly expectedRevision?: number | undefined;
+      },
+      opts?: RequestOptions & { readonly create?: boolean },
     ) => Effect.Effect<TemplateView, Invalid | NotFound | Conflict | Unavailable | Forbidden>;
     readonly archive: (
       caller: Caller,
@@ -368,6 +381,12 @@ export class Templates extends Context.Service<
       input?: { readonly as?: "draft" | "issued"; readonly patch?: DocumentPatch },
       opts?: RequestOptions,
     ) => Effect.Effect<DocumentView, CoreError>;
+    /** Resolves the template and optional patch into a draft DocumentInput seed without persisting. */
+    readonly previewUse: (
+      caller: Caller,
+      template: TemplateId,
+      input?: { readonly patch?: DocumentPatch },
+    ) => Effect.Effect<DocumentInput, NotFound | Conflict | Invalid | Unavailable | Forbidden>;
     readonly get: (
       caller: Caller,
       id: TemplateId,

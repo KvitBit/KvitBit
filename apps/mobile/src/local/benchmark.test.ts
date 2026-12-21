@@ -1,16 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import {
-  LocalMemory,
-  LocalPersistence,
-  type ScopeStorage,
-  StorageUnavailable,
-} from "@kvitbit/ui-port/local";
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import { LocalMemory, LocalPersistence, type ScopeStorage } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
-import { makeSqliteLocks } from "../platform/sqlite-lock-factory";
 import {
   initialProgress,
   make,
@@ -20,9 +13,6 @@ import {
   WorkloadMismatch,
 } from "../testing/benchmark-workload";
 import { database } from "../testing/sqlite";
-import { legacySource } from "./legacy-fence";
-import { defaultLayer } from "./persistence";
-import { upgradePersistence } from "./sqlite-import";
 import { sqlitePersistence } from "./sqlite-persistence";
 
 const memory = Effect.gen(function* () {
@@ -142,47 +132,3 @@ describe("synthetic workload", () => {
       }),
     ));
 });
-
-test("a failed cache read fences the legacy writer and preserves edits for a compatible retry", () =>
-  database((a, b) =>
-    Effect.gen(function* () {
-      const workload = yield* make({ records: 100 });
-      const legacy = yield* LocalPersistence;
-      yield* workload.seed(legacy);
-      const old = yield* legacy.open(workload.config.scope);
-      const progress = yield* exercise(workload, old);
-      const locks = makeSqliteLocks({
-        tryAcquire: () => Promise.resolve(true),
-        release: () => Promise.resolve(),
-      });
-      // The Bun AsyncStorage stub has no key enumeration. Limit this import to our own scope.
-      const base = "kvitbit-native:scope:bench-user:bench-ws";
-      const cache = `${base}:cache`;
-      const outbox = `${base}:outbox`;
-      const source = { ...legacySource, keys: Effect.succeed([cache, outbox]) };
-      const before = yield* source.get(outbox);
-      expect(before).not.toBeNull();
-      // Android CursorWindow can reject a single value even when key enumeration succeeds.
-      const blocked = {
-        ...source,
-        get: (key: string) =>
-          key === cache
-            ? Effect.fail(StorageUnavailable.make({ reason: "unreadable cache" }))
-            : source.get(key),
-      };
-      for (const connection of [a, b]) {
-        const error = yield* upgradePersistence(connection, blocked, locks).pipe(Effect.flip);
-        expect(error._tag).toBe("StorageUnavailable");
-        const marker = yield* source.marker;
-        expect(marker).toBe("frozen");
-        const remaining = yield* source.get(outbox);
-        expect(remaining).toEqual(before);
-        const rejected = yield* old.updateOutbox(() => [[], undefined]).pipe(Effect.flip);
-        expect(rejected._tag).toBe("StorageVersionChanged");
-      }
-      yield* upgradePersistence(a, source, locks);
-      const next = yield* upgradePersistence(b, source, locks);
-      const reopened = yield* next.open(workload.config.scope);
-      yield* workload.verify(reopened, progress);
-    }).pipe(Effect.provide(defaultLayer)),
-  ).finally(() => AsyncStorage.removeItem("kvitbit-native:sqlite-import")));

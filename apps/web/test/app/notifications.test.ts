@@ -8,10 +8,10 @@ import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Schema from "effect/Schema";
 import { fetchUnread, updateNotifications } from "../../src/app/notifications";
-import { NotificationBell, SystemNoticeBar } from "../../src/app/notifications.etsx";
+import { NotificationBell, SystemNoticeBar } from "../../src/app/notifications-view";
 import { defaultPrefs } from "../../src/app/prefs";
 import { Message, type Model } from "../../src/app/root";
-import { init } from "../../src/main.etsx";
+import { init } from "../../src/main";
 import type { Markup } from "../../src/ui/html";
 import { queuingStore, type RecordedWrite, runCommand } from "../documents/fixtures";
 import { anonymous, ctxFor, DEMO_WORKSPACE, signedIn, testLocalStore, WS } from "../support";
@@ -311,6 +311,7 @@ describe("shell notifications", () => {
   test("the bell caps its badge and a dismissed System Notice stays hidden", async () => {
     const notice = {
       id: "n1",
+      version: "0123456789abcdef",
       dismissible: true,
       severity: "warning",
       text: { cs: "Údržba", en: "Maintenance" },

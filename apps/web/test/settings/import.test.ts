@@ -23,7 +23,7 @@ import type { PageCommand } from "../../src/app/commands";
 import { importRecoveryKey, restorePendingImportCommand } from "../../src/page/import/recovery";
 import { ImportMessage, type Wizard } from "../../src/page/import/state";
 import { updateImport } from "../../src/page/import/update";
-import { viewImport } from "../../src/page/import/view.etsx";
+import { viewImport } from "../../src/page/import/view";
 import { mockWire } from "../public/wire";
 import { ctxFor, DEMO_USER, DEMO_WORKSPACE, renderPath, WS } from "../support";
 import { testRunApi } from "../support/local-store";

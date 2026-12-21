@@ -4,8 +4,6 @@ import {
   DocumentId,
   ExpenseId,
   Invalid,
-  TaxExportWarningCode,
-  TaxSummaryKey,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
@@ -39,7 +37,6 @@ import {
   ATTACHMENT_TYPES,
   BRANDING_IMAGE_MAX_BYTES,
   BRANDING_IMAGE_TYPES,
-  LegacyTaxExportView,
   SchemaErrors,
   schemaErrorToInvalid,
 } from "../src/index";
@@ -121,9 +118,6 @@ describe("binary bodies and uploads (section 3.4)", () => {
     ]);
     expect(g.reports.endpoints.exportFile.pipe(streamContentTypes)).toEqual(["application/zip"]);
     expect(g.reports.endpoints.taxExport.pipe(streamContentTypes)).toEqual([
-      "application/xml; charset=utf-8",
-    ]);
-    expect(g.reports.endpoints.legacyTaxExport.pipe(streamContentTypes)).toEqual([
       "application/xml; charset=utf-8",
     ]);
   });
@@ -326,7 +320,7 @@ describe("OpenAPI (section 3.7)", () => {
     }
   });
 
-  test("only the GET tax export aliases are deprecated", () => {
+  test("no endpoints are currently deprecated", () => {
     const deprecated = Arr.flatMap(Record.toEntries(spec.paths), ([path, item]) =>
       Arr.filterMap(Record.toEntries<string, unknown>(item), ([method, op]) =>
         Predicate.isObject(op) && op["deprecated"] === true
@@ -334,14 +328,11 @@ describe("OpenAPI (section 3.7)", () => {
           : Result.failVoid,
       ),
     );
-    expect(Arr.sort(deprecated, Order.String)).toEqual([
-      "get /api/v1/workspaces/{workspaceId}/tax-exports/{form}",
-      "get /api/v1/workspaces/{workspaceId}/tax-exports/{form}/preview",
-    ]);
+    expect(deprecated).toEqual([]);
   });
 
   test("every endpoint is an operation with an English summary", () => {
-    expect(operations.length).toBe(179);
+    expect(operations.length).toBe(180);
     for (const op of operations) {
       expect([op.operationId, Predicate.isString(op.summary) && op.summary.length > 0]).toEqual([
         op.operationId,
@@ -396,19 +387,17 @@ describe("OpenAPI (section 3.7)", () => {
     }
   });
 
-  test("documents transport errors on operations that can return them", () => {
+  test("documents native endpoint errors without OpenAPI AST patching", () => {
     const configPath = Option.getOrUndefined(Record.get(spec.paths, "/api/v1/config"));
     const contactsPath = Option.getOrUndefined(
       Record.get(spec.paths, "/api/v1/workspaces/{workspaceId}/contacts"),
     );
     const config = configPath?.get?.responses;
     const contacts = contactsPath?.post?.responses;
-    expect(config?.[500]).toBeDefined();
-    expect(config?.[415]).toBeUndefined();
-    expect(config?.[426]).toBeUndefined();
-    expect(contacts?.[415]).toBeDefined();
-    expect(contacts?.[426]).toBeDefined();
-    expect(contacts?.[500]).toBeDefined();
+    expect(config?.[422]).toBeDefined();
+    expect(contacts?.[401]).toBeDefined();
+    expect(contacts?.[422]).toBeDefined();
+    expect(contacts?.[429]).toBeDefined();
   });
 
   test("operationId is <group>.<endpoint>", () => {
@@ -426,54 +415,30 @@ describe("OpenAPI (section 3.7)", () => {
   });
 });
 
-// The GET preview alias freezes the pre-corrective vocabulary: a new code or key must be added
-// to the corrective list here (emitted only for D, E, N) or deliberately widen the alias.
-describe("LegacyTaxExportView", () => {
-  const corrective = <A extends string>(all: ReadonlyArray<A>, legacy: ReadonlyArray<A>) =>
-    Arr.filter(all, (literal) => !legacy.includes(literal));
-
-  test("its warning codes are every code except the corrective and tax-profile ones", () => {
-    const legacy = LegacyTaxExportView.fields.warnings.value.fields.code.literals;
-    expect(corrective(TaxExportWarningCode.literals, legacy)).toEqual([
-      "dpfo_profile_applied",
-      "dpfo_profile_year_missing",
-      "dpfo_attachment_required",
-      "gift_deduction_below_minimum",
-      "gift_deduction_capped",
-      "mortgage_interest_capped",
-      "savings_deduction_capped",
-      "tax_bonus_income_test",
-      "discovery_date_required",
-      "discovery_date_invalid",
-      "kh_trigger_required",
-      "previous_filing_required",
-      "previous_filing_invalid",
-      "previous_filing_mismatch",
-      "previous_filing_baseline",
-      "previous_filing_duplicate",
-      "previous_filing_order",
-      "previous_filing_manual_rows",
-      "previous_filing_assessed",
-      "no_changes",
-      "last_known_tax_required",
-      "supplementary_reason_missing",
-      "dpfo_difference_provisional",
-      "dpfo_profile_withheld",
-    ]);
-  });
-
-  test("its summary keys are every key except the corrective and tax-profile ones", () => {
-    const legacy = LegacyTaxExportView.fields.summary.value.fields.key.literals;
-    expect(corrective(TaxSummaryKey.literals, legacy)).toEqual([
-      "deductions",
-      "tax_credits",
-      "child_benefit",
-      "tax_bonus",
-      "advances_paid",
-      "tax_balance",
-      "vat_difference",
-      "sh_storno_rows",
-      "tax_difference",
-    ]);
+describe("native wire error envelopes", () => {
+  test("OpenAPI emits ApiErrorEnvelope fields natively without AST patching", () => {
+    const spec = OpenApi.fromApi(Api);
+    const schemas = spec.components.schemas;
+    for (const name of [
+      "NotFoundHttpError",
+      "ForbiddenHttpError",
+      "InvalidHttpError",
+      "ConflictHttpError",
+      "UnavailableHttpError",
+      "UnauthorizedHttpError",
+      "RateLimitedHttpError",
+    ]) {
+      const schema = schemas[name];
+      expect(schema).toBeDefined();
+      expect(schema).toMatchObject({
+        type: "object",
+        properties: {
+          _tag: expect.any(Object),
+          code: { type: "string" },
+          message: { type: "string" },
+          hint: { type: "string" },
+        },
+      });
+    }
   });
 });

@@ -2,6 +2,8 @@ import { can } from "@kvitbit/core/contract";
 import { type Role, UserId, WorkspaceId, type WorkspaceSummary } from "@kvitbit/domain/contract";
 import * as Fn from "effect/Function";
 
+export { roleCan } from "@kvitbit/core/contract";
+
 export const canExportTaxProfile = can("taxProfile.export");
 export const canManageWorkspaceSettings = can("workspace.settings");
 

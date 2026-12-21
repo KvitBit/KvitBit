@@ -31,6 +31,9 @@ test.each(["gcp", "cloudflare"] as const)(
           request.headers.get("authorization") === "Bearer mcp-test" && mcpPrincipal !== undefined
             ? Effect.succeed(mcpPrincipal)
             : Effect.fail(Unauthorized.make({ reason: "invalid" })),
+        fromApiKey: () => Effect.fail(Unauthorized.make({ reason: "invalid" })),
+        fromSessionCookie: () => Effect.succeedNone,
+        fromMcpGrant: () => Effect.succeedNone,
       }),
     });
     try {
@@ -57,6 +60,7 @@ test.each(["gcp", "cloudflare"] as const)(
           _tag: "Session",
           sessionId: "test-session",
           authenticatedAt: DateTime.formatIso(DateTime.makeUnsafe(TEST_NOW)),
+          transport: "bearer",
         },
       };
       const path = `/api/v1/workspaces/${workspaceId}/bank-accounts`;

@@ -1,5 +1,4 @@
 import { Metric } from "@alchemy.run/gcp/Logging";
-import type { ProjectService } from "@alchemy.run/gcp/ServiceUsage";
 import * as Output from "alchemy/Output";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -13,7 +12,7 @@ import {
 
 interface MonitoringContext {
   readonly project: string;
-  readonly apiReady: Output.Output<string>;
+  readonly apiReady: Output.Output<string | undefined>;
   readonly prefix: string;
   readonly serverServiceId: Output.Output<string>;
   readonly notificationChannels: Output.Output<Array<string>> | ReadonlyArray<string>;
@@ -21,7 +20,7 @@ interface MonitoringContext {
 
 export const declareMonitoring = Effect.fn("KvitbitStack.declareMonitoring")(function* (
   config: KvitbitStackConfig,
-  monitoringApi: ProjectService,
+  monitoringApiReady: Output.Output<string | undefined>,
   serverServiceId: Output.Output<string>,
   edgeHttpsForwardingRule?: Output.Output<string | undefined>,
 ) {
@@ -30,7 +29,7 @@ export const declareMonitoring = Effect.fn("KvitbitStack.declareMonitoring")(fun
 
   // Delay the providers' first read until Service Usage has enabled the API.
   const project = config.projectId;
-  const apiReady = monitoringApi.state;
+  const apiReady = monitoringApiReady;
   const { prefix } = resourceNames(config);
   const channel =
     config.alertEmail === undefined

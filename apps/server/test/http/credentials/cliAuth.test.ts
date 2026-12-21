@@ -9,6 +9,7 @@ import {
   CliAuthWhoamiResponse,
   READ_SCOPES,
 } from "@kvitbit/api-contract";
+import { Credentials } from "@kvitbit/core";
 import type { MemberCaller } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
@@ -73,7 +74,7 @@ const cliSessionRowCount = () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const rows = yield* sql<{ n: number }>`
-        select count(*)::int as n from auth.verification where id like 'cli-auth:%'
+        select count(*)::int as n from auth_ceremonies where kind = 'cli_auth'
       `;
       return rows[0]?.n ?? 0;
     }),
@@ -159,19 +160,19 @@ describe("cliAuth group", () => {
     // Second poll after consumption returns Expired (one-time delivery).
     expect(await pollLogin(started.pollToken)).toEqual({ _tag: "Expired" });
 
-    // Stored row in auth.apikey holds only the SHA-256 hash matching the delivered token.
+    // Stored row in workspace_api_keys holds only the SHA-256 hash matching the delivered token.
     const stored = await h.run(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        const rows = yield* sql<{ key: string; workspace_id: string; enabled: boolean }>`
-          select key, workspace_id, enabled from auth.apikey where id = ${polled.keyId}
+        const rows = yield* sql<{ key_hash: string; workspace_id: string; enabled: boolean }>`
+          select key_hash, workspace_id, enabled from workspace_api_keys where id = ${polled.keyId}
         `;
         return rows[0];
       }),
     );
     expect(stored?.enabled).toBe(true);
     expect(stored?.workspace_id).toBe(ownerCaller.workspaceId);
-    expect(apiKeyMatches(polled.apiKey, stored?.key ?? "")).toBe(true);
+    expect(apiKeyMatches(polled.apiKey, stored?.key_hash ?? "")).toBe(true);
 
     // /cli-auth/whoami returns the workspace bound to an API key credential.
     const whoamiRes = await h.fetch("/api/v1/cli-auth/whoami", {
@@ -277,7 +278,7 @@ describe("cliAuth group", () => {
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         return yield* sql<{ readonly enabled: boolean }>`
-          select enabled from auth.apikey where name = 'Unpolled CLI'
+          select enabled from workspace_api_keys where name = 'Unpolled CLI'
         `;
       }),
     );
@@ -298,8 +299,8 @@ describe("cliAuth group", () => {
     expect(await approveAs(started.token, owner)).toBe(200);
     expect(await cliKeys()).toEqual([{ enabled: false }]);
 
-    // Better Auth's verification cleanup may delete the row before any poll or purge.
-    await sqlRun((sql) => sql`delete from auth.verification where id like 'cli-auth:%'`);
+    // External cleanup may delete the ceremony row before any poll or purge.
+    await sqlRun((sql) => sql`delete from auth_ceremonies where kind = 'cli_auth'`);
     expect(await pollLogin(started.pollToken)).toEqual({ _tag: "Expired" });
     expect(await cliKeys()).toEqual([{ enabled: false }]);
 
@@ -311,7 +312,7 @@ describe("cliAuth group", () => {
   test("a poll whose key was revoked before delivery answers Expired", async () => {
     const started = await startLogin();
     expect(await approveAs(started.token, owner)).toBe(200);
-    await sqlRun((sql) => sql`delete from auth.apikey where name = 'Unpolled CLI'`);
+    await sqlRun((sql) => sql`delete from workspace_api_keys where name = 'Unpolled CLI'`);
     expect(await pollLogin(started.pollToken)).toEqual({ _tag: "Expired" });
     expect(await cliSessionRowCount()).toBe(0);
   });
@@ -382,5 +383,65 @@ describe("cliAuth group", () => {
     expect(await pollLogin(abandoned.pollToken)).toEqual({ _tag: "Expired" });
     expect(await pollLogin(survivor.pollToken)).toEqual({ _tag: "Pending" });
     expect(await pollLogin(fresh.pollToken)).toEqual({ _tag: "Pending" });
+  });
+
+  test("POST /cli-auth/revoke self-revokes the calling API key and rejects session credentials", async () => {
+    const live = makeHarness({ principalResolver: "live" });
+    try {
+      await live.run(TestClock.setTime(TEST_NOW));
+      const liveOwner = live.addUser("Olga");
+      const liveWs = await createSeededWorkspace(live, liveOwner, "revoke-sro", "Revoke s.r.o.");
+      const startRes = await live.fetch("/api/v1/cli-auth/start", {
+        ...json({ deviceName: "logout-box" }),
+        method: "POST",
+      });
+      const started = decodeStart(await startRes.json());
+      const token = new URL(started.authorizeUrl).searchParams.get("token") ?? "";
+      // Seed a session via the fake helper isn't available on live resolver; use approve via Credentials or directly test revoke on a live key.
+      const issuedKey = await live.run(
+        Effect.gen(function* () {
+          const credentials = yield* Credentials;
+          return yield* credentials.createApiKey(liveWs, {
+            name: "CLI (logout-box)",
+            access: "read",
+            scopes: READ_SCOPES,
+            expiresAt: null,
+          });
+        }),
+      );
+      expect(token.length).toBeGreaterThan(0);
+
+      // Key works before revoke.
+      const before = await live.fetch("/api/v1/cli-auth/whoami", {
+        headers: { authorization: `Bearer ${issuedKey.secret}` },
+      });
+      expect(before.status).toBe(200);
+
+      // Self-revoke returns 204 and deletes the key.
+      const revoked = await live.fetch("/api/v1/cli-auth/revoke", {
+        method: "POST",
+        headers: { authorization: `Bearer ${issuedKey.secret}` },
+      });
+      expect(revoked.status).toBe(204);
+
+      // Subsequent call with the same key is rejected with 401.
+      const after = await live.fetch("/api/v1/cli-auth/whoami", {
+        headers: { authorization: `Bearer ${issuedKey.secret}` },
+      });
+      expect(after.status).toBe(401);
+    } finally {
+      await live.dispose();
+    }
+
+    // Session callers are rejected with 401 credential_not_allowed on /cli-auth/revoke.
+    const sessionRevoke = await h.fetch("/api/v1/cli-auth/revoke", {
+      method: "POST",
+      headers: as.mobile(owner),
+    });
+    expect(sessionRevoke.status).toBe(401);
+    expect(await sessionRevoke.json()).toMatchObject({
+      _tag: "Unauthorized",
+      reason: "credential_not_allowed",
+    });
   });
 });

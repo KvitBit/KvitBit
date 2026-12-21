@@ -23,7 +23,7 @@ import {
 import { webhookJob } from "../../../src/runtime";
 import { StartedAlertJobs, WebhooksRepoMemory } from "../../../src/testing";
 import { member } from "../../helpers/callers";
-import { type Env, failure, history, scenario, seed } from "../workspaces/harness";
+import { type Env, failure, historyOf, scenario, seed } from "../workspaces/harness";
 
 type FailureKind = "rejected" | "not_accepted" | "network";
 
@@ -143,7 +143,9 @@ describe("Workspace webhooks: rotation, 30-day delivery log, redeliver & scopes 
         expect(afterExpiry?.previousSecret).toBeUndefined();
 
         // Audit entries never expose secrets.
-        const entries = yield* history(s.workspaceId);
+        const entries = yield* historyOf({ entity: "Webhook", id: created.webhook.id })(
+          s.workspaceId,
+        );
         const text = JSON.stringify(entries);
         expect(text).not.toContain("sec-1");
         expect(text).not.toContain("sec-2");
@@ -189,7 +191,7 @@ describe("Workspace webhooks: rotation, 30-day delivery log, redeliver & scopes 
         expect(last?.secret).toBe("sec-3");
         expect(last?.previousSecret).toBeUndefined();
 
-        const entries = yield* history(s.workspaceId);
+        const entries = yield* historyOf({ entity: "Webhook", id: webhook.id })(s.workspaceId);
         expect(
           EffectArray.some(entries, (e) => e.action === "webhook.expire_previous_secret"),
         ).toBe(true);

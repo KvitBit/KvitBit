@@ -5,16 +5,16 @@ import * as State from "alchemy/State";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { declareKvitbitStack, KVITBIT_STACK_NAME } from "../src/bootstrap";
-import { loadStackConfig } from "../src/config";
+import { declareKvitbitFoundationStack, KVITBIT_FOUNDATION_STACK_NAME } from "../src/bootstrap";
+import { loadFoundationStackConfig } from "../src/config";
 
-test("bootstrap rejects a staging config for the Alchemy prod stage before inspecting state", async () => {
+test("foundation stack rejects a staging config for the Alchemy prod stage before inspecting state", async () => {
   const config = await Effect.runPromise(
-    loadStackConfig.pipe(
+    loadFoundationStackConfig.pipe(
       Effect.provide(
         ConfigProvider.layer(
           ConfigProvider.fromEnv({
-            env: { KVITBIT_STAGE: "staging", KVITBIT_BOOTSTRAP_FOUNDATION: "true" },
+            env: { KVITBIT_STAGE: "staging" },
           }),
         ),
       ),
@@ -29,9 +29,9 @@ test("bootstrap rejects a staging config for the Alchemy prod stage before inspe
     }),
   );
   const stack = Stack(
-    KVITBIT_STACK_NAME,
+    KVITBIT_FOUNDATION_STACK_NAME,
     { state, providers: Layer.empty },
-    declareKvitbitStack(config).pipe(Effect.orDie),
+    declareKvitbitFoundationStack(config).pipe(Effect.orDie),
   );
   const compiled = stack.pipe(
     Effect.scoped,

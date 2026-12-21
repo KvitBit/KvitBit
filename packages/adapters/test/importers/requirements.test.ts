@@ -36,10 +36,7 @@ describe("import grant requirements", () => {
     ]);
     expect(importExecuteRequirements({ bundle: mixed })).toEqual([
       "contact.write",
-      "document.issue",
-      "document.edit",
-      "document.overrideNumber",
-      "document.cancel",
+      "import.run",
       "payment.write",
       "expense.write",
     ]);

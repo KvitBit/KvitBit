@@ -13,7 +13,7 @@
 
 import * as Arr from "effect/Array";
 import * as Str from "effect/String";
-import { parseEmail } from "../../infra/alchemy/src/mail-forwarder/mime";
+import { parseEmail } from "../../apps/mail-forwarder/src/mime";
 import type { DkimVerified } from "./dkim";
 
 const MAX_BODY_CHARS = 12_000;

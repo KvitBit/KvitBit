@@ -91,6 +91,9 @@ export const notifications = {
     "Не вдалося розпізнати вхідний банківський лист. Перевірте журнал у розділі Банківські рахунки.",
   "notifications.topic.unknown.body": "Оновіть застосунок, щоб побачити подробиці.",
 
+  "notifications.topic.bank_mail_feed.failed.title": "Помилка імпорту банківського листа",
+  "notifications.topic.bank_mail_feed.failed.body": "Не вдалося обробити вхідний банківський лист.",
+
   "notifications.systemNotice.dismiss": "Закрити",
   "notifications.systemNotice.label": "Службове повідомлення",
 
@@ -108,6 +111,7 @@ export const notifications = {
   "account.notifications.topic.carddav.server_damaged": "Адресні книги, що перестали працювати",
   "account.notifications.topic.bank_payment.matched": "Зіставлені банківські платежі",
   "account.notifications.topic.bank_payment.unmatched": "Банківські операції для перевірки",
+  "account.notifications.topic.bank_mail_feed.failed": "Помилки імпорту банківських листів",
   "account.notifications.topic.document.issued": "Виставлені документи",
   "account.notifications.topic.document.cancelled": "Скасовані документи",
   "account.notifications.topic.document.paid": "Оплачені документи",

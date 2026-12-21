@@ -4,10 +4,7 @@
  * re-export them unchanged. Subpaths: `./contract` (browser safe) and `./ports` (server).
  */
 
-export type {
-  Localized,
-  SystemCaller,
-} from "./contract";
+export type { Localized, SystemCaller } from "./contract";
 export {
   Action,
   AlertTopic,
@@ -81,7 +78,6 @@ export {
   NumberingSeriesId,
   NumberingSeriesView,
   Page,
-  PageRequest,
   PaymentId,
   PaymentMethod,
   Payments,
@@ -90,15 +86,13 @@ export {
   PriceList,
   PriceListItemId,
   PriceListItemView,
+  ProvisionWorkspaceInput,
   PublicShareLinks,
   RecurringRunView,
   RegistryResult,
-  ReminderPolicy,
   Reports,
   ReportView,
-  RequestKey,
   Role,
-  resolveDefault,
   SCOPE_AREAS,
   ScheduleId,
   Scope,
@@ -116,13 +110,11 @@ export {
   TemplateView,
   ThemeContrast,
   ThemeMode,
-  ThemePreference,
   ThemePresetId,
   ThemeSource,
   ThemeStyle,
   TOPIC_DEFAULT_ENABLED,
   TOPIC_SCHEMAS,
-  TRADE_REGISTER_ENTRY,
   topicDefaultEnabled,
   Unavailable,
   UserId,
@@ -140,7 +132,6 @@ export {
   Workspaces,
   WorkspaceView,
 } from "./contract";
-
 export {
   BlobStorage,
   CompanyRegistry,

@@ -1,6 +1,7 @@
 import { PageQueryFields, ReportGroupBy } from "@kvitbit/api-contract";
 import {
   BankAccountId,
+  ContactId,
   DocumentId,
   ExpenseId,
   IsoDate,
@@ -20,7 +21,7 @@ import type { ViewRead } from "../facade";
 import type { OnlineCall } from "../online";
 import { type ViewCodec as Codec, policyFor } from "../policy";
 import type { ScopeStorage } from "../ports";
-import type { SavedView } from "../schema";
+import type { Checkpoint, SavedView } from "../schema";
 import { type Engine, EngineContext } from "./context";
 import { type Dispatch, Sync } from "./sync";
 import { Tracking } from "./tracking";
@@ -50,6 +51,7 @@ const requestKey = Schema.decodeUnknownOption(
         from: Schema.optional(IsoDate),
         to: Schema.optional(IsoDate),
         groupBy: Schema.optional(ReportGroupBy),
+        contactId: Schema.optional(ContactId),
       }),
     ),
   }),
@@ -90,12 +92,13 @@ const anchor = Effect.fn("LocalEngine.viewAnchor")(
       current = yield* storage.readCheckpoint;
     }
     if (Option.isNone(current) || current.value.viewTag === undefined) return null;
+    const saved = yield* storage.readView(key);
     return {
       sent,
       storage,
       cursor: current.value.cursor,
       tag: current.value.viewTag,
-      warm: Arr.some(current.value.views ?? [], (row) => row.key === key),
+      warm: Option.isSome(saved),
     };
   },
   (effect) => Effect.orElseSucceed(effect, () => null),
@@ -133,17 +136,17 @@ const save = Effect.fn("LocalEngine.saveView")(
   (effect) => Effect.ignore(effect),
 );
 
+const matchesAnchor = (checkpoint: Option.Option<Checkpoint>, at: Anchor) =>
+  Option.exists(checkpoint, (cp) => cp.cursor === at.cursor && cp.viewTag === at.tag);
+
 const restore = Effect.fn("LocalEngine.restoreView")(
   function* (engine: Engine, at: Anchor, key: string, schema: Codec) {
-    const current = yield* at.storage.readCheckpoint;
-    if (
-      Option.isNone(current) ||
-      current.value.cursor !== at.cursor ||
-      current.value.viewTag !== at.tag
-    )
-      return null;
-    const row = Arr.findFirst(current.value.views ?? [], (candidate) => candidate.key === key);
+    const before = yield* at.storage.readCheckpoint;
+    if (!matchesAnchor(before, at)) return null;
+    const row = yield* at.storage.readView(key);
     if (Option.isNone(row)) return null;
+    const after = yield* at.storage.readCheckpoint;
+    if (!matchesAnchor(after, at)) return null;
     const reply = yield* Schema.decodeEffect(Schema.toCodecJson(schema))(row.value.body);
     if (!(Predicate.isObjectOrArray(reply) && (yield* Sync.stillCurrent(engine, at.sent))))
       return null;

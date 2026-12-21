@@ -44,21 +44,12 @@ test("web and PWA retain ordered pending record chains across reopen in separate
   await run(pwa, save);
   expect(await run(web, read)).toEqual(saved);
   expect(await run(pwa, read)).toEqual(saved);
-  const proof = {
-    intentId: "edit",
-    collection: "priceListItems",
-    id: "server",
-    revision: 2,
-  } as const;
   const settle = Effect.flatMap(open, (storage) =>
-    storage.updateOutbox((rows) => [rows.slice(2), undefined, [proof]]),
+    storage.updateOutbox((rows) => [rows.slice(2), undefined]),
   );
-  const confirmations = Effect.flatMap(open, (storage) => storage.readConfirmations);
   await run(web, settle);
-  expect(await run(pwa, confirmations)).toEqual([]);
   await run(pwa, settle);
   for (const adapter of [web, pwa]) {
     expect(await run(adapter, read)).toEqual(saved.slice(2));
-    expect(await run(adapter, confirmations)).toEqual([proof]);
   }
 });

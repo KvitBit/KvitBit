@@ -87,6 +87,9 @@ export const notifications = {
     "Không thể đọc email ngân hàng đến. Hãy kiểm tra nhật ký trong mục Tài khoản ngân hàng.",
   "notifications.topic.unknown.body": "Hãy cập nhật ứng dụng để xem chi tiết.",
 
+  "notifications.topic.bank_mail_feed.failed.title": "Lỗi nhập email ngân hàng",
+  "notifications.topic.bank_mail_feed.failed.body": "Không thể xử lý email ngân hàng đến.",
+
   "notifications.systemNotice.dismiss": "Bỏ qua",
   "notifications.systemNotice.label": "Thông báo dịch vụ",
 
@@ -104,6 +107,7 @@ export const notifications = {
   "account.notifications.topic.carddav.server_damaged": "Sổ địa chỉ ngừng hoạt động",
   "account.notifications.topic.bank_payment.matched": "Thanh toán ngân hàng đã khớp",
   "account.notifications.topic.bank_payment.unmatched": "Giao dịch ngân hàng cần xem xét",
+  "account.notifications.topic.bank_mail_feed.failed": "Lỗi nhập email ngân hàng",
   "account.notifications.topic.document.issued": "Chứng từ đã phát hành",
   "account.notifications.topic.document.cancelled": "Chứng từ đã hủy",
   "account.notifications.topic.document.paid": "Chứng từ đã thanh toán",

@@ -70,8 +70,11 @@ export interface ContactsImpl {
   ) => Effect.Effect<ContactViewData, Invalid | NotFound | Unavailable | Forbidden>;
   readonly save: (
     caller: Caller,
-    input: ContactInput & { readonly id?: ContactId; readonly expectedRevision?: number },
-    opts?: RequestOptions,
+    input: ContactInput & {
+      readonly id?: ContactId | undefined;
+      readonly expectedRevision?: number | undefined;
+    },
+    opts?: RequestOptions & { readonly create?: boolean },
   ) => Effect.Effect<ContactViewData, Invalid | NotFound | Conflict | Forbidden | Unavailable>;
   readonly archive: (
     caller: Caller,
@@ -81,11 +84,16 @@ export interface ContactsImpl {
     caller: Caller,
     id: ContactId,
   ) => Effect.Effect<ContactViewData, NotFound | Forbidden | Unavailable>;
+  readonly findByIco: (
+    caller: Caller,
+    ico: string,
+  ) => Effect.Effect<ContactViewData | null, Forbidden | Unavailable>;
   readonly search: (
     caller: Caller,
     q: {
       readonly text?: string;
       readonly role?: ContactRole;
+      readonly ico?: string;
       readonly cursor?: string;
       /** 1 to 100, default 50 (http-mcp-contracts 342). */
       readonly limit?: number;
@@ -102,6 +110,14 @@ const onUniqueViolation = (violation: UniqueViolation): Effect.Effect<never, Con
   violation.constraint === CONTACTS_ACTIVE_ICO_UNIQUE
     ? Effect.fail(duplicateIco)
     : Effect.die(violation);
+
+/** On create, a client-minted primary key collision is also `Conflict{duplicate}`. */
+const onCreateUniqueViolation =
+  (clientId: ContactId | undefined) =>
+  (violation: UniqueViolation): Effect.Effect<never, Conflict> =>
+    clientId !== undefined && violation.constraint === "primary"
+      ? Effect.fail(duplicateIco)
+      : onUniqueViolation(violation);
 
 const encodeContactViewJson = Schema.encodeOption(Schema.toCodecJson(ContactViewSchema));
 const toContactJsonObject = (view: ContactViewData): Schema.JsonObject =>
@@ -180,8 +196,6 @@ const applyFields = (row: ContactRow, fields: ContactSaveFields, now: string): C
 const particularsOf = (row: ContactRow) =>
   canonicalJson([row.name, row.address, row.phone, row.note]);
 
-// IssueCode has no `contact.particulars_read_only` yet (packages/domain/src/action.ts is
-// formally guarded); the reason rides in the issue params.
 const checkParticularsWritable = (
   current: ContactRow,
   next: ContactRow,
@@ -190,9 +204,7 @@ const checkParticularsWritable = (
     ? Effect.void
     : Effect.fail(
         Invalid.make({
-          issues: [
-            { path: [], code: "request.malformed", params: { reason: "particulars_read_only" } },
-          ],
+          issues: [{ path: [], code: "contact.particulars_read_only" }],
         }),
       );
 
@@ -224,9 +236,10 @@ const sameContent = (a: ContactRow, b: ContactRow): boolean => {
 // bumps its revision and may move it, so a changed revision makes the cursor stale
 // (`page.cursor_mismatch`, which ui-port treats as "reload from the first page").
 
-const filterHash = (text: string, role: ContactRole | undefined) =>
-  Effect.map(sha256Hex(canonicalJson([text, role ?? null])), (hex) =>
-    EffectString.slice(0, 16)(hex),
+const filterHash = (text: string, role: ContactRole | undefined, ico: string | undefined) =>
+  Effect.map(
+    sha256Hex(canonicalJson(ico === undefined ? [text, role ?? null] : [text, role ?? null, ico])),
+    (hex) => EffectString.slice(0, 16)(hex),
   );
 
 const makeCursor = (filter: string, last: ContactRow) => `${filter}.${last.revision}.${last.id}`;
@@ -342,11 +355,12 @@ const create = Effect.fn("create")(function* (
   caller: Caller,
   workspaceId: WorkspaceId,
   fields: ContactSaveFields,
+  clientId?: ContactId,
 ) {
   if (fields.name === undefined) return yield* invalidAt(["name"], "request.malformed");
   const now = yield* nowIso;
   const row: ContactRow = {
-    id: yield* newId(ContactIdSchema.make),
+    id: clientId ?? (yield* newId(ContactIdSchema.make)),
     workspaceId,
     revision: 1,
     roles: uniqueRoles(fields.roles ?? ["customer"]),
@@ -373,7 +387,7 @@ const create = Effect.fn("create")(function* (
   yield* ensureIcoFree(repo, row);
   const inserted = yield* repo
     .insert(row)
-    .pipe(Effect.catchTag("UniqueViolation", onUniqueViolation));
+    .pipe(Effect.catchTag("UniqueViolation", onCreateUniqueViolation(clientId)));
   yield* audit(caller, null, inserted, "contact.save");
   yield* emitContactCreated(caller, inserted);
   return inserted;
@@ -548,22 +562,30 @@ const makeSave = (
       const { workspaceId } = yield* authorizeInWorkspace(caller, "contact.write");
       // The whole input, strictly: unknown fields, a malformed id or revision are Invalid.
       const { id, expectedRevision, ...fields } = yield* decodeInput(ContactSaveInput, input);
+      if ((opts?.create === true || id === undefined) && expectedRevision !== undefined) {
+        return yield* invalidAt(["expectedRevision"], "request.malformed");
+      }
       yield* checkFields(fields);
+      const payloadValue =
+        opts?.create === true
+          ? { fields, id, expectedRevision, create: true as const }
+          : { fields, id, expectedRevision };
       const row = yield* withIdempotency(
         {
           scope: { _tag: "Workspace", workspaceId },
           key: opts?.requestKey,
+          onClaim: opts?.onClaim,
           method: "Contacts.save",
           payload: {
             schema: ContactSavePayload,
-            value: { fields, id, expectedRevision },
+            value: payloadValue,
           },
           result: ContactViewSchema,
         },
         Effect.gen(function* () {
           const saved =
-            id === undefined
-              ? yield* create(repo, seriesLookup, caller, workspaceId, fields)
+            opts?.create === true || id === undefined
+              ? yield* create(repo, seriesLookup, caller, workspaceId, fields, id)
               : yield* edit(repo, seriesLookup, caller, workspaceId, id, expectedRevision, fields);
           return toContactView(saved);
         }),
@@ -610,6 +632,27 @@ const makeGet = (context: ContactContext, repo: ContactRepository): ContactsImpl
     (_) => orUnavailable(_),
   );
 
+const ICO_WHITESPACE = /\s+/gu;
+
+const normalizeIco = (raw: string): string =>
+  EffectString.replace(ICO_WHITESPACE, "")(EffectString.trim(raw));
+
+const makeFindByIco = (
+  context: ContactContext,
+  repo: ContactRepository,
+): ContactsImpl["findByIco"] =>
+  Effect.fn("findByIco")(
+    function* (caller: Caller, ico) {
+      const { workspaceId } = yield* authorizeInWorkspace(caller, "contact.read");
+      const normalized = normalizeIco(ico);
+      if (normalized === "") return null;
+      const found = yield* repo.findActiveByIco(workspaceId, normalized);
+      return Option.match(found, { onNone: () => null, onSome: toContactView });
+    },
+    Effect.provide(context),
+    (_) => orUnavailable(_),
+  );
+
 const makeSearch = (context: ContactContext, repo: ContactRepository): ContactsImpl["search"] =>
   Effect.fn("search")(
     function* (caller: Caller, q) {
@@ -619,11 +662,14 @@ const makeSearch = (context: ContactContext, repo: ContactRepository): ContactsI
         return yield* invalidAt(["limit"], "request.malformed");
       }
       const text = q.text === undefined ? "" : foldText(q.text);
-      const filter = yield* filterHash(text, q.role);
+      const icoRaw = q.ico === undefined ? "" : normalizeIco(q.ico);
+      const ico = icoRaw === "" ? undefined : icoRaw;
+      const filter = yield* filterHash(text, q.role, ico);
       const after = yield* searchAnchor(repo, workspaceId, q.cursor, filter);
       const rows = yield* repo.search(workspaceId, {
         text: text === "" ? undefined : text,
         role: q.role,
+        ico,
         after,
         limit: limit + 1,
       });
@@ -683,6 +729,7 @@ export const makeContacts: Effect.Effect<
     save: makeSave(context, repo, seriesLookup),
     archive: makeArchive(context, store, repo),
     get: makeGet(context, repo),
+    findByIco: makeFindByIco(context, repo),
     search: makeSearch(context, repo),
   };
 });

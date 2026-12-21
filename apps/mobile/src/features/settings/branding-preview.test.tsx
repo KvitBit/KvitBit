@@ -6,6 +6,7 @@ import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import { act } from "react";
+import { fileUriRef } from "../../platform/transfer";
 import {
   fakeTransfer,
   useFakeTransfer as installFakeTransfer,
@@ -14,7 +15,7 @@ import { ApiProvider } from "../../runtime/api-provider-view";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { lookupResponse } from "../../testing/lookups";
-import { TestProviders } from "../../testing/providers";
+import { SignedInTestSession, TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
 import { installPartialUiShim, restoreRealUi, uiShim } from "../../testing/ui-stand-in";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
@@ -56,7 +57,7 @@ const transfer = fakeTransfer({
       : {
           _tag: "Ok",
           value: {
-            ref: `file:///cache/${req.filename}`,
+            ref: fileUriRef(`file:///cache/${req.filename}`),
             name: req.filename,
             contentType: req.contentType ?? "image/png",
             size: 1,
@@ -137,15 +138,17 @@ describe("BrandingSection saved images and PDF preview", () => {
   test("reads each saved image, shows failures per image and renders the live PDF inline", async () => {
     await root.render(
       <TestProviders locale="en" overlay={recordedOverlay()}>
-        <ApiProvider token="tok" origin={server.url.origin}>
-          <WorkspaceProvider
-            workspace={WORKSPACE}
-            workspaces={[WORKSPACE]}
-            reload={() => undefined}
-          >
-            <BrandingSection />
-          </WorkspaceProvider>
-        </ApiProvider>
+        <SignedInTestSession origin={server.url.origin}>
+          <ApiProvider token="tok" origin={server.url.origin}>
+            <WorkspaceProvider
+              workspace={WORKSPACE}
+              workspaces={[WORKSPACE]}
+              reload={() => undefined}
+            >
+              <BrandingSection />
+            </WorkspaceProvider>
+          </ApiProvider>
+        </SignedInTestSession>
       </TestProviders>,
     );
 

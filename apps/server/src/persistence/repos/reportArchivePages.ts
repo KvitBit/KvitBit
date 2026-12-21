@@ -1,5 +1,4 @@
 import type { WorkspaceId } from "@kvitbit/domain/contract";
-import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
@@ -11,52 +10,7 @@ import type * as SqlError from "effect/sql/SqlError";
 import type * as Statement from "effect/sql/Statement";
 
 const ARCHIVE_PAGE_SIZE = 128;
-type ReportTable = "documents" | "payments" | "expenses";
-type ArchiveTable = ReportTable | "attachments";
-
-interface ReportArchivePage {
-  readonly table: ReportTable;
-  readonly ids: ReadonlyArray<string>;
-}
-
-// The normal report reads have no id restriction. The archive provides the selected IDs
-// only while projecting one page through the usual report repositories.
-const CurrentReportArchivePage = Context.Reference<ReportArchivePage | undefined>(
-  "kvitbit/server/CurrentReportArchivePage",
-  { defaultValue: () => undefined },
-);
-
-export const withReportArchivePage: {
-  (page: ReportArchivePage): <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
-  <A, E, R>(effect: Effect.Effect<A, E, R>, page: ReportArchivePage): Effect.Effect<A, E, R>;
-} = Fn.dual(2, <A, E, R>(effect: Effect.Effect<A, E, R>, page: ReportArchivePage) =>
-  Effect.provideService(effect, CurrentReportArchivePage, page),
-);
-
-export const selectReportRows: {
-  <A, E>(
-    table: ReportTable,
-    filter: Statement.Fragment,
-    select: (where: Statement.Fragment) => Effect.Effect<ReadonlyArray<A>, E>,
-  ): (sql: SqlClient.SqlClient) => Effect.Effect<ReadonlyArray<A>, E>;
-  <A, E>(
-    sql: SqlClient.SqlClient,
-    table: ReportTable,
-    filter: Statement.Fragment,
-    select: (where: Statement.Fragment) => Effect.Effect<ReadonlyArray<A>, E>,
-  ): Effect.Effect<ReadonlyArray<A>, E>;
-} = Fn.dual(
-  4,
-  <A, E>(
-    sql: SqlClient.SqlClient,
-    table: ReportTable,
-    filter: Statement.Fragment,
-    select: (where: Statement.Fragment) => Effect.Effect<ReadonlyArray<A>, E>,
-  ) =>
-    Effect.flatMap(CurrentReportArchivePage, (page) =>
-      select(page?.table === table ? sql`${filter} and id = any(${page.ids}::uuid[])` : filter),
-    ),
-);
+type ArchiveTable = "documents" | "payments" | "expenses" | "attachments";
 
 const readArchivePage = <Row extends { readonly id: string }, A, E, R>(
   sql: SqlClient.SqlClient,

@@ -22,7 +22,7 @@ import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import { generateId } from "./ids";
 
-export { API_KEY_PREFIX, isApiKeyBearer, parseApiKey } from "@kvitbit/api-contract";
+export { isApiKeyBearer, parseApiKey } from "@kvitbit/api-contract";
 
 /** Random bytes in a generated secret: 256 bits, 43 base64url characters. */
 const API_KEY_SECRET_BYTES = 32;

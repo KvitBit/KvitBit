@@ -100,8 +100,13 @@ describe("titles per kind and Tax Regime", () => {
   const cases = [
     ["invoice", "Faktura – daňový doklad", "Faktura", "Invoice – tax document"],
     ["proforma", "Zálohová faktura", "Zálohová faktura", "Proforma invoice"],
-    ["ptd", "Daňový doklad k přijaté platbě", "Potvrzení o přijaté platbě", "Payment tax document"],
-    ["credit", "Opravný daňový doklad", "Dobropis", "Credit note – corrective tax document"],
+    [
+      "ptd",
+      "Daňový doklad k přijaté platbě",
+      "Doklad k přijaté platbě",
+      "Tax document for a received payment",
+    ],
+    ["credit", "Opravný daňový doklad", "Opravný doklad", "Credit note"],
     ["final", "Faktura – vyúčtování záloh", "Vyúčtovací faktura", "Final settlement invoice"],
   ] as const;
   for (const [variant, vatCs, nonVatCs, vatEn] of cases)
@@ -118,7 +123,7 @@ describe("statutory text per Tax Regime", () => {
   test("VAT payer, domestic: no regime note; §435 register entry printed", () => {
     for (const [, html] of both(czkModel())) {
       expect(section(html, "statutory")).toBeNull();
-      expect(html).toContain('data-note="register_entry"');
+      expect(html).toContain('data-note="commercial_register"');
       expect(text(html)).toContain(
         "Zapsána v OR u Městského soudu v Praze, oddíl C, vložka 334912.",
       );
@@ -148,7 +153,7 @@ describe("statutory text per Tax Regime", () => {
     for (const [, html] of both(eurModel()))
       expect(section(html, "statutory")).toBe("Daň odvede zákazník.");
     for (const [, html] of both(eurModel(), "en"))
-      expect(section(html, "statutory")).toBe("Reverse charge.");
+      expect(section(html, "statutory")).toBe("Reverse charge");
     for (const [, html] of both(czkModel("proforma"))) {
       expect(section(html, "statutory")).toBe("Nejedná se o daňový doklad.");
       expect(html).not.toContain('data-section="vat-recap"');
@@ -162,7 +167,7 @@ describe("statutory text per Tax Regime", () => {
     };
     for (const [, html] of both(model)) {
       expect(section(html, "statutory")).toBe("Vystaveno zákazníkem.");
-      expect(html).toContain('data-note="register_entry"');
+      expect(html).toContain('data-note="commercial_register"');
     }
   });
 
@@ -183,16 +188,16 @@ describe("statutory text per Tax Regime", () => {
     };
     for (const [, html] of both(traderModel, "en")) {
       expect(html).toContain(
-        'data-note="register_entry">Natural person registered in the Trade Register.<',
+        'data-note="commercial_register">Natural person registered in the Trade Register.<',
       );
       expect(html).not.toContain("Fyzická osoba zapsaná v živnostenském rejstříku.");
-      expect(html).not.toContain('data-note="commercial_register"');
+      expect(section(html, "statutory")).toBeNull();
     }
     for (const [, html] of both(traderModel, "cs")) {
       expect(html).toContain(
-        'data-note="register_entry">Fyzická osoba zapsaná v živnostenském rejstříku.<',
+        'data-note="commercial_register">Fyzická osoba zapsaná v živnostenském rejstříku.<',
       );
-      expect(html).not.toContain('data-note="commercial_register"');
+      expect(section(html, "statutory")).toBeNull();
     }
   });
 });
@@ -782,7 +787,7 @@ describe("every Locale prints its own title, dates, money, statutory note and FX
       dueDate: "16 Nov 2026",
       grandTotal: "58,100.00 CZK",
       rate: "21%",
-      reverseCharge: "Reverse charge.",
+      reverseCharge: "Reverse charge",
       fxPair: "at the CNB fixing of 02 Nov 2026: 1 EUR = 25.240 CZK.",
     },
     pl: {

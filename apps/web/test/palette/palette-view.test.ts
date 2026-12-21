@@ -7,11 +7,11 @@ import * as Fiber from "effect/Fiber";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 
-import { PaletteDialog } from "../../src/app/palette/view.etsx";
+import { PaletteDialog } from "../../src/app/palette/view";
 import { defaultPrefs } from "../../src/app/prefs";
 import { Message, Model } from "../../src/app/root";
 import { href } from "../../src/app/routing";
-import { init, update } from "../../src/main.etsx";
+import { init, update } from "../../src/main";
 import { observeDismissOutside } from "../../src/ui/command-palette-mounts";
 import { signedIn, WS } from "../support";
 

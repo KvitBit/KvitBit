@@ -32,8 +32,8 @@ export function PendingExpense({
           " ",
         );
   const open = () => {
-    const href = hrefOf({ _tag: "Expense", ws: workspace.slug, id: "new", mode: "edit" });
-    router.push(`${href}&pending=${encodeURIComponent(record.head.id)}`);
+    const href = hrefOf({ _tag: "ExpenseNew", ws: workspace.slug });
+    router.push(`${href}?pending=${encodeURIComponent(record.head.id)}`);
   };
   return (
     <PendingRecordRow

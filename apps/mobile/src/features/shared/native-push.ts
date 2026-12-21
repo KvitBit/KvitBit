@@ -1,3 +1,4 @@
+import type { PushPlatform } from "@kvitbit/domain/contract";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -10,6 +11,8 @@ type NativePushFailure = "unavailable";
 
 export interface NativePush {
   readonly supported: boolean;
+  readonly platform: PushPlatform;
+  readonly deviceLabel: string;
   readonly requestPermission: Effect.Effect<PushPermission, NativePushFailure>;
   readonly hasPermission: Effect.Effect<boolean, NativePushFailure>;
   readonly getToken: Effect.Effect<string, NativePushFailure>;
@@ -21,6 +24,8 @@ export interface NativePush {
 
 const unsupported: NativePush = {
   supported: false,
+  platform: "android_fcm",
+  deviceLabel: "",
   requestPermission: Effect.succeed("unsupported"),
   hasPermission: Effect.succeed(false),
   getToken: Effect.fail<NativePushFailure>("unavailable"),
@@ -90,6 +95,8 @@ const watchToken = (receive: (token: string) => void) =>
 
 const androidPush: NativePush = {
   supported: true,
+  platform: "android_fcm",
+  deviceLabel: "Android",
   requestPermission,
   hasPermission,
   getToken,

@@ -1,34 +1,18 @@
 /**
- * Binds the CardDAV client onto the core BYO address book port and maps boot-time `SecretBox`
- * keyring errors onto runtime config errors.
+ * Wires the CardDAV client onto the shared `@kvitbit/domain/ports` `RemoteAddressBook` port
+ * and maps boot-time `SecretBox` keyring errors onto runtime config errors.
  */
 
 import * as Carddav from "@kvitbit/adapters/carddav";
-import { RemoteAddressBook, RemoteRefused, RemoteUnavailable } from "@kvitbit/core";
-import { SecretBox } from "@kvitbit/domain/ports";
+import { RemoteAddressBook, SecretBox } from "@kvitbit/domain/ports";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { BootRuntimeConfig, InvalidRuntimeConfig, toConfigError } from "../config-contract";
 import { SecretBoxLive } from "./secretBox";
 
-const toCore = (error: Carddav.CarddavError) =>
-  error._tag === "CarddavRefused"
-    ? RemoteRefused.make({ detail: error.detail })
-    : RemoteUnavailable.make({ reason: error.reason, detail: error.detail });
-
-/** Core `RemoteAddressBook` over the SSRF-pinned CardDAV client. */
+/** Shared `RemoteAddressBook` over the SSRF-pinned CardDAV client. */
 export const bindRemoteAddressBook = (client: Carddav.CarddavClientService) =>
-  RemoteAddressBook.of({
-    probe: Effect.fn("RemoteAddressBook.probe")((book) =>
-      Effect.mapError(client.probe(book), toCore),
-    ),
-    list: Effect.fn("RemoteAddressBook.list")((workspaceId, bookId, book) =>
-      Effect.mapError(client.list(workspaceId, bookId, book), toCore),
-    ),
-    fetchCard: Effect.fn("RemoteAddressBook.fetchCard")((book, ref) =>
-      Effect.mapError(client.fetchCard(book, ref), toCore),
-    ),
-  });
+  RemoteAddressBook.of(client);
 
 const RemoteAddressBookLive = BootRuntimeConfig.pipe(
   Effect.map((boot) =>

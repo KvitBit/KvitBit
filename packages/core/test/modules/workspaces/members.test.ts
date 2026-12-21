@@ -13,6 +13,7 @@ import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 import * as EffectString from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
+import { sha256Hex } from "../../../src/shared/hash";
 import { CaptureInvitationDelivery } from "../../../src/testing";
 import { invitationHolder } from "../../helpers";
 import {
@@ -272,15 +273,16 @@ describe("invitations", () => {
     scenario(
       Effect.gen(function* () {
         const ws = yield* W;
+        const nopeHash = yield* sha256Hex("nope");
         const failureResult = yield* ws
           .peekInvitation(invitationHolder("nope"))
           .pipe(as(invitationHolder("nope")), failure);
-        expect(failureResult).toEqual(NotFound.make({ entity: "Invitation", id: "token" }));
+        expect(failureResult).toEqual(NotFound.make({ entity: "Invitation", id: nopeHash }));
         const acceptInvitationFailure = yield* ws
           .acceptInvitation(accountOf(OWNER), InvitationToken.make("nope"))
           .pipe(as(accountOf(OWNER)), failure);
         expect(acceptInvitationFailure).toEqual(
-          NotFound.make({ entity: "Invitation", id: "token" }),
+          NotFound.make({ entity: "Invitation", id: nopeHash }),
         );
         const failureResult2 = yield* ws
           .peekInvitation(accountOf(OWNER))
@@ -343,11 +345,34 @@ describe("invitations", () => {
         const invitations = yield* as(s.admin)(ws.invitations(s.admin));
         expect(EffectArray.map(invitations, (i) => i.status)).toEqual(["expired"]);
         const renewed = yield* as(s.admin)(ws.invite(s.admin, "outsider@example.cz", "member"));
-        expect(renewed).toMatchObject({ id: invitation.id, status: "pending" });
-        const renewalAttempts = yield* sent();
-        expect(EffectArray.map(renewalAttempts, (x) => x.epoch)).toEqual([0, 1, 2]);
+        expect(renewed.id).not.toBe(invitation.id);
+        expect(renewed).toMatchObject({ status: "pending" });
+        // Listing hides the superseded expired row so the email appears once as pending,
+        // while the superseded token still reports expired.
+        const listedAfterRenew = yield* as(s.admin)(ws.invitations(s.admin));
+        expect(EffectArray.map(listedAfterRenew, (i) => ({ id: i.id, status: i.status }))).toEqual([
+          { id: renewed.id, status: "pending" },
+        ]);
+        expect(
+          (yield* as(invitationHolder(second))(ws.peekInvitation(invitationHolder(second)))).status,
+        ).toBe("expired");
+        const allSent = yield* Ref.get(capture.sent);
+        expect(
+          EffectArray.map(
+            EffectArray.filter(allSent, (x) => x.invitationId === invitation.id),
+            (x) => x.epoch,
+          ),
+        ).toEqual([0, 1]);
+        expect(
+          EffectArray.map(
+            EffectArray.filter(allSent, (x) => x.invitationId === renewed.id),
+            (x) => x.epoch,
+          ),
+        ).toEqual([0]);
         const third = yield* lastToken;
         yield* as(accountOf(OUTSIDER))(ws.acceptInvitation(accountOf(OUTSIDER), third));
+        const listedAfterAccept = yield* as(s.admin)(ws.invitations(s.admin));
+        expect(listedAfterAccept).toEqual([]);
         const members = yield* as(s.admin)(ws.members(s.admin));
         expect(EffectArray.map(members, (m) => m.userId)).toContain(OUTSIDER);
       }),

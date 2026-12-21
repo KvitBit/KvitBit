@@ -35,7 +35,7 @@ const epcPayload = (remittance: { reference: string } | { text: string }): strin
 const adapterSvg = (payload: string): string => toSvg(payload, { margin: 4 });
 
 /**
- * The web `/i/<token>` format of `apps/web/src/page/public/_qr.etsx` (one `<rect>` per dark
+ * The web `/i/<token>` format of `apps/web/src/page/public/_qr.tsx` (one `<rect>` per dark
  * module, `svgImage` percent-encoding). The module matrix comes from the adapter's runs, which
  * differ from the web renderer only in markup, so the rect parsing is checked against the real
  * markup shape.

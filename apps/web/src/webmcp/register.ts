@@ -4,23 +4,33 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import type { ModelContext, ModelContextTool, RunTool } from "./context";
 
-const locks = new Map<string, ReturnType<typeof Semaphore.makeUnsafe>>();
+export interface ToolLockRegistry {
+  readonly lockFor: (name: string) => Semaphore.Semaphore;
+}
 
-const lockFor = (name: string) => {
-  const existing = locks.get(name);
-  if (existing !== undefined) return existing;
-  const created = Semaphore.makeUnsafe(1);
-  locks.set(name, created);
-  return created;
+/** Per-session lock table so parallel runs, SSR, and tests share no global lock state. */
+export const makeToolLockRegistry = (): ToolLockRegistry => {
+  const locks = new Map<string, Semaphore.Semaphore>();
+  return {
+    lockFor: (name) => {
+      const existing = locks.get(name);
+      if (existing !== undefined) return existing;
+      const created = Semaphore.makeUnsafe(1);
+      locks.set(name, created);
+      return created;
+    },
+  };
 };
 
 export const registerTool = <Input, Failure>({
   context,
   run,
+  locks,
   definition,
 }: {
   readonly context: ModelContext;
   readonly run: RunTool;
+  readonly locks: ToolLockRegistry;
   readonly definition: {
     readonly name: string;
     readonly title: string;
@@ -31,7 +41,7 @@ export const registerTool = <Input, Failure>({
     readonly execute: (input: Input) => Effect.Effect<unknown, Failure, LocalStore>;
   };
 }) =>
-  lockFor(definition.name).withPermit(
+  locks.lockFor(definition.name).withPermit(
     Effect.scoped(
       Effect.acquireRelease(
         Effect.sync(() => new AbortController()),

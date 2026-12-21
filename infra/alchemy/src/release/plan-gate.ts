@@ -1,115 +1,127 @@
-import type { StackPlan } from "alchemy/Alchemist";
+/**
+ * Declarative resource-group plan gates for native Alchemy `StackPlan["native"]`.
+ *
+ * Replaces ANSI stdout/regex scraping with structured resource-group metadata so every replaceable
+ * VM and retiring edge resource is governed by one declarative table.
+ */
+
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Record from "effect/Record";
 import * as Str from "effect/String";
 import { failure } from "./support";
 
-type DeploymentPlan = StackPlan["native"];
+interface NativePlanResourceNode {
+  readonly action: string;
+  readonly state?: { readonly status?: string } | undefined;
+  readonly resource: { readonly Type: string };
+}
 
-const logPrefix = String.raw`(?:\[\d{2}:\d{2}:\d{2}(?:\.\d{3})?\] INFO: )?`;
-const summary = new RegExp(`^${logPrefix}Plan: ([^\\r\\n]+)\\r?$`, "gm");
-const resource = new RegExp(`^${logPrefix}\\[([^\\]\\r\\n]+)\\] (replace|delete)\\b`, "gm");
-const safeAction = /^\d+ (?:to (?:create|update|adopted)|binding changes|tasks)$/;
-const destructiveAction = /^(\d+) to (?:replace|delete)$/;
-const replaceableResource = /(?:^|\/)(?:KvitbitRunner\d+|KvitbitMailIngress)$/;
+interface NativePlanDeletionNode {
+  readonly resource: { readonly Type: string };
+}
 
-const planSummary = Effect.fn(function* (plan: string) {
-  const [first, ...others] = Str.matchAll(plan, summary);
-  const actions = first?.[1];
-  if (actions === undefined || others.length > 0) {
-    return yield* failure("Expected one Alchemy plan summary");
-  }
-  return actions === "no changes" || actions === "no resources" ? [] : Str.split(actions, ", ");
-});
+export interface NativeDeploymentPlan {
+  readonly resources: Readonly<Record<string, NativePlanResourceNode>>;
+  readonly deletions: Readonly<Record<string, NativePlanDeletionNode | undefined>>;
+  readonly actionDeletions: Readonly<Record<string, object | undefined>>;
+}
 
-export const gateAdoptionPlan = Effect.fn(function* (output: string) {
-  const actions = yield* planSummary(Bun.stripANSI(output));
-  if (!Arr.every(actions, (action) => safeAction.test(action))) {
-    return yield* failure(
-      "Adoption requires an Alchemy plan without resource removals or replacements",
-    );
-  }
-});
+interface ResourceGroupRule {
+  readonly type: string;
+  readonly id?: string | undefined;
+  readonly idPattern?: RegExp | undefined;
+}
 
-export const gateDeploymentPlan = Effect.fn(function* (output: string) {
-  const plan = Bun.stripANSI(output);
-  const actions = yield* planSummary(plan);
-  let destructive = 0;
-  for (const action of actions) {
-    if (safeAction.test(action)) continue;
-    const count = destructiveAction.exec(action)?.[1];
-    if (count === undefined) return yield* failure("Unrecognized or unsafe Alchemy plan action");
-    destructive += Number(count);
-  }
+export interface ResourceGroupMetadata {
+  readonly replaceableInstances: ReadonlyArray<ResourceGroupRule>;
+  readonly gcpEdge: ReadonlyArray<ResourceGroupRule>;
+  readonly cloudflareEdge: ReadonlyArray<ResourceGroupRule>;
+}
 
-  const affected = [...Str.matchAll(plan, resource)];
-  if (
-    affected.length !== destructive ||
-    !Arr.every(affected, (row) => replaceableResource.test(row[1] ?? ""))
-  ) {
-    return yield* failure(
-      "Alchemy plans to remove or replace a protected or unrecognized resource",
-    );
-  }
-});
+/** Declarative ownership table driving deployment and edge-cutover plan gates. */
+export const RESOURCE_GROUP_METADATA: ResourceGroupMetadata = {
+  replaceableInstances: [
+    { type: "GCP.Compute.Instance", idPattern: /^(?:KvitbitRunner\d+|KvitbitMailIngress)$/ },
+  ],
+  gcpEdge: [
+    { type: "GCP.Compute.GlobalAddress", id: "EdgeAddress" },
+    { type: "GCP.Compute.RegionNetworkEndpointGroup", id: "EdgeServerEndpointGroup" },
+    { type: "Kvitbit.EdgeSecurityPolicy", id: "EdgeSecurityPolicy" },
+    { type: "Kvitbit.EdgeBackendService", id: "EdgeDynamicBackend" },
+    { type: "Kvitbit.EdgeBackendService", id: "EdgeStaticBackend" },
+    { type: "GCP.Compute.UrlMap", id: "EdgeUrlMap" },
+    { type: "GCP.Compute.UrlMap", id: "EdgeHttpsRedirectUrlMap" },
+    { type: "GCP.Compute.SslCertificate", id: "EdgeCertificate" },
+    { type: "GCP.Compute.TargetHttpsProxy", id: "EdgeHttpsProxy" },
+    { type: "GCP.Compute.TargetHttpProxy", id: "EdgeHttpProxy" },
+    { type: "GCP.Compute.TargetHttpProxy", id: "EdgeHttpsRedirectProxy" },
+    { type: "GCP.Compute.GlobalForwardingRule", id: "EdgeHttpForwardingRule" },
+    { type: "GCP.Compute.GlobalForwardingRule", id: "EdgeHttpsForwardingRule" },
+    { type: "GCP.ServiceUsage.ProjectService", id: "CloudDnsApi" },
+    { type: "GCP.DNS.ManagedZone", idPattern: /^DnsZone-[a-z0-9.-]+$/ },
+    {
+      type: "GCP.DNS.ResourceRecordSet",
+      idPattern:
+        /^DnsZone-[a-z0-9.-]+-(?:ApexA|WwwA|ApexCaa|ApexSpfTxt|MailMxA|ApexMx|ResendDkimTxt|ResendSendMx|ResendSendSpfTxt|ResendRsendCname|DmarcTxt|GitHubOrgVerificationTxt)$/,
+    },
+  ],
+  cloudflareEdge: [
+    { type: "Cloudflare.Worker", id: "CloudflareEdgeWorker" },
+    {
+      type: "Cloudflare.DNS.Record",
+      idPattern:
+        /^CloudflareDns-[a-z0-9.-]+-(?:SiteVerification|CaaGoogle|CaaLetsEncrypt|MailMxA|ApexMx|ApexSpf|Dmarc|ResendSendMx|ResendRsend|ResendDkim|ResendSendSpf|GitHubOrgVerification)$/,
+    },
+    {
+      type: "Kvitbit.CloudflareRule",
+      idPattern: /^Cloudflare-[a-z0-9.-]+-(?:AuthRateLimit|StaticCache)$/,
+    },
+    {
+      type: "Cloudflare.Zone.Setting",
+      idPattern: /^Cloudflare-[a-z0-9.-]+-(?:AlwaysUseHttps|SslStrict)$/,
+    },
+    {
+      type: "GCP.IAM.Member",
+      idPattern: /^SecretAccess-kvitbit-(?:prod|staging)-edge-origin-secret-server$/,
+    },
+  ],
+};
 
-const isReplaceableInstance = (fqn: string, type: string) =>
-  type === "GCP.Compute.Instance" && replaceableResource.test(fqn);
+const matchesRule = (id: string, type: string, rule: ResourceGroupRule): boolean => {
+  if (rule.type !== type) return false;
+  if (rule.id !== undefined) return rule.id === id;
+  return rule.idPattern?.test(id) ?? false;
+};
 
-const gcpEdgeTypes = new Map([
-  ["EdgeAddress", "GCP.Compute.GlobalAddress"],
-  ["EdgeServerEndpointGroup", "GCP.Compute.RegionNetworkEndpointGroup"],
-  ["EdgeSecurityPolicy", "Kvitbit.EdgeSecurityPolicy"],
-  ["EdgeDynamicBackend", "Kvitbit.EdgeBackendService"],
-  ["EdgeStaticBackend", "Kvitbit.EdgeBackendService"],
-  ["EdgeUrlMap", "GCP.Compute.UrlMap"],
-  ["EdgeHttpsRedirectUrlMap", "GCP.Compute.UrlMap"],
-  ["EdgeCertificate", "GCP.Compute.SslCertificate"],
-  ["EdgeHttpsProxy", "GCP.Compute.TargetHttpsProxy"],
-  ["EdgeHttpProxy", "GCP.Compute.TargetHttpProxy"],
-  ["EdgeHttpsRedirectProxy", "GCP.Compute.TargetHttpProxy"],
-  ["EdgeHttpForwardingRule", "GCP.Compute.GlobalForwardingRule"],
-  ["EdgeHttpsForwardingRule", "GCP.Compute.GlobalForwardingRule"],
-  ["CloudDnsApi", "GCP.ServiceUsage.ProjectService"],
-]);
+const matchesGroup = (
+  fqn: string,
+  type: string,
+  rules: ReadonlyArray<ResourceGroupRule>,
+): boolean => {
+  const id = Str.split(fqn, "/").at(-1) ?? "";
+  return Arr.some(rules, (rule) => matchesRule(id, type, rule));
+};
 
-const dnsZoneId = /^DnsZone-[a-z0-9.-]+$/;
-const dnsRecordId =
-  /^DnsZone-[a-z0-9.-]+-(?:ApexA|WwwA|ApexCaa|ApexSpfTxt|MailMxA|ApexMx|ResendDkimTxt|ResendSendMx|ResendSendSpfTxt|ResendRsendCname|DmarcTxt|GitHubOrgVerificationTxt)$/;
-const cloudflareDnsId =
-  /^CloudflareDns-[a-z0-9.-]+-(?:SiteVerification|CaaGoogle|CaaLetsEncrypt|MailMxA|ApexMx|ApexSpf|Dmarc|ResendSendMx|ResendRsend|ResendDkim|ResendSendSpf|GitHubOrgVerification)$/;
-const cloudflareRulesetId = /^Cloudflare-[a-z0-9.-]+-(?:AuthRateLimit|StaticCache)$/;
-const cloudflareSettingId = /^Cloudflare-[a-z0-9.-]+-(?:AlwaysUseHttps|SslStrict)$/;
-const originSecretGrantId = /^SecretAccess-kvitbit-(?:prod|staging)-edge-origin-secret-server$/;
+const isReplaceableInstance = (fqn: string, type: string): boolean =>
+  matchesGroup(fqn, type, RESOURCE_GROUP_METADATA.replaceableInstances);
 
 const canRemoveRetiringEdge = (
   fqn: string,
   type: string,
   edgeActivation: "cloudflare" | "gcp" | undefined,
-) => {
-  const id = Str.split(fqn, "/").at(-1) ?? "";
+): boolean => {
   if (edgeActivation === "cloudflare") {
-    return (
-      gcpEdgeTypes.get(id) === type ||
-      (type === "GCP.DNS.ManagedZone" && dnsZoneId.test(id)) ||
-      (type === "GCP.DNS.ResourceRecordSet" && dnsRecordId.test(id))
-    );
+    return matchesGroup(fqn, type, RESOURCE_GROUP_METADATA.gcpEdge);
   }
   if (edgeActivation === "gcp") {
-    return (
-      (type === "Cloudflare.Worker" && id === "CloudflareEdgeWorker") ||
-      (type === "Cloudflare.DNS.Record" && cloudflareDnsId.test(id)) ||
-      (type === "Kvitbit.CloudflareRule" && cloudflareRulesetId.test(id)) ||
-      (type === "Cloudflare.Zone.Setting" && cloudflareSettingId.test(id)) ||
-      (type === "GCP.IAM.Member" && originSecretGrantId.test(id))
-    );
+    return matchesGroup(fqn, type, RESOURCE_GROUP_METADATA.cloudflareEdge);
   }
   return false;
 };
 
-export const gateNativeDeploymentPlan = Effect.fn(function* (
-  plan: DeploymentPlan,
+export const gateNativeDeploymentPlan = Effect.fn("Release.gateNativeDeploymentPlan")(function* (
+  plan: NativeDeploymentPlan,
   edgeActivation?: "cloudflare" | "gcp",
 ) {
   for (const [fqn, node] of Record.toEntries(plan.resources)) {
@@ -134,7 +146,9 @@ export const gateNativeDeploymentPlan = Effect.fn(function* (
 const hasDeletion = <A>(nodes: Record.ReadonlyRecord<string, A | undefined>) =>
   Arr.some(Record.values(nodes), (node) => node !== undefined);
 
-export const gateNativeAdoptionPlan = Effect.fn(function* (plan: DeploymentPlan) {
+export const gateNativeAdoptionPlan = Effect.fn("Release.gateNativeAdoptionPlan")(function* (
+  plan: NativeDeploymentPlan,
+) {
   const replacing = Arr.some(
     Record.values(plan.resources),
     (node) => node.action === "replace" || node.state?.status === "replaced",

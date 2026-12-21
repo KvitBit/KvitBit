@@ -27,6 +27,7 @@ import type {
 } from "@kvitbit/domain/contract";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
+import type * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 // Errors ------------------------------------------------------------------------------------
@@ -163,7 +164,14 @@ export interface CoreStoreService {
       scope: RequestScope,
       key: RequestKey,
       now: string,
+      onClaim?: (replayed: boolean) => Effect.Effect<void, StoreUnavailable>,
     ) => Effect.Effect<Claim, StoreUnavailable>;
+    /** Read-only check for a committed live entry without opening a write transaction or claiming. */
+    readonly lookup: (
+      scope: RequestScope,
+      key: RequestKey,
+      now: string,
+    ) => Effect.Effect<Option.Option<RequestLogEntry>, StoreUnavailable>;
     /** Stores the result for a key this transaction claimed. */
     readonly complete: (entry: RequestLogEntry) => Effect.Effect<void, StoreUnavailable>;
   };

@@ -18,7 +18,6 @@ import {
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import * as Fiber from "effect/Fiber";
 import * as Logger from "effect/Logger";
 import { failureTags, message } from "./fixtures";
 
@@ -44,12 +43,10 @@ describe("FallbackEmailSender", () => {
   test("uses the primary when it accepts", async () => {
     const primary = scripted("resend", "ok");
     const secondary = scripted("smtp", "ok");
-    const options = { deliveredRetention: 1_000, send: false };
     const exit = await run(
       makeFallbackEmailSender({
         primary: primary.sender,
         secondary: secondary.sender,
-        ...options,
       }).send(message(), {
         idempotencyKey: "k1",
       }),
@@ -119,33 +116,41 @@ describe("FallbackEmailSender pinning", () => {
       ? Arr.map(exit.cause.reasons, (r) => ("error" in r ? r.error._tag : r._tag))
       : ["success"];
 
-  test("a refused retry after OutcomeUnknown stays on the primary and stays unknown", async () => {
+  test("EmailOutcomeUnknown reports the attempted provider and pinnedProvider keeps retries on primary", async () => {
     const primary = sequenced("resend", [EmailOutcomeUnknown.make({}), EmailNotAccepted.make({})]);
     const secondary = sequenced("smtp", []);
     const fallback = makeFallbackEmailSender({
       primary: primary.sender,
       secondary: secondary.sender,
+      primaryName: "resend",
+      secondaryName: "smtp",
     });
     const first = await run(fallback.send(message(), opts));
-    const retry = await run(fallback.send(message(), opts));
     first.pipe(tags, expect).toEqual(["EmailOutcomeUnknown"]);
+    expect(Exit.isFailure(first) && first.cause.reasons[0]).toMatchObject({
+      error: { _tag: "EmailOutcomeUnknown", provider: "resend" },
+    });
+    const retry = await run(fallback.send(message(), { ...opts, pinnedProvider: "resend" }));
     retry.pipe(tags, expect).toEqual(["EmailOutcomeUnknown"]);
+    expect(Exit.isFailure(retry) && retry.cause.reasons[0]).toMatchObject({
+      error: { _tag: "EmailOutcomeUnknown", provider: "resend" },
+    });
     expect(primary.calls).toEqual(["k1", "k1"]);
     expect(secondary.calls).toEqual([]);
     const other = await run(fallback.send(message(), { idempotencyKey: "k2" }));
     other.pipe(tags, expect).toEqual(["success"]);
   });
 
-  test("overlapping sends with one key run one at a time and never fail over", async () => {
+  test("overlapping sends with one key run one at a time", async () => {
     const first = Promise.withResolvers<"ok" | SendError>();
     const primary = sequenced("resend", [first.promise, EmailNotAccepted.make({})]);
-    const secondary = sequenced("smtp", []);
+    const secondary = sequenced("smtp", ["ok"]);
     const fallback = makeFallbackEmailSender({
       primary: primary.sender,
       secondary: secondary.sender,
     });
     const a = run(fallback.send(message(), opts));
-    const b = run(fallback.send(message(), opts));
+    const b = run(fallback.send(message(), { ...opts, pinnedProvider: "resend" }));
     await Bun.sleep(5);
     expect(primary.calls).toEqual(["k1"]);
     first.resolve(EmailOutcomeUnknown.make({}));
@@ -154,32 +159,21 @@ describe("FallbackEmailSender pinning", () => {
     expect(secondary.calls).toEqual([]);
   });
 
-  test("an interrupted send pins the key to its provider", async () => {
-    const pending = Promise.withResolvers<"ok" | SendError>();
-    const primary = sequenced("resend", [pending.promise, EmailNotAccepted.make({})]);
-    const secondary = sequenced("smtp", []);
-    const fallback = makeFallbackEmailSender({
-      primary: primary.sender,
-      secondary: secondary.sender,
-    });
-    const fiber = Effect.runFork(fallback.send(message(), opts));
-    await Bun.sleep(5);
-    await fiber.pipe(Fiber.interrupt, Effect.runPromise);
-    pending.resolve("ok");
-    const retry = await run(fallback.send(message(), opts));
-    retry.pipe(tags, expect).toEqual(["EmailOutcomeUnknown"]);
-    expect(secondary.calls).toEqual([]);
-  });
-
-  test("a key that failed over stays on the secondary", async () => {
+  test("failover EmailOutcomeUnknown reports secondary provider and pinnedProvider stays on secondary", async () => {
     const primary = sequenced("resend", [EmailNotAccepted.make({})]);
     const secondary = sequenced("smtp", [EmailOutcomeUnknown.make({}), "ok"]);
     const fallback = makeFallbackEmailSender({
       primary: primary.sender,
       secondary: secondary.sender,
+      primaryName: "resend",
+      secondaryName: "smtp",
     });
-    await run(fallback.send(message(), opts));
-    const retry = await run(fallback.send(message(), opts));
+    const first = await run(fallback.send(message(), opts));
+    first.pipe(tags, expect).toEqual(["EmailOutcomeUnknown"]);
+    expect(Exit.isFailure(first) && first.cause.reasons[0]).toMatchObject({
+      error: { _tag: "EmailOutcomeUnknown", provider: "smtp" },
+    });
+    const retry = await run(fallback.send(message(), { ...opts, pinnedProvider: "smtp" }));
     expect(retry).toEqual(Exit.succeed({ provider: "smtp", providerMessageId: "smtp-id" }));
     expect(primary.calls).toEqual(["k1"]);
     expect(secondary.calls).toEqual(["k1", "k1"]);
@@ -197,82 +191,61 @@ describe("FallbackEmailSender pinning", () => {
     expect(primary.calls).toEqual(["k1", "k1"]);
   });
 
-  test("unknown keys are never forgotten, however old", async () => {
-    const primary = sequenced("resend", [
-      EmailOutcomeUnknown.make({}),
-      "ok",
-      EmailNotAccepted.make({}),
-    ]);
-    const secondary = sequenced("smtp", []);
+  test("pinnedProvider routes directly to the persisted provider without in-memory state", async () => {
+    const primary = sequenced("resend", ["ok"]);
+    const secondary = sequenced("smtp", [EmailNotAccepted.make({}), "ok"]);
     const fallback = makeFallbackEmailSender({
       primary: primary.sender,
       secondary: secondary.sender,
-      deliveredRetention: "1 millis",
+      primaryName: "resend",
+      secondaryName: "smtp",
     });
-    await run(fallback.send(message(), opts));
-    await Bun.sleep(5);
-    await run(fallback.send(message(), { idempotencyKey: "k2" }));
-    const retry = await run(fallback.send(message(), opts));
-    retry.pipe(tags, expect).toEqual(["EmailOutcomeUnknown"]);
-    expect(secondary.calls).toEqual([]);
-  });
-
-  test("an accepted key stays on its provider under heavy unrelated volume", async () => {
-    const others = Array.from({ length: 10_050 }, () => "ok" as const);
-    const primary = sequenced("resend", ["ok", ...others, EmailNotAccepted.make({})]);
-    const secondary = sequenced("smtp", []);
-    const fallback = makeFallbackEmailSender({
-      primary: primary.sender,
-      secondary: secondary.sender,
-    });
-    await run(fallback.send(message(), opts));
-    await Effect.runPromise(
-      Effect.forEach(
-        others,
-        (_, n) => Effect.exit(fallback.send(message(), { idempotencyKey: `other-${n}` })),
-        { concurrency: 1, discard: true },
-      ),
+    const refused = await run(
+      fallback.send(message(), {
+        idempotencyKey: "pinned-1",
+        pinnedProvider: "smtp",
+      }),
     );
-    const retry = await run(fallback.send(message(), opts));
-    retry.pipe(tags, expect).toEqual(["EmailOutcomeUnknown"]);
-    expect(secondary.calls).toEqual([]);
+    refused.pipe(tags, expect).toEqual(["EmailOutcomeUnknown"]);
+    expect(primary.calls).toEqual([]);
+    expect(secondary.calls).toEqual(["pinned-1"]);
+    const succeeded = await run(
+      fallback.send(message(), {
+        idempotencyKey: "pinned-1",
+        pinnedProvider: "smtp",
+      }),
+    );
+    expect(succeeded).toEqual(Exit.succeed({ provider: "smtp", providerMessageId: "smtp-id" }));
+    expect(primary.calls).toEqual([]);
   });
 
-  test.each([
-    ["unknown", EmailOutcomeUnknown.make({})],
-    ["refused", EmailNotAccepted.make({})],
-  ])("a %s retry of a delivered key re-pins it with no expiry", async (_name, retryError) => {
-    const primary = sequenced("resend", ["ok", retryError, "ok", EmailNotAccepted.make({})]);
-    const secondary = sequenced("smtp", []);
+  test("EmailOutcomeUnknown stamps the attempted provider name on both primary and secondary failures", async () => {
+    const primary = sequenced("resend", [EmailOutcomeUnknown.make({}), EmailNotAccepted.make({})]);
+    const secondary = sequenced("smtp", [EmailOutcomeUnknown.make({})]);
     const fallback = makeFallbackEmailSender({
       primary: primary.sender,
       secondary: secondary.sender,
-      deliveredRetention: "1 millis",
+      primaryName: "resend",
+      secondaryName: "smtp",
     });
-    await run(fallback.send(message(), opts));
-    await Bun.sleep(5);
-    (await run(fallback.send(message(), opts))).pipe(tags, expect).toEqual(["EmailOutcomeUnknown"]);
-    await Bun.sleep(5);
-    await run(fallback.send(message(), { idempotencyKey: "k2" }));
-    const retry = await run(fallback.send(message(), opts));
-    retry.pipe(tags, expect).toEqual(["EmailOutcomeUnknown"]);
-    expect(secondary.calls).toEqual([]);
-  });
 
-  test("an accepted key is forgotten only after the retention window", async () => {
-    const primary = sequenced("resend", ["ok", "ok", EmailNotAccepted.make({})]);
-    const secondary = sequenced("smtp", []);
-    const fallback = makeFallbackEmailSender({
-      primary: primary.sender,
-      secondary: secondary.sender,
-      deliveredRetention: "1 millis",
+    const firstError = (exit: Exit.Exit<unknown, SendError>) => {
+      if (Exit.isSuccess(exit)) return undefined;
+      const reason = exit.cause.reasons[0];
+      return reason !== undefined && "error" in reason ? reason.error : undefined;
+    };
+
+    const primaryUnknown = await run(fallback.send(message(), { idempotencyKey: "stamp-1" }));
+    expect(firstError(primaryUnknown)).toMatchObject({
+      _tag: "EmailOutcomeUnknown",
+      provider: "resend",
     });
-    await run(fallback.send(message(), opts));
-    await Bun.sleep(5);
-    await run(fallback.send(message(), { idempotencyKey: "k2" }));
-    const late = await run(fallback.send(message(), opts));
-    late.pipe(tags, expect).toEqual(["success"]);
-    expect(secondary.calls).toEqual(["k1"]);
+
+    const secondaryUnknown = await run(fallback.send(message(), { idempotencyKey: "stamp-2" }));
+    expect(firstError(secondaryUnknown)).toMatchObject({
+      _tag: "EmailOutcomeUnknown",
+      provider: "smtp",
+    });
   });
 });
 

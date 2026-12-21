@@ -1,5 +1,6 @@
 /**
- * `cliAuth` group handlers: thin HTTP adapters over `CliAuthService` with rate limiting and analytics.
+ * `cliAuth` group handlers: thin HTTP adapters over `CliAuthService` with rate limiting and
+ * analytics (ADR-0017).
  */
 
 import { Api, CurrentPrincipal, RATE_LIMITS, RequestCaller } from "@kvitbit/api-contract";
@@ -80,6 +81,20 @@ export const CliAuthGroupLive = HttpApiBuilder.group(
         Effect.fnUntraced(function* () {
           const principal = yield* CurrentPrincipal;
           return yield* cliAuth.whoami(principal);
+        }),
+      )
+      .handle(
+        "revoke",
+        Effect.fnUntraced(function* () {
+          const principal = yield* CurrentPrincipal;
+          const account = yield* RequestCaller;
+          const revoked = yield* cliAuth.revoke(account, principal);
+          yield* analytics.capture({
+            event: "api_key_revoked",
+            userId: revoked.userId,
+            workspaceId: revoked.workspaceId,
+            access: revoked.access,
+          });
         }),
       );
   }),

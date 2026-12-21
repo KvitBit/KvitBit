@@ -10,7 +10,7 @@ import { failureOf, sendAuthRequest } from "../../src/app/api";
 import { defaultPrefs } from "../../src/app/prefs";
 import { Message } from "../../src/app/root";
 import { fetchSession, SessionState } from "../../src/app/session";
-import { init, update } from "../../src/main.etsx";
+import { init, update } from "../../src/main";
 import { mainText, renderPath } from "../support";
 import { testLocalStore } from "../support/local-store";
 

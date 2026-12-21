@@ -1,7 +1,6 @@
 @layer ui-sdk;
 @import "tailwindcss";
 @import "./fonts.css";
-@source "../**/*.etsx";
 
 /*
  * Semantic Tailwind v4 tokens bound directly to Kvitbit's runtime Material 3 + Elegant/Cozy
@@ -468,7 +467,7 @@
   }
 }
 
-/* Native modal <dialog> transitions (NativeDialog in apps/web/src/ui/kit.etsx). */
+/* Native modal <dialog> transitions (NativeDialog in apps/web/src/ui/kit.tsx). */
 dialog.kb-dialog {
   opacity: 0;
   transition-property: opacity, translate, scale, display, overlay;

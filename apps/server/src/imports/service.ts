@@ -30,13 +30,21 @@ interface Authorized {
   readonly bundle: ImportBundle;
   readonly grants: readonly Action[];
 }
-export const importService = Effect.gen(function* () {
-  const sql = yield* SqlClient.SqlClient;
-  yield* monitorImportLeases(sql);
-  const contacts = yield* Contacts;
-  const documents = yield* Documents;
-  const payments = yield* Payments;
-  const expenses = yield* Expenses;
+export interface ImportOperationsDeps {
+  readonly sql: SqlClient.SqlClient;
+  readonly contacts: Contacts["Service"];
+  readonly documents: Documents["Service"];
+  readonly payments: Payments["Service"];
+  readonly expenses: Expenses["Service"];
+}
+
+export const makeImportOperations = ({
+  sql,
+  contacts,
+  documents,
+  payments,
+  expenses,
+}: ImportOperationsDeps) => {
   const execute = Effect.fn("imports.execute")(function* (
     payload: Input,
     { caller, bundle, grants }: Authorized,
@@ -83,4 +91,16 @@ export const importService = Effect.gen(function* () {
       lookup(sql, caller, reference),
     ),
   };
+};
+
+export type ImportOperations = ReturnType<typeof makeImportOperations>;
+
+export const importService = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* monitorImportLeases(sql);
+  const contacts = yield* Contacts;
+  const documents = yield* Documents;
+  const payments = yield* Payments;
+  const expenses = yield* Expenses;
+  return makeImportOperations({ sql, contacts, documents, payments, expenses });
 });

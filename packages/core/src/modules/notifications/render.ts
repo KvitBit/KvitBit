@@ -163,6 +163,33 @@ const CONTACT_UPDATED_GENERIC: Lines = {
   vi: "Một liên hệ đã được cập nhật.",
 };
 
+const CARDDAV_UNSTABLE_PUSH: Lines = {
+  cs: "Adresář je opakovaně nedostupný.",
+  en: "An address book keeps failing to respond.",
+  pl: "Książka adresowa wielokrotnie nie odpowiada.",
+  sk: "Adresár je opakovane nedostupný.",
+  uk: "Адресна книга неодноразово не відповідає.",
+  vi: "Sổ địa chỉ liên tục không phản hồi.",
+};
+
+const CARDDAV_DAMAGED_PUSH: Lines = {
+  cs: "Adresář je mimo provoz; navázaná opakovaná fakturace byla pozastavena.",
+  en: "An address book is down; recurring invoices that use it were paused.",
+  pl: "Książka adresowa nie działa; powiązane faktury cykliczne zostały wstrzymane.",
+  sk: "Adresár je mimo prevádzky; naviazaná opakovaná fakturácia bola pozastavená.",
+  uk: "Адресна книга не працює; пов’язані регулярні рахунки призупинено.",
+  vi: "Sổ địa chỉ không hoạt động; các hóa đơn định kỳ liên quan đã bị tạm dừng.",
+};
+
+const BANK_MAIL_FEED_FAILED_PUSH: Lines = {
+  cs: "Příchozí bankovní e-mail vyžaduje kontrolu.",
+  en: "An inbound bank email needs attention.",
+  pl: "Przychodzący e-mail bankowy wymaga uwagi.",
+  sk: "Prichádzajúci bankový e-mail vyžaduje kontrolu.",
+  uk: "Вхідний банківський лист потребує уваги.",
+  vi: "Email ngân hàng đến cần được chú ý.",
+};
+
 const GENERIC_ALERT: Lines = {
   cs: "Nové upozornění v Kvitbitu.",
   en: "New alert in Kvitbit.",
@@ -179,10 +206,11 @@ const PUSH_LINES: Readonly<Record<AlertTopic, Lines>> = {
   "export.failed": EXPORT_FAILED,
   "member.joined": MEMBER_JOINED,
   "workspace.api_key_created": API_KEY_CREATED,
-  "carddav.server_unstable": GENERIC_ALERT,
-  "carddav.server_damaged": GENERIC_ALERT,
+  "carddav.server_unstable": CARDDAV_UNSTABLE_PUSH,
+  "carddav.server_damaged": CARDDAV_DAMAGED_PUSH,
   "bank_payment.matched": BANK_PAYMENT_MATCHED_PUSH,
   "bank_payment.unmatched": BANK_PAYMENT_UNMATCHED_PUSH,
+  "bank_mail_feed.failed": BANK_MAIL_FEED_FAILED_PUSH,
   "document.issued": DOCUMENT_ISSUED_GENERIC,
   "document.cancelled": DOCUMENT_CANCELLED_GENERIC,
   "document.paid": DOCUMENT_PAID_GENERIC,
@@ -205,6 +233,7 @@ const describeKnown = Match.type<AlertParams>().pipe(
     "carddav.server_damaged": (p) => serverDamaged(p.serverName),
     "bank_payment.matched": (p) => bankPaymentMatched(p.targetLabel ?? "", p.amount, p.currency),
     "bank_payment.unmatched": (p) => bankPaymentUnmatched(p.amount, p.currency, p.reason),
+    "bank_mail_feed.failed": (p) => bankMailFeedFailed(p.reason),
     "document.issued": (p) =>
       p.documentNumber === "" ? DOCUMENT_ISSUED_GENERIC : documentIssued(p.documentNumber),
     "document.cancelled": (p) =>
@@ -368,6 +397,25 @@ function bankPaymentUnmatched(
   };
 }
 
+const bankMailFeedFailed = (reason: "auth_rejected" | "unparseable"): Lines =>
+  reason === "auth_rejected"
+    ? {
+        cs: "Příchozí bankovní e-mail neprošel ověřením SPF/DKIM.",
+        en: "An inbound bank email failed SPF/DKIM verification.",
+        pl: "Przychodzący e-mail bankowy nie przeszedł weryfikacji SPF/DKIM.",
+        sk: "Prichádzajúci bankový e-mail neprešiel overením SPF/DKIM.",
+        uk: "Вхідний банківський лист не пройшов перевірку SPF/DKIM.",
+        vi: "Email ngân hàng đến không vượt qua xác minh SPF/DKIM.",
+      }
+    : {
+        cs: "Příchozí bankovní e-mail se nepodařilo zpracovat.",
+        en: "An inbound bank email could not be parsed.",
+        pl: "Nie udało się przetworzyć przychodzącego e-maila bankowego.",
+        sk: "Prichádzajúci bankový e-mail sa nepodarilo spracovať.",
+        uk: "Не вдалося обробити вхідний банківський лист.",
+        vi: "Không thể phân tích email ngân hàng đến.",
+      };
+
 const isAlertTopic = Schema.is(AlertTopic);
 
 const describeUnknown = (topic: string): Lines => {
@@ -376,7 +424,8 @@ const describeUnknown = (topic: string): Lines => {
     topic === "carddav.server_unstable" ||
     topic === "carddav.server_damaged" ||
     topic === "bank_payment.matched" ||
-    topic === "bank_payment.unmatched"
+    topic === "bank_payment.unmatched" ||
+    topic === "bank_mail_feed.failed"
   ) {
     return GENERIC_ALERT;
   }

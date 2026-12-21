@@ -7,7 +7,7 @@ import { Image, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { requestBrandingPdf } from "../../platform/branding-pdf";
 import { PdfPage } from "../../platform/pdf-page";
-import { type Transfer, useTransfer } from "../../platform/transfer";
+import { savedFileDisplayUri, type Transfer, useTransfer } from "../../platform/transfer";
 import { useApi } from "../../runtime/api-runtime";
 import { fromMobilePromise } from "../../runtime/request-intent";
 import { Banner, Section } from "../../ui";
@@ -23,12 +23,13 @@ const brandingPath = (workspaceId: WorkspaceId, leaf: string) =>
 
 const readImage = (transfer: Transfer, path: string, filename: string) =>
   fromMobilePromise(() => transfer.download({ path, filename })).pipe(
-    Effect.map(
-      (result): ImagePreview =>
-        result._tag === "Ok"
-          ? { _tag: "Ready", uri: result.value.ref }
-          : { _tag: "Failed", error: result.error },
-    ),
+    Effect.map((result): ImagePreview => {
+      if (result._tag === "Err") return { _tag: "Failed", error: result.error };
+      const uri = savedFileDisplayUri(result.value.ref);
+      return uri === null
+        ? { _tag: "Failed", error: UiError.unexpected() }
+        : { _tag: "Ready", uri };
+    }),
     Effect.orElseSucceed((): ImagePreview => ({ _tag: "Failed", error: UiError.unexpected() })),
   );
 

@@ -1,6 +1,11 @@
-/** `RecurringRepo` over `templates`, `template_lines`, `schedules`, and `schedule_runs`. */
+/** `RecurringRepo` over `templates`, `schedules`, and `schedule_runs` (`templates.body` JSONB is authoritative). */
 
-import { RecurringRepo } from "@kvitbit/core";
+import {
+  decodeLegacyPauseColumns,
+  legacyPauseColumns,
+  RecurringRepo,
+  SchedulePauseReason,
+} from "@kvitbit/core";
 import {
   DeliveryId,
   DocumentId,
@@ -11,20 +16,12 @@ import {
   TemplateInput as TemplateInputSchema,
 } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
-import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import {
-  decodeStored,
-  decodeWorkspaceId,
-  encodeJson,
-  encodeStored,
-  formatNullableDecimal,
-  parseJson,
-} from "../codec";
+import { decodeStored, decodeWorkspaceId, encodeJson, encodeStored, parseJson } from "../codec";
 import { col, type DbRow, decodeEach, makeTable, type TableSpec } from "../table";
 
 const readNullableText = decodeStored(Schema.NullOr(Schema.String));
@@ -48,6 +45,16 @@ type RunRow = Effect.Success<ReturnType<RecurringRepo["Service"]["insertRun"]>>;
 const templateInputJson = Schema.toCodecJson(TemplateInputSchema);
 const encodeTemplateInput = encodeStored(templateInputJson);
 const decodeTemplateInput = parseJson(templateInputJson);
+const readPauseReason = parseJson(Schema.toCodecJson(SchedulePauseReason));
+
+const decodePauseReason = (row: DbRow): ScheduleRow["pause"] => {
+  const rawJson = row["pause_reason_json"] ?? null;
+  if (rawJson !== null) return readPauseReason(rawJson);
+  return decodeLegacyPauseColumns({
+    pausedReason: readNullableIssueCode(row["paused_reason"] ?? null),
+    pausedError: readNullableText(row["paused_error"] ?? null),
+  });
+};
 
 const templateSpec: TableSpec<TemplateRow> = {
   table: "templates",
@@ -92,29 +99,6 @@ const templateSpec: TableSpec<TemplateRow> = {
     created_at: row.createdAt,
     updated_at: row.updatedAt,
   }),
-  writeChildren: Effect.fn("writeChildren")(function* (row, mode) {
-    const sql = yield* SqlClient.SqlClient;
-    if (mode === "update") {
-      yield* sql`
-          delete from template_lines
-          where workspace_id = ${row.workspaceId} and template_id = ${row.id}
-        `;
-    }
-    if (!Arr.isReadonlyArrayNonEmpty(row.input.lines)) return;
-    const lineRows = Arr.map(row.input.lines, (line, idx) => ({
-      id: SecureRandom.uuidV4Unsafe(),
-      workspace_id: row.workspaceId,
-      template_id: row.id,
-      position: idx,
-      price_list_item_id: line.item ?? null,
-      description: line.description ?? null,
-      quantity: formatNullableDecimal(line.quantity ?? null),
-      unit: line.unit ?? null,
-      unit_price: formatNullableDecimal(line.unitPrice ?? null),
-      vat: line.vat ?? null,
-    }));
-    yield* sql`insert into template_lines ${sql.insert(lineRows)}`;
-  }),
 };
 
 const scheduleSpec: TableSpec<ScheduleRow> = {
@@ -137,6 +121,7 @@ const scheduleSpec: TableSpec<ScheduleRow> = {
       col.instant("paused_at"),
       "paused_reason",
       "paused_error",
+      "pause_reason_json",
       col.date("catch_up_through"),
       col.instant("detached_at"),
       col.instant("created_at"),
@@ -157,31 +142,34 @@ const scheduleSpec: TableSpec<ScheduleRow> = {
       autoSend: Boolean(row["auto_send"]),
       nextOccurrence: readNullableIsoDate(row["next_occurrence"] ?? null),
       pausedAt: readNullableText(row["paused_at"] ?? null),
-      pausedReason: readNullableIssueCode(row["paused_reason"] ?? null),
-      pausedError: readNullableText(row["paused_error"] ?? null),
+      pause: decodePauseReason(row),
       catchUpThrough: readNullableIsoDate(row["catch_up_through"] ?? null),
       detachedAt: readNullableText(row["detached_at"] ?? null),
       createdAt: readText(row["created_at"]),
     }),
   ),
-  encode: (row) => ({
-    id: row.id,
-    workspace_id: row.workspaceId,
-    template_id: row.templateId,
-    cadence_unit: row.cadenceUnit,
-    cadence_interval: row.cadenceInterval,
-    start_on: row.startOn,
-    end_on: row.endOn,
-    issue_as: row.issueAs,
-    auto_send: row.autoSend,
-    next_occurrence: row.nextOccurrence,
-    paused_at: row.pausedAt,
-    paused_reason: row.pausedReason,
-    paused_error: row.pausedError,
-    catch_up_through: row.catchUpThrough,
-    detached_at: row.detachedAt,
-    created_at: row.createdAt,
-  }),
+  encode: (row) => {
+    const legacy = legacyPauseColumns(row.pause);
+    return {
+      id: row.id,
+      workspace_id: row.workspaceId,
+      template_id: row.templateId,
+      cadence_unit: row.cadenceUnit,
+      cadence_interval: row.cadenceInterval,
+      start_on: row.startOn,
+      end_on: row.endOn,
+      issue_as: row.issueAs,
+      auto_send: row.autoSend,
+      next_occurrence: row.nextOccurrence,
+      paused_at: row.pausedAt,
+      paused_reason: legacy.pausedReason,
+      paused_error: legacy.pausedError,
+      pause_reason_json: row.pause === null ? null : encodeJson(row.pause),
+      catch_up_through: row.catchUpThrough,
+      detached_at: row.detachedAt,
+      created_at: row.createdAt,
+    };
+  },
 };
 
 const runSpec: TableSpec<RunRow> = {

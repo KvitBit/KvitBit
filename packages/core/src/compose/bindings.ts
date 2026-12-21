@@ -6,16 +6,18 @@
  */
 
 import type { ContactView, NumberingSeriesId, WorkspaceId } from "@kvitbit/domain/contract";
-import { type Caller, Contacts, NotFound } from "@kvitbit/domain/contract";
+import { type Caller, Contacts, ExpenseSupplierCountry, NotFound } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+import * as EffectString from "effect/String";
 import { ContactSeriesLookup } from "../modules/contacts";
-import { DeliveriesRepo, DocumentsRepo } from "../modules/documents";
+import { DeliveriesRepo } from "../modules/documents";
 import { ExpenseSuppliers } from "../modules/expenses";
 import { NumberingSeriesRepo } from "../modules/numbering";
 import { PaymentSettings } from "../modules/payments";
-import { DeliveryStatusLookup, RecurringDocumentLink } from "../modules/recurring";
+import { DeliveryStatusLookup } from "../modules/recurring";
 import { WorkspaceSnapshots } from "../modules/workspaces";
 import { today } from "../modules/workspaces/rules";
 
@@ -69,11 +71,17 @@ export const PaymentSettingsLive: Layer.Layer<PaymentSettings, never, WorkspaceS
 export const ExpenseSuppliersLive: Layer.Layer<ExpenseSuppliers, never, Contacts> = Contacts.pipe(
   Effect.service,
   Effect.map((contacts): typeof ExpenseSuppliers.Service => {
-    const supplier = ({ id, name, ico, dic }: ContactView) => ({
+    const isSupplierCountry = Schema.is(ExpenseSupplierCountry);
+    const snapshotCountry = (country: string): string | null => {
+      const upper = EffectString.toUpperCase(EffectString.trim(country));
+      return isSupplierCountry(upper) ? upper : null;
+    };
+    const supplier = ({ id, name, ico, dic, address }: ContactView) => ({
       contactId: id,
       name,
       ico,
       dic,
+      country: snapshotCountry(address.country),
     });
     return {
       contact: (caller, id) => contacts.get(caller, id).pipe(Effect.map(supplier)),
@@ -90,20 +98,4 @@ export const DeliveryStatusLookupLive: Layer.Layer<DeliveryStatusLookup, never, 
     Effect.service,
     Effect.map((repo) => ({ statuses: repo.statuses })),
     Layer.effect(DeliveryStatusLookup),
-  );
-
-/**
- * Recurring links an issued occurrence to its Schedule through the documents repository
- * (#450, #461). The document was created in the same transaction, so NotFound is a defect.
- */
-export const RecurringDocumentLinkLive: Layer.Layer<RecurringDocumentLink, never, DocumentsRepo> =
-  DocumentsRepo.pipe(
-    Effect.service,
-    Effect.map((repo): typeof RecurringDocumentLink.Service => ({
-      link: (workspaceId, document, occurrence) =>
-        repo
-          .linkSchedule(workspaceId, document, occurrence)
-          .pipe(Effect.catchTag("NotFound", (e) => Effect.die(e))),
-    })),
-    Layer.effect(RecurringDocumentLink),
   );

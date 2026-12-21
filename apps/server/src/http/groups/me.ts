@@ -7,7 +7,7 @@ import { Api, CurrentPrincipal } from "@kvitbit/api-contract";
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import { MeService } from "../../auth/meService";
-import { withRevision } from "../conventions";
+import { withRevision, withRevisionTag } from "../conventions";
 
 export const MeGroupLive = HttpApiBuilder.group(
   Api,
@@ -20,7 +20,7 @@ export const MeGroupLive = HttpApiBuilder.group(
         "getPreferences",
         Effect.fnUntraced(function* () {
           const principal = yield* CurrentPrincipal;
-          return yield* me.getPreferences(principal.userId);
+          return yield* Effect.flatMap(me.getPreferences(principal.userId), withRevisionTag);
         }),
       )
       .handle(
@@ -29,7 +29,10 @@ export const MeGroupLive = HttpApiBuilder.group(
           const principal = yield* CurrentPrincipal;
           return yield* withRevision(headers["if-match"], (expectedRevision) =>
             me.updatePreferences(principal.userId, payload, expectedRevision),
-          ).pipe(Effect.catchTag("Conflict", (e) => Effect.die(e)));
+          ).pipe(
+            Effect.flatMap(withRevisionTag),
+            Effect.catchTag("Conflict", (e) => Effect.die(e)),
+          );
         }),
       );
   }),

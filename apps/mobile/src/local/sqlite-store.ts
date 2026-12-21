@@ -194,6 +194,31 @@ const captureSchema = [
   "CREATE TABLE capture_value (slot TEXT PRIMARY KEY NOT NULL, owner TEXT, body TEXT NOT NULL)",
 ];
 
+const normalizedCacheSchema = [
+  `CREATE TABLE cache_lookup (
+    scope_key TEXT NOT NULL REFERENCES local_scope(scope_key) ON DELETE CASCADE,
+    id TEXT NOT NULL,
+    generation INTEGER NOT NULL,
+    payload TEXT NOT NULL,
+    invalidated INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (scope_key, id)
+  ) WITHOUT ROWID`,
+  `CREATE TABLE cache_progress (
+    scope_key TEXT NOT NULL REFERENCES local_scope(scope_key) ON DELETE CASCADE,
+    collection TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    invalidated INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (scope_key, collection)
+  ) WITHOUT ROWID`,
+  `CREATE TABLE cache_view (
+    scope_key TEXT NOT NULL REFERENCES local_scope(scope_key) ON DELETE CASCADE,
+    view_key TEXT NOT NULL,
+    saved_at INTEGER NOT NULL,
+    payload TEXT NOT NULL,
+    PRIMARY KEY (scope_key, view_key)
+  ) WITHOUT ROWID`,
+];
+
 const migrateRecords = Effect.fn("SQLite.migrateRecords")(function* (sql: SqlClient.SqlClient) {
   yield* migrateCache(sql);
   if ((yield* version(sql)) === 2) {
@@ -216,12 +241,18 @@ const migrate = Effect.fn("SQLite.migrate")(function* (sql: SqlClient.SqlClient)
     for (const ddl of captureSchema) yield* statement(sql.unsafe(ddl));
     yield* statement(sql`PRAGMA user_version = 5`);
   }
+  const v5 = [...previous, ...captureSchema];
+  if ((yield* version(sql)) === 5) {
+    yield* validate(sql, v5);
+    for (const ddl of normalizedCacheSchema) yield* statement(sql.unsafe(ddl));
+    yield* statement(sql`PRAGMA user_version = 6`);
+  }
   yield* checkVersion(sql);
-  yield* validate(sql, [...previous, ...captureSchema]);
+  yield* validate(sql, [...v5, ...normalizedCacheSchema]);
 });
 
 export const checkVersion = Effect.fn("SQLite.checkVersion")(function* (sql: SqlClient.SqlClient) {
-  if ((yield* version(sql)) !== 5) return yield* mismatch();
+  if ((yield* version(sql)) !== 6) return yield* mismatch();
 });
 
 const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
@@ -235,7 +266,7 @@ const Metadata = Schema.Struct({
   generation: Schema.Int,
   migration_state: Schema.String,
 });
-export const ensureScope = Effect.fn("SQLite.ensureScope")(function* (
+const ensureScope = Effect.fn("SQLite.ensureScope")(function* (
   sql: SqlClient.SqlClient,
   scope: StorageScope,
 ) {

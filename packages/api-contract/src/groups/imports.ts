@@ -32,19 +32,19 @@ export const ImportIncludeSchema = Schema.Struct({
   expenses: Schema.Boolean,
 });
 
-const ImportInspectInput = Schema.Struct({
+export const ImportInspectInput = Schema.Struct({
   provider: ImportProviderIdSchema,
   files: Schema.NonEmptyArray(ImportFilePayload),
 });
 
-const ImportPrepareInput = Schema.Struct({
+export const ImportPrepareInput = Schema.Struct({
   provider: ImportProviderIdSchema,
   files: Schema.NonEmptyArray(ImportFilePayload),
   include: Schema.optionalKey(ImportIncludeSchema),
   predecessor: Schema.optionalKey(Schema.String),
 });
 
-const ImportExecuteInput = Schema.Struct({
+export const ImportExecuteInput = Schema.Struct({
   ...ImportPrepareInput.fields,
   handle: Schema.optionalKey(Schema.String),
 });
@@ -155,7 +155,7 @@ export class ImportsGroup extends HttpApiGroup.make("imports")
       params: WorkspaceParams,
       payload: ImportInspectInput,
       success: ImportInspectResponse,
-      error: [...CoreErrors, PayloadTooLarge, RateLimited],
+      error: [...CoreErrors, PayloadTooLarge.schema, RateLimited.schema],
     }).annotate(OpenApi.Summary, "Inspect exported files and return a dry-run import preview"),
   )
   .add(
@@ -163,7 +163,7 @@ export class ImportsGroup extends HttpApiGroup.make("imports")
       params: WorkspaceParams,
       payload: ImportPrepareInput,
       success: Schema.Struct({ handle: Schema.String }),
-      error: [...CoreErrors, PayloadTooLarge, RateLimited],
+      error: [...CoreErrors, PayloadTooLarge.schema, RateLimited.schema],
     }).annotate(OpenApi.Summary, "Reserve an import recovery handle before execution"),
   )
   .add(
@@ -171,7 +171,7 @@ export class ImportsGroup extends HttpApiGroup.make("imports")
       params: WorkspaceParams,
       payload: Schema.Struct({ reference: Schema.String }),
       success: ImportStatus,
-      error: [...CoreErrors, PayloadTooLarge, RateLimited],
+      error: [...CoreErrors, PayloadTooLarge.schema, RateLimited.schema],
     }).annotate(OpenApi.Summary, "Read current import evidence for this workspace and caller"),
   )
   .add(
@@ -179,7 +179,7 @@ export class ImportsGroup extends HttpApiGroup.make("imports")
       params: WorkspaceParams,
       payload: ImportExecuteInput,
       success: ImportExecuteResponse,
-      error: [...CoreErrors, PayloadTooLarge, RateLimited],
+      error: [...CoreErrors, PayloadTooLarge.schema, RateLimited.schema],
     }).annotate(OpenApi.Summary, "Execute an idempotent import of exported provider files"),
   )
   .middleware(WorkspaceMember)

@@ -26,9 +26,6 @@ const here = (key: MessageKey): Crumb => ({ label: Option.some(text(key)), route
 
 const section = (key: NavSection, route: WorkspaceRoute): Crumb => link(navLabelKey(key), route);
 
-const listOrNew = (parent: Crumb, id: string, newKey: MessageKey): ReadonlyArray<Crumb> =>
-  id === "new" ? [parent, here(newKey)] : [parent];
-
 const tail = (route: WorkspaceRoute): ReadonlyArray<Crumb> =>
   Match.valueTags(route, {
     Dashboard: () => [],
@@ -47,28 +44,29 @@ const tail = (route: WorkspaceRoute): ReadonlyArray<Crumb> =>
       here("common.action.edit"),
     ],
     Templates: () => [here(navLabelKey("templates"))],
-    Template: (r) =>
-      listOrNew(section("templates", { _tag: "Templates", ws: r.ws }), r.id, "templates.list.new"),
+    TemplateNew: (r) => [
+      section("templates", { _tag: "Templates", ws: r.ws }),
+      here("templates.list.new"),
+    ],
+    Template: (r) => [section("templates", { _tag: "Templates", ws: r.ws })],
     Expenses: () => [here(navLabelKey("expenses"))],
     ExpenseCapture: (r) => [
       section("expenses", { _tag: "Expenses", ws: r.ws, query: {} }),
       here("expenses.capture.title"),
     ],
-    Expense: (r) =>
-      listOrNew(
-        section("expenses", { _tag: "Expenses", ws: r.ws, query: {} }),
-        r.id,
-        "expenses.list.new",
-      ),
+    ExpenseNew: (r) => [
+      section("expenses", { _tag: "Expenses", ws: r.ws, query: {} }),
+      here("expenses.list.new"),
+    ],
+    Expense: (r) => [section("expenses", { _tag: "Expenses", ws: r.ws, query: {} })],
     BankMovements: () => [here(navLabelKey("bankMovements"))],
     BankMovement: (r) => [section("bankMovements", { _tag: "BankMovements", ws: r.ws, query: {} })],
     Contacts: () => [here(navLabelKey("contacts"))],
-    Contact: (r) =>
-      listOrNew(
-        section("contacts", { _tag: "Contacts", ws: r.ws, query: {} }),
-        r.id,
-        "contacts.list.new",
-      ),
+    ContactNew: (r) => [
+      section("contacts", { _tag: "Contacts", ws: r.ws, query: {} }),
+      here("contacts.list.new"),
+    ],
+    Contact: (r) => [section("contacts", { _tag: "Contacts", ws: r.ws, query: {} })],
     PriceList: () => [here(navLabelKey("priceList"))],
     Reports: (r) => [
       section("reports", { ...r, report: "revenue" }),

@@ -5,7 +5,11 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Str from "effect/String";
-import { migrationViolations, runCommand } from "./check-migration-compat";
+import {
+  fileReferencesTableColumn,
+  migrationViolations,
+  runCommand,
+} from "./check-migration-compat";
 
 const violations = (sql: string, verify: (sha: string) => boolean) =>
   Effect.runSync(migrationViolations(sql, (sha) => Effect.sync(() => verify(sha))));
@@ -266,9 +270,12 @@ test("annotated table drops and column renames require zero source references", 
     const floor = yield* git("rev-parse", "HEAD");
     const root = `${cwd}/packages`;
     yield* fs.makeDirectory(`${root}/db/src`, { recursive: true });
-    yield* fs.makeDirectory(`${root}/core/src`, { recursive: true });
+    yield* fs.makeDirectory(`${root}/core/src/modules/contacts`, { recursive: true });
     yield* fs.writeFileString(`${root}/db/src/obsolete.ts`, 'const table = "legacy_contacts";');
-    yield* fs.writeFileString(`${root}/core/src/obsolete.ts`, "const legacyPhone = null;");
+    yield* fs.writeFileString(
+      `${root}/core/src/modules/contacts/obsolete.ts`,
+      "const legacyPhone = null;",
+    );
     const note = `-- kvitbit:contract-after=${floor} reason=rollout complete`;
     yield* write(
       "20260101000000_contract",
@@ -293,14 +300,116 @@ test("annotated table drops and column renames require zero source references", 
       "legacy_contacts still referenced in packages/db/src/obsolete.ts",
     );
     expect(rejected.stderr).toContain(
-      "legacy_phone still referenced in packages/core/src/obsolete.ts",
+      "contacts.legacy_phone still referenced in packages/core/src/modules/contacts/obsolete.ts",
     );
 
     yield* fs.writeFileString(`${root}/db/src/obsolete.ts`, "const otherLegacyContacts = null;");
-    yield* fs.remove(`${root}/core/src/obsolete.ts`);
+    yield* fs.remove(`${root}/core/src/modules/contacts/obsolete.ts`);
     const accepted = yield* run(cwd, "--base", floor);
     expect(accepted.exitCode, accepted.stderr).toBe(0);
   }).pipe(Effect.scoped, Effect.provide(BunServices.layer), Effect.runPromise));
+
+test("column drops are table-scoped and ignore unrelated tables sharing the column name", () =>
+  Effect.gen(function* () {
+    const { cwd, git, write, fs } = yield* fixture();
+    yield* git("commit", "--allow-empty", "-qm", "rollback floor");
+    const floor = yield* git("rev-parse", "HEAD");
+    const root = `${cwd}/packages`;
+    yield* fs.makeDirectory(`${root}/db/src/schema`, { recursive: true });
+    yield* fs.makeDirectory(`${root}/core/src/modules/documents`, { recursive: true });
+    yield* fs.makeDirectory(`${root}/core/src/modules/expenses`, { recursive: true });
+    yield* fs.writeFileString(
+      `${root}/db/src/schema/expenses.ts`,
+      'export const expenses = pgTable("expenses", { id: text("id") });\n' +
+        'export const contactSyncState = pgTable("contact_sync_state", { remoteEtag: text("remote_etag") });\n' +
+        'export const contacts = pgTable("contacts", { id: text("id") });',
+    );
+    // Imports `expenses` for a foreign key while keeping `fx_rate` on `documents`.
+    yield* fs.writeFileString(
+      `${root}/db/src/schema/documents.ts`,
+      'import { expenses } from "./expenses";\n' +
+        'export const documents = pgTable("documents", { fxRate: text("fx_rate"), expenseId: text("expense_id") });',
+    );
+    yield* fs.writeFileString(
+      `${root}/core/src/modules/documents/live.ts`,
+      "export const readFx = (d: { fxRate: string }) => d.fxRate;",
+    );
+    const note = `-- kvitbit:contract-after=${floor} reason=wave 4 contraction`;
+    yield* write(
+      "20260101000000_contract_columns",
+      Arr.join(
+        [
+          note,
+          'ALTER TABLE public."expenses" DROP COLUMN "fx_rate";',
+          note,
+          'ALTER TABLE public."contacts" DROP COLUMN "remote_etag";',
+        ],
+        "\n",
+      ),
+    );
+    const clean = yield* run(cwd, "--base", floor);
+    expect(clean.exitCode, clean.stderr).toBe(0);
+
+    // Adding a real reference on the target table or in its core module is rejected.
+    yield* fs.writeFileString(
+      `${root}/core/src/modules/expenses/live.ts`,
+      "export const stale = { fxRate: '1' };",
+    );
+    const coreHit = yield* run(cwd, "--base", floor);
+    expect(coreHit.exitCode).toBe(1);
+    expect(coreHit.stderr).toContain(
+      "expenses.fx_rate still referenced in packages/core/src/modules/expenses/live.ts",
+    );
+
+    yield* fs.remove(`${root}/core/src/modules/expenses/live.ts`);
+    yield* fs.writeFileString(
+      `${root}/db/src/schema/expenses.ts`,
+      'export const expenses = pgTable("expenses", { fxRate: text("fx_rate") });',
+    );
+    const schemaHit = yield* run(cwd, "--base", floor);
+    expect(schemaHit.exitCode).toBe(1);
+    expect(schemaHit.stderr).toContain(
+      "expenses.fx_rate still referenced in packages/db/src/schema/expenses.ts",
+    );
+  }).pipe(Effect.scoped, Effect.provide(BunServices.layer), Effect.runPromise));
+
+test("fileReferencesTableColumn detects qualified references and ignores sibling pgTables", () => {
+  const schema =
+    'export const contacts = pgTable("contacts", { id: uuid("id") });\n' +
+    'export const contactSyncState = pgTable("contact_sync_state", { remoteEtag: text("remote_etag") });';
+  expect(
+    fileReferencesTableColumn({
+      filePath: "packages/db/src/schema/contacts.ts",
+      content: schema,
+      table: "contacts",
+      column: "remote_etag",
+    }),
+  ).toBe(false);
+  expect(
+    fileReferencesTableColumn({
+      filePath: "packages/db/src/schema/contacts.ts",
+      content: schema,
+      table: "contact_sync_state",
+      column: "remote_etag",
+    }),
+  ).toBe(true);
+  expect(
+    fileReferencesTableColumn({
+      filePath: "packages/core/src/shared/report.ts",
+      content: "const x = expenses.fxRate;",
+      table: "expenses",
+      column: "fx_rate",
+    }),
+  ).toBe(true);
+  expect(
+    fileReferencesTableColumn({
+      filePath: "packages/core/src/shared/report.ts",
+      content: "const x = documents.fxRate;",
+      table: "expenses",
+      column: "fx_rate",
+    }),
+  ).toBe(false);
+});
 
 test("schema backcompat runs the base revision's tests against current migrations", () =>
   Effect.gen(function* () {

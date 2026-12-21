@@ -1,9 +1,8 @@
 /**
- * Toast copy for palette runners. Palette copy is Czech and English only (`copyLocale`: sk reads
- * cs, other locales en), so it lives here rather than in the full i18n catalogs.
+ * Toast copy for palette runners across all 6 UI locales (`cs`, `en`, `pl`, `sk`, `uk`, `vi`).
  */
 
-import { copyLocale } from "@kvitbit/ui-port/commands";
+import type { Localized } from "@kvitbit/domain/contract";
 import * as Fn from "effect/Function";
 
 import type { Locale } from "../../prefs";
@@ -82,9 +81,153 @@ const cs: Readonly<Record<ToastKey, string>> = {
   noPushDevices: "Oznámení zatím nedostává žádné zařízení",
 };
 
+const pl: Readonly<Record<ToastKey, string>> = {
+  issued: "Dokument wystawiony",
+  discarded: "Wersja robocza odrzucona",
+  discardQueued: "Wersja robocza zostanie odrzucona po powrocie online",
+  sent: "Dokument jest wysyłany",
+  pdfSaved: "Pobrano plik PDF",
+  paymentRecorded: "Zarejestrowano płatność",
+  locked: "Dokument zablokowany",
+  unlocked: "Dokument odblokowany",
+  cancelled: "Dokument anulowany",
+  finalIssued: "Wystawiono fakturę końcową",
+  shareCopied: "Link udostępniania utworzony i skopiowany",
+  shareCreated: "Link udostępniania utworzony",
+  shareRevoked: "Link udostępniania unieważniony",
+  contactArchived: "Kontakt zarchiwizowany",
+  contactUpdated: "Zaktualizowano dane kontaktu",
+  contactCurrent: "Dane kontaktu są aktualne",
+  contactMissing: "Tego kontaktu nie ma już w książce adresowej",
+  contactSaved: "Kontakt zapisany",
+  expenseRemoved: "Wydatek usunięty",
+  itemArchived: "Pozycja cennika zarchiwizowana",
+  scheduleResumed: "Wznowiono harmonogram",
+  draftCreated: "Utworzono wersję roboczą z szablonu",
+  templateArchived: "Szablon zarchiwizowany",
+  invited: "Zaproszenie wysłane",
+  exportStarted: "Eksport rozpoczęty. Archiwum będzie gotowe na stronie Raporty.",
+  fxRate: "Kurs ČNB",
+  left: "Opuszczono przestrzeń roboczą",
+  sessionsRevoked: "Wylogowano pozostałe sesje",
+  passkeyAdded: "Dodano klucz dostępu",
+  allRead: "Wszystkie powiadomienia oznaczone jako przeczytane",
+  pushSent: "Wysłano powiadomienie testowe",
+  pushNotDelivered: "Nie udało się dostarczyć powiadomienia testowego",
+  noPushDevices: "Żadne urządzenie nie odbiera jeszcze powiadomień",
+};
+
+const sk: Readonly<Record<ToastKey, string>> = {
+  issued: "Doklad vystavený",
+  discarded: "Koncept zahodený",
+  discardQueued: "Koncept sa zahodí, keď budete znova online",
+  sent: "Doklad sa odosiela",
+  pdfSaved: "PDF stiahnuté",
+  paymentRecorded: "Platba zaznamenaná",
+  locked: "Doklad uzamknutý",
+  unlocked: "Doklad odomknutý",
+  cancelled: "Doklad stornovaný",
+  finalIssued: "Konečná faktúra vystavená",
+  shareCopied: "Odkaz na zdieľanie vytvorený a skopírovaný",
+  shareCreated: "Odkaz na zdieľanie vytvorený",
+  shareRevoked: "Odkaz na zdieľanie zrušený",
+  contactArchived: "Kontakt archivovaný",
+  contactUpdated: "Údaje kontaktu aktualizované",
+  contactCurrent: "Údaje kontaktu sú aktuálne",
+  contactMissing: "Kontakt už vo svojom adresári nie je",
+  contactSaved: "Kontakt uložený",
+  expenseRemoved: "Náklad odstránený",
+  itemArchived: "Položka cenníka archivovaná",
+  scheduleResumed: "Plán obnovený",
+  draftCreated: "Koncept zo šablóny vytvorený",
+  templateArchived: "Šablóna archivovaná",
+  invited: "Pozvánka odoslaná",
+  exportStarted: "Export spustený. Archív bude pripravený v prehľadoch.",
+  fxRate: "Kurz ČNB",
+  left: "Opustili ste pracovný priestor",
+  sessionsRevoked: "Ostatné relácie odhlásené",
+  passkeyAdded: "Prístupový kľúč pridaný",
+  allRead: "Všetky oznámenia označené ako prečítané",
+  pushSent: "Skúšobné oznámenie odoslané",
+  pushNotDelivered: "Skúšobné oznámenie sa nepodarilo doručiť",
+  noPushDevices: "Oznámenia zatiaľ nedostáva žiadne zariadenie",
+};
+
+const uk: Readonly<Record<ToastKey, string>> = {
+  issued: "Документ виставлено",
+  discarded: "Чернетку видалено",
+  discardQueued: "Чернетку буде видалено, щойно ви повернетеся в мережу",
+  sent: "Документ надсилається",
+  pdfSaved: "PDF завантажено",
+  paymentRecorded: "Платіж зареєстровано",
+  locked: "Документ заблоковано",
+  unlocked: "Документ розблоковано",
+  cancelled: "Документ скасовано",
+  finalIssued: "Підсумковий рахунок виставлено",
+  shareCopied: "Посилання для спільного доступу створено та скопійовано",
+  shareCreated: "Посилання для спільного доступу створено",
+  shareRevoked: "Посилання для спільного доступу відкликано",
+  contactArchived: "Контакт архівовано",
+  contactUpdated: "Дані контакту оновлено",
+  contactCurrent: "Дані контакту актуальні",
+  contactMissing: "Цього контакту більше немає в адресній книзі",
+  contactSaved: "Контакт збережено",
+  expenseRemoved: "Витрату видалено",
+  itemArchived: "Позицію прайс-листа архівовано",
+  scheduleResumed: "Розклад відновлено",
+  draftCreated: "Чернетку створено із шаблону",
+  templateArchived: "Шаблон архівовано",
+  invited: "Запрошення надіслано",
+  exportStarted: "Експорт розпочато. Архів буде готовий на сторінці «Звіти».",
+  fxRate: "Курс ЧНБ",
+  left: "Ви вийшли з робочого простору",
+  sessionsRevoked: "Вихід виконано на інших пристроях",
+  passkeyAdded: "Ключ доступу додано",
+  allRead: "Усі сповіщення позначено як прочитані",
+  pushSent: "Тестове сповіщення надіслано",
+  pushNotDelivered: "Не вдалося доставити тестове сповіщення",
+  noPushDevices: "Жоден пристрій ще не отримує сповіщення",
+};
+
+const vi: Readonly<Record<ToastKey, string>> = {
+  issued: "Đã phát hành chứng từ",
+  discarded: "Đã hủy bản nháp",
+  discardQueued: "Bản nháp sẽ bị hủy khi bạn kết nối lại",
+  sent: "Đang gửi chứng từ",
+  pdfSaved: "Đã tải tệp PDF",
+  paymentRecorded: "Đã ghi nhận thanh toán",
+  locked: "Đã khóa chứng từ",
+  unlocked: "Đã mở khóa chứng từ",
+  cancelled: "Đã hủy chứng từ",
+  finalIssued: "Đã phát hành hóa đơn cuối cùng",
+  shareCopied: "Đã tạo và sao chép liên kết chia sẻ",
+  shareCreated: "Đã tạo liên kết chia sẻ",
+  shareRevoked: "Đã thu hồi liên kết chia sẻ",
+  contactArchived: "Đã lưu trữ liên hệ",
+  contactUpdated: "Đã cập nhật thông tin liên hệ",
+  contactCurrent: "Thông tin liên hệ đã là mới nhất",
+  contactMissing: "Liên hệ này không còn trong sổ địa chỉ",
+  contactSaved: "Đã lưu liên hệ",
+  expenseRemoved: "Đã xóa chi phí",
+  itemArchived: "Đã lưu trữ mục bảng giá",
+  scheduleResumed: "Đã tiếp tục lịch trình",
+  draftCreated: "Đã tạo bản nháp từ mẫu",
+  templateArchived: "Đã lưu trữ mẫu",
+  invited: "Đã gửi lời mời",
+  exportStarted: "Đã bắt đầu xuất dữ liệu. Tệp lưu trữ sẽ sẵn sàng ở trang Báo cáo.",
+  fxRate: "Tỷ giá CNB",
+  left: "Bạn đã rời không gian làm việc",
+  sessionsRevoked: "Đã đăng xuất các phiên khác",
+  passkeyAdded: "Đã thêm khóa truy cập",
+  allRead: "Đã đánh dấu tất cả thông báo là đã đọc",
+  pushSent: "Đã gửi thông báo thử nghiệm",
+  pushNotDelivered: "Không thể gửi thông báo thử nghiệm",
+  noPushDevices: "Chưa có thiết bị nào nhận thông báo",
+};
+
+const TEXT: Localized<Readonly<Record<ToastKey, string>>> = { cs, en, pl, sk, uk, vi };
+
 export const toast: {
   (key: ToastKey): (locale: Locale) => string;
   (locale: Locale, key: ToastKey): string;
-} = Fn.dual(2, (locale: Locale, key: ToastKey): string =>
-  copyLocale(locale) === "cs" ? cs[key] : en[key],
-);
+} = Fn.dual(2, (locale: Locale, key: ToastKey): string => TEXT[locale][key]);

@@ -32,7 +32,7 @@ test("quota stops backfill without dropping queued work or advancing its progres
       return {
         status: (yield* SubscriptionRef.get(tab.engine.status)).backfill,
         rows: (yield* storage.readOutbox).length,
-        progress: yield* storage.readList("contacts", "backfill:v1"),
+        progress: yield* storage.readProgress("contacts"),
       };
     }),
   );
@@ -92,16 +92,16 @@ test("a late backfill cannot recreate a tombstone or roll back a newer revision"
 test("a local invalidation cancels an in-flight batch even at the same feed head", () => {
   const marker = {
     collection: "expenses",
-    key: "backfill:v1",
-    ids: [],
     storedAt: 0,
     stale: false,
     tag: null,
-    body: { cursor: null, pending: [{ id: "x", revision: 1 }] },
+    cursor: null,
+    pending: [{ id: "x", revision: 1 }],
+    delta: null,
   } as const;
   const anchored = CachePlanner.applyCachePlan(emptyCache, {
     ...CachePlanner.planCheckpoint("head", null, 0),
-    putLists: [marker],
+    putProgress: marker,
   });
   const invalidated = CachePlanner.applyCachePlan(
     anchored,
@@ -111,8 +111,8 @@ test("a local invalidation cancels an in-flight batch even at the same feed head
     {
       ...CachePlanner.planRecord("expenses", "x", 1, {}, 0),
       backfill: "batch",
-      progressAfter: { collection: "expenses", key: marker.key, previous: marker },
-      putLists: [{ ...marker, body: { cursor: null, pending: [] } }],
+      progressAfter: { collection: "expenses", previous: marker },
+      putProgress: { ...marker, pending: [] },
     },
     "head",
   );
@@ -125,13 +125,11 @@ test("an expired continuation restarts just that collection on maintenance", asy
       const { tab } = yield* setup();
       yield* tab.session.sync(WS);
       const storage = yield* tab.engine.persistence.open(scope);
-      const marker = yield* storage
-        .readList("contacts", "backfill:v1")
-        .pipe(Effect.map(Option.getOrThrow));
+      const marker = yield* storage.readProgress("contacts").pipe(Effect.map(Option.getOrThrow));
       const checkpoint = yield* storage.readCheckpoint;
       yield* storage.commitCache({
         ...CachePlanner.planCheckpoint(Option.getOrThrow(checkpoint).cursor, null, marker.storedAt),
-        putLists: [{ ...marker, body: { cursor: "expired", pending: [] } }],
+        putProgress: { ...marker, cursor: "expired", pending: [] },
       });
       const seen: Array<string | null> = [];
       const remote: typeof tab.engine.remote = {

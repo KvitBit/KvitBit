@@ -10,6 +10,7 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import * as EffectString from "effect/String";
+import { Epo } from "../../../src/modules/reports";
 import type { InMemoryPortsLive } from "../../../src/testing";
 import { ReportsSourceFake, ReportsTestLayer } from "../../../src/testing";
 import { account, member, runTest, WORKSPACE_A, WORKSPACE_B } from "../../helpers";
@@ -128,7 +129,11 @@ describe("Reports.taxExportPreview / taxExportFile", () => {
       Exit.fail(
         Invalid.make({
           issues: [
-            { path: ["form"], code: "request.malformed", params: { reason: "tax_export_blocked" } },
+            {
+              path: ["form"],
+              code: "report.export_invalid",
+              params: { reason: "tax_export_blocked" },
+            },
           ],
         }),
       ),
@@ -168,12 +173,14 @@ describe("Reports.taxExportPreview / taxExportFile", () => {
   });
 
   test("the income tax return is a natural person's only", async () => {
-    const exit = await preview(member("owner"), {
-      form: "DPFDP7",
-      year: 2025,
-      office: "451",
-      subjectType: "P",
-    });
+    const exit = await Effect.runPromiseExit(
+      Epo.parseTaxExportQuery({
+        form: "DPFDP7",
+        year: 2025,
+        office: "451",
+        subjectType: "P",
+      }),
+    );
     const error = Exit.isFailure(exit)
       ? exit.cause.pipe(Cause.findErrorOption, Option.getOrUndefined)
       : undefined;
@@ -302,7 +309,7 @@ describe("Reports.taxExport: the Tax Profile needs taxProfile.export", () => {
   };
   const DPFO: TaxExportQuery = { form: "DPFDP7", year: 2025, office: "451" };
 
-  const dpfo = (caller: Caller, profile: TaxProfile | null, query = DPFO) =>
+  const dpfo = (caller: Caller, profile: TaxProfile | null, query: TaxExportQuery = DPFO) =>
     run(
       caller,
       Effect.gen(function* () {

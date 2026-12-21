@@ -2,8 +2,8 @@ import { LOADER_GRID_HEIGHT, LOADER_GRID_WIDTH, MARK_GRID_SIZE } from "@kvitbit/
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
+import type { UpgradeRequired } from "../runtime/app-version";
 import { fromMobilePromise } from "../runtime/request-intent";
-import type { UpgradeRequired } from "./app-version";
 import {
   type OtaUpdateReloadSource,
   type OtaUpdateSource,

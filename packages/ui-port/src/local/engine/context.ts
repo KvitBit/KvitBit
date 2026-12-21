@@ -36,6 +36,29 @@ import type { BackfillStatus, LocalChange, SyncStatus } from "../store";
 import type { Drained } from "./drain";
 import { type makeTracking, Tracking } from "./tracking";
 
+/**
+ * Atomic session state for one tab: no interleaving can observe partial user, mode, pause, or
+ * session boundary transitions.
+ */
+export type SessionState =
+  | { readonly _tag: "SignedOut"; readonly paused: boolean; readonly sessionAt: number }
+  | {
+      readonly _tag: "Active";
+      readonly userId: string;
+      readonly mode: "stored" | "ephemeral";
+      readonly paused: boolean;
+      readonly sessionAt: number;
+    };
+
+export const sessionUser = (state: SessionState): Option.Option<string> =>
+  state._tag === "Active" ? Option.some(state.userId) : Option.none();
+
+const sessionStoredUser = (state: SessionState): Option.Option<string> =>
+  state._tag === "Active" && state.mode === "stored" ? Option.some(state.userId) : Option.none();
+
+export const isEphemeralSession = (state: SessionState): boolean =>
+  state._tag === "Active" && state.mode === "ephemeral";
+
 export interface Engine {
   readonly push: Effect.Success<ReturnType<typeof makeTracking>>;
   readonly persistence: LocalPersistenceService;
@@ -44,13 +67,8 @@ export interface Engine {
   readonly keyValue: KeyValueService;
   readonly clock: LocalClockService;
   readonly reactivity: Option.Option<Reactivity.Reactivity>;
-  readonly user: Ref.Ref<Option.Option<string>>;
-  /** A shared-device session: online only, no cache or outbox writes (ADR-0014 "Retention"). */
-  readonly ephemeral: Ref.Ref<boolean>;
-  /** The latest session boundary this tab applied (its own or a notice's `at`). */
-  readonly sessionAt: Ref.Ref<number>;
-  /** A 401 or a lost session paused the drainer until the next `activate`. */
-  readonly paused: Ref.Ref<boolean>;
+  /** Atomic session state: user, stored/ephemeral mode, pause flag and latest session boundary. */
+  readonly session: Ref.Ref<SessionState>;
   readonly readOnly: Ref.Ref<boolean>;
   readonly updatePending: Ref.Ref<boolean>;
   readonly persisted: Ref.Ref<boolean>;
@@ -79,20 +97,18 @@ export interface Engine {
 const settled = (engine: Engine) => engine.activation.withPermits(1)(Effect.void);
 
 /** The user whose databases this tab may write; none when signed out or on a shared device. */
-const storedUser = (engine: Engine) =>
-  Effect.map(
-    Effect.all([Ref.get(engine.user), Ref.get(engine.ephemeral)], { concurrency: 1 }),
-    ([user, ephemeral]) => (ephemeral ? Option.none<string>() : user),
-  );
+const storedUser = (engine: Engine) => engine.session.pipe(Ref.get, Effect.map(sessionStoredUser));
 
 /** The Workspace's cache scope; none when signed out or paused (no session vouches for it). */
 const requestScope = Effect.fn("LocalEngine.requestScope")(function* (
   engine: Engine,
   workspaceId: string,
 ) {
-  const user = yield* storedUser(engine);
-  if (Option.isNone(user) || (yield* Ref.get(engine.paused))) return Option.none<StorageScope>();
-  const scope = { _tag: "Workspace", userId: user.value, workspaceId } as const;
+  const state = yield* Ref.get(engine.session);
+  if (state._tag !== "Active" || state.mode !== "stored" || state.paused) {
+    return Option.none<StorageScope>();
+  }
+  const scope = { _tag: "Workspace", userId: state.userId, workspaceId } as const;
   return Option.some<StorageScope>(scope);
 });
 
@@ -126,9 +142,10 @@ const cacheAccess = Effect.fn("LocalEngine.cacheAccess")(function* (
   engine: Engine,
   scope: StorageScope,
 ) {
-  if (yield* Ref.get(engine.paused)) return "denied" as const;
-  const user = yield* storedUser(engine);
-  if (!Option.contains(user, scope.userId)) return "denied" as const;
+  const state = yield* Ref.get(engine.session);
+  if (state.paused || !Option.contains(sessionStoredUser(state), scope.userId)) {
+    return "denied" as const;
+  }
   return yield* Tracking.access(engine, scope);
 });
 
@@ -278,10 +295,12 @@ const allIntents = Effect.fn("LocalEngine.allIntents")(function* (engine: Engine
 
 const syncMode = (engine: Engine) =>
   Effect.map(
-    Effect.all([Ref.get(engine.readOnly), Ref.get(engine.ephemeral)], { concurrency: 1 }),
-    ([readOnly, ephemeral]): SyncStatus["mode"] => {
+    Effect.all([Ref.get(engine.readOnly), Ref.get(engine.session)], { concurrency: 1 }),
+    ([readOnly, state]): SyncStatus["mode"] => {
       if (readOnly) return "readOnly";
-      return engine.coordination.locksAvailable && !ephemeral ? "queueing" : "readThrough";
+      return engine.coordination.locksAvailable && !isEphemeralSession(state)
+        ? "queueing"
+        : "readThrough";
     },
   );
 
@@ -327,12 +346,13 @@ const refreshStatus = Effect.fn("LocalEngine.refreshStatus")(function* (engine: 
   const read = yield* Effect.option(allIntents(engine));
   if (Option.isNone(read)) return;
   const intents = read.value;
+  const state = yield* Ref.get(engine.session);
   const status: SyncStatus = {
     mode: yield* syncMode(engine),
     unsynced: intents.length,
     attention: Arr.filter(intents, OutboxReducer.needsAttention).length,
     updatePending: yield* Ref.get(engine.updatePending),
-    needsSession: yield* Ref.get(engine.paused),
+    needsSession: state.paused,
   };
   yield* SubscriptionRef.updateEffect(engine.status, () =>
     engine.coverage.pipe(

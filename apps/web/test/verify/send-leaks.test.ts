@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
-import { transformEtsx } from "@kvitbit/effect-ui-jsx";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
@@ -10,41 +9,14 @@ const web = fileURLToPath(new URL("../../", import.meta.url));
 const action = fileURLToPath(
   new URL("../../../../packages/effect-ui-jsx/src/action.ts", import.meta.url),
 );
-const etsx = ".etsx.ts";
 
 function programFor(files: string[], readFile = ts.sys.readFile) {
   const config = ts.readConfigFile(`${web}tsconfig.json`, ts.sys.readFile);
   const { options } = ts.parseJsonConfigFileContent(config.config, ts.sys, web);
-  options.allowImportingTsExtensions = true;
   const host = ts.createCompilerHost(options);
-  host.fileExists = (file) =>
-    readFile(Str.endsWith(etsx)(file) ? Str.slice(0, -3)(file) : file) !== undefined;
-  host.readFile = (file) => {
-    if (!Str.endsWith(etsx)(file)) return readFile(file);
-    const original = Str.slice(0, -3)(file);
-    const source = readFile(original);
-    if (source === undefined) return;
-    const result = transformEtsx(source, { fileName: original });
-    const diagnostic = result.diagnostics?.[0];
-    if (diagnostic !== undefined) throw new Error(`${original}: ${diagnostic.messageText}`);
-    return result.text;
-  };
-  const cache = ts.createModuleResolutionCache(web, host.getCanonicalFileName, options);
-  host.resolveModuleNameLiterals = (imports, containingFile) =>
-    Arr.map(imports, ({ text }) =>
-      ts.resolveModuleName(
-        Str.endsWith(".etsx")(text) ? `${text}.ts` : text,
-        containingFile,
-        options,
-        host,
-        cache,
-      ),
-    );
-  return ts.createProgram(
-    Arr.map(files, (file) => (Str.endsWith(".etsx")(file) ? `${file}.ts` : file)),
-    options,
-    host,
-  );
+  host.fileExists = (file) => readFile(file) !== undefined;
+  host.readFile = (file) => readFile(file);
+  return ts.createProgram(files, options, host);
 }
 
 function isReference(type: ts.Type): type is ts.TypeReference {
@@ -214,12 +186,12 @@ function factoryReferences(program: ts.Program, files: readonly ts.SourceFile[])
 }
 
 test("web exports and function returns keep Send private", () => {
-  const paths = ts.sys.readDirectory(`${web}src`, [".ts", ".tsx", ".etsx"]);
+  const paths = ts.sys.readDirectory(`${web}src`, [".ts", ".tsx"]);
   const program = programFor([...paths, action]);
   const files = Arr.filter(program.getSourceFiles(), (file) =>
     Str.startsWith(`${web}src/`)(file.fileName),
   );
-  const allowed = new Set([`${web}src/app/page.ts`, `${web}src/main.etsx.ts`]);
+  const allowed = new Set([`${web}src/app/page.ts`, `${web}src/main.tsx`]);
   expect(
     factoryReferences(
       program,
@@ -230,7 +202,7 @@ test("web exports and function returns keep Send private", () => {
 }, 120_000);
 
 test("detects a nested aliased Send in exports and inferred local returns", () => {
-  const view = `${web}view-fixture.etsx`;
+  const view = `${web}view-fixture.tsx`;
   const sources = new Map([
     [
       view,
@@ -248,15 +220,15 @@ test("detects a nested aliased Send in exports and inferred local returns", () =
     ],
   ]);
   const program = programFor([action, view], (file) => sources.get(file) ?? ts.sys.readFile(file));
-  const files = Arr.filter(program.getSourceFiles(), (file) => file.fileName === `${view}.ts`);
+  const files = Arr.filter(program.getSourceFiles(), (file) => file.fileName === view);
   expect(findLeaks(program, files, moduleExport(program, action, "Send"))).toEqual([
-    `${view}.ts exports exposed`,
-    `${view}.ts:5 returns Send`,
+    `${view} exports exposed`,
+    `${view}:5 returns Send`,
   ]);
 });
 
 test("resolves a destructured factory from the runtime namespace", () => {
-  const path = `${web}src/factory-fixture.etsx`;
+  const path = `${web}src/factory-fixture.tsx`;
   const source = Arr.join(
     [
       'import * as runtime from "@kvitbit/effect-ui-jsx/runtime";',
@@ -270,6 +242,6 @@ test("resolves a destructured factory from the runtime namespace", () => {
   const program = programFor([path, action], (file) =>
     file === path ? source : ts.sys.readFile(file),
   );
-  const files = Arr.filter(program.getSourceFiles(), (file) => file.fileName === `${path}.ts`);
-  expect(factoryReferences(program, files)).toEqual([`${path}.ts`]);
+  const files = Arr.filter(program.getSourceFiles(), (file) => file.fileName === path);
+  expect(factoryReferences(program, files)).toEqual([path]);
 });

@@ -224,9 +224,9 @@ export class MemoryBlobStorage extends Context.Service<
         Effect.flatMap((down) => (down ? Effect.fail(BlobUnavailable.make({})) : Effect.void)),
       );
       return {
-        put: Effect.fn("put")(function* (
+        put: Effect.fn("put")(function* <E = never>(
           key: BlobKey,
-          body: Stream.Stream<Uint8Array>,
+          body: Stream.Stream<Uint8Array, E>,
           meta: {
             readonly contentType: string;
             readonly maxBytes: number;

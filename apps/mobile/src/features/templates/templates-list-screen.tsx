@@ -152,7 +152,7 @@ export function TemplatesListScreen() {
   });
 
   const openNew = useCallback(() => {
-    navigate({ _tag: "Template", ws: workspace.slug, id: "new", tab: "template" });
+    navigate({ _tag: "TemplateNew", ws: workspace.slug, tab: "template" });
   }, [workspace.slug]);
 
   const openDetail = useCallback(

@@ -120,7 +120,7 @@ test("Google browser callback exchanges a fresh session once, only for the match
     await harness.run(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`UPDATE auth.verification SET expires_at = now() WHERE identifier = 'google-mobile:flow'`;
+        yield* sql`UPDATE auth_ceremonies SET expires_at = now() WHERE kind = 'oauth_mobile' AND id LIKE 'google-mobile:flow:%'`;
       }),
     );
     await expectRejected();
@@ -178,7 +178,7 @@ test("Google browser callback exchanges a fresh session once, only for the match
     await harness.run(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`UPDATE auth.verification SET expires_at = now() WHERE identifier LIKE 'google-mobile:exchange:%'`;
+        yield* sql`UPDATE auth_ceremonies SET expires_at = now() WHERE kind = 'oauth_mobile' AND id LIKE 'google-mobile:exchange:%'`;
       }),
     );
     expect((await request(post("exchange", { code: expired, verifier }))).status).toBe(400);

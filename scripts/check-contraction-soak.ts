@@ -5,11 +5,20 @@
  *   bun scripts/check-contraction-soak.ts --pr <number>
  *   bun scripts/check-contraction-soak.ts --sweep
  *
- * The deploy-time preflight (infra/alchemy/src/release/contraction.ts) stays authoritative.
+ * Reads production promotion history directly from the authoritative GCS release ledger
+ * (`gs://<KVITBIT_ALCHEMY_STATE_BUCKET>/<KVITBIT_RELEASE_LEDGER_OBJECT:-release/prod.json>`),
+ * replacing GitHub Deployments operational scraping.
  */
 import { parseArgs } from "node:util";
 import * as BunRuntime from "@effect/platform-bun/BunRuntime";
 import * as BunServices from "@effect/platform-bun/BunServices";
+import {
+  type LedgerState,
+  makeGcsLedger,
+  ReleaseError,
+  type ReleaseManifest,
+} from "@kvitbit/alchemy/release/ledger";
+import { contractionSourceRefs, migrationRoot } from "@kvitbit/alchemy/release/migration-contracts";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
@@ -20,14 +29,9 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as Option from "effect/Option";
-import * as Order from "effect/Order";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import {
-  contractionSourceRefs,
-  migrationRoot,
-} from "../infra/alchemy/src/release/migration-contracts";
 import { runCommand } from "./check-migration-compat";
 
 class SoakError extends Schema.TaggedError<SoakError, { readonly brand: unique symbol }>()(
@@ -37,11 +41,9 @@ class SoakError extends Schema.TaggedError<SoakError, { readonly brand: unique s
 
 export const statusContext = "Kvitbit Contraction Soak";
 export const soakingLabel = "contraction:soaking";
-const productionEnvironment = "kvitbit-production-backend";
 const soakMillis = 24 * 60 * 60 * 1000;
 const descriptionLimit = 140;
 const migrationPath = /^packages\/db\/drizzle\/[^/]+\/migration\.sql$/;
-const fullSha = /^[0-9a-f]{40}$/;
 const usage = "Usage: bun scripts/check-contraction-soak.ts (--pr <number> | --sweep)";
 
 const fail = (message: string) => Effect.fail(SoakError.make({ message }));
@@ -66,6 +68,7 @@ export interface GitHubResponse {
 export interface SoakPorts {
   readonly git: (args: readonly string[]) => Effect.Effect<CommandResult, SoakError>;
   readonly github: (request: GitHubRequest) => Effect.Effect<GitHubResponse, SoakError>;
+  readonly readLedger: Effect.Effect<LedgerState | undefined, SoakError>;
 }
 
 export interface RunContext {
@@ -85,22 +88,13 @@ const PullRequest = Schema.Struct({
 });
 export type PullRequest = typeof PullRequest.Type;
 
-const Deployment = Schema.Struct({ id: Schema.Finite, sha: Schema.String });
-export type Deployment = typeof Deployment.Type;
-
-const DeploymentStatus = Schema.Struct({
-  state: Schema.String,
-  created_at: Schema.String,
-  description: Schema.String.pipe(Schema.NullOr, Schema.optional),
-});
-export type DeploymentStatus = typeof DeploymentStatus.Type;
-
 const LabeledIssue = Schema.Struct({
   number: Schema.Finite,
   pull_request: Schema.optional(Schema.Unknown),
 });
 
 export interface Promotion {
+  readonly releaseId: string;
   readonly sha: string;
   readonly promotedAt: number;
 }
@@ -187,24 +181,23 @@ export const decide = ({
   };
 };
 
-// The deploy workflow records the serving source SHA as the success description. The
-// deployment ref is the workflow SHA, which differs from it for maintenance operations, so
-// a success status without a full SHA is not a promotion.
-export const promotionOf = (statuses: readonly DeploymentStatus[]): Promotion | undefined => {
-  const promotions = Arr.filter(
-    Arr.map(
-      Arr.filter(statuses, (status) => status.state === "success"),
-      (status) => ({
-        sha: Str.trim(status.description ?? ""),
-        promotedAt: Date.parse(status.created_at),
-      }),
-    ),
-    ({ sha, promotedAt }) => fullSha.test(sha) && Number.isFinite(promotedAt),
-  );
-  return Arr.sort(
-    promotions,
-    Order.mapInput(Order.Number, ({ promotedAt }: Promotion) => promotedAt),
-  )[0];
+/**
+ * Extracts newest-first production promotions recorded in the authoritative GCS release ledger.
+ * Only steady-state (`phase === "idle"`) ledgers contribute serving releases; rollbacks clear
+ * `promotedAt` entries on invalidated releases so their soak restarts cleanly.
+ */
+export const promotionsFromLedger = (
+  ledger: LedgerState | undefined,
+): ReadonlyArray<{
+  readonly manifest: ReleaseManifest;
+  readonly promotedAt: number | undefined;
+}> => {
+  if (ledger === undefined || ledger.phase !== "idle") return [];
+  const entries = [ledger.lkgManifest, ...ledger.history];
+  return Arr.map(entries, (manifest) => ({
+    manifest,
+    promotedAt: ledger.promotedAt?.[manifest.releaseId],
+  }));
 };
 
 export const parseMode = (args: readonly string[]) =>
@@ -282,54 +275,33 @@ const isAncestor = Effect.fn("ContractionSoak.isAncestor")(function* (
 });
 
 export interface ProductionHistory {
-  /** Newest first. */
-  readonly deployments: Effect.Effect<readonly Deployment[], SoakError>;
-  readonly promotion: (deployment: Deployment) => Effect.Effect<Promotion | undefined, SoakError>;
+  readonly ledger: Effect.Effect<LedgerState | undefined, SoakError>;
 }
 
-// Only the newest 100 deployments are read; when all of them serve the prerequisite, the soak
-// is measured from the oldest listed one, which can only delay it.
 export const makeProductionHistory = Effect.fn("ContractionSoak.history")(function* (
   ports: SoakPorts,
-  repository: string,
 ) {
-  const deployments = yield* Effect.cached(
-    githubJson(
-      ports,
-      `repos/${repository}/deployments?environment=${productionEnvironment}&per_page=100`,
-      Schema.Array(Deployment),
-    ),
-  );
-  const promotions = new Map<number, Promotion | undefined>();
-  const promotion = Effect.fn("ContractionSoak.promotion")(function* (deployment: Deployment) {
-    if (promotions.has(deployment.id)) return promotions.get(deployment.id);
-    const statuses = yield* githubJson(
-      ports,
-      `repos/${repository}/deployments/${deployment.id}/statuses?per_page=100`,
-      Schema.Array(DeploymentStatus),
-    );
-    const found = promotionOf(statuses);
-    promotions.set(deployment.id, found);
-    return found;
-  });
-  return { deployments, promotion } satisfies ProductionHistory;
+  const ledger = yield* Effect.cached(ports.readLedger);
+  return { ledger } satisfies ProductionHistory;
 });
 
-// Walks promotions newest first. The soak starts at the oldest promotion of the unbroken run
-// that serves the prerequisite: a later promotion without it (a rollback) restarts the soak,
-// as the release ledger drops promotion times on rollback.
+// Walks GCS ledger promotions newest first. The soak starts at the oldest promotion of the
+// unbroken serving run containing the prerequisite: a rollback below it or stripped `promotedAt`
+// restarts the soak window.
 const servingSince = Effect.fn("ContractionSoak.servingSince")(function* (
   ports: SoakPorts,
   history: ProductionHistory,
   prerequisite: string,
   now: number,
 ) {
+  const ledger = yield* history.ledger;
+  const entries = promotionsFromLedger(ledger);
   let since: number | undefined;
-  for (const deployment of yield* history.deployments) {
-    const promotion = yield* history.promotion(deployment);
-    if (promotion === undefined) continue;
-    if (!(yield* isAncestor(ports, prerequisite, promotion.sha))) break;
-    since = promotion.promotedAt;
+  for (const entry of entries) {
+    const sha = entry.manifest.sourceSha;
+    if (sha === undefined || entry.promotedAt === undefined) break;
+    if (!(yield* isAncestor(ports, prerequisite, sha))) break;
+    since = entry.promotedAt;
     if (now - since >= soakMillis) break;
   }
   return since;
@@ -542,7 +514,7 @@ export const run = Effect.fn("ContractionSoak.run")(function* (
   context: RunContext,
   mode: Mode,
 ) {
-  const history = yield* makeProductionHistory(ports, context.repository);
+  const history = yield* makeProductionHistory(ports);
   const numbers =
     mode.kind === "pr" ? [mode.number] : yield* soakingPullRequests(ports, context.repository);
   if (numbers.length === 0) yield* Console.log("No pull requests are soaking");
@@ -561,10 +533,22 @@ export const run = Effect.fn("ContractionSoak.run")(function* (
   return Arr.reduce(failures, 0, (total, failed) => total + failed);
 });
 
+const loadLedgerBucket = Config.option(Config.String("KVITBIT_ALCHEMY_STATE_BUCKET")).pipe(
+  Effect.flatMap((primary) =>
+    Option.isSome(primary) && Str.trim(primary.value) !== ""
+      ? Effect.succeed(Str.trim(primary.value))
+      : Config.String("ALCHEMY_STATE_BUCKET"),
+  ),
+);
+
 const livePorts = Effect.gen(function* () {
   const token = yield* Config.Redacted("GITHUB_TOKEN");
   const api = yield* Config.String("GITHUB_API_URL").pipe(
     Config.withDefault("https://api.github.com"),
+  );
+  const bucket = yield* loadLedgerBucket;
+  const object = yield* Config.String("KVITBIT_RELEASE_LEDGER_OBJECT").pipe(
+    Config.withDefault("release/prod.json"),
   );
   const client = yield* HttpClient.HttpClient;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -595,7 +579,43 @@ const livePorts = Effect.gen(function* () {
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
       Effect.mapError(() => SoakError.make({ message: `Could not run git ${args[0]}` })),
     );
-  return { git, github } satisfies SoakPorts;
+  const gcsToken = Config.option(Config.String("GOOGLE_ACCESS_TOKEN")).pipe(
+    Effect.orElseSucceed(() => Option.none<string>()),
+    Effect.flatMap((opt) =>
+      Option.isSome(opt) && Str.trim(opt.value) !== ""
+        ? Effect.succeed(Str.trim(opt.value))
+        : runCommand("gcloud", ["auth", "print-access-token"]).pipe(
+            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+            Effect.flatMap((res) =>
+              res.exitCode === 0
+                ? Effect.succeed(Str.trim(res.stdout))
+                : Effect.fail(
+                    SoakError.make({
+                      message: res.stderr || "gcloud auth print-access-token failed",
+                    }),
+                  ),
+            ),
+          ),
+    ),
+    Effect.mapError((cause) =>
+      SoakError.make({ message: `Could not obtain GCS access token: ${String(cause)}` }),
+    ),
+  );
+  const gcsLedger = yield* makeGcsLedger({
+    bucket,
+    object,
+    accessToken: gcsToken.pipe(
+      Effect.mapError((err) => ReleaseError.make({ message: err.message })),
+    ),
+  });
+  const readLedger: Effect.Effect<LedgerState | undefined, SoakError> = gcsLedger.read.pipe(
+    Effect.catchIf(
+      (error) => error.message === "GCS release ledger request returned 404",
+      () => Effect.undefined,
+    ),
+    Effect.mapError((error) => SoakError.make({ message: error.message })),
+  );
+  return { git, github, readLedger } satisfies SoakPorts;
 });
 
 const liveContext = Effect.gen(function* () {

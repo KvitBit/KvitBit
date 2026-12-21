@@ -200,6 +200,7 @@ export const expenseSummary = {
   id: expense.id,
   revision: 5,
   status: "incomplete",
+  supplierContactId: null,
   supplierName: "Hosting Co",
   supplierDocumentNumber: null,
   variableSymbol: null,

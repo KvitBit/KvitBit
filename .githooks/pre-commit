@@ -17,12 +17,11 @@ run_full_crapload=false
 crapload_files=()
 files=()
 biome_files=()
-etsx_files=()
 modes=()
 originals=()
 while IFS= read -r -d '' change && IFS= read -r -d '' path; do
   case "$path" in
-    *.ts|*.tsx|*.etsx|*.mts|*.cts|*.js|*.jsx|*.mjs|*.cjs)
+    *.ts|*.tsx|*.mts|*.cts|*.js|*.jsx|*.mjs|*.cjs)
       # A deleted JavaScript file can expose a TypeScript fallback.
       run_knip=true
       run_cycles=true
@@ -43,17 +42,13 @@ while IFS= read -r -d '' change && IFS= read -r -d '' path; do
   case "$path" in
     apps/*|packages/*|infra/*)
       case "$path" in
-        *.ts|*.tsx|*.etsx|*.mts|*.cts) crapload_files+=("$path") ;;
+        *.ts|*.tsx|*.mts|*.cts) crapload_files+=("$path") ;;
       esac
       ;;
   esac
   case "$path" in
-    *.ts|*.tsx|*.etsx|*.mts|*.cts|*.js|*.jsx|*.mjs|*.cjs|*.json|*.jsonc|*.css|*.scss|*.html|*.graphql|*.gql|*.yml|*.yaml)
-      if [[ "$path" == *.etsx ]]; then
-        etsx_files+=("./$path")
-      else
-        biome_files+=("./$path")
-      fi
+    *.ts|*.tsx|*.mts|*.cts|*.js|*.jsx|*.mjs|*.cjs|*.json|*.jsonc|*.css|*.scss|*.html|*.graphql|*.gql|*.yml|*.yaml)
+      biome_files+=("./$path")
       files+=("./$path")
       modes+=("$mode")
       originals+=("$original")
@@ -80,10 +75,6 @@ GIT_INDEX_FILE="$scratch/original-index" git checkout-index --all --prefix="$sna
   if (( ${#biome_files[@]} > 0 )); then
     bun --bun biome format --write --no-errors-on-unmatched "${biome_files[@]}"
     bun --bun biome check --error-on-warnings --no-errors-on-unmatched "${biome_files[@]}"
-  fi
-  if (( ${#etsx_files[@]} > 0 )); then
-    bun scripts/biome-etsx.mjs format --write "${etsx_files[@]}"
-    bun scripts/biome-etsx.mjs check "${etsx_files[@]}"
   fi
   if "$run_cycles" ; then
     bun run check:cycles

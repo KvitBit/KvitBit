@@ -60,6 +60,7 @@ export type PaymentsDeps =
   | DocumentSender
   | ExpensePayables
   | PaymentSettings
+  | BankMovementPayments
   | Alerts;
 
 type Settled = "partially_paid" | "paid" | "overpaid";
@@ -322,12 +323,12 @@ const auditExpense = (
   workspaceId: WorkspaceId,
   id: ExpenseId,
   before: {
-    readonly revision: number;
     readonly paid: BigDecimal.BigDecimal;
     readonly payments: number;
     readonly settlement: string;
   },
   after: {
+    readonly revision: number;
     readonly paid: BigDecimal.BigDecimal;
     readonly payments: number;
     readonly settlement: string;
@@ -340,7 +341,7 @@ const auditExpense = (
     workspaceId,
     subject: { entity: "Expense", id },
     action,
-    revision: before.revision + 1,
+    revision: after.revision,
     changes: [
       {
         path: "paidAmount",
@@ -384,7 +385,7 @@ const recordOnExpense = Effect.fn("recordOnExpense")(function* (
   );
   const value_1 = yield* repo.liveFor(workspaceId, { expense: id });
   const paid = paidOf(value_1);
-  const settlement = yield* expenses.settle(workspaceId, id, {
+  const settled = yield* expenses.settle(workspaceId, id, {
     amount: MoneyMath.make(paid.amount, expense.currency),
     payments: paid.payments,
   });
@@ -393,7 +394,12 @@ const recordOnExpense = Effect.fn("recordOnExpense")(function* (
     workspaceId,
     id,
     { ...expense, paid: paidBefore },
-    { ...paid, paid: paid.amount, settlement },
+    {
+      revision: settled.revision,
+      paid: paid.amount,
+      payments: paid.payments,
+      settlement: settled.settlement,
+    },
     "payment.record",
     { path: "payment", before: null, after: particulars(inserted) },
     null,
@@ -408,7 +414,7 @@ const recordOnExpense = Effect.fn("recordOnExpense")(function* (
   });
   return {
     payment: toView(inserted),
-    settlement: yield* asSettled(settlement),
+    settlement: yield* asSettled(settled.settlement),
     issued: [],
   };
 });
@@ -423,6 +429,7 @@ export const record = Effect.fn("record")(
       {
         scope: { _tag: "Workspace", workspaceId },
         key: opts?.requestKey,
+        onClaim: opts?.onClaim,
         method: "Payments.record",
         payload: { schema: RecordPaymentInputSchema, value: input },
         result: RecordResultCodec,
@@ -456,22 +463,22 @@ export const recordForBankMovement = Effect.fn("recordForBankMovement")(function
 });
 
 const lockLinkedMovement = Effect.fn("lockLinkedMovement")(function* (
-  movementSeam: Option.Option<BankMovementPayments["Service"]>,
+  movementSeam: BankMovementPayments["Service"],
   workspaceId: WorkspaceId,
   movementId: BankMovementId | null,
 ) {
-  if (movementId === null || Option.isNone(movementSeam)) return;
-  yield* movementSeam.value.lock(workspaceId, movementId);
+  if (movementId === null) return;
+  yield* movementSeam.lock(workspaceId, movementId);
 });
 
 const notifyLinkedMovementRemoved = Effect.fn("notifyLinkedMovementRemoved")(function* (
-  movementSeam: Option.Option<BankMovementPayments["Service"]>,
+  movementSeam: BankMovementPayments["Service"],
   caller: Caller,
   workspaceId: WorkspaceId,
   row: PaymentRecord,
 ) {
-  if (row.bankMovementId === null || Option.isNone(movementSeam)) return;
-  yield* movementSeam.value.onPaymentRemoved(caller, workspaceId, row.bankMovementId, row.amount);
+  if (row.bankMovementId === null) return;
+  yield* movementSeam.onPaymentRemoved(caller, workspaceId, row.bankMovementId, row.amount);
 });
 
 const removeDocumentPayment = Effect.fn("removeDocumentPayment")(function* (
@@ -481,7 +488,7 @@ const removeDocumentPayment = Effect.fn("removeDocumentPayment")(function* (
   id: PaymentId,
   at: string,
   why: string,
-  movementSeam: Option.Option<BankMovementPayments["Service"]>,
+  movementSeam: BankMovementPayments["Service"],
 ) {
   const repo = yield* PaymentsRepo;
   const seam = yield* DocumentPayments;
@@ -529,7 +536,7 @@ const removeExpensePayment = Effect.fn("removeExpensePayment")(function* (
   id: PaymentId,
   at: string,
   why: string,
-  movementSeam: Option.Option<BankMovementPayments["Service"]>,
+  movementSeam: BankMovementPayments["Service"],
 ) {
   const repo = yield* PaymentsRepo;
   const expenses = yield* ExpensePayables;
@@ -541,7 +548,7 @@ const removeExpensePayment = Effect.fn("removeExpensePayment")(function* (
     .pipe(Effect.catchTags({ Conflict: Effect.die, UniqueViolation: Effect.die }));
   const liveRows = yield* repo.liveFor(workspaceId, { expense: expenseId });
   const paid = paidOf(liveRows);
-  const settlement = yield* expenses.settle(workspaceId, expenseId, {
+  const settled = yield* expenses.settle(workspaceId, expenseId, {
     amount: MoneyMath.make(paid.amount, row.currency),
     payments: paid.payments,
   });
@@ -550,7 +557,12 @@ const removeExpensePayment = Effect.fn("removeExpensePayment")(function* (
     workspaceId,
     expenseId,
     { ...expense, paid: expense.paid?.amount ?? ZERO },
-    { ...paid, paid: paid.amount, settlement },
+    {
+      revision: settled.revision,
+      paid: paid.amount,
+      payments: paid.payments,
+      settlement: settled.settlement,
+    },
     "payment.remove",
     { path: "payment", before: { ...particulars(row), taxDocument: null }, after: null },
     why,
@@ -581,7 +593,7 @@ export const remove = Effect.fn("remove")(
     if (why === "") return yield* malformed("reason", "required");
     const store = yield* CoreStore;
     const repo = yield* PaymentsRepo;
-    const movementSeam = yield* Effect.serviceOption(BankMovementPayments);
+    const movementSeam = yield* BankMovementPayments;
     return yield* store.transaction(
       Effect.gen(function* () {
         const peek = yield* repo.get(workspaceId, id);
@@ -631,8 +643,7 @@ export const listFor = Effect.fn("listFor")(
           const value_2 = yield* repo.liveFor(workspaceId, target);
           return EffectArray.map(value_2, toView);
         }
-        // ExpensePayables exposes no plain read; its row lock is the existence check.
-        yield* (yield* ExpensePayables).lock(workspaceId, target.expense);
+        yield* (yield* ExpensePayables).get(workspaceId, target.expense);
         const value_2 = yield* repo.liveFor(workspaceId, target);
         return EffectArray.map(value_2, toView);
       }),
@@ -645,8 +656,7 @@ const make = Effect.gen(function* () {
   // Only the build dependencies: the build-time context may hold a RequestOutcome
   // or transaction frame, and providing them per call would override the caller's own.
   const buildContext = yield* Effect.context<PaymentsDeps>();
-  const movementSeam = yield* Effect.serviceOption(BankMovementPayments);
-  const baseContext = Context.pick(
+  const context = Context.pick(
     CoreStore,
     IdGenerator,
     PaymentsRepo,
@@ -655,11 +665,9 @@ const make = Effect.gen(function* () {
     DocumentSender,
     ExpensePayables,
     PaymentSettings,
+    BankMovementPayments,
     Alerts,
   )(buildContext);
-  const context = Option.isSome(movementSeam)
-    ? Context.add(baseContext, BankMovementPayments, movementSeam.value)
-    : baseContext;
   // The call site's context wins: its caller, RequestOutcome and CoreStore transaction frame.
   const run = <A, E>(effect: Effect.Effect<A, E, PaymentsDeps>) =>
     Effect.flatMap(Effect.context<never>(), (callSite) =>

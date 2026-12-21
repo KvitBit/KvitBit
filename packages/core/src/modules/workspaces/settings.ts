@@ -12,6 +12,7 @@ import type {
 import {
   DocumentKind as DocumentKindSchema,
   mergeEmailTexts,
+  PdfTemplate,
   WorkspaceSlug,
 } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
@@ -19,6 +20,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
+import * as Schema from "effect/Schema";
 import * as EffectString from "effect/String";
 import { authorizeInWorkspace } from "../../policy/Policy";
 import { newId } from "../../shared/ids";
@@ -126,7 +128,21 @@ const mergeIssuingEntity = (
   web: replaceIfDefined(patch.web, previous.web),
 });
 
-const applyIssuingEntityPatch = Effect.fnUntraced(function* (
+/** Raw settings patch before branding domain validation; branding issues keep specific codes. */
+const RawSettingsPatchFields = Schema.Struct({
+  ...SettingsPatchFields.fields,
+  branding: Schema.optional(
+    Schema.Struct({
+      pdfTemplate: Schema.optional(PdfTemplate),
+      accentColor: Schema.optional(Schema.String),
+      footerText: Schema.String.pipe(Schema.NullOr, Schema.optional),
+      theme: Schema.Unknown.pipe(Schema.NullOr, Schema.optional),
+    }),
+  ),
+});
+type RawSettingsPatch = typeof RawSettingsPatchFields.Type;
+
+export const applyIssuingEntityPatch = Effect.fnUntraced(function* (
   services: WorkspaceSettingsServices,
   caller: Caller,
   row: WorkspaceRow,
@@ -176,7 +192,7 @@ export const updateIssuingEntity = Effect.fnUntraced(function* (
 const settingsIdentity = Effect.fnUntraced(function* (
   services: Pick<WorkspaceServices, "repo">,
   row: WorkspaceRow,
-  fields: SettingsPatch,
+  fields: RawSettingsPatch,
   now: string,
 ) {
   const issues: Array<Issue> = [];
@@ -238,7 +254,7 @@ const mergeWorkspaceDefaults = (
 
 const mergeReminderPolicy = (
   row: WorkspaceRow,
-  fields: SettingsPatch,
+  fields: RawSettingsPatch,
 ): WorkspaceRow["reminders"] => {
   const offsets = fields.reminderPolicy?.offsetsDays;
   return {
@@ -340,7 +356,7 @@ const auditSettings = (
 const prepareSettings = Effect.fnUntraced(function* (
   services: Pick<WorkspaceServices, "repo" | "series">,
   row: WorkspaceRow,
-  fields: SettingsPatch,
+  fields: RawSettingsPatch,
   now: string,
   date: IsoDate,
 ) {
@@ -356,15 +372,16 @@ const prepareSettings = Effect.fnUntraced(function* (
   const offsetsIssue = reminderOffsetsIssue(fields.reminderPolicy?.offsetsDays);
   if (offsetsIssue !== null) issues.push(offsetsIssue);
   yield* failIssues(issues);
+  const validated = yield* decodeInput(SettingsPatchFields, fields);
 
   const next: WorkspaceRow = {
     ...row,
     name: name ?? row.name,
-    slug: fields.slug === undefined ? row.slug : WorkspaceSlug.make(fields.slug),
+    slug: validated.slug === undefined ? row.slug : WorkspaceSlug.make(validated.slug),
     defaults: mergeWorkspaceDefaults(row, defaults),
-    reminders: mergeReminderPolicy(row, fields),
-    emailTexts: mergeEmailTexts(fields.emailTexts)(row.emailTexts),
-    branding: mergeBranding(row.branding, fields.branding),
+    reminders: mergeReminderPolicy(row, validated),
+    emailTexts: mergeEmailTexts(validated.emailTexts)(row.emailTexts),
+    branding: mergeBranding(row.branding, validated.branding),
   };
   return { next, slugChanged, seriesViews, promote: preferred.promote };
 });
@@ -377,7 +394,7 @@ export const updateSettings = Effect.fnUntraced(function* (
     caller,
     "workspace.settings",
   );
-  const fields = yield* decodeInput(SettingsPatchFields, patch);
+  const fields = yield* decodeInput(RawSettingsPatchFields, patch);
   return yield* services.store.transaction(
     Effect.gen(function* () {
       const row = yield* lockForSettings(services, workspaceCaller, workspaceId, expectedRevision);

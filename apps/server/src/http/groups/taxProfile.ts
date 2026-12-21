@@ -4,7 +4,7 @@ import { Api, RequestCaller } from "@kvitbit/api-contract";
 import { TaxProfiles } from "@kvitbit/domain/contract";
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
-import { withRevision } from "../conventions";
+import { withRevision, withRevisionTag } from "../conventions";
 
 export const TaxProfileGroupLive = HttpApiBuilder.group(
   Api,
@@ -13,12 +13,16 @@ export const TaxProfileGroupLive = HttpApiBuilder.group(
     const taxProfiles = yield* TaxProfiles;
     return handlers
       .handle("defaults", () => Effect.flatMap(RequestCaller, taxProfiles.defaults))
-      .handle("get", () => Effect.flatMap(RequestCaller, taxProfiles.get))
+      .handle("get", () =>
+        Effect.flatMap(RequestCaller, (caller) =>
+          Effect.flatMap(taxProfiles.get(caller), withRevisionTag),
+        ),
+      )
       .handle("save", ({ headers, payload }) =>
         Effect.flatMap(RequestCaller, (caller) =>
           withRevision(headers["if-match"], (expectedRevision) =>
             taxProfiles.save(caller, payload, expectedRevision),
-          ),
+          ).pipe(Effect.flatMap(withRevisionTag)),
         ),
       );
   }),

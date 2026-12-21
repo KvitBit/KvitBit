@@ -40,7 +40,7 @@ Yes, if the diff touches a file below, or anything that changes what one transac
 | `modules/documents/deliveries/send.ts` | the queued insert (244), `afterCommit(jobs.start(...))` (296) |
 | `modules/documents/deliveries/steps.ts` | `claim` (105), `dispatch` (135), the record transaction (177), `giveUp` (213), `deliver` (228), `reconcileStaleDeliveries` (252) |
 | `modules/documents/deliveries/jobs.ts`, `repo.ts` | `DeliveryJobs.start`, `DeliveriesRepo.lock`/`update`/`findStaleQueuedOrSending` |
-| `modules/recurring/links.ts`, `modules/documents/record.ts` | `RecurringDocumentLink.link`, the `documents(schedule_id, occurrence)` unique key (`record.ts` `SCHEDULE_OCCURRENCE`, 231) |
+| `modules/documents/record.ts` | direct `origin` fields (`scheduleId`, `occurrence`) and the `documents(schedule_id, occurrence)` unique key (`record.ts` `SCHEDULE_OCCURRENCE`) |
 | `store/memory.ts`, `store/CoreStore.ts` | `transaction` (133): hooks passed to the parent only on commit (278), `drainAfterCommit` after the outermost commit (291); `afterCommit` |
 
 ## What it promises

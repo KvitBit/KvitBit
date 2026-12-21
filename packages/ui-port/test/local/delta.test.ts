@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { ContactId } from "@kvitbit/domain/contract";
+import { pragueDate } from "@kvitbit/domain/engines";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
@@ -7,6 +8,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import {
   type CachedList,
   CachePlanner,
+  type CollectionProgress,
   emptyCache,
   emptyPlan,
   type LocalRemoteService,
@@ -36,12 +38,18 @@ const initial = {
   defaults: {},
 };
 const other = { ...initial, id: CY, name: "Beta" };
-const marker: CachedList = {
+const marker: CollectionProgress = {
   collection: "contacts",
-  key: CachePlanner.backfillKey,
   tag: "old",
-  body: { cursor: null, pending: [] },
-  ids: [],
+  cursor: null,
+  pending: [],
+  delta: null,
+  storedAt: 1,
+  stale: false,
+};
+const pageBase: Omit<CachedList, "key" | "ids" | "body"> = {
+  collection: "contacts",
+  tag: "old",
   storedAt: 1,
   stale: false,
 };
@@ -53,18 +61,18 @@ const edit = {
 test("another edit of the same record at the same feed head cancels a late repair", () => {
   const base = CachePlanner.applyCachePlan(emptyCache, {
     ...CachePlanner.planCheckpoint("head", null, 1),
-    putLists: [marker],
+    putProgress: marker,
   });
   const first = CachePlanner.applyCachePlan(base, edit);
-  const previous = first.lists.get(CachePlanner.recordKey("contacts", marker.key)) ?? null;
+  const previous = first.progress.get("contacts") ?? null;
   expect(previous?.stale).toBe(true);
   const later = CachePlanner.applyCachePlan(first, edit);
   const repair = CachePlanner.readAt(
     {
       ...emptyPlan,
       backfill: "page",
-      progressAfter: { collection: "contacts", key: marker.key, previous },
-      putLists: [marker],
+      progressAfter: { collection: "contacts", previous },
+      putProgress: marker,
     },
     "head",
   );
@@ -81,10 +89,10 @@ test("reopening a completed cache fetches just the edited contact and keeps both
       const second = CachePlanner.listKey(CachePlanner.defaultQuery("contacts", "next"));
       yield* storage.commitCache({
         ...CachePlanner.planRecord("contacts", CY, 1, other, 1),
+        putProgress: marker,
         putLists: [
-          marker,
-          { ...marker, key: first, ids: [CX], body: { items: [initial], nextCursor: "next" } },
-          { ...marker, key: second, ids: [CY], body: { items: [other], nextCursor: null } },
+          { ...pageBase, key: first, ids: [CX], body: { items: [initial], nextCursor: "next" } },
+          { ...pageBase, key: second, ids: [CY], body: { items: [other], nextCursor: null } },
         ],
       });
       const updated = { ...other, revision: 2, note: "updated" };
@@ -205,11 +213,13 @@ const maintain = Effect.fn("Test.maintain")(function* (
       ? { id: "x", revision: 1, bookedOn: oldDate }
       : { id: "x", revision: 1, issuedOn: oldDate },
   ];
+  const now = yield* tab.engine.clock.now;
+  const validForDate = collection === "documents" ? pragueDate(now) : null;
   yield* storage.commitCache({
     ...emptyPlan,
+    putProgress: { ...marker, collection, validForDate },
     putLists: [
-      { ...marker, collection },
-      { ...marker, collection, key, ids: ["x"], body: { items, nextCursor: null } },
+      { ...pageBase, collection, key, ids: ["x"], validForDate, body: { items, nextCursor: null } },
     ],
   });
   yield* storage.commitCache({
@@ -266,6 +276,7 @@ test("a confirmed expense edit refreshes payment and attachment summaries locall
           id: "x",
           revision: 2,
           status: "complete",
+          supplierContactId: null,
           supplierName: "Supplier",
           supplierDocumentNumber: null,
           variableSymbol: "20260001",
@@ -386,19 +397,19 @@ for (const reason of ["renamed", "anchor", "stale", "raced", "different tag"] as
         const key = CachePlanner.listKey(CachePlanner.defaultQuery("contacts"));
         const nextCursor = reason === "anchor" ? "more" : null;
         const first = {
-          ...marker,
+          ...pageBase,
           key,
           tag: reason === "different tag" ? "different" : marker.tag,
           ids: ["x"],
           body: { items: [initial], nextCursor },
         };
         const last = {
-          ...marker,
+          ...pageBase,
           key: CachePlanner.listKey(CachePlanner.defaultQuery("contacts", "more")),
           ids: ["y"],
           body: { items: [other], nextCursor: null },
         };
-        yield* storage.commitCache({ ...emptyPlan, putLists: [marker, first, last] });
+        yield* storage.commitCache({ ...emptyPlan, putProgress: marker, putLists: [first, last] });
         yield* storage.commitCache({
           ...edit,
           putRecords: [
@@ -417,7 +428,7 @@ for (const reason of ["renamed", "anchor", "stale", "raced", "different tag"] as
             },
           ],
         });
-        const saved = yield* storage.readList("contacts", marker.key);
+        const saved = yield* storage.readProgress("contacts");
         const repaired = yield* repairDelta(storage, Option.getOrThrow(saved), 3);
         expect(repaired).toBeUndefined();
       }),

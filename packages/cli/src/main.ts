@@ -4,14 +4,14 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
+import { CredentialRevokerLive } from "./api";
 import { run } from "./cli";
 import { CliHostLive } from "./host";
 import { KeyringLive } from "./keyring";
 
-const appLayer = KeyringLive.pipe(
-  Layer.provideMerge(CliHostLive),
-  Layer.provideMerge(NodeServices.layer),
-  Layer.merge(FetchHttpClient.layer),
+const appLayer = Layer.mergeAll(
+  KeyringLive.pipe(Layer.provideMerge(CliHostLive), Layer.provideMerge(NodeServices.layer)),
+  CredentialRevokerLive.pipe(Layer.provideMerge(FetchHttpClient.layer)),
 );
 
 const program = run(process.argv.slice(2)).pipe(

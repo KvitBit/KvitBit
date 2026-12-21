@@ -1,6 +1,6 @@
 ---
 name: verify-document-lifecycle
-description: "Model-check the Proforma -> Payment Tax Document -> Final Invoice -> Credit Note lifecycle (cancel, lock, payments, PTDs, the Final Invoice, corrections, payment removal, competing transactions and aborts) with TLC, and replay its traces on the real core. Use before merging any change to packages/core/src/modules/documents/{lifecycle,transitions,final,credit,corrections,payments}.ts, packages/core/src/modules/payments/**, the row locks or transaction frames in packages/core/src/store/, or rules D3a, D5-D8, P2-P4, S4 in docs/design/core-ports.md."
+description: "Model-check the Proforma -> Payment Tax Document -> Final Invoice -> Credit Note lifecycle (cancel, lock, payments, PTDs, the Final Invoice, corrections, payment removal, competing transactions and aborts) with TLC, and replay its traces on the real core. Use before merging any change to packages/domain/src/engines/transitions.ts, packages/core/src/modules/documents/{lifecycle,transitions,final,credit,corrections,payments}.ts, packages/core/src/modules/payments/**, the row locks or transaction frames in packages/core/src/store/, or rules D3a, D5-D8, P2-P4, S4 in docs/design/core-ports.md."
 ---
 
 # Verify the document lifecycle
@@ -25,9 +25,9 @@ Read every TLC result, pass or violation, with the `/statechart` skill: it print
 
 Yes, if the diff touches a covered file, a guarded symbol, or what they call: `DocumentsRepo.lock`/`update` (row lock and revision CAS), `CoreStore.transaction`, `withIdempotency` around these methods, `NumberingSeries.allocate` inside them, or the Postgres adapter's `SELECT ... FOR UPDATE`. `formal/manifest.json` (entries `lifecycle.model`, `lifecycle.replay`) holds the exact list with sha256 digests; `bun run verify:formal --check-digests` names drifted files.
 
-| Check | Covered files (`packages/core/src/`) | Guarded symbols |
+| Check | Covered files | Guarded symbols |
 |---|---|---|
-| `lifecycle.model` (TLC) and `lifecycle.replay` | `modules/documents/{transitions,lifecycle,final,corrections,credit,payments,service,compose}.ts`, `modules/payments/service.ts`, `store/memory.ts` | `TRANSITIONS`, `Documents.edit`, `guard`, `paymentsBlockCancel`, `hasFinalInvoice`, `hasDependents`, `cancel`, `lock`, `unlock`, `editIssued`, `issueFinalInvoice`, `deductionLines`, `plan` (final.ts, corrections.ts), `loadForCredit`, `correct`, `withinRemainder`, `issueCreditNote`, `settlementOf`, `isFullyCredited`, `DocumentPayments.lock`/`settle`, `issuePaymentTaxDocument`, `removalBlocked`, `Payments.record`/`remove` |
+| `lifecycle.model` (TLC) and `lifecycle.replay` | `packages/domain/src/engines/transitions.ts`, `packages/core/src/modules/documents/{transitions,lifecycle,final,corrections,credit,payments,service,compose}.ts`, `packages/core/src/modules/payments/service.ts`, `packages/core/src/store/memory.ts` | `TRANSITIONS`, `Documents.edit`, `guard`, `paymentsBlockCancel`, `hasFinalInvoice`, `hasDependents`, `cancel`, `lock`, `unlock`, `editIssued`, `issueFinalInvoice`, `deductionLines`, `plan` (final.ts, corrections.ts), `loadForCredit`, `correct`, `withinRemainder`, `issueCreditNote`, `settlementOf`, `isFullyCredited`, `DocumentPayments.lock`/`settle`, `issuePaymentTaxDocument`, `removalBlocked`, `Payments.record`/`remove` |
 
 The VAT, rounding and CZK amounts of these documents are `verify-vat-numbering-math`'s; this skill abstracts amounts to units per bucket. `compose.ts` is covered because it computes the Final Invoice's deduction lines that the replay compares with the PTDs; the replay uses prices without VAT only (`pricesIncludeVat` is not covered here).
 
@@ -89,6 +89,8 @@ Mutant `no-proforma-lock` (the PTD's Proforma read without its lock) breaks `Ded
 5. Move the sync commit forward only after you confirm the model and harness describe the covered code at the new commit. For gaps left by earlier changes, use `/maintain-formal-verification-skill`.
 
 ## Coverage record
+
+- In sync at `9f0d6b73a` (merge of `#877`). `lifecycle.ts` integrates optional `importNumber` on `Documents.issue` inside `commitIssue` without altering lifecycle transitions, dependent lines, or payment guards. `lifecycle.model` (`24,800` distinct states + 12 mutants) and `lifecycle.replay` (`31` pass, `0` fail) passed.
 
 - Sync commit `cc169fccf`. Lifecycle model and replay in sync. Imported issues now apply a number-only edit inside the transaction before payment or cancellation can occur. The numbering replay covers the combined transaction. No dependent lines, settlements or lifecycle guards change.
 

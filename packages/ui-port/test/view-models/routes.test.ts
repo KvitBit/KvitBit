@@ -84,13 +84,14 @@ const SAMPLES: ReadonlyArray<Route> = [
       { _tag: "Document", ws: "acme", id: ID, tab: "preview" },
       { _tag: "Document", ws: "acme", id: ID, tab: "payments", dialog: "payment" },
       { _tag: "Templates", ws: "acme" },
-      { _tag: "Template", ws: "acme", id: "new", tab: "template" },
-      { _tag: "Template", ws: "acme", id: "new", tab: "schedule", from: ID },
+      { _tag: "TemplateNew", ws: "acme", tab: "template" },
+      { _tag: "TemplateNew", ws: "acme", tab: "schedule", from: ID },
       { _tag: "Template", ws: "acme", id: ID, tab: "runs" },
       { _tag: "Expenses", ws: "acme", query: {} },
       { _tag: "Expenses", ws: "acme", query: { text: "fuel", incomplete: true } },
       { _tag: "ExpenseCapture", ws: "acme" },
-      { _tag: "Expense", ws: "acme", id: "new", mode: "edit", attachment: ID, job: "job-1" },
+      { _tag: "ExpenseNew", ws: "acme" },
+      { _tag: "ExpenseNew", ws: "acme", attachment: ID, job: "job-1" },
       { _tag: "Expense", ws: "acme", id: ID, mode: "view" },
       { _tag: "BankMovements", ws: "acme", query: {} },
       {
@@ -100,7 +101,7 @@ const SAMPLES: ReadonlyArray<Route> = [
       },
       { _tag: "BankMovement", ws: "acme", id: ID },
       { _tag: "Contacts", ws: "acme", query: { role: "supplier", archived: false } },
-      { _tag: "Contact", ws: "acme", id: "new", mode: "edit" },
+      { _tag: "ContactNew", ws: "acme" },
       { _tag: "Contact", ws: "acme", id: ID, mode: "view" },
       { _tag: "PriceList", ws: "acme" },
       { _tag: "PriceList", ws: "acme", text: "hodina" },
@@ -108,6 +109,7 @@ const SAMPLES: ReadonlyArray<Route> = [
       { _tag: "Reports", ws: "acme", report: "revenue", period: "2026-11" },
       { _tag: "Settings", ws: "acme", section: "apiKeys" },
       { _tag: "Settings", ws: "acme", section: "addressBooks" },
+      { _tag: "Settings", ws: "acme", section: "addressBooks", serverId: "book-1" },
       { _tag: "Settings", ws: "acme", section: "dangerZone" },
       { _tag: "More", ws: "my-firm-2" },
     ],
@@ -162,7 +164,49 @@ describe("Routes.toPath / fromPath", () => {
     expect(p({ _tag: "Error", kind: "not_found" })).toBe("/error/not-found");
     expect(p({ _tag: "BankMovements", ws: "acme", query: {} })).toBe("/w/acme/bank-movements");
     expect(p({ _tag: "BankMovement", ws: "acme", id: ID })).toBe(`/w/acme/bank-movements/${ID}`);
+    expect(p({ _tag: "ContactNew", ws: "acme" })).toBe("/w/acme/contacts/new");
+    expect(p({ _tag: "ExpenseNew", ws: "acme" })).toBe("/w/acme/expenses/new");
+    expect(p({ _tag: "TemplateNew", ws: "acme", tab: "template" })).toBe("/w/acme/templates/new");
     expect(Routes.toPath({ _tag: "Landing" }, "/app/")).toBe("/app/");
+  });
+
+  test("analyticsTemplate covers every route without leaking ids, slugs, tokens, or emails", () => {
+    for (const route of SAMPLES) {
+      const template = Routes.analyticsTemplate(route);
+      expect(Fn.pipe(template, Str.startsWith("/"))).toBe(true);
+      expect(Routes.isAnalyticsTemplate(template)).toBe(true);
+      expect(template).not.toContain("acme");
+      expect(template).not.toContain("my-firm-2");
+      expect(template).not.toContain(ID);
+      expect(template).not.toContain("a+b@example.cz");
+      expect(template).not.toContain("v1.aGVsbG8");
+      expect(template).not.toContain("abc_DEF-123");
+      expect(template).not.toContain("book-1");
+      expect(template).not.toContain("?");
+    }
+    expect(
+      Routes.analyticsTemplate(decode({ _tag: "Document", ws: "acme", id: ID, tab: "preview" })),
+    ).toBe("/w/:ws/documents/:id");
+    expect(Routes.analyticsTemplate(decode({ _tag: "DocumentEdit", ws: "acme", id: ID }))).toBe(
+      "/w/:ws/documents/:id/edit",
+    );
+    expect(Routes.analyticsTemplate(decode({ _tag: "ContactNew", ws: "acme" }))).toBe(
+      "/w/:ws/contacts/new",
+    );
+    expect(Routes.analyticsTemplate(decode({ _tag: "ExpenseNew", ws: "acme" }))).toBe(
+      "/w/:ws/expenses/new",
+    );
+    expect(
+      Routes.analyticsTemplate(decode({ _tag: "TemplateNew", ws: "acme", tab: "template" })),
+    ).toBe("/w/:ws/templates/new");
+    expect(
+      Routes.analyticsTemplate(
+        decode({ _tag: "Settings", ws: "acme", section: "addressBooks", serverId: "book-1" }),
+      ),
+    ).toBe("/w/:ws/settings/address-books");
+    expect(Routes.analyticsTemplate(decode({ _tag: "Share", token: "v1.aGVsbG8" }))).toBe(
+      "/i/:token",
+    );
   });
 
   test("tolerates unknown query keys, a trailing slash, a hash and '+' for spaces", () => {
@@ -203,6 +247,7 @@ describe("Routes.toPath / fromPath", () => {
       `/w/acme/documents/${ID}/edit/extra`,
       `/w/acme/documents/${ID}?tab=bogus`,
       "/w/acme/documents/new/credit_note",
+      "/w/acme/templates/new?tab=runs",
       `/w/acme/documents?contact=${Fn.pipe(ID2, Str.slice(0, 10))}`,
       "/w/acme/reports/revenue", // period required
       "/w/acme/reports/revenue?period=2026-13",

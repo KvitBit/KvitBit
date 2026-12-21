@@ -21,8 +21,11 @@ import type {
   WorkspaceId,
 } from "@kvitbit/domain/contract";
 import {
+  Action,
+  ConflictReason,
   DeliveryId,
   DocumentId,
+  EntityKind,
   IsoDate as IsoDateSchema,
   IssueCode,
   ScheduleId as ScheduleIdSchema,
@@ -36,6 +39,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
 import type { StoreUnavailable } from "../../store/CoreStore";
 import { UniqueViolation } from "../../store/CoreStore";
 import { defineCollection, MemoryTables, type Query } from "../../store/tables";
@@ -58,6 +62,67 @@ export type TemplateRow = typeof TemplateRow.Type;
 export const CadenceUnit = Schema.Literals(["weeks", "months", "years"]);
 export type CadenceUnit = typeof CadenceUnit.Type;
 
+/** Discriminated reason a Recurring Schedule is paused (replaces split pausedReason/pausedError). */
+export const SchedulePauseReason = Schema.Union([
+  Schema.TaggedStruct("Issue", { code: IssueCode }),
+  Schema.TaggedStruct("NotFound", { entity: EntityKind }),
+  Schema.TaggedStruct("Forbidden", { action: Action }),
+  Schema.TaggedStruct("Conflict", { reason: ConflictReason }),
+  Schema.TaggedStruct("AddressBookDamaged", {}),
+  Schema.TaggedStruct("AddressBookCardMissing", {}),
+]);
+export type SchedulePauseReason = typeof SchedulePauseReason.Type;
+
+export const legacyPauseColumns = (
+  pause: SchedulePauseReason | null,
+): { readonly pausedReason: IssueCode | null; readonly pausedError: string | null } => {
+  if (pause === null) return { pausedReason: null, pausedError: null };
+  switch (pause._tag) {
+    case "Issue":
+      return { pausedReason: pause.code, pausedError: null };
+    case "NotFound":
+      return { pausedReason: null, pausedError: `NotFound:${pause.entity}` };
+    case "Forbidden":
+      return { pausedReason: null, pausedError: `Forbidden:${pause.action}` };
+    case "Conflict":
+      return { pausedReason: null, pausedError: `Conflict:${pause.reason}` };
+    case "AddressBookDamaged":
+      return { pausedReason: null, pausedError: "address_book_damaged" };
+    case "AddressBookCardMissing":
+      return { pausedReason: null, pausedError: "address_book_card_missing" };
+  }
+};
+
+const isEntityKind = Schema.is(EntityKind);
+const isAction = Schema.is(Action);
+const isConflictReason = Schema.is(ConflictReason);
+
+export const decodeLegacyPauseColumns = ({
+  pausedReason,
+  pausedError,
+}: {
+  readonly pausedReason: IssueCode | null;
+  readonly pausedError: string | null;
+}): SchedulePauseReason | null => {
+  if (pausedReason !== null) return { _tag: "Issue", code: pausedReason };
+  if (pausedError === null) return null;
+  if (pausedError === "address_book_damaged") return { _tag: "AddressBookDamaged" };
+  if (pausedError === "address_book_card_missing") return { _tag: "AddressBookCardMissing" };
+  if (Str.startsWith("NotFound:")(pausedError)) {
+    const entity = Str.slice(9)(pausedError);
+    return isEntityKind(entity) ? { _tag: "NotFound", entity } : null;
+  }
+  if (Str.startsWith("Forbidden:")(pausedError)) {
+    const action = Str.slice(10)(pausedError);
+    return isAction(action) ? { _tag: "Forbidden", action } : null;
+  }
+  if (Str.startsWith("Conflict:")(pausedError)) {
+    const reason = Str.slice(9)(pausedError);
+    return isConflictReason(reason) ? { _tag: "Conflict", reason } : null;
+  }
+  return null;
+};
+
 export const ScheduleRow = Schema.Struct({
   id: ScheduleIdSchema,
   workspaceId: WorkspaceIdSchema,
@@ -71,20 +136,11 @@ export const ScheduleRow = Schema.Struct({
   autoSend: Schema.Boolean,
   /** The occurrence the next RecurringIssuance issues; null once `endOn` has passed. */
   nextOccurrence: Schema.NullOr(IsoDateSchema),
-  /** Set while paused (a failed occurrence or the catch-up cap); cleared by `resume`. */
+  /** Set while paused (a failed occurrence, address-book outage, or catch-up cap); cleared by `resume`. */
   pausedAt: Schema.NullOr(Schema.String),
-  /** Why it paused; null when no IssueCode names the failure (NotFound, Forbidden). */
-  pausedReason: Schema.NullOr(IssueCode),
-  /**
-   * The error that paused it when no IssueCode names it, e.g. `NotFound:Contact`,
-   * `Forbidden:document.issue`, `Conflict:duplicate`. Not yet a column of packages/db `schedules`.
-   */
-  pausedError: Schema.NullOr(Schema.String),
-  /**
-   * Set by `resume`: occurrences on or before this date are issued however late they are, so
-   * resuming after the catch-up cap issues the missed ones (core-ports 4.8). Not yet a column
-   * of packages/db `schedules`.
-   */
+  /** Structured pause reason; null when active or paused without a specific cause. */
+  pause: Schema.NullOr(SchedulePauseReason),
+  /** Set by `resume`: occurrences on or before this date are issued however late they are (core-ports 4.8). */
   catchUpThrough: Schema.NullOr(IsoDateSchema),
   detachedAt: Schema.NullOr(Schema.String),
   createdAt: Schema.String,

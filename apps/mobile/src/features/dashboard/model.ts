@@ -1,9 +1,9 @@
-import { type DashboardView, IsoDate, type WorkspaceSummary } from "@kvitbit/domain/contract";
+import type { DashboardView, IsoDate, WorkspaceSummary } from "@kvitbit/domain/contract";
+import { daysInMonth, formatIsoDate } from "@kvitbit/domain/engines";
 import { type Remote, Remote as RemoteOps } from "@kvitbit/ui-port/api";
 import { parseIsoDate } from "@kvitbit/ui-port/format";
 import { canWriteWorkspace, Period } from "@kvitbit/ui-port/view-models";
 import * as BigDecimal from "effect/BigDecimal";
-import * as DateTime from "effect/DateTime";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
@@ -48,11 +48,7 @@ export const projectRemote: {
 const pad2 = (n: number): string => Str.padStart(2, "0")(String(n));
 
 const isoOf = (year: number, month: number, day: number): IsoDate =>
-  IsoDate.make(`${Str.padStart(4, "0")(String(year))}-${pad2(month)}-${pad2(day)}`);
-
-const lastDayOfMonth = (year: number, month: number): number =>
-  DateTime.makeUnsafe({ year, month, day: 1 }).pipe(DateTime.endOf("month"), DateTime.toPartsUtc)
-    .day;
+  formatIsoDate({ year, month, day });
 
 /** Inclusive `[from, to]` ISO dates and canonical `Period` string for a dashboard preset. */
 export const periodRange: {
@@ -65,7 +61,7 @@ export const periodRange: {
     case "this_month":
       return {
         from: isoOf(year, month, 1),
-        to: isoOf(year, month, lastDayOfMonth(year, month)),
+        to: isoOf(year, month, daysInMonth(year, month)),
         reportPeriod: Period.make(`${year}-${pad2(month)}`),
       };
     case "last_month": {
@@ -73,7 +69,7 @@ export const periodRange: {
       const prevMonth = month === 1 ? 12 : month - 1;
       return {
         from: isoOf(prevYear, prevMonth, 1),
-        to: isoOf(prevYear, prevMonth, lastDayOfMonth(prevYear, prevMonth)),
+        to: isoOf(prevYear, prevMonth, daysInMonth(prevYear, prevMonth)),
         reportPeriod: Period.make(`${prevYear}-${pad2(prevMonth)}`),
       };
     }
@@ -83,7 +79,7 @@ export const periodRange: {
       const endMonth = startMonth + 2;
       return {
         from: isoOf(year, startMonth, 1),
-        to: isoOf(year, endMonth, lastDayOfMonth(year, endMonth)),
+        to: isoOf(year, endMonth, daysInMonth(year, endMonth)),
         reportPeriod: Period.make(`${year}-Q${quarter}`),
       };
     }

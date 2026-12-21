@@ -9,6 +9,7 @@ type Operation = {
 // Successful operations shared by web, mobile and programmatic clients. Keep
 // result-dependent events in their handlers. Never derive names from URLs.
 export const productActions = {
+  "cliAuth.revoke": "cli_api_key_revoked",
   "me.updatePreferences": "account_preferences_updated",
   "registry.lookupCompany": "company_looked_up",
   "notifications.markRead": "notification_marked_read",

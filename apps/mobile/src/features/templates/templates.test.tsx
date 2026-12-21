@@ -22,14 +22,13 @@ import { ApiProvider } from "../../runtime/api-provider-view";
 import { ApiContext, type ApiRunner } from "../../runtime/api-runtime";
 import { makeAuthFetch } from "../../session/auth-http";
 import { type Session, SessionContext } from "../../session/session-context";
-import { SessionProvider } from "../../session/session-provider";
 import { backButtonsAt } from "../../testing/back-buttons";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { allText, hostTree } from "../../testing/element-tree";
 import { eventually } from "../../testing/eventually";
 import { expoRouterStandIn, installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { lookupResponse } from "../../testing/lookups";
-import { TestProviders } from "../../testing/providers";
+import { SignedInTestSession, TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
 import { TemplatesProbe } from "../../testing/test-probes";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
@@ -373,8 +372,8 @@ describe("templates screens and API integration", () => {
 
   const within = (node: ReactElement) => (
     <TestProviders overlay={recordedOverlay()}>
-      <ApiProvider token="tok" origin={server.url.origin}>
-        <SessionProvider origin={server.url.origin}>
+      <SignedInTestSession origin={server.url.origin}>
+        <ApiProvider token="tok" origin={server.url.origin}>
           <WorkspaceProvider
             workspace={WORKSPACE}
             workspaces={[WORKSPACE]}
@@ -382,8 +381,8 @@ describe("templates screens and API integration", () => {
           >
             {node}
           </WorkspaceProvider>
-        </SessionProvider>
-      </ApiProvider>
+        </ApiProvider>
+      </SignedInTestSession>
     </TestProviders>
   );
 
@@ -1002,7 +1001,7 @@ describe("templates screens and API integration", () => {
     try {
       await root.render(
         <TestProviders overlay={recordedOverlay()}>
-          <SessionProvider origin={trailingServer.url.origin}>
+          <SignedInTestSession origin={trailingServer.url.origin}>
             <ApiProvider token="tok" origin={trailingServer.url.origin}>
               <WorkspaceProvider
                 workspace={WORKSPACE}
@@ -1020,7 +1019,7 @@ describe("templates screens and API integration", () => {
                 />
               </WorkspaceProvider>
             </ApiProvider>
-          </SessionProvider>
+          </SignedInTestSession>
         </TestProviders>,
       );
 

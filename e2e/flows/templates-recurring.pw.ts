@@ -297,7 +297,7 @@ const createTemplateInUi = async (
   await page.locator("#tpl-note").fill(template.note);
   await page.getByRole("button", { name: "Create", exact: true }).click();
   const pattern = new RegExp(`^${templatesPath(ws)}/(?!new$)([^/]+)$`);
-  // Creating navigates to the new template without a toast (templates.etsx onMutationSucceeded).
+  // Creating navigates to the new template without a toast (templates.tsx onMutationSucceeded).
   await page.waitForURL((url) => pattern.test(url.pathname));
   await expect(heading(page)).toHaveText(template.name);
   const id = pattern.exec(new URL(page.url()).pathname)?.[1];

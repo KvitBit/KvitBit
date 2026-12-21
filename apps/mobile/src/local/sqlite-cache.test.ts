@@ -1,12 +1,16 @@
 import { expect, test } from "bun:test";
 import {
+  type CachedCollection,
   type CachedList,
   type CachedRecord,
   type CachePlan,
   type CacheState,
+  type CollectionProgress,
   emptyCache,
   emptyPlan,
+  type LookupSnapshot,
   CachePlanner as planner,
+  type SavedView,
 } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -43,14 +47,22 @@ const put = (id: string, revision: number) =>
     15,
   );
 const head = planner.planCheckpoint("A", "tag", 1, "view");
-const lookup = planner.planRecord("lookups", "config", 1, { profile: "synthetic" }, 1);
+const lookup = planner.planLookup("config", 1, { profile: "synthetic" }, 1);
 const feed: CachePlan = {
   ...planner.planCheckpoint("B", "tag", 2),
   checkpointAfter: Option.some("A"),
   staleLists: ["documents"],
   staleRecords: [{ collection: "documents", id: "a" }],
 };
-const marker = page("progress", []);
+const marker: CollectionProgress = {
+  collection: "documents",
+  tag: "tag",
+  cursor: null,
+  pending: [],
+  delta: null,
+  storedAt: 12,
+  stale: false,
+};
 const sequence: CachePlan[] = [
   planner.readAt(put("a", 2), null),
   head,
@@ -63,17 +75,21 @@ const sequence: CachePlan[] = [
   planner.planRecord("documents", "a", 2, null, 20),
   lookup,
   lookup,
-  planner.planRecord("lookups", "config", 2, { denied: true }, 5),
-  { ...emptyPlan, putLists: [page("first", ["a", "b"]), page("second", ["b", "a"]), marker] },
+  planner.planLookup("config", 2, { denied: true }, 5),
+  {
+    ...emptyPlan,
+    putLists: [page("first", ["a", "b"]), page("second", ["b", "a"])],
+    putProgress: marker,
+  },
   {
     ...put("b", 2),
-    progressAfter: { collection: "documents", key: marker.key, previous: marker },
+    progressAfter: { collection: "documents", previous: marker },
     backfill: "batch",
   },
   feed,
   {
     ...put("b", 3),
-    progressAfter: { collection: "documents", key: marker.key, previous: marker },
+    progressAfter: { collection: "documents", previous: marker },
     backfill: "batch",
   },
   { ...feed, checkpoint: head.checkpoint, deleteRecords: [{ collection: "documents", id: "b" }] },
@@ -107,28 +123,36 @@ function generated(seed: number) {
 type Cache = Effect.Success<ReturnType<typeof openCache>>;
 const observe = Effect.fnUntraced(function* (cache: Cache) {
   const checkpoint = yield* cache.readCheckpoint;
-  const coverage = yield* cache.readCoverage("progress");
+  const coverage = yield* cache.readCoverage;
   const records = new Map<string, CachedRecord>();
   const lists = new Map<string, CachedList>();
-  for (const [collection, id] of [
-    ["documents", "a"],
-    ["documents", "b"],
-    ["lookups", "config"],
-  ] as const) {
-    const row = yield* cache.readRecord(collection, id);
-    if (Option.isSome(row)) records.set(planner.recordKey(collection, id), row.value);
+  const lookups = new Map<string, LookupSnapshot>();
+  const progress = new Map<CachedCollection, CollectionProgress>();
+  const views = new Map<string, SavedView>();
+  for (const id of ["a", "b"] as const) {
+    const row = yield* cache.readRecord("documents", id);
+    if (Option.isSome(row)) records.set(planner.recordKey("documents", id), row.value);
   }
-  for (const key of ["first", "second", "progress"]) {
+  const configLookup = yield* cache.readLookup("config");
+  if (Option.isSome(configLookup)) lookups.set("config", configLookup.value);
+  const docProgress = yield* cache.readProgress("documents");
+  if (Option.isSome(docProgress)) progress.set("documents", docProgress.value);
+  const reportView = yield* cache.readView("report");
+  if (Option.isSome(reportView)) views.set("report", reportView.value);
+  for (const key of ["first", "second"]) {
     const row = yield* cache.readList("documents", key);
     if (Option.isSome(row)) lists.set(planner.recordKey("documents", key), row.value);
   }
-  return { checkpoint, coverage, records, lists };
+  return { checkpoint, coverage, records, lists, lookups, progress, views };
 });
 const expected = (state: CacheState) => ({
   ...state,
   records: new Map(state.records),
   lists: new Map(state.lists),
-  coverage: planner.coverage(state, "progress"),
+  lookups: new Map(state.lookups),
+  progress: new Map(state.progress),
+  views: new Map(state.views),
+  coverage: planner.coverage(state),
 });
 
 for (const [name, plans] of [
@@ -216,6 +240,7 @@ test("v1 migration, cache-only quota recovery and mixed scopes", () =>
       yield* other.commitCache(put("a", 4));
       yield* cache.commitCache({ ...head, putLists: [page("first", ["a"])] });
       yield* a`CREATE TEMP TRIGGER full BEFORE INSERT ON cache_record WHEN EXISTS (SELECT 1 FROM cache_checkpoint) BEGIN SELECT RAISE(ABORT,'SQLITE_FULL'); END`;
+      yield* a`CREATE TEMP TRIGGER full_lookup BEFORE INSERT ON cache_lookup WHEN EXISTS (SELECT 1 FROM cache_checkpoint) BEGIN SELECT RAISE(ABORT,'SQLITE_FULL'); END`;
       for (const plan of [lookup, { ...put("b", 1), backfill: "batch" } as const]) {
         const failure = yield* Effect.flip(cache.commitCache(plan));
         expect(failure._tag).toBe("StorageQuota");
@@ -302,20 +327,23 @@ test("a finished backfill marker records edited ids like the planner, through re
   database(
     Effect.fnUntraced(function* (a, b) {
       const cache = yield* open(a);
-      const key = planner.backfillKey;
-      const finished: CachedList = {
-        ...page(key, []),
+      const finished: CollectionProgress = {
+        collection: "documents",
         tag: null,
-        body: { cursor: null, pending: [] },
+        cursor: null,
+        pending: [],
+        delta: null,
+        storedAt: 12,
+        stale: false,
       };
-      const restart = { ...emptyPlan, putLists: [finished] };
+      const restart = { ...emptyPlan, putProgress: finished };
       // A write reply with the collection invalidated, as an edit commits it.
       const edit = (id: string, revision: number) => ({
         ...put(id, revision),
         staleLists: ["documents" as const],
       });
       const plans: CachePlan[] = [
-        { ...head, putLists: [page("first", ["a"]), finished] },
+        { ...head, putLists: [page("first", ["a"])], putProgress: finished },
         edit("a", 2),
         edit("a", 3),
         edit("b", 1),
@@ -327,10 +355,10 @@ test("a finished backfill marker records edited ids like the planner, through re
         feed,
       ];
       let state = emptyCache;
-      const bodies: unknown[] = [];
+      const deltas: unknown[] = [];
       const read = Effect.fnUntraced(function* (store: Cache) {
-        const saved = yield* store.readList("documents", key);
-        const coverage = yield* store.readCoverage(key);
+        const saved = yield* store.readProgress("documents");
+        const coverage = yield* store.readCoverage;
         const first = yield* store.readList("documents", "first");
         return {
           marker: Option.getOrUndefined(saved),
@@ -339,22 +367,22 @@ test("a finished backfill marker records edited ids like the planner, through re
         };
       });
       const want = (model: CacheState) => ({
-        marker: model.lists.get(planner.recordKey("documents", key)),
-        coverage: planner.coverage(model, key),
+        marker: model.progress.get("documents"),
+        coverage: planner.coverage(model),
         first: model.lists.get(planner.recordKey("documents", "first")),
       });
       for (const plan of plans) {
         yield* cache.commitCache(plan);
         state = planner.applyCachePlan(state, plan);
-        bodies.push(state.lists.get(planner.recordKey("documents", key))?.body);
+        deltas.push(state.progress.get("documents")?.delta ?? null);
         const step = yield* read(cache);
         expect(step).toEqual(want(state));
       }
       // The sequence covers a growing delta, a removal reset and a fresh restart.
-      expect(bodies).toContainEqual({ changed: ["a"], generation: 2 });
-      expect(bodies).toContainEqual({ changed: ["a", "b"], generation: 4 });
-      expect(bodies).toContainEqual(null);
-      expect(bodies.at(-1)).toEqual({ changed: ["b", "a"], generation: 2 });
+      expect(deltas).toContainEqual({ changed: ["a"], generation: 2 });
+      expect(deltas).toContainEqual({ changed: ["a", "b"], generation: 4 });
+      expect(deltas).toContainEqual(null);
+      expect(deltas.at(-1)).toEqual({ changed: ["b", "a"], generation: 2 });
       const reopened = yield* open(b);
       const afterReopen = yield* read(reopened);
       expect(afterReopen).toEqual(want(state));
@@ -365,32 +393,36 @@ test("SQLite rejects a superseded repair and persists the next guarded repair ac
   database(
     Effect.fnUntraced(function* (a, b) {
       const cache = yield* open(a);
-      const key = planner.backfillKey;
-      const complete = { ...page(key, []), body: { cursor: null, pending: [] } };
+      const complete: CollectionProgress = { ...marker, delta: null };
       const replacement = { ...page("first", ["a"]), derived: true };
       const invalidate = { ...put("a", 2), staleLists: ["documents"] } as const;
-      const repair = (previous: CachedList) =>
+      const repair = (previous: CollectionProgress) =>
         planner.readAt(
           {
             ...emptyPlan,
             backfill: "page",
-            putLists: [replacement, complete],
-            progressAfter: { collection: "documents", key, previous },
+            putLists: [replacement],
+            putProgress: complete,
+            progressAfter: { collection: "documents", previous },
           },
           "A",
         );
-      yield* cache.commitCache({ ...head, putLists: [page("first", ["a"]), complete] });
+      yield* cache.commitCache({
+        ...head,
+        putLists: [page("first", ["a"])],
+        putProgress: complete,
+      });
       yield* cache.commitCache(invalidate);
-      const first = yield* cache.readList("documents", key);
+      const first = yield* cache.readProgress("documents");
       yield* cache.commitCache(invalidate);
       yield* cache.commitCache(first.pipe(Option.getOrThrow, repair));
       const stale = yield* cache.readList("documents", "first");
       expect(Option.getOrThrow(stale).stale).toBe(true);
-      const second = yield* cache.readList("documents", key);
+      const second = yield* cache.readProgress("documents");
       yield* cache.commitCache(second.pipe(Option.getOrThrow, repair));
       const reopened = yield* open(b);
       const saved = yield* reopened.readList("documents", "first");
-      const progress = yield* reopened.readList("documents", key);
+      const progress = yield* reopened.readProgress("documents");
       expect(Option.getOrThrow(saved)).toEqual(replacement);
       expect(Option.getOrThrow(progress)).toEqual(complete);
     }),

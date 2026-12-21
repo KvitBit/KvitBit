@@ -1,13 +1,9 @@
 /** Account groups (http-mcp-contracts section 3.5.2). */
 
 import {
-  Conflict,
-  Forbidden,
-  Invalid,
   NewWorkspace,
-  NotFound,
+  ProvisionWorkspaceInput,
   RegistryResult,
-  Unavailable,
   WorkspaceSummary,
   WorkspaceView,
 } from "@kvitbit/domain/contract";
@@ -17,7 +13,21 @@ import * as OpenApi from "effect/http-api/OpenApi";
 import * as Schema from "effect/Schema";
 import { ConsentDecision, ConsentResult, ConsentView } from "../edge";
 import { RateLimited, RevisionedEdgeErrors } from "../edge-errors";
-import { Created, IdempotencyHeaders, IfMatchHeaders, Revisioned } from "../http";
+import {
+  ConflictHttpError,
+  ForbiddenHttpError,
+  InvalidHttpError,
+  NotFoundHttpError,
+  UnavailableHttpError,
+} from "../error-envelope";
+import {
+  Created,
+  EndpointBodyLimit,
+  EndpointRateLimit,
+  IdempotencyHeaders,
+  IfMatchHeaders,
+  Revisioned,
+} from "../http";
 import { Authentication, EdgeGuard, SessionOnly } from "../security";
 import {
   AccountPreferences,
@@ -39,10 +49,11 @@ export class MeGroup extends HttpApiGroup.make("me")
       headers: IfMatchHeaders,
       payload: AccountPreferencesPatch,
       success: AccountPreferences,
-      error: [Invalid.schema, ...RevisionedEdgeErrors],
+      error: [InvalidHttpError, ...RevisionedEdgeErrors],
     })
       .annotate(OpenApi.Summary, "Update account preferences")
-      .annotate(Revisioned, true),
+      .annotate(Revisioned, true)
+      .annotate(EndpointBodyLimit, "theme"),
   )
   .middleware(SessionOnly)
   .middleware(EdgeGuard)
@@ -52,7 +63,7 @@ export class MyWorkspacesGroup extends HttpApiGroup.make("myWorkspaces")
   .add(
     HttpApiEndpoint.get("listMine", "/workspaces", {
       success: Schema.Array(WorkspaceSummary),
-      error: [Unavailable.schema, Forbidden.schema],
+      error: [UnavailableHttpError, ForbiddenHttpError],
     }).annotate(OpenApi.Summary, "List my workspaces"),
   )
   .add(
@@ -60,9 +71,19 @@ export class MyWorkspacesGroup extends HttpApiGroup.make("myWorkspaces")
       headers: IdempotencyHeaders,
       payload: NewWorkspace,
       success: Created(WorkspaceView),
-      error: [Invalid.schema, Unavailable.schema, Forbidden.schema, Conflict.schema],
+      error: [InvalidHttpError, UnavailableHttpError, ForbiddenHttpError, ConflictHttpError],
     })
       .annotate(OpenApi.Summary, "Create a workspace")
+      .annotate(Revisioned, true),
+  )
+  .add(
+    HttpApiEndpoint.post("provision", "/workspaces/provision", {
+      headers: IdempotencyHeaders,
+      payload: ProvisionWorkspaceInput,
+      success: Created(WorkspaceView),
+      error: [InvalidHttpError, UnavailableHttpError, ForbiddenHttpError, ConflictHttpError],
+    })
+      .annotate(OpenApi.Summary, "Provision a workspace atomically")
       .annotate(Revisioned, true),
   )
   .middleware(SessionOnly)
@@ -76,7 +97,7 @@ export class OAuthConsentGroup extends HttpApiGroup.make("oauthConsent")
     HttpApiEndpoint.get("getConsent", "/oauth/consents/:consentId", {
       params: ConsentParams,
       success: ConsentView,
-      error: [NotFound.schema, Unavailable.schema, Forbidden.schema],
+      error: [NotFoundHttpError, UnavailableHttpError, ForbiddenHttpError],
     }).annotate(OpenApi.Summary, "Get an OAuth consent request"),
   )
   .add(
@@ -84,7 +105,7 @@ export class OAuthConsentGroup extends HttpApiGroup.make("oauthConsent")
       params: ConsentParams,
       payload: ConsentDecision,
       success: ConsentResult,
-      error: [NotFound.schema, Invalid.schema, Unavailable.schema, Forbidden.schema],
+      error: [NotFoundHttpError, InvalidHttpError, UnavailableHttpError, ForbiddenHttpError],
     }).annotate(OpenApi.Summary, "Approve or deny an OAuth consent request"),
   )
   .middleware(SessionOnly)
@@ -98,13 +119,15 @@ export class RegistryGroup extends HttpApiGroup.make("registry")
       params: { ico: Schema.NonEmptyString }, // checksum is core's (Invalid{ico.checksum})
       success: RegistryResult,
       error: [
-        Invalid.schema,
-        NotFound.schema,
-        Unavailable.schema,
+        InvalidHttpError,
+        NotFoundHttpError,
+        UnavailableHttpError,
         RateLimited.schema,
-        Forbidden.schema,
+        ForbiddenHttpError,
       ],
-    }).annotate(OpenApi.Summary, "Look up a company by IČO"),
+    })
+      .annotate(OpenApi.Summary, "Look up a company by IČO")
+      .annotate(EndpointRateLimit, "registry"),
   )
   .middleware(EdgeGuard)
   .middleware(Authentication) {}
@@ -115,8 +138,11 @@ export class ThemesGroup extends HttpApiGroup.make("themes")
     HttpApiEndpoint.post("resolve", "/themes/resolve", {
       payload: ThemeResolveRequest,
       success: ResolvedTheme,
-      error: [Invalid.schema, RateLimited.schema],
-    }).annotate(OpenApi.Summary, "Resolve a theme"),
+      error: [InvalidHttpError, RateLimited.schema],
+    })
+      .annotate(OpenApi.Summary, "Resolve a theme")
+      .annotate(EndpointRateLimit, "themeResolve")
+      .annotate(EndpointBodyLimit, "theme"),
   )
   .middleware(EdgeGuard)
   .middleware(Authentication) {}

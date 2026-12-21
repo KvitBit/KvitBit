@@ -6,8 +6,8 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import type * as Reports from "../../src/page/records/reports.etsx";
-import * as TaxExport from "../../src/page/records/tax-export.etsx";
+import type * as Reports from "../../src/page/records/reports";
+import * as TaxExport from "../../src/page/records/tax-export";
 import { runCommand } from "../documents/fixtures";
 import { ctxFor, WS } from "../support";
 

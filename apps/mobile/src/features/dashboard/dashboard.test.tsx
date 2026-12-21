@@ -501,7 +501,7 @@ describe("DashboardContent", () => {
     }
     const ws = baseWorkspace.slug;
     expect(visited).toEqual([
-      { _tag: "Contact", ws, id: "new", mode: "edit" },
+      { _tag: "ContactNew", ws },
       { _tag: "DocumentNew", ws, kind: "invoice" },
       { _tag: "Settings", ws, section: "team" },
     ]);

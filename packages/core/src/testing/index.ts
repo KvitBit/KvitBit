@@ -11,6 +11,7 @@ export { AddressBooksRepoMemory, ContactsBackendRepoMemory } from "../modules/ad
 export { BankMailTokensFake } from "../modules/bankMovements/seams";
 export { ContactsRepoMemory } from "../modules/contacts/repo";
 export { FakeContactSeries } from "../modules/contacts/series";
+export { ApiKeyGeneratorFake } from "../modules/credentials/ports";
 export { DocumentActivityNone } from "../modules/documents/activity";
 export { DeliveryJobsMemory, StartedDeliveries } from "../modules/documents/deliveries/jobs";
 export { DeliveriesRepoMemory } from "../modules/documents/deliveries/repo";
@@ -41,7 +42,6 @@ export { NumberingSeriesRepoMemory } from "../modules/numbering/repo";
 export { PaymentFakesLive, PaymentFixtures } from "../modules/payments/fakes";
 export { PaymentsRepoMemory } from "../modules/payments/repo";
 export { FakeDeliveryStatuses } from "../modules/recurring/deliveries";
-export { FakeDocumentLinks } from "../modules/recurring/links";
 export { RecurringRepoMemory } from "../modules/recurring/repo";
 export { RecurringWakeupsMemory, RequestedRecurringWakes } from "../modules/recurring/wakeups";
 export { ExportsRepoMemory, FakeExportWorkflow } from "../modules/reports/exports";
@@ -62,7 +62,6 @@ export { FxFixingsMemory } from "../shared/fx";
 export { IdGeneratorTest } from "../shared/ids";
 export { makeMemoryStore } from "../store/memory";
 export { defineCollection, MemoryTables } from "../store/tables";
-export type { InMemoryPortsOptions } from "./inMemoryPorts";
 export { InMemoryCorePorts, InMemoryPortsLive } from "./inMemoryPorts";
 export {
   ContactsTestLayer,

@@ -7,7 +7,13 @@
 
 import { parseSubscription } from "@kvitbit/adapters/push";
 import { Api, CurrentPrincipal, type PushDeviceView } from "@kvitbit/api-contract";
-import { Inbox, type InboxPage, PersonalWebhooks, PushDevices } from "@kvitbit/core";
+import {
+  Inbox,
+  type InboxPage,
+  PersonalWebhooks,
+  PushDevices,
+  SystemNoticesRepo,
+} from "@kvitbit/core";
 import {
   Invalid,
   type PersonalWebhookId,
@@ -16,49 +22,60 @@ import {
   type WebhookDeliveryId,
 } from "@kvitbit/domain/contract";
 import { PushSender } from "@kvitbit/domain/ports";
+import { CryptoHasher } from "bun";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as HttpEffect from "effect/http/HttpEffect";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as Option from "effect/Option";
+import * as Rec from "effect/Record";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import * as SqlClient from "effect/sql/SqlClient";
+import * as Str from "effect/String";
 
 const DEFAULT_LIMIT = 20;
-
-const NoticeRow = Schema.Struct({
-  id: Schema.String,
-  severity: Schema.Literals(["info", "warning", "critical"]),
-  bodyCs: Schema.String,
-  bodyEn: Schema.String,
-  dismissible: Schema.Boolean,
-});
-const decodeNoticeRows = Schema.decodeUnknownEffect(Schema.Array(NoticeRow));
-
-// Critical first (enum order info < warning < critical), newest first within a severity.
-const activeNotices = Effect.gen(function* () {
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql`
-    SELECT id::text AS id, severity::text AS severity, body_cs AS "bodyCs", body_en AS "bodyEn",
-      dismissible
-    FROM system_notices
-    WHERE starts_at <= now() AND (ends_at IS NULL OR ends_at > now())
-    ORDER BY system_notices.severity DESC, created_at DESC`;
-  const notices = yield* decodeNoticeRows(rows);
-  return {
-    notices: Arr.map(notices, (n) => ({
-      id: n.id,
-      severity: n.severity,
-      dismissible: n.dismissible,
-      text: { cs: n.bodyCs, en: n.bodyEn },
-    })),
-  };
-}).pipe(
-  Effect.catchCause((cause) =>
-    Effect.as(Effect.logWarning("System notices read failed", cause), { notices: [] }),
-  ),
+const NOTICE_LOCALES = ["cs", "en", "pl", "sk", "uk", "vi"] as const;
+const CanonicalNotice = Schema.fromJsonString(
+  Schema.Struct({
+    severity: Schema.String,
+    text: Schema.Record(Schema.String, Schema.String),
+  }),
 );
+const encodeCanonicalNotice = Schema.encodeEffect(CanonicalNotice);
+
+const noticeVersion = (severity: string, text: Readonly<Record<string, string | undefined>>) => {
+  const entries = Arr.filterMap(NOTICE_LOCALES, (locale) => {
+    const body = text[locale];
+    return body === undefined ? Result.failVoid : Result.succeed([locale, body] as const);
+  });
+  return encodeCanonicalNotice({ severity, text: Rec.fromEntries(entries) }).pipe(
+    Effect.map((canonical) => Str.slice(0, 16)(CryptoHasher.hash("sha256", canonical, "hex"))),
+    Effect.orDie,
+  );
+};
+
+const activeNotices = (repo: SystemNoticesRepo["Service"]) =>
+  repo.listActive().pipe(
+    Effect.flatMap((notices) =>
+      Effect.forEach(
+        notices,
+        (n) =>
+          Effect.map(noticeVersion(n.severity, n.bodies), (version) => ({
+            id: n.id,
+            version,
+            severity: n.severity,
+            dismissible: n.dismissible,
+            text: n.bodies,
+          })),
+        { concurrency: 1 },
+      ),
+    ),
+    Effect.map((notices) => ({ notices })),
+    Effect.catchCause((cause) =>
+      Effect.as(Effect.logWarning("System notices read failed", cause), { notices: [] }),
+    ),
+  );
 
 const setHeader = (name: string, value: string) =>
   HttpEffect.appendPreResponseHandler((_request, response) =>
@@ -203,9 +220,9 @@ export const NotificationsGroupLive = HttpApiBuilder.group(
     const inbox = yield* Inbox;
     const devices = yield* PushDevices;
     const pushSender = yield* PushSender;
+    const notices = yield* SystemNoticesRepo;
     const personalWebhooks = yield* PersonalWebhooks;
     const push = pushHandlers(devices, pushSender);
-    const sql = yield* SqlClient.SqlClient;
     const user = Effect.map(CurrentPrincipal, (p) => ({ userId: p.userId }));
     const personal = personalWebhookHandlers(personalWebhooks, user);
     return handlers
@@ -243,7 +260,7 @@ export const NotificationsGroupLive = HttpApiBuilder.group(
       .handle("updatePreferences", ({ payload }) =>
         Effect.flatMap(user, (u) => inbox.setPreferences(u, payload)),
       )
-      .handle("systemNotices", () => Effect.provideService(activeNotices, SqlClient.SqlClient, sql))
+      .handle("systemNotices", () => activeNotices(notices))
       .handle("listPushDevices", push.list)
       .handle("registerPushDevice", push.register)
       .handle("revokePushDevice", push.revoke)

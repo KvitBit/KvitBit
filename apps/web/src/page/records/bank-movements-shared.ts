@@ -31,7 +31,7 @@ import { type Copy, copy, isLocaleFirst } from "../../app/i18n";
 import { RouteCases } from "../../app/page";
 import type { Locale } from "../../app/prefs";
 import * as Remote from "../../app/remote";
-import { formatDecimalFixed, parseUserDecimal } from "./shared.etsx";
+import { formatDecimalFixed, parseUserDecimal } from "./shared";
 
 // --- 6-locale web-only copy ----------------------------------------------------------------------
 

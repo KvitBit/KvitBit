@@ -79,7 +79,7 @@ export const save = Effect.fn("TaxProfiles.save")(function* (
       if (changes.length > 0) {
         yield* appendAudit(caller, {
           workspaceId,
-          subject: { entity: "Workspace", id: workspaceId },
+          subject: { entity: "TaxProfile", id: workspaceId },
           action: "workspace.taxProfile.update",
           revision: next.revision,
           changes,

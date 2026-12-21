@@ -1146,11 +1146,11 @@ const readProjectJsApiVersion = Effect.fn("MobileRelease.readProjectJsApiVersion
 ) {
   const fs = yield* FileSystem.FileSystem;
   const { join } = yield* Path.Path;
-  const source = yield* fs.readFileString(join(projectDir, "src/updates/app-version.ts"));
+  const source = yield* fs.readFileString(join(projectDir, "src/runtime/app-version.ts"));
   const match = JS_API_VERSION_RE.exec(source);
   if (match?.[1] === undefined) {
     return yield* ReleaseError.make({
-      message: `Could not read JS_API_VERSION from ${join(projectDir, "src/updates/app-version.ts")}.`,
+      message: `Could not read JS_API_VERSION from ${join(projectDir, "src/runtime/app-version.ts")}.`,
     });
   }
   return assertJsApiVersion(Number(match[1]));

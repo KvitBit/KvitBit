@@ -35,7 +35,7 @@ import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as EffectRecord from "effect/Record";
 import * as Schema from "effect/Schema";
-import { can } from "../../policy/can";
+import { authorizeWorkspaceWrite } from "../../policy/Policy";
 import { appendAudit } from "../../shared/audit";
 import type { IdGenerator } from "../../shared/ids";
 import type { CoreStore } from "../../store/CoreStore";
@@ -46,6 +46,7 @@ import {
   type BankAccountViewFields,
   IssuingEntity,
   type SeriesByKind,
+  toPublicBranding,
   WorkspaceRow,
   type WorkspaceViewFields,
 } from "./model";
@@ -55,6 +56,7 @@ import type {
   BrandingPreview,
   InvitationDelivery,
   InvitationTokens,
+  MemberCredentialsRevoker,
   UserDirectory,
 } from "./ports";
 import type { RegistryLookup } from "./registry";
@@ -86,6 +88,7 @@ export interface WorkspaceServices {
   readonly preview: BrandingPreview["Service"];
   readonly references: BankAccountReferences["Service"];
   readonly feedRevoker: Option.Option<BankMailFeedRevoker["Service"]>;
+  readonly credentialsRevoker: Option.Option<MemberCredentialsRevoker["Service"]>;
   readonly alerts: Alerts["Service"];
   readonly store: CoreStore["Service"];
   readonly context: Context.Context<CoreStore | IdGenerator>;
@@ -228,7 +231,7 @@ export const activeAccounts = Effect.fnUntraced(function* (
   workspaceId: WorkspaceId,
 ) {
   const all = yield* services.repo.listBankAccounts(workspaceId);
-  return EffectArray.filter(all, (a) => !a.archived);
+  return EffectArray.filter(all, (a) => a.archivedAt === null);
 });
 
 const defaultSeries = (views: ReadonlyArray<SeriesView>): SeriesByKind =>
@@ -239,7 +242,7 @@ const defaultSeries = (views: ReadonlyArray<SeriesView>): SeriesByKind =>
     EffectRecord.fromEntries,
   );
 
-export const workspaceView = Effect.fn("workspaceView")(function* (
+export const workspaceViewFields = Effect.fn("workspaceViewFields")(function* (
   services: Pick<WorkspaceServices, "repo" | "series">,
   row: WorkspaceRow,
 ) {
@@ -259,8 +262,16 @@ export const workspaceView = Effect.fn("workspaceView")(function* (
     reminderPolicy: row.reminders,
     emailTexts: row.emailTexts ?? null,
     bankAccounts: EffectArray.map(accounts, (a) => accountView(a, row)),
-    branding: row.branding,
+    branding: toPublicBranding(row.branding),
   };
+  return view;
+});
+
+export const workspaceView = Effect.fn("workspaceView")(function* (
+  services: Pick<WorkspaceServices, "repo" | "series">,
+  row: WorkspaceRow,
+) {
+  const view = yield* workspaceViewFields(services, row);
   return WorkspaceView.make(view);
 });
 
@@ -288,14 +299,10 @@ export const memberWorkspace = Effect.fnUntraced(function* (
 export const recheck = Effect.fn("recheck")(function* (
   services: Pick<WorkspaceServices, "repo">,
   caller: Caller,
-  workspaceId: WorkspaceId,
+  _workspaceId: WorkspaceId,
   action: Action,
 ) {
-  if (caller._tag !== "Member") return caller;
-  const stored = yield* services.repo.findMembership(workspaceId, caller.userId);
-  if (Option.isNone(stored)) return yield* Forbidden.make({ action });
-  const actor = { ...caller, role: stored.value.role };
-  if (!can(actor, action)) return yield* Forbidden.make({ action });
+  const { caller: actor } = yield* authorizeWorkspaceWrite(services.repo, caller, action);
   return actor;
 });
 

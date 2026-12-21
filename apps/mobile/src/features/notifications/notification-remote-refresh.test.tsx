@@ -14,7 +14,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import { act, type ReactNode } from "react";
-import { makeApiRunner } from "../../runtime/api-client-runtime";
+import { makeSessionApiRunner } from "../../runtime/api-client-runtime";
 import { ApiContext, type ApiRunner } from "../../runtime/api-context";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
@@ -96,7 +96,13 @@ describe("mounted notifications refresh", () => {
   );
 
   const watchedRunner = (origin: string) => {
-    const base = makeApiRunner(origin, sessionCookie, () => "en");
+    const base = makeSessionApiRunner({
+      origin,
+      credentials: sessionCookie,
+      acceptLanguage: () => "en",
+      userId: "test-user",
+      ephemeral: true,
+    });
     const listeners = new Set<Parameters<ApiRunner["subscribe"]>[0]>();
     let completed = 0;
     const runner: ApiRunner = {

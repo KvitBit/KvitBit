@@ -240,7 +240,11 @@ const finalizeHttpResponse = Effect.fnUntraced(function* (
   request: HttpServerRequest.HttpServerRequest,
   logContext: RequestLogContextValue | undefined,
 ) {
-  const normalized = yield* normalizeApiError(response, requestId, request.method, request.url);
+  const normalized = yield* normalizeApiError({
+    response,
+    requestId,
+    requestTarget: request.url,
+  });
   yield* Effect.annotateCurrentSpan("http.response.status_code", normalized.status);
   yield* Effect.when(
     emitPreAdmissionOutcome({

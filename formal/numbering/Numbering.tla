@@ -5,34 +5,29 @@
 (* Series with a period in its pattern (YYYY-NNNN: one counter per year).  *)
 (*                                                                         *)
 (* Steps are SQL statements under Postgres READ COMMITTED on the committed *)
-(* schema (packages/db/drizzle/20261123175822_init/migration.sql). The     *)
-(* in-memory store runs each top-level transaction alone                   *)
-(* (packages/core/src/store/memory.ts:4) and has no foreign keys, so its   *)
-(* behaviours are serial runs of this model with the foreign-key check     *)
-(* passing; the replay harness (numbering.replay.test.ts) drives those on  *)
-(* the real Documents service.                                             *)
+(* schema (packages/db/drizzle/*, with number_reservations_document_fk     *)
+(* DEFERRABLE INITIALLY DEFERRED). The in-memory store runs each top-level *)
+(* transaction alone (packages/core/src/store/memory.ts:4) and verifies    *)
+(* number_reservations_document_fk at outermost commit; the replay harness *)
+(* (numbering.replay.test.ts) drives serial runs on the real Documents     *)
+(* service.                                                                *)
 (*                                                                         *)
 (* Issue (Documents.issue, packages/core/src/modules/documents/            *)
-(*   lifecycle.ts:152-205 -> numbered:98-115 (allocate at 109) ->          *)
-(*   numbering/service.ts:424-451):                                        *)
-(*   IDocLock repo.lock(draft) + revision check (lifecycle.ts:159-166)     *)
-(*   IInsert  issue from input: repo.insert of the unnumbered draft row    *)
-(*            (support.ts withDraftRow, via insertNumbered,                *)
-(*            lifecycle.ts:184); the new row is the transaction's own      *)
-(*            until commit, like a row lock                                *)
-(*   ILock    store.counters.lock(key)  service.ts:431 (FOR UPDATE)        *)
-(*   ITry     format + reservations.tryReserve service.ts:432-446; taken   *)
-(*            -> sequence++; past MAX_COUNTER -> exhausted. A free key for *)
-(*            a document with no row yet would fail                        *)
-(*            number_reservations_document_fk (migration.sql:926, SQLSTATE *)
-(*            23503) and abort the transaction; IInsert makes that         *)
-(*            unreachable (NoFkAbort, mutant reserve_before_insert)        *)
-(*   ISet     store.counters.set(key, seq + 1) service.ts:447              *)
-(*   IWrite   repo.update of the draft row with the number (both paths);   *)
-(*            documents unique index NUMBER_PER_KIND (record.ts:236) ->    *)
-(*            Conflict{duplicate} (lifecycle.ts:171, support.ts)           *)
-(*   ICommit  commit (a draft's revision grows by one; an issue from input *)
-(*            ends at revision 2: insert at 1, then the update)            *)
+(*   lifecycle.ts -> numbered -> numbering/service.ts):                    *)
+(*   IDocLock repo.lock(draft) + revision check (draft issuers only)       *)
+(*   ILock    store.counters.lock(key)  (FOR UPDATE)                       *)
+(*   ITry     format + reservations.tryReserve; taken -> sequence++; past  *)
+(*            MAX_COUNTER -> exhausted. Under DEFERRABLE INITIALLY         *)
+(*            DEFERRED, reserving for a not-yet-inserted document succeeds *)
+(*            until commit (checked at ICommit). Under Mutant              *)
+(*            "reserve_before_insert" (immediate FK), ITry aborts with     *)
+(*            fk_violation (SQLSTATE 23503) before IWrite runs.            *)
+(*   ISet     store.counters.set(key, seq + 1)                             *)
+(*   IWrite   repo.update of the draft row (DraftIssuers) or direct single *)
+(*            repo.insert of the issued row at revision 1 (input issuers); *)
+(*            documents unique index NUMBER_PER_KIND -> Conflict{duplicate}*)
+(*   ICommit  deferred FK verification + commit (a draft's revision grows  *)
+(*            by one; an issue from input commits directly at revision 1)  *)
 (* Override (Documents.edit, documents/service.ts:46-60 -> editIssued,     *)
 (*   lifecycle.ts:542-587 -> NumberingSeries.override, service.ts:453-464):*)
 (*   OStart   the client reads the document and sends its revision         *)
@@ -117,7 +112,7 @@ Outcomes == {"open", "committed", "aborted", "conflict", "exhausted", "illegal",
              "unchanged", "revision_changed", "fk_violation"}
 
 TypeOK ==
-    /\ pc \in [Txs -> {"start", "lockdoc", "insert", "lock", "try", "set", "write",
+    /\ pc \in [Txs -> {"start", "lockdoc", "lock", "try", "set", "write",
                        "commit", "reserve", "update", "done"}]
     /\ per \in [Txs -> Periods \cup {None}]
     /\ seq \in [Txs -> 0..(MaxSeq + 1)]
@@ -203,24 +198,13 @@ IStart(t) ==
     /\ \E p \in Periods :
          /\ per' = [per EXCEPT ![t] = p]
          /\ pc' = [pc EXCEPT ![t] =
-                      IF t \in DraftIssuers THEN "lockdoc"
-                      ELSE IF Mutant = "reserve_before_insert" THEN "lock"
-                      ELSE "insert"]
+                      IF t \in DraftIssuers THEN "lockdoc" ELSE "lock"]
     /\ UNCHANGED <<seq, saved, tgt, od, seen, old, outcome, counter, ctrLock, resv,
                    exists, docNum, docRev, pend, docLock, held, allocated>>
 
 IDocLock(t) ==
     /\ pc[t] = "lockdoc"
     /\ docLock[t] = None
-    /\ docLock' = [docLock EXCEPT ![t] = t]
-    /\ pc' = [pc EXCEPT ![t] = "lock"]
-    /\ UNCHANGED <<per, seq, saved, tgt, od, seen, old, outcome, counter, ctrLock,
-                   resv, exists, docNum, docRev, pend, held, allocated>>
-
-(* Issue from input: insert the unnumbered draft row before any allocation. No
-   other transaction can see or lock the uncommitted row; the inserter holds it. *)
-IInsert(t) ==
-    /\ pc[t] = "insert"
     /\ docLock' = [docLock EXCEPT ![t] = t]
     /\ pc' = [pc EXCEPT ![t] = "lock"]
     /\ UNCHANGED <<per, seq, saved, tgt, od, seen, old, outcome, counter, ctrLock,
@@ -246,8 +230,8 @@ ITry(t) ==
                  /\ UNCHANGED <<per, seq, saved, tgt, od, seen, old, outcome,
                                 counter, ctrLock, resv, exists, docNum, docRev,
                                 pend, docLock, held, allocated>>
-            ELSE IF resv[n] = Free /\ ~exists[t] /\ docLock[t] # t
-            THEN Rollback(t, "fk_violation")   \* no documents row to reference yet
+            ELSE IF Mutant = "reserve_before_insert" /\ resv[n] = Free /\ ~exists[t] /\ docLock[t] # t
+            THEN Rollback(t, "fk_violation")   \* immediate (non-deferred) FK aborts before insert
             ELSE IF resv[n] = Free
             THEN /\ resv' = [resv EXCEPT ![n] = t]
                  /\ pc' = [pc EXCEPT ![t] = "set"]
@@ -275,26 +259,29 @@ IWrite(t) ==
        THEN Rollback(t, "conflict")
        ELSE /\ ~PendingElsewhere(t, n)  \* unique index waits on an open writer
             /\ pend' = [pend EXCEPT ![t] = n]
+            /\ docLock' = [docLock EXCEPT ![t] = t]
             /\ pc' = [pc EXCEPT ![t] = "commit"]
             /\ UNCHANGED <<per, seq, saved, tgt, od, seen, old, outcome, counter,
-                           ctrLock, resv, exists, docNum, docRev, docLock, held,
+                           ctrLock, resv, exists, docNum, docRev, held,
                            allocated>>
 
 ICommit(t) ==
     /\ pc[t] = "commit"
-    /\ LET n == pend[t] IN
-       /\ resv' = [m \in Nums |-> IF resv[m] = t THEN Committed ELSE resv[m]]
-       /\ docNum' = [docNum EXCEPT ![t] = n]
-       /\ held' = [held EXCEPT ![n] = @ \cup {t}]
-       /\ allocated' = allocated \cup {n}
-    /\ exists' = [exists EXCEPT ![t] = TRUE]
-    /\ docRev' = [docRev EXCEPT ![t] = IF t \in DraftIssuers THEN @ + 1 ELSE 2]
-    /\ ctrLock' = [ctrLock EXCEPT ![per[t]] = None]
-    /\ docLock' = [d \in Docs |-> IF docLock[d] = t THEN None ELSE docLock[d]]
-    /\ pend' = [pend EXCEPT ![t] = None]
-    /\ pc' = [pc EXCEPT ![t] = "done"]
-    /\ outcome' = [outcome EXCEPT ![t] = "committed"]
-    /\ UNCHANGED <<per, seq, saved, tgt, od, seen, old, counter>>
+    /\ IF (\E m \in Nums : resv[m] = t) /\ ~exists[t] /\ pend[t] = None
+       THEN Rollback(t, "fk_violation")   \* deferred FK checked at commit
+       ELSE /\ LET n == pend[t] IN
+               /\ resv' = [m \in Nums |-> IF resv[m] = t THEN Committed ELSE resv[m]]
+               /\ docNum' = [docNum EXCEPT ![t] = n]
+               /\ held' = [held EXCEPT ![n] = @ \cup {t}]
+               /\ allocated' = allocated \cup {n}
+            /\ exists' = [exists EXCEPT ![t] = TRUE]
+            /\ docRev' = [docRev EXCEPT ![t] = IF t \in DraftIssuers THEN @ + 1 ELSE 1]
+            /\ ctrLock' = [ctrLock EXCEPT ![per[t]] = None]
+            /\ docLock' = [d \in Docs |-> IF docLock[d] = t THEN None ELSE docLock[d]]
+            /\ pend' = [pend EXCEPT ![t] = None]
+            /\ pc' = [pc EXCEPT ![t] = "done"]
+            /\ outcome' = [outcome EXCEPT ![t] = "committed"]
+            /\ UNCHANGED <<per, seq, saved, tgt, od, seen, old, counter>>
 
 (* --------------------------- override -------------------------------- *)
 
@@ -386,7 +373,7 @@ Crash(t) ==
 Terminated == \A t \in Txs : pc[t] = "done"
 
 Next ==
-    \/ \E t \in Issuers : IStart(t) \/ IDocLock(t) \/ IInsert(t) \/ ILock(t) \/ ITry(t)
+    \/ \E t \in Issuers : IStart(t) \/ IDocLock(t) \/ ILock(t) \/ ITry(t)
                           \/ ISet(t) \/ IWrite(t) \/ ICommit(t)
     \/ \E o \in Overriders : OStart(o) \/ OLock(o) \/ OReserve(o) \/ OUpdate(o)
                              \/ OCommit(o)
