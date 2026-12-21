@@ -34,7 +34,7 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { runCommand } from "./check-migration-compat";
 
-class SoakError extends Schema.TaggedError<SoakError, { readonly brand: unique symbol }>()(
+export class SoakError extends Schema.TaggedError<SoakError, { readonly brand: unique symbol }>()(
   "SoakError",
   { message: Schema.String },
 ) {}
