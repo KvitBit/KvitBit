@@ -25,7 +25,9 @@ const systemdServicesKvitbitPattern =
   /systemd\.services\.kvitbit\s*=\s*\{[\s\S]*?serviceConfig\s*=/;
 const environmentPattern = /environment\s*=\s*\{([\s\S]*?)\}/;
 const defaultPattern = /default\s*=\s*([^;]+);/;
-const matchPattern = /^sha256:[a-f0-9]{64}$/;
+const expressionPattern = /^\$\{\{ (.*) \}\}$/;
+const literalPattern = /^'([^']*)'$/;
+const referencePattern = /^(vars|inputs|env|secrets)\.(\w+)$/;
 
 const fs = await FileSystem.FileSystem.pipe(Effect.provide(BunFileSystem.layer), Effect.runPromise);
 const { join, resolve } = Path.Path.pipe(Effect.provide(Path.layer), Effect.runSync);
@@ -39,7 +41,6 @@ const ownerDsn = postgresDsn("owner");
 const onBundledDatabase = (query: string) => appDsn(`postgres:5432/kvitbit?${query}`);
 const postgres17Version = /^17[0-9]{4}$/;
 const ownershipDenied = /must be owner|permission denied/;
-const sha256Digest = /^sha256:[a-f0-9]{64}$/;
 const shellReference = (text: string) => `\${${text}}`;
 
 const runEntrypoint = (args: ReadonlyArray<string>, env: Record<string, string>) =>
@@ -932,7 +933,7 @@ describe("Self-hosting and CI deploy artifacts", () => {
 
     // Production-only: no staging option pointing at prod secrets
     expect(parsed.on.workflow_dispatch.inputs["stage"]).toBeUndefined();
-    expect(parsed.on.workflow_dispatch.inputs["bootstrap_foundation"]).toBeDefined();
+    expect(parsed.on.workflow_dispatch.inputs["deploy_stack"]).toBeDefined();
     expect(workflow).toContain("KVITBIT_STAGE: prod");
     expect(workflow).not.toContain("- staging");
 
@@ -966,10 +967,9 @@ describe("Self-hosting and CI deploy artifacts", () => {
     expect(workflow).toContain(
       `sha-${shellReference("GITHUB_SHA")}-run-${shellReference("GITHUB_RUN_ID")}-${shellReference("GITHUB_RUN_ATTEMPT")}`,
     );
-    expect(workflow).toContain("bunx alchemy deploy --yes");
     const alchemyStep = Option.getOrUndefined(
       Arr.findFirst(parsed.jobs.deploy.steps, (step) =>
-        Str.includes("bunx alchemy deploy --yes")(step.run ?? ""),
+        Str.includes("src/foundation-deploy.ts")(step.run ?? ""),
       ),
     );
     expect(alchemyStep?.name).toStartWith("Run pure-Alchemy GCP stack");
@@ -981,7 +981,6 @@ describe("Self-hosting and CI deploy artifacts", () => {
       ),
       KVITBIT_BOT_PROTECTION_MODE: literalInterpolation("{ env.KVITBIT_BOT_PROTECTION_MODE }"),
       KVITBIT_WEBHOOK_MODE: literalInterpolation("{ env.KVITBIT_WEBHOOK_MODE }"),
-      KVITBIT_BOOTSTRAP_ALTCHA_SECRET: literalInterpolation("{ env.BOOTSTRAP_ALTCHA_SECRET }"),
       KVITBIT_FEEDBACK_GITHUB_REPO: `${shellReference("{ vars.KVITBIT_FEEDBACK_GITHUB_REPO ")}}`,
       KVITBIT_FEEDBACK_OWNER_EMAILS: `${shellReference("{ vars.KVITBIT_FEEDBACK_OWNER_EMAILS ")}}`,
     });
@@ -1023,56 +1022,35 @@ describe("Self-hosting and CI deploy artifacts", () => {
     expect(releasePos).toBeGreaterThan(pushPos);
   });
 
-  test("feedback secret bootstrap can precede the first enabled token version", async () => {
+  test("deploy_stack selects the foundation or workload stack and Secret Manager preflight points at it", async () => {
     const workflow = parseDeployWorkflow(
       await Effect.runPromise(fs.readFileString(join(repoRoot, ".github/workflows/deploy.yml"))),
     );
     const steps = workflow.jobs.deploy.steps;
     const getStep = (name: string) =>
       Option.getOrUndefined(Arr.findFirst(steps, (step) => Str.startsWith(name)(step.name ?? "")));
-    expect(workflow.on.workflow_dispatch.inputs["bootstrap_feedback_secret"]).toEqual({
+    expect(workflow.on.workflow_dispatch.inputs["deploy_stack"]).toEqual({
       description: expect.any(String),
-      type: "boolean",
-      default: false,
+      type: "choice",
+      options: ["workload", "foundation"],
+      default: "workload",
     });
-    expect(workflow.on.workflow_dispatch.inputs["bootstrap_altcha_secret"]).toEqual({
-      description: expect.any(String),
-      type: "boolean",
-      default: false,
-    });
-    expect(workflow.on.workflow_dispatch.inputs["bootstrap_resend_secret"]).toEqual({
-      description: expect.any(String),
-      type: "boolean",
-      default: false,
-    });
-    expect(workflow.on.workflow_dispatch.inputs["bootstrap_turbo_cache_secret"]).toEqual({
-      description: expect.any(String),
-      type: "boolean",
-      default: false,
-    });
-    expect(workflow.on.workflow_dispatch.inputs["bootstrap_mobile_signing_key_secret"]).toEqual({
-      description: expect.any(String),
-      type: "boolean",
-      default: false,
-    });
-    expect(getStep("Guard bootstrap against populated production workloads")?.if).toBe(
-      "env.BOOTSTRAP_FOUNDATION == 'true'",
-    );
+    expect(
+      Arr.filter(Record.keys(workflow.on.workflow_dispatch.inputs), Str.startsWith("bootstrap_")),
+    ).toEqual([]);
     for (const name of [
-      "Authenticate to Google Cloud",
+      "Load release credentials from Secret Manager",
       "Preflight Artifact Registry and Secret Manager versions",
       "Configure Docker for Artifact Registry",
       "Build and push Kvitbit OCI image",
+      "Execute production release operation",
     ]) {
-      expect(getStep(name)?.if).toContain("env.BOOTSTRAP_FEEDBACK_SECRET != 'true'");
-      expect(getStep(name)?.if).toContain("env.BOOTSTRAP_ALTCHA_SECRET != 'true'");
-      expect(getStep(name)?.if).toContain("env.BOOTSTRAP_RESEND_SECRET != 'true'");
-      expect(getStep(name)?.if).toContain("env.BOOTSTRAP_TURBO_CACHE_SECRET != 'true'");
-      expect(getStep(name)?.if).toContain("env.BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET != 'true'");
+      expect(getStep(name)?.if).toContain("env.DEPLOY_STACK == 'workload'");
     }
+    expect(getStep("Authenticate to Google Cloud")?.if).toBeUndefined();
 
     const sandbox = await Effect.runPromise(
-      fs.makeTempDirectory({ prefix: "kvitbit-feedback-bootstrap-" }),
+      fs.makeTempDirectory({ prefix: "kvitbit-deploy-stack-" }),
     );
     try {
       await Effect.runPromise(
@@ -1086,14 +1064,8 @@ case "$1 $2 $3" in
     if [ "$8" = 'kvitbit-prod-feedback-github-token' ]; then
       [ -n "$FEEDBACK_VERSION_STATE" ] || exit 1
       printf '%s\\n' "$FEEDBACK_VERSION_STATE"
-    elif [ "$8" = 'kvitbit-prod-altcha-hmac-key' ]; then
-      [ -n "$ALTCHA_VERSION_STATE" ] || exit 1
-      printf '%s\\n' "$ALTCHA_VERSION_STATE"
     elif [ "$8" = "$UNAVAILABLE_GOOGLE_SECRET" ]; then
       exit 1
-    elif [ "$8" = 'kvitbit-prod-mobile-updates-signing-key' ]; then
-      [ -n "$MOBILE_SIGNING_KEY_VERSION_STATE" ] || exit 1
-      printf '%s\\n' "$MOBILE_SIGNING_KEY_VERSION_STATE"
     else
       printf 'ENABLED\\n'
     fi ;;
@@ -1103,16 +1075,18 @@ esac
           { mode: 0o755 },
         ),
       );
-      await Effect.runPromise(
-        fs.writeFileString(
-          join(sandbox, "bunx"),
-          `#!/bin/sh
+      for (const tool of ["bun", "bunx"]) {
+        await Effect.runPromise(
+          fs.writeFileString(
+            join(sandbox, tool),
+            `#!/bin/sh
 set -eu
-printf '%s\\n' "$KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET" "$KVITBIT_IMAGE_DIGEST" "$*"
+printf '%s %s %s\\n' "${tool}" "\${KVITBIT_MANAGE_NEON_PROJECT:-unset}" "$*"
 `,
-          { mode: 0o755 },
-        ),
-      );
+            { mode: 0o755 },
+          ),
+        );
+      }
       const run = (step: string, env: Record<string, string> = {}) => {
         const script = getStep(step)?.run;
         expect(script).toBeDefined();
@@ -1125,26 +1099,35 @@ printf '%s\\n' "$KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET" "$KVITBIT_IMAGE_DI
             GCP_PROJECT_ID: "kvitbit-prod",
             GCP_REGION: "europe-west3",
             KVITBIT_STAGE: "prod",
-            KVITBIT_IMAGE_DIGEST: `sha256:${Str.repeat(64)("b")}`,
+            KVITBIT_MANAGE_NEON_PROJECT: "true",
             KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET: "false",
-            KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET: "false",
-            KVITBIT_ENABLE_MOBILE_SIGNING_KEY_SECRET: "false",
-            BOOTSTRAP_FOUNDATION: "false",
-            BOOTSTRAP_FEEDBACK_SECRET: "false",
-            BOOTSTRAP_ALTCHA_SECRET: "false",
-            BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET: "false",
+            DEPLOY_STACK: "workload",
             DRY_RUN: "false",
             FEEDBACK_VERSION_STATE: "",
-            ALTCHA_VERSION_STATE: "",
-            MOBILE_SIGNING_KEY_VERSION_STATE: "",
             UNAVAILABLE_GOOGLE_SECRET: "",
             ...env,
           },
         });
       };
-      const deploy = "Run pure-Alchemy GCP stack";
+      const stack = "Run pure-Alchemy GCP stack";
       const preflight = "Preflight Artifact Registry and Secret Manager versions";
-      const enabled = { KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET: "true" };
+      expect(getStep(stack)?.if).toBe("env.DRY_RUN == 'true' || env.DEPLOY_STACK == 'foundation'");
+      await runSerial([
+        [
+          { DEPLOY_STACK: "foundation" },
+          "bun unset --no-env-file src/foundation-deploy.ts deploy --env-file=/dev/null",
+        ],
+        [
+          { DEPLOY_STACK: "foundation", DRY_RUN: "true" },
+          "bun unset --no-env-file src/foundation-deploy.ts plan --env-file=/dev/null",
+        ],
+        [{ DRY_RUN: "true" }, "bunx true alchemy plan --stage prod"],
+      ] as const)(async ([env, expected]) => {
+        const result = await run(stack, env);
+        expect(result.exitCode).toBe(0);
+        expect(Str.trim(result.stdout.toString())).toBe(expected);
+      });
+
       expect((await run(preflight)).exitCode).toBe(0);
       await runSerial(["kvitbit-prod-google-client-id", "kvitbit-prod-google-client-secret"])(
         async (secretId) => {
@@ -1153,123 +1136,111 @@ printf '%s\\n' "$KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET" "$KVITBIT_IMAGE_DI
           expect(failed.stdout.toString()).toContain(secretId);
         },
       );
-      expect(Str.split("\n")(Str.trim((await run(deploy)).stdout.toString()))).toEqual([
-        "false",
-        `sha256:${Str.repeat(64)("b")}`,
-        "alchemy deploy --yes --stage prod",
-      ]);
+      const enabled = { KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET: "true" };
       await runSerial(["", "DISABLED", "DESTROYED"])(async (state) => {
         const failed = await run(preflight, { ...enabled, FEEDBACK_VERSION_STATE: state });
         expect(failed.exitCode).toBe(1);
-        expect(failed.stdout).toContain("bootstrap_feedback_secret=true");
+        expect(failed.stdout.toString()).toContain("deploy_stack=foundation");
       });
-
-      const bootstrap = { BOOTSTRAP_FEEDBACK_SECRET: "true", KVITBIT_IMAGE_DIGEST: "" };
-      const disabledBootstrap = await run(deploy, bootstrap);
-      expect(disabledBootstrap.exitCode).toBe(1);
-      expect(disabledBootstrap.stdout).toContain(
-        "Set the KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET repository variable to true",
-      );
-      await runSerial([
-        ["false", "deploy --yes"],
-        ["true", "plan"],
-      ] as const)(async ([dryRun, command]) => {
-        const result = await run(deploy, { ...bootstrap, ...enabled, DRY_RUN: dryRun });
-        expect(result.exitCode).toBe(0);
-        const [flag, digest, args] = Str.split("\n")(Str.trim(result.stdout));
-        expect(flag).toBe("true");
-        expect(digest).toMatch(sha256Digest);
-        expect(args).toBe(
-          `alchemy ${command} --stage prod --include Secret-kvitbit-prod-feedback-github-token`,
-        );
-      });
-
       expect(
         (await run(preflight, { ...enabled, FEEDBACK_VERSION_STATE: "ENABLED" })).exitCode,
       ).toBe(0);
 
-      // ALTCHA HMAC key secret bootstrap follows the same targeted single-secret path.
-      const altchaEnabled = { KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET: "true" };
-      for (const state of ["", "DISABLED", "DESTROYED"]) {
-        const failed = await run(preflight, { ...altchaEnabled, ALTCHA_VERSION_STATE: state });
-        expect(failed.exitCode).toBe(1);
-        expect(failed.stdout.toString()).toContain("bootstrap_altcha_secret=true");
-      }
-      const altchaBootstrap = { BOOTSTRAP_ALTCHA_SECRET: "true", KVITBIT_IMAGE_DIGEST: "" };
-      const disabledAltchaBootstrap = await run(deploy, altchaBootstrap);
-      expect(disabledAltchaBootstrap.exitCode).toBe(1);
-      expect(disabledAltchaBootstrap.stdout.toString()).toContain(
-        "Set the KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET repository variable to true",
-      );
-      for (const [dryRun, command] of [
-        ["false", "deploy --yes"],
-        ["true", "plan"],
-      ] as const) {
-        const result = await run(deploy, { ...altchaBootstrap, ...altchaEnabled, DRY_RUN: dryRun });
-        expect(result.exitCode).toBe(0);
-        const [, digest, args] = Str.split(Str.trim(result.stdout.toString()), "\n");
-        expect(digest).toMatch(matchPattern);
-        expect(args).toBe(
-          `alchemy ${command} --stage prod --include Secret-kvitbit-prod-altcha-hmac-key`,
-        );
-      }
-      expect(
-        (await run(preflight, { ...altchaEnabled, ALTCHA_VERSION_STATE: "ENABLED" })).exitCode,
-      ).toBe(0);
+      const exclusive = await run("Validate release operation", {
+        ROLLBACK: "true",
+        ADOPT_ACTIVE: "false",
+        TARGET_RELEASE_ID: "",
+        DEPLOY_STACK: "foundation",
+      });
+      expect(exclusive.exitCode).toBe(1);
+      expect(exclusive.stdout.toString()).toContain("sole release operation");
+    } finally {
+      await Effect.runPromise(fs.remove(sandbox, { recursive: true, force: true }));
+    }
+  });
 
-      // Mobile updates signing key secret bootstrap follows the same targeted single-secret path.
-      const mobileKeyEnabled = { KVITBIT_ENABLE_MOBILE_SIGNING_KEY_SECRET: "true" };
-      for (const state of ["", "DISABLED", "DESTROYED"]) {
-        const failed = await run(preflight, {
-          ...mobileKeyEnabled,
-          MOBILE_SIGNING_KEY_VERSION_STATE: state,
-        });
-        expect(failed.exitCode).toBe(1);
-        expect(failed.stdout.toString()).toContain("bootstrap_mobile_signing_key_secret=true");
-      }
-      const mobileKeyBootstrap = {
-        BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET: "true",
-        KVITBIT_IMAGE_DIGEST: "",
+  test("the deploy job environment GitHub renders passes the workflow preflight", async () => {
+    const workflow = parseDeployWorkflow(
+      await Effect.runPromise(fs.readFileString(join(repoRoot, ".github/workflows/deploy.yml"))),
+    );
+    const vars = new Map<string, string>(
+      Record.toEntries({
+        GCP_PROJECT_ID: "kvitbit-prod",
+        GCP_PROJECT_NUMBER: "449188423567",
+        GCP_REGION: "europe-west3",
+        GCP_ZONE: "europe-west3-a",
+        GCP_WORKLOAD_IDENTITY_PROVIDER:
+          "projects/1/locations/global/workloadIdentityPools/gh/providers/gh",
+        GCP_DEPLOYER_SERVICE_ACCOUNT: "deployer@kvitbit-prod.iam.gserviceaccount.com",
+        ALCHEMY_STATE_BUCKET: "alchemy-state-kvitbit-prod",
+        APP_ORIGIN: "https://kvitbit.com",
+        EMAIL_FROM: "Kvitbit <no-reply@kvitbit.cz>",
+        KVITBIT_EDGE_DOMAINS: "kvitbit.cz,kvitbit.app",
+        KVITBIT_ENABLE_RESEND_SECRET: "true",
+        KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET: "true",
+      }),
+    );
+    // Evaluates the expression forms deploy.yml uses in env blocks; anything else fails the test.
+    const render = (
+      value: string,
+      context: { inputs: Record<string, string>; env: Record<string, string> },
+    ) => {
+      const operand = (term: string): string => {
+        const literal = literalPattern.exec(term);
+        if (literal !== null) return literal[1] ?? "";
+        if (term === "toJSON(vars)") return encodeJson(Record.fromEntries(vars));
+        const reference = referencePattern.exec(term);
+        if (reference === null) throw new Error(`Unsupported expression ${term}`);
+        const [, scope, name = ""] = reference;
+        if (scope === "vars") return vars.get(name) ?? "";
+        if (scope === "inputs") return context.inputs[name] ?? "";
+        if (scope === "env") return context.env[name] ?? "";
+        return "";
       };
-      const disabledMobileKeyBootstrap = await run(deploy, mobileKeyBootstrap);
-      expect(disabledMobileKeyBootstrap.exitCode).toBe(1);
-      expect(disabledMobileKeyBootstrap.stdout.toString()).toContain(
-        "Set the KVITBIT_ENABLE_MOBILE_SIGNING_KEY_SECRET repository variable to true",
-      );
-      for (const [dryRun, command] of [
-        ["false", "deploy --yes"],
-        ["true", "plan"],
-      ] as const) {
-        const result = await run(deploy, {
-          ...mobileKeyBootstrap,
-          ...mobileKeyEnabled,
-          DRY_RUN: dryRun,
-        });
-        expect(result.exitCode).toBe(0);
-        const [, digest, args] = Str.split(Str.trim(result.stdout.toString()), "\n");
-        expect(digest).toMatch(matchPattern);
-        expect(args).toBe(
-          `alchemy ${command} --stage prod --include Secret-kvitbit-prod-mobile-updates-signing-key`,
+      const evaluate = (source: string) =>
+        Arr.reduce(Str.split(source, " || "), "", (found, alternative) =>
+          found !== ""
+            ? found
+            : Arr.reduce(Str.split(alternative, " && "), "true", (prior, term) =>
+                prior === "" ? "" : operand(Str.trim(term)),
+              ),
         );
-      }
-      expect(
-        (await run(preflight, { ...mobileKeyEnabled, MOBILE_SIGNING_KEY_VERSION_STATE: "ENABLED" }))
-          .exitCode,
-      ).toBe(0);
-
-      const conflicting = await run("Validate GCP deployment variables", {
-        ...bootstrap,
-        BOOTSTRAP_FOUNDATION: "true",
+      const expression = expressionPattern.exec(value)?.[1];
+      return expression === undefined ? value : evaluate(expression);
+    };
+    const jobEnv = workflow.jobs.deploy.env ?? {};
+    expect(Arr.filter(Record.keys(jobEnv), Str.includes("BOOTSTRAP"))).toEqual([]);
+    const validate = Option.getOrUndefined(
+      Arr.findFirst(
+        workflow.jobs.deploy.steps,
+        (step) => step.name === "Validate GCP deployment variables",
+      ),
+    );
+    const sandbox = await Effect.runPromise(fs.makeTempDirectory({ prefix: "kvitbit-job-env-" }));
+    try {
+      await runSerial([
+        [{}, 0],
+        [{ deploy_stack: "foundation" }, 0],
+        [{ deploy_stack: "workload", dry_run: "true" }, 0],
+        [{ deploy_stack: "bogus" }, 1],
+      ] as const)(async ([inputs, exitCode]) => {
+        const env = Record.map(jobEnv, (value) => render(value, { inputs, env: {} }));
+        const stepEnv = Record.map(validate?.env ?? {}, (value) => render(value, { inputs, env }));
+        const ghEnv = join(sandbox, "github_env");
+        await Effect.runPromise(fs.writeFileString(ghEnv, ""));
+        const result = await runCommand({
+          command: ["bash", "-c", validate?.run ?? ""],
+          cwd: repoRoot,
+          env: { PATH: systemPath, GITHUB_ENV: ghEnv, ...env, ...stepEnv },
+        });
+        expect({
+          inputs,
+          exitCode: result.exitCode,
+          stdout: result.stdout.toString(),
+        }).toMatchObject({
+          exitCode,
+        });
       });
-      expect(conflicting.exitCode).toBe(1);
-      expect(conflicting.stdout).toContain("has been retired");
-
-      const conflictingAltcha = await run("Validate GCP deployment variables", {
-        ...altchaBootstrap,
-        BOOTSTRAP_FEEDBACK_SECRET: "true",
-      });
-      expect(conflictingAltcha.exitCode).toBe(1);
-      expect(conflictingAltcha.stdout.toString()).toContain("has been retired");
     } finally {
       await Effect.runPromise(fs.remove(sandbox, { recursive: true, force: true }));
     }

@@ -33,7 +33,8 @@ export const loadAlchemyFoundationConfig = loadFoundationStackConfig.pipe(
 
 const foundationConfig = loadAlchemyFoundationConfig.pipe(Effect.orDie);
 
-const gcsStateLayer = Layer.unwrap(
+/** The foundation stack's GCS state store; `src/foundation-deploy.ts` moves rows through it. */
+export const foundationStateLayer = Layer.unwrap(
   Effect.gen(function* () {
     const config = yield* foundationConfig;
     const passphrase = yield* Config.option(Config.Redacted("ALCHEMY_STATE_PASSPHRASE"));
@@ -55,7 +56,7 @@ export default Alchemy.Stack(
   KVITBIT_FOUNDATION_STACK_NAME,
   {
     providers: GCP.providers(),
-    state: gcsStateLayer,
+    state: foundationStateLayer,
   },
   foundationConfig.pipe(
     Effect.flatMap((config) => declareKvitbitFoundationStack(config)),

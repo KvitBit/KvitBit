@@ -16,6 +16,7 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { expectedNeonDatabase, productionNeonIdentity } from "../resources/neon";
 import {
+  isPreSplitManifest,
   makeAlchemyRelease,
   releaseEdgeProvider,
   releaseReplayConfig,
@@ -154,6 +155,10 @@ const loadRelease = Effect.fn(function* (fs: FileSystem.FileSystem) {
     drift: { check: driftCheck },
   });
   const adoptActive = Effect.fn(function* (manifest: ReleaseManifest) {
+    // Verification skips pre-split manifests, and seeding the ledger before adopt fails would strand it.
+    if (isPreSplitManifest(manifest)) {
+      return yield* failure("Adopt the serving release with a manifest sealed by current code");
+    }
     yield* alchemy.verify(manifest);
     yield* seedAdoption(
       ledger,

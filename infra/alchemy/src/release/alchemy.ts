@@ -1,6 +1,7 @@
 import * as Arr from "effect/Array";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
+import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Record from "effect/Record";
@@ -71,9 +72,14 @@ const RELEASE_INPUT_KEYS: ReadonlyArray<string> = [
 
 const releaseInputs = new Set<string>(RELEASE_INPUT_KEYS);
 const sealKey = "configSha256";
+// Only releases sealed before the foundation/workload stack split record this key. Current code
+// would replay their image with new wiring, and their fingerprint no longer matches.
+const preSplitKey = "replayInputsVersion";
+const preSplitVersions = new Set(["1", "2"]);
 const digestPattern = /^sha256:[a-f0-9]{64}$/;
 const revisionPattern = /^[a-z][a-z0-9-]{0,62}$/;
 const releaseIdPattern = /^[a-zA-Z0-9_-]{1,60}$/;
+const recordedKeys = new Set<string>([...RELEASE_INPUT_KEYS, sealKey, preSplitKey]);
 
 export const validateManifest = Effect.fn(function* (release: ReleaseManifest) {
   if (
@@ -85,8 +91,12 @@ export const validateManifest = Effect.fn(function* (release: ReleaseManifest) {
   ) {
     return yield* failure("Invalid release ID, image digest, or Cloud Run revision");
   }
-  if (Arr.some(Record.keys(release.inputs), (key) => key !== sealKey && !releaseInputs.has(key))) {
+  if (Arr.some(Record.keys(release.inputs), (key) => !recordedKeys.has(key))) {
     return yield* failure("Release manifest contains an unsupported input");
+  }
+  const version = release.inputs[preSplitKey];
+  if (version !== undefined && !preSplitVersions.has(version)) {
+    return yield* failure("Release manifest contains an unsupported replay input version");
   }
 });
 
@@ -116,6 +126,9 @@ export const makeAlchemyRelease = Effect.fn(function* (stage: string) {
   const shell = yield* makeCommand();
   const seal = Effect.fn(function* (release: ReleaseManifest) {
     yield* validateManifest(release);
+    if (isPreSplitManifest(release)) {
+      return yield* failure("Release manifest draft must not record a replay input version");
+    }
     if (release.inputs[sealKey] !== undefined) {
       return yield* failure("Release manifest already records its configuration fingerprint");
     }
@@ -135,8 +148,7 @@ export const makeAlchemyRelease = Effect.fn(function* (stage: string) {
     return { ...recorded, inputs: { ...recorded.inputs, [sealKey]: fingerprint } };
   });
 
-  const verify = (release: ReleaseManifest) =>
-    runRelease(shell, stage, "verify", release, release, false).pipe(Effect.asVoid);
+  const verify = (release: ReleaseManifest) => verifyRelease(shell, stage, release);
 
   const port: AlchemyPort & {
     readonly preflight: AlchemyPort["stage"];
@@ -174,6 +186,19 @@ const edgeCutoverEnabled = config(
   Config.Boolean("KVITBIT_EDGE_CUTOVER").pipe(Config.withDefault(false)),
 );
 
+// The serving release stays checkable as `active` after the split; only its replay is skipped.
+const verifyRelease = Effect.fn(function* (
+  shell: CommandRunner,
+  stage: string,
+  release: ReleaseManifest,
+) {
+  if (!isPreSplitManifest(release)) {
+    return yield* Effect.asVoid(runRelease(shell, stage, "verify", release, release, false));
+  }
+  yield* validateManifest(release);
+  yield* Console.error(`${preSplitNotice(release)}; replay verification is skipped`);
+});
+
 const runRelease = Effect.fn(function* (
   shell: CommandRunner,
   stage: string,
@@ -184,6 +209,10 @@ const runRelease = Effect.fn(function* (
 ) {
   yield* validateManifest(release);
   yield* validateManifest(active);
+  // `active` only supplies the serving revision and edge settings, so it may predate the split.
+  if (isPreSplitManifest(release)) {
+    return yield* failure(`${preSplitNotice(release)}; deploy a new release instead`);
+  }
   if (staged && release.revision === active.revision) {
     return yield* failure("Candidate and active revisions must differ");
   }
@@ -250,6 +279,13 @@ const presentOr = (value: string | undefined, fallback: string) => {
   const trimmed = Str.trim(value ?? "");
   return trimmed === "" ? fallback : trimmed;
 };
+
+/** A release sealed before the Alchemy stack split: it can serve, and can never be replayed. */
+export const isPreSplitManifest = (release: ReleaseManifest) =>
+  release.inputs[preSplitKey] !== undefined;
+
+const preSplitNotice = (release: ReleaseManifest) =>
+  `Release ${release.releaseId} was sealed before the Alchemy stack split and cannot be replayed`;
 
 export const releaseEdgeProvider = (release: ReleaseManifest) =>
   presentOr(Option.getOrUndefined(Record.get(release.inputs, "KVITBIT_EDGE_PROVIDER")), "gcp");
