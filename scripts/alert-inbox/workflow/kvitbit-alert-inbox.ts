@@ -1,5 +1,4 @@
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
 import { gcmCandidate, parseGcmLinks, planBatch, emptyIndex, targetInvestigation } from "./kvitbit-alert-inbox-lib/gcm.ts";
 import type { GcmInput, Investigation } from "./kvitbit-alert-inbox-lib/gcm.ts";
 
@@ -89,15 +88,10 @@ const PollResult = Schema.Struct({
   nextLastScheduledQueue: Queue,
 });
 
-const LegacyExport = Schema.Struct({
-  objectKeys: Strings,
-  deliveryHashes: Strings,
-  dedupKeys: Strings,
-  messageIds: Strings,
-});
-
 const InboxState = Schema.Struct({
-  migratedLegacySqlite: Schema.Boolean,
+  // Retired flag of the removed legacy SQLite import. Stored state carries it, and a rollback to a
+  // workflow that still imports reads it, so decode it when present and keep it on every write.
+  migratedLegacySqlite: Schema.optional(Schema.Boolean),
   knownObjects: Strings,
   knownDeliveryHashes: Strings,
   knownDedupKeys: Strings,
@@ -136,7 +130,7 @@ const GcmInvestigation = Schema.Struct({
 const IndexRows = Schema.Record(Schema.String, Schema.Struct({ investigationId: Schema.String, lastSeenAt: Schema.String }));
 const GcmIndexSchema = Schema.Struct({ incidents: IndexRows, groups: IndexRows });
 
-// Optional fields keep v2 runs' journaled summaries readable.
+// Optional fields keep earlier runs' journaled summaries readable. Only those carry `migratedLegacy`.
 const PollSummary = Schema.Struct({
   stale: Schema.Boolean,
   scanned: Schema.Number,
@@ -144,7 +138,7 @@ const PollSummary = Schema.Struct({
   duplicates: Schema.Number,
   rejected: Schema.Number,
   failures: Schema.Number,
-  migratedLegacy: Schema.Number,
+  migratedLegacy: Schema.optional(Schema.Number),
   grouped: Schema.optional(Schema.Number),
   gcmFallbacks: Schema.optional(Schema.Number),
 });
@@ -174,7 +168,6 @@ const investigationEntry = (id: string) => store.entry(`${GCM_INVESTIGATION_PREF
 type Alert = typeof AlertPayload.Type;
 type State = typeof InboxState.Type;
 type Poll = typeof PollResult.Type;
-type Legacy = typeof LegacyExport.Type;
 type Triage = typeof TriageResult.Type;
 type FollowUp = typeof FollowUpResult.Type;
 
@@ -406,7 +399,6 @@ const alertTriage = registerTriage(3);
 interface CliConfig {
   readonly repoDir: string;
   readonly bun: string;
-  readonly legacySqlite: string;
   readonly gcloud: string;
   readonly gcloudConfig: string;
   readonly env: Record<string, string | undefined>;
@@ -421,11 +413,9 @@ interface CliError {
 
 const readConfig = (): CliConfig => {
   const home = process.env.HOME ?? "/home/dev";
-  const stateHome = process.env.XDG_STATE_HOME ?? `${home}/.local/state`;
   return {
     repoDir: process.env.KVITBIT_REPO_DIR ?? PROJECT_DIR,
     bun: process.env.KVITBIT_BUN_BIN ?? `${home}/.bun/bin/bun`,
-    legacySqlite: process.env.KVITBIT_ALERT_LEGACY_SQLITE ?? `${stateHome}/kvitbit-alert-inbox/inbox.sqlite`,
     gcloud: process.env.KVITBIT_GCLOUD_BIN ?? `${home}/.local/bin/gcloud`,
     gcloudConfig: process.env.KVITBIT_GCLOUD_CONFIG ?? "kvitbit",
     // The PATH the retired systemd unit used, plus the pinned kvitbit gcloud configuration.
@@ -474,7 +464,6 @@ const decodeCli = <S extends Schema.Top>(schema: S, stdout: string) =>
   Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(stdout.trim());
 
 const emptyState = (): State => ({
-  migratedLegacySqlite: false,
   knownObjects: [],
   knownDeliveryHashes: [],
   knownDedupKeys: [],
@@ -488,15 +477,6 @@ const union = (known: ReadonlyArray<string>, added: ReadonlyArray<string | null>
   for (const value of added) if (value !== null) merged.add(value);
   return [...merged];
 };
-
-const seedLegacy = (state: State, legacy: Legacy): State => ({
-  ...state,
-  migratedLegacySqlite: true,
-  knownObjects: union(state.knownObjects, legacy.objectKeys),
-  knownDeliveryHashes: union(state.knownDeliveryHashes, legacy.deliveryHashes),
-  knownDedupKeys: union(state.knownDedupKeys, legacy.dedupKeys),
-  knownMessageIds: union(state.knownMessageIds, legacy.messageIds),
-});
 
 // Union semantics: a concurrent or repeated merge never forgets a key another pass recorded.
 const mergePoll = (state: State, poll: Poll): State => {
@@ -536,24 +516,6 @@ const mergePoll = (state: State, poll: Poll): State => {
 const changesState = (poll: Poll, state: State): boolean =>
   poll.alerts.length + poll.duplicates.length + poll.rejected.length + poll.failures.length > 0 ||
   (poll.nextLastScheduledQueue !== null && poll.nextLastScheduledQueue !== state.lastScheduledQueue);
-
-const legacyCount = (legacy: Legacy): number =>
-  legacy.objectKeys.length + legacy.deliveryHashes.length + legacy.dedupKeys.length + legacy.messageIds.length;
-
-// Seeds the store once from the retired systemd service's SQLite database, when one exists.
-const migrateLegacy = (config: CliConfig) =>
-  Effect.gen(function* () {
-    const current = yield* stateEntry.get;
-    if (Option.isSome(current) && current.value.migratedLegacySqlite) return 0;
-    const legacy: Legacy = existsSync(config.legacySqlite)
-      ? yield* decodeCli(
-          LegacyExport,
-          yield* runCli(config, ["--export-legacy-sqlite", config.legacySqlite], ""),
-        )
-      : { objectKeys: [], deliveryHashes: [], dedupKeys: [], messageIds: [] };
-    yield* stateEntry.update((state) => seedLegacy(Option.getOrElse(state, emptyState), legacy));
-    return legacyCount(legacy);
-  });
 
 // ---------------------------------------------------------------------------------------------
 // Google Cloud Monitoring grouping
@@ -668,13 +630,12 @@ const recordGcm = (inputs: ReadonlyArray<GcmInput>, now: number, ended: Set<stri
     }),
   );
 
-const idleSummary = { scanned: 0, dispatched: 0, duplicates: 0, rejected: 0, failures: 0, migratedLegacy: 0 };
+const idleSummary = { scanned: 0, dispatched: 0, duplicates: 0, rejected: 0, failures: 0 };
 
 const legacyPoll = (scheduledAt: string) =>
   Effect.gen(function* () {
     if (Date.now() - Date.parse(scheduledAt) > STALE_TICK_MS) return { stale: true, ...idleSummary };
     const config = readConfig();
-    const migratedLegacy = yield* migrateLegacy(config);
     const state = Option.getOrElse(yield* stateEntry.get, emptyState);
     const stdout = yield* runCli(config, ["--state-json", "-"], JSON.stringify(state));
     const poll = yield* decodeCli(PollResult, stdout);
@@ -692,7 +653,6 @@ const legacyPoll = (scheduledAt: string) =>
       duplicates: poll.duplicates.length,
       rejected: poll.rejected.length,
       failures: poll.failures.length,
-      migratedLegacy,
     };
   });
 
@@ -700,7 +660,6 @@ const pollAndDispatch = (scheduledAt: string) =>
   Effect.gen(function* () {
     if (Date.now() - Date.parse(scheduledAt) > STALE_TICK_MS) return { stale: true, ...idleSummary };
     const config = readConfig();
-    const migratedLegacy = yield* migrateLegacy(config);
     const state = Option.getOrElse(yield* stateEntry.get, emptyState);
     const stdout = yield* runCli(config, ["--state-json", "-"], JSON.stringify(state));
     const poll = yield* decodeCli(PollResult, stdout);
@@ -727,14 +686,13 @@ const pollAndDispatch = (scheduledAt: string) =>
       duplicates: poll.duplicates.length,
       rejected: poll.rejected.length,
       failures: poll.failures.length,
-      migratedLegacy,
       grouped: sorted.gcm.length - (dispatch.length - sorted.ordinary.length),
       gcmFallbacks: sorted.fallbacks,
     };
   });
 
 const isIdle = (summary: typeof PollSummary.Type): boolean =>
-  summary.scanned === 0 && summary.dispatched === 0 && summary.failures === 0 && summary.migratedLegacy === 0;
+  summary.scanned === 0 && summary.dispatched === 0 && summary.failures === 0;
 
 // v2 stays registered, without the trigger, so a v2 run in flight at deploy time can finish.
 const registerInbox = (version: number, triggered: boolean) => workflow(

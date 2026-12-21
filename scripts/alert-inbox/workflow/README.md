@@ -27,8 +27,10 @@ The T3 server reloads the workflow file when it changes. It loads a changed help
 server restart. If a changed file fails to load, the last good version keeps running and the
 Workflows page shows the error.
 
-When you change a workflow body, register it under a higher `version` and keep the old version
-until its runs finish. To check that the deployed copies match this folder:
+Register a workflow under a higher `version`, and keep the old version until its runs finish, when
+a change renames, reorders, adds or removes a step, or narrows the schema of a journaled result. A
+change inside a step whose earlier results still decode needs no new version: a replay takes
+completed steps from the journal and runs the rest with the new code. To check that the deployed copies match this folder:
 
 ```sh
 diff -r ~/.t3/workflows/kvitbit-alert-inbox-lib scripts/alert-inbox/workflow/kvitbit-alert-inbox-lib
@@ -38,6 +40,17 @@ diff ~/.t3/workflows/kvitbit-alert-inbox.ts scripts/alert-inbox/workflow/kvitbit
 To run the tests against the deployed workflow file instead of this copy, set
 `KVITBIT_ALERT_WORKFLOW_FILE=$HOME/.t3/workflows/kvitbit-alert-inbox.ts` before `bun run
 test:alert-inbox`.
+
+## Delivery state
+
+`kvitbit-alert-inbox/state` holds the poller's dedup state (`knownObjects`, `knownDeliveryHashes`,
+`knownDedupKeys`, `knownMessageIds`, `pendingRetries` and `lastScheduledQueue`). Each poll passes it
+to the CLI with `--state-json -` and merges the result back with union semantics.
+
+State written before the legacy import was removed also has `migratedLegacySqlite`. That flag
+marked the one-time import from the retired systemd service's SQLite database. The workflow no
+longer reads it, but its schema keeps the field optional. Keep it there: without it, the next write
+would drop the flag, and a rollback to a workflow version that still imports needs it.
 
 ## Google Cloud Monitoring grouping (inbox v3)
 
