@@ -2683,7 +2683,7 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/sync.ts",
-          "sha256": "5306980c3c9db5eba4be2f5e3abc06922de427a03f98f528bca1b72d29905020"
+          "sha256": "cd30f8c2873c86dc86687fc8859121a01396318c86133468cd37f2a3a52e6652"
         },
         {
           "path": "packages/ui-port/src/local/engine/drain.ts",
@@ -2894,7 +2894,7 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/sync.ts",
-          "sha256": "5306980c3c9db5eba4be2f5e3abc06922de427a03f98f528bca1b72d29905020"
+          "sha256": "cd30f8c2873c86dc86687fc8859121a01396318c86133468cd37f2a3a52e6652"
         },
         {
           "path": "packages/ui-port/src/local/engine/drain.ts",
@@ -3311,7 +3311,7 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/sync.ts",
-          "sha256": "5306980c3c9db5eba4be2f5e3abc06922de427a03f98f528bca1b72d29905020"
+          "sha256": "cd30f8c2873c86dc86687fc8859121a01396318c86133468cd37f2a3a52e6652"
         }
       ],
       "guardedSymbols": [
@@ -3817,7 +3817,7 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/sync.ts",
-          "sha256": "5306980c3c9db5eba4be2f5e3abc06922de427a03f98f528bca1b72d29905020"
+          "sha256": "cd30f8c2873c86dc86687fc8859121a01396318c86133468cd37f2a3a52e6652"
         },
         {
           "path": "packages/ui-port/test/local/support.ts",
