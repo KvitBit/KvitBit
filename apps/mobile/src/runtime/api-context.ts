@@ -168,34 +168,46 @@ const useWorkspaceCacheWatch = (
 
 export type ForkReloadEffect = <A, E>(effect: Effect.Effect<A, E>) => () => void;
 
-const useApiReadEffect = <A, E>(input: {
-  readonly call: ApiCall<A, E> | null;
+const consumeCall = <Call>(
+  call: Call | null,
+  overrideCall?: { current: Call | null },
+): Call | null => {
+  if (overrideCall === undefined) return call;
+  const active = overrideCall.current ?? call;
+  overrideCall.current = null;
+  return active;
+};
+
+const useTrackedReadEffect = <A, Call>(input: {
+  readonly call: Call | null;
+  readonly overrideCall?: { current: Call | null };
   readonly fork: ForkReloadEffect;
-  readonly run: ApiRunner["run"];
+  readonly read: (call: Call) => Promise<ApiResult<A>>;
+  readonly reduce: (current: Remote<A>, result: ApiResult<A>) => Remote<A>;
   readonly setState: Dispatch<SetStateAction<Remote<A>>>;
 }) => {
-  const { call, fork, run, setState } = input;
+  const { call, overrideCall, fork, read, reduce, setState } = input;
   const writes = useRef(0);
   useEffect(() => {
-    if (call === null) return;
+    const activeCall = consumeCall(call, overrideCall);
+    if (activeCall === null) return;
     const atStart = writes.current;
     setState((current) => RemoteOps.load(current));
     const update = (result: ApiResult<A>) => {
       // A confirmed mutation supersedes earlier reads, but never a live access denial.
       if (atStart !== writes.current && !isAccessFailure(result)) return;
-      setState((current) => remoteFromResult(current, result));
+      setState((current) => reduce(current, result));
     };
     return fork(
-      fromMobilePromise(() => run(call)).pipe(
+      fromMobilePromise(() => read(activeCall)).pipe(
         Effect.orElseSucceed(() => err(UiError.offline)),
         Effect.tap((result) => Effect.sync(() => update(result))),
       ),
     );
-  }, [call, run, fork, setState]);
+  }, [call, overrideCall, read, reduce, fork, setState]);
   return useCallback(() => {
     writes.current += 1;
-    setState((current) => (current._tag === "Ready" ? RemoteOps.ready(current.value) : current));
-  }, [setState]);
+  }, []);
 };
 
 export function useReloadSignal(): readonly [ForkReloadEffect, () => void] {
@@ -243,7 +255,17 @@ export function useRemote<A, E>(
   const [fork, reload] = useReloadSignal();
   const watchScope = call !== null && filter?.workspaceId !== undefined;
   useWorkspaceCacheWatch(watchScope, filter, subscribe, reload);
-  const confirmWrite = useApiReadEffect({ call, fork, run, setState });
+  const markWrite = useTrackedReadEffect({
+    call,
+    fork,
+    read: run,
+    reduce: remoteFromResult,
+    setState,
+  });
+  const confirmWrite = useCallback(() => {
+    markWrite();
+    setState((current) => (current._tag === "Ready" ? RemoteOps.ready(current.value) : current));
+  }, [markWrite]);
   const set = useCallback(
     (value: A) => {
       confirmWrite();
@@ -343,41 +365,6 @@ export function useScopedStoreRemote<A, E>(
   return useStoreRemoteInternal(request.call, request);
 }
 
-const useStoreReadEffect = <A, E>(input: {
-  readonly call: StoreCall<A, E> | null;
-  readonly overrideCall: { current: StoreCall<A, E> | null };
-  readonly fork: ForkReloadEffect;
-  readonly store: ApiRunner["store"];
-  readonly setState: Dispatch<SetStateAction<Remote<A>>>;
-}) => {
-  const { call, overrideCall, fork, store, setState } = input;
-  const writes = useRef(0);
-  useEffect(() => {
-    const activeCall = overrideCall.current ?? call;
-    overrideCall.current = null;
-    if (activeCall === null) return;
-    const atStart = writes.current;
-    setState((s) => RemoteOps.load(s));
-    const apply = (result: ApiResult<A>) => {
-      if (atStart !== writes.current && !isAccessFailure(result)) return;
-      setState((s) => storeRemoteFromResult(s, result));
-    };
-    return fork(
-      fromMobilePromise(() => store(activeCall)).pipe(
-        Effect.orElseSucceed(() => err(UiError.offline)),
-        Effect.tap((result) => Effect.sync(() => apply(result))),
-      ),
-    );
-  }, [call, overrideCall, store, fork, setState]);
-  return useCallback(
-    (value: A) => {
-      writes.current += 1;
-      setState(RemoteOps.ready(value));
-    },
-    [setState],
-  );
-};
-
 function useStoreRemoteInternal<A, E>(
   call: StoreCall<A, E> | null,
   filter?: Pick<ScopedStoreRemoteRequest<A, E>, "workspaceId" | "collections">,
@@ -397,7 +384,21 @@ function useStoreRemoteInternal<A, E>(
     [reload],
   );
   useStoreChanges({ enabled: call !== null && refresh === "onChange", filter, onChange: reload });
-  const set = useStoreReadEffect({ call, overrideCall, fork, store, setState });
+  const markWrite = useTrackedReadEffect({
+    call,
+    overrideCall,
+    fork,
+    read: store,
+    reduce: storeRemoteFromResult,
+    setState,
+  });
+  const set = useCallback(
+    (value: A) => {
+      markWrite();
+      setState(RemoteOps.ready(value));
+    },
+    [markWrite],
+  );
   return { state, reload, reloadWith, set };
 }
 

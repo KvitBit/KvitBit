@@ -262,13 +262,14 @@ const applyPage = Effect.fn("LocalEngine.applyPage")(function* (
   yield* EngineContext.report(engine, scope.workspaceId, "incomplete");
   const deleted = collectionsOf(page.changes, "delete");
   if (deleted.length > 0) yield* publish(engine, { _tag: "Cache", scope, collections: deleted });
+  const upserted = collectionsOf(page.changes, "upsert");
+  if (upserted.length === 0) return;
   const refs = CachePlanner.upsertedRefs(page);
+  // Ensuring publish wakes subscribers even if interruption cuts a refetch short.
   yield* Effect.forEach(refs, (ref) => refetch(engine, scope, storage, ref), {
     concurrency: 4,
     discard: true,
-  });
-  const upserted = collectionsOf(page.changes, "upsert");
-  if (upserted.length > 0) yield* publish(engine, { _tag: "Cache", scope, collections: upserted });
+  }).pipe(Effect.ensuring(publish(engine, { _tag: "Cache", scope, collections: upserted })));
 });
 
 const continueBackfill = Effect.fn("LocalEngine.continueBackfill")(function* (

@@ -578,6 +578,60 @@ describe("reads and sync", () => {
     expect(observed.afterRefetch).toEqual([{ revision: 2, stale: false }]);
   });
 
+  test("an interrupted refetch still publishes Cache for committed upserts", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { tab, server } = yield* setup();
+        const id = "01932f5e-7b6a-7c3d-8e9f-000000000001";
+        Fake.serverPut(server, id, "Old");
+        yield* tab.session.sync(WS);
+        Fake.serverPut(server, id, "New");
+
+        const getStarted = yield* Deferred.make<void>();
+        const published: Array<ReadonlyArray<string>> = [];
+        const watcher = yield* Stream.runForEach(tab.store.changes, (change) =>
+          Effect.sync(() => {
+            if (change._tag === "Cache") published.push(change.collections);
+          }),
+        ).pipe(Effect.forkChild({ startImmediately: true }));
+
+        const stalledSession = LocalEngineTesting.makeSession({
+          ...tab.engine,
+          remote: {
+            ...tab.engine.remote,
+            get: () => Deferred.succeed(getStarted, undefined).pipe(Effect.andThen(Effect.never)),
+          },
+        });
+
+        const syncing = yield* Effect.forkChild(stalledSession.sync(WS), {
+          startImmediately: true,
+        });
+        yield* Deferred.await(getStarted);
+        yield* Fiber.interrupt(syncing);
+        yield* Effect.yieldNow;
+        const afterInterrupt = [...published];
+
+        // A subsequent sync receives 304 because the cursor already moved; the stale cache
+        // read triggered by the wake refreshes the record to revision 2.
+        yield* tab.session.sync(WS);
+        const first = yield* tab.store.get({ collection: "contacts", workspaceId: WS, id });
+        yield* Effect.sleep("50 millis");
+        const refreshed = yield* tab.store.get({ collection: "contacts", workspaceId: WS, id });
+        yield* Fiber.interrupt(watcher);
+        return {
+          afterInterrupt,
+          firstRev: first.value.revision,
+          refreshedName: refreshed.value.name,
+          refreshedRev: refreshed.value.revision,
+        };
+      }).pipe(Effect.timeout("3 seconds")),
+    );
+    expect(result.afterInterrupt).toEqual([["contacts"]]);
+    expect(result.firstRev).toBe(1);
+    expect(result.refreshedRev).toBe(2);
+    expect(result.refreshedName).toBe("New");
+  });
+
   test("an omitted limit reads the warmed default page with its opaque cursor", async () => {
     const result = await run(
       Effect.gen(function* () {
