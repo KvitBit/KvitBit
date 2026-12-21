@@ -13,6 +13,7 @@ import * as Ref from "effect/Ref";
 import type * as Reactivity from "effect/reactivity/Reactivity";
 import type * as Scope from "effect/Scope";
 import type * as Semaphore from "effect/Semaphore";
+import * as Str from "effect/String";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import { UiError } from "../../api/errors";
@@ -30,8 +31,9 @@ import type {
   StorageError,
   StoreNotice,
 } from "../ports";
+import { isDeferredIntent } from "../presentation";
 import type { QueryIndex } from "../query-index";
-import { databaseName, type StorageScope } from "../schema";
+import { type CachedCollection, databaseName, type StorageScope } from "../schema";
 import type { BackfillStatus, LocalChange, SyncStatus } from "../store";
 import type { Drained } from "./drain";
 import { type makeTracking, Tracking } from "./tracking";
@@ -91,6 +93,10 @@ export interface Engine {
   readonly syncGate: Semaphore.Semaphore;
   /** Background work (syncs after online writes, drains after resolve) runs in the layer scope. */
   readonly fibers: Scope.Scope;
+  /** In-memory intent ids currently inside an interactive bounded drain wait (ADR-0018). */
+  readonly awaited: Ref.Ref<ReadonlySet<string>>;
+  /** Freshly confirmed create record ids kept visible until the next server list includes them. */
+  readonly recentCreates: Ref.Ref<ReadonlyMap<string, ReadonlySet<string>>>;
 }
 
 /** Waits until no `activate` runs in this tab, so a write sees the session it settles on. */
@@ -171,6 +177,21 @@ const guardCache = (engine: Engine, scope: StorageScope, storage: ScopeStorage):
       Effect.when(mayCache(engine, scope)),
       Effect.asVoid,
     ),
+  settle: (f, cachePlan) =>
+    Effect.flatMap(mayCache(engine, scope), (allowed) =>
+      storage
+        .settle(f, allowed ? cachePlan : undefined)
+        .pipe(
+          Effect.tap(() =>
+            Effect.when(
+              storage.wipeCache,
+              cachePlan !== undefined && allowed
+                ? Effect.map(cacheAccess(engine, scope), (access) => access === "denied")
+                : Effect.succeed(false),
+            ),
+          ),
+        ),
+    ),
 });
 
 /** A scope's storage for reads and sync, with `guardCache`. */
@@ -248,7 +269,13 @@ const storeOf = (change: LocalChange): StoreNotice["store"] =>
 
 const reactivityKeys = (change: LocalChange): ReadonlyArray<string> => {
   const database = databaseName(change.scope);
-  if (change._tag === "Outbox") return [`${database}:outbox`];
+  if (change._tag === "Outbox") {
+    const collections = change.collections ?? [];
+    return [
+      `${database}:outbox`,
+      ...Arr.map(collections, (collection) => `${database}:outbox:${collection}`),
+    ];
+  }
   return [`${database}:cache`, ...Arr.map(change.collections, (c) => `${database}:${c}`)];
 };
 
@@ -341,24 +368,77 @@ const report = Effect.fn("LocalEngine.report")(function* (
   );
 });
 
-/** Recomputes the shell status; an unreadable outbox keeps the last counts. */
+const createBucketKey = (scope: StorageScope, collection: CachedCollection): string =>
+  `${databaseName(scope)}:${collection}`;
+
+const rememberCreate = (
+  engine: Engine,
+  scope: StorageScope,
+  collection: CachedCollection,
+  id: string,
+) =>
+  Ref.update(engine.recentCreates, (all) => {
+    const key = createBucketKey(scope, collection);
+    const next = new Map(all);
+    const existing = new Set(all.get(key) ?? []);
+    existing.add(id);
+    next.set(key, existing);
+    return next;
+  });
+
+const pruneCreates = (
+  engine: Engine,
+  scope: StorageScope,
+  collection: CachedCollection,
+  includedIds: ReadonlyArray<string>,
+) =>
+  Ref.update(engine.recentCreates, (all) => {
+    const key = createBucketKey(scope, collection);
+    const existing = all.get(key);
+    if (existing === undefined || existing.size === 0) return all;
+    const remaining = new Set(existing);
+    for (const id of includedIds) remaining.delete(id);
+    if (remaining.size === existing.size) return all;
+    const next = new Map(all);
+    if (remaining.size === 0) next.delete(key);
+    else next.set(key, remaining);
+    return next;
+  });
+
+const clearCreates = (engine: Engine, scope?: StorageScope) =>
+  Ref.update(engine.recentCreates, (all) => {
+    if (scope === undefined) return new Map();
+    const prefix = `${databaseName(scope)}:`;
+    const next = new Map(all);
+    for (const key of all.keys()) {
+      if (Str.startsWith(prefix)(key)) next.delete(key);
+    }
+    return next;
+  });
+
+const clearAwaited = (engine: Engine) => Ref.set(engine.awaited, new Set<string>());
+
+/** Serializes status recomputation inside `SubscriptionRef.updateEffect` so older reads cannot win. */
 const refreshStatus = Effect.fn("LocalEngine.refreshStatus")(function* (engine: Engine) {
-  const read = yield* Effect.option(allIntents(engine));
-  if (Option.isNone(read)) return;
-  const intents = read.value;
-  const state = yield* Ref.get(engine.session);
-  const status: SyncStatus = {
-    mode: yield* syncMode(engine),
-    unsynced: intents.length,
-    attention: Arr.filter(intents, OutboxReducer.needsAttention).length,
-    updatePending: yield* Ref.get(engine.updatePending),
-    needsSession: state.paused,
-  };
-  yield* SubscriptionRef.updateEffect(engine.status, () =>
-    engine.coverage.pipe(
-      Ref.get,
-      Effect.map((coverage) => ({ ...status, ...aggregate(coverage) })),
-    ),
+  yield* SubscriptionRef.updateEffect(
+    engine.status,
+    Effect.fn("LocalEngine.refreshStatusLocked")(function* (previous: SyncStatus) {
+      const read = yield* Effect.option(allIntents(engine));
+      if (Option.isNone(read)) return previous;
+      const intents = read.value;
+      const state = yield* Ref.get(engine.session);
+      const awaited = yield* Ref.get(engine.awaited);
+      const coverage = yield* Ref.get(engine.coverage);
+      return {
+        mode: yield* syncMode(engine),
+        unsynced: intents.length,
+        deferred: Arr.filter(intents, isDeferredIntent(awaited)).length,
+        attention: Arr.filter(intents, OutboxReducer.needsAttention).length,
+        updatePending: yield* Ref.get(engine.updatePending),
+        needsSession: state.paused,
+        ...aggregate(coverage),
+      };
+    }),
   );
 });
 
@@ -382,6 +462,11 @@ export const EngineContext = {
   userScopes,
   allIntents,
   syncMode,
+  clearAwaited,
+  rememberCreate,
+  pruneCreates,
+  clearCreates,
+  createBucketKey,
   refreshStatus,
   report,
 } as const;

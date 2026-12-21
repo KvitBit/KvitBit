@@ -1,5 +1,5 @@
 import type { WorkspaceSummary } from "@kvitbit/domain/contract";
-import type { OnlineClient } from "@kvitbit/ui-port/local";
+import type { OnlineClient, SyncStatus } from "@kvitbit/ui-port/local";
 import { MOBILE_NAV, type NavSection } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -23,6 +23,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ExpenseCaptureRuntime } from "../../../src/features/expenses/expense-capture-runtime";
 import { useCaptureQueueSummary } from "../../../src/features/expenses/use-expense-capture";
 import { forkFeatureEffect } from "../../../src/features/shared/ui-effect";
+import { SyncAttentionAnnouncer } from "../../../src/features/sync/sync-announcer";
+import { syncBadge } from "../../../src/features/sync/sync-model";
+import { useSyncStatus } from "../../../src/features/sync/use-sync-status";
 import { useI18n } from "../../../src/i18n/i18n-provider";
 import { safeReturnTo } from "../../../src/navigation/return-to";
 import { hrefOf, param } from "../../../src/navigation/routes";
@@ -33,6 +36,7 @@ import { AdaptiveWorkspaceNav } from "../../../src/shell/adaptive-nav";
 import { type DockTab, FloatingTabBar } from "../../../src/shell/floating-tab-bar";
 import {
   DOCK_ROUTE,
+  dockBadge,
   dockGeometry,
   dockLabelKey,
   isTopLevelDockRoute,
@@ -62,6 +66,7 @@ const HIDDEN = [
   "reports",
   "settings",
   "account",
+  "sync",
 ] as const;
 
 /** True while the software keyboard is up; the dock hides so it never rides on the keyboard. */
@@ -78,22 +83,27 @@ function useKeyboardVisible(): boolean {
   return visible;
 }
 
-function useDockTabs(): ReadonlyArray<DockTab> {
+function useDockTabs(status: SyncStatus | null): ReadonlyArray<DockTab> {
   const { t } = useI18n();
   const captureSummary = useCaptureQueueSummary();
+  const sync = syncBadge(status);
+  const syncCount = sync?.count ?? 0;
+  const syncBlocked = sync?.blocked ?? false;
   return useMemo(
     () =>
       Arr.filterMap(MOBILE_NAV, (section) => {
         const route = DOCK_ROUTE[section];
         const icon = DOCK_ICON[section];
         if (route === undefined || icon === undefined) return Result.failVoid;
-        const badge =
-          section === "expenses"
-            ? { count: captureSummary.pendingCount, blocked: captureSummary.hasBlocked }
-            : undefined;
+        const badge = dockBadge({
+          section,
+          capture: { count: captureSummary.pendingCount, blocked: captureSummary.hasBlocked },
+          sync: syncCount > 0 ? { count: syncCount, blocked: syncBlocked } : undefined,
+          syncLabel: t("mobile.sync.title"),
+        });
         return Result.succeed({ route, icon, label: t(dockLabelKey(section)), badge });
       }),
-    [t, captureSummary.pendingCount, captureSummary.hasBlocked],
+    [t, captureSummary.pendingCount, captureSummary.hasBlocked, syncCount, syncBlocked],
   );
 }
 
@@ -106,13 +116,17 @@ export function WorkspaceTabs() {
   const { isWide, isExpanded } = useWindowSizeClass();
   const keyboardVisible = useKeyboardVisible();
   const geometry = dockGeometry(useSafeAreaInsets());
-  const tabs = useDockTabs();
+  const syncStatus = useSyncStatus();
+  const tabs = useDockTabs(syncStatus);
   const docked =
     !(isWide || keyboardVisible) && isTopLevelDockRoute({ pathname, ws: workspace.slug });
   return (
     <View className={isWide ? "flex-1 flex-row bg-surface" : "flex-1 bg-surface"}>
       <ExpenseCaptureRuntime />
-      {isWide && <AdaptiveWorkspaceNav mode={isExpanded ? "drawer" : "rail"} />}
+      <SyncAttentionAnnouncer status={syncStatus} />
+      {isWide && (
+        <AdaptiveWorkspaceNav mode={isExpanded ? "drawer" : "rail"} syncStatus={syncStatus} />
+      )}
       <TabBarClearance.Provider
         value={docked ? { dockTop: geometry.top, content: geometry.clearance } : NO_TAB_BAR}
       >

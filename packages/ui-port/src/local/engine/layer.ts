@@ -43,6 +43,7 @@ import { Backfill } from "./backfill";
 import { type Engine, EngineContext, type SessionState, sessionUser } from "./context";
 import type { Drained } from "./drain";
 import { Intents } from "./intents";
+import { onlineIntercept } from "./landConfirmed";
 import { Lookups } from "./lookups";
 import { Push } from "./push";
 import { Reads } from "./reads";
@@ -51,7 +52,6 @@ import { Session } from "./session";
 import { snapshot } from "./snapshot";
 import { Sync } from "./sync";
 import { Tracking } from "./tracking";
-import { readView } from "./views";
 import { Writes } from "./writes";
 
 /** How often a tab retries its drains and follows the feed of the Workspaces it read. */
@@ -60,6 +60,7 @@ const SYNC_EVERY = "30 seconds";
 const initialStatus = (locksAvailable: boolean): SyncStatus => ({
   mode: locksAvailable ? "queueing" : "readThrough",
   unsynced: 0,
+  deferred: 0,
   attention: 0,
   updatePending: false,
   needsSession: false,
@@ -79,7 +80,7 @@ const online = Effect.fn("LocalEngine.online")(function* <A, E>(
           if (workspaceId !== null) changed.add(workspaceId);
         }),
       ),
-    readView(engine),
+    onlineIntercept(engine),
   );
   const result = yield* call(client);
   for (const id of changed) yield* Effect.forkIn(Lookups.syncWorkspace(engine, id), engine.fibers);
@@ -125,6 +126,7 @@ const makeStore = (engine: Engine): LocalStoreService => ({
   snapshot: (workspaceId) => snapshot(engine, workspaceId),
   write: (kind, input) => Writes.write(engine, kind, input),
   outbox: (scope) => Intents.outbox(engine, scope),
+  awaited: Ref.get(engine.awaited),
   discard: (scope, intentId, previousKey) => Intents.discard(engine, scope, intentId, previousKey),
   resolve: (scope, intentId, revision, edit) =>
     Intents.resolve(engine, scope, intentId, revision, edit),
@@ -305,6 +307,8 @@ const makeEngine = Effect.gen(function* () {
     drainGate: yield* Semaphore.make(1),
     syncGate: yield* Semaphore.make(1),
     fibers,
+    awaited: yield* Ref.make<ReadonlySet<string>>(new Set()),
+    recentCreates: yield* Ref.make<ReadonlyMap<string, ReadonlySet<string>>>(new Map()),
   };
   return engine;
 });

@@ -86,7 +86,6 @@ export function DocumentDetailScreen() {
     setBusyAction,
     setActionError,
     reportError,
-    setDocument: docRemote.set,
     reloadDocument: docRemote.reload,
     reloadPayments: paymentsRemote.reload,
     pdfTemplate,

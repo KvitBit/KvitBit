@@ -210,26 +210,37 @@ const refetch = Effect.fn("LocalEngine.refetch")(
     if (!isGettable(collection)) return;
     const cached = yield* storage.readRecord(collection, ref.id);
     if (Option.isNone(cached) || !cached.value.stale) return;
-    const checkpoint = yield* storage.readCheckpoint;
-
-    const readAt = checkpoint.pipe(
-      Option.map((c) => c.cursor),
-      Option.getOrNull,
+    const key = `${databaseName(scope)}/${collection}/get/${ref.id}`;
+    const claimed = yield* Ref.modify(engine.refreshing, (keys) =>
+      keys.has(key) ? [false, keys] : [true, new Set([...keys, key])],
     );
-    const reply = yield* request(
-      engine,
-      scope,
-      engine.remote.get(scope.workspaceId, collection, ref.id),
-    );
-    const now = yield* engine.clock.now;
-    const plan =
-      reply._tag === "Gone"
-        ? CachePlanner.planRemove(collection, ref.id)
-        : CachePlanner.readAt(
-            CachePlanner.planRecord(collection, ref.id, reply.revision, reply.body, now),
-            readAt,
-          );
-    yield* storage.commitCache(plan);
+    if (!claimed) return;
+    const release = Ref.update(engine.refreshing, (keys) => {
+      const next = new Set(keys);
+      next.delete(key);
+      return next;
+    });
+    yield* Effect.gen(function* () {
+      const checkpoint = yield* storage.readCheckpoint;
+      const readAt = checkpoint.pipe(
+        Option.map((c) => c.cursor),
+        Option.getOrNull,
+      );
+      const reply = yield* request(
+        engine,
+        scope,
+        engine.remote.get(scope.workspaceId, collection, ref.id),
+      );
+      const now = yield* engine.clock.now;
+      const plan =
+        reply._tag === "Gone"
+          ? CachePlanner.planRemove(collection, ref.id)
+          : CachePlanner.readAt(
+              CachePlanner.planRecord(collection, ref.id, reply.revision, reply.body, now),
+              readAt,
+            );
+      yield* storage.commitCache(plan);
+    }).pipe(Effect.ensuring(release));
   },
   (effect) => Effect.ignore(effect),
 );

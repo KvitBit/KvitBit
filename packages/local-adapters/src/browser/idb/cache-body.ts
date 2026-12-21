@@ -317,12 +317,24 @@ const readCacheInputs = (
   if (needsViews) readViews(tx, read, step);
 };
 
+export const applyCommitCacheInTx = ({
+  tx,
+  plan,
+  onDone,
+}: {
+  readonly tx: IDBTransaction;
+  readonly plan: CachePlan;
+  readonly onDone: () => void;
+}): void => {
+  const read = emptySnapshot();
+  readCacheInputs(tx, plan, read, (refs, lookupIds, progressCollections) => {
+    finish(tx, plan, refs, lookupIds, progressCollections, read);
+    onDone();
+  });
+};
+
 export const commitCacheBody =
   (plan: CachePlan): TxBody<void> =>
   (tx, settle) => {
-    const read = emptySnapshot();
-    readCacheInputs(tx, plan, read, (refs, lookupIds, progressCollections) => {
-      finish(tx, plan, refs, lookupIds, progressCollections, read);
-      settle.ok(undefined);
-    });
+    applyCommitCacheInTx({ tx, plan, onDone: () => settle.ok(undefined) });
   };

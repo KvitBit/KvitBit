@@ -839,4 +839,98 @@ describe("Bank Movements screens", () => {
       syncServer.stop(true);
     }
   });
+
+  // ADR-0018 §1: the screen no longer patches itself with `remote.set`; the online confirmation
+  // reaches it through the store's in-tab announcement, with or without a local cache.
+  test.each([
+    { label: "ephemeral (no cache)", ephemeral: true },
+    { label: "unanchored (no checkpoint yet)", ephemeral: false },
+  ])(
+    "BankMovementDetailScreen shows an online ignore in a $label session",
+    async ({ ephemeral }) => {
+      let detail = sampleMovementWire({
+        status: "unmatched",
+        allocatedAmount: { amount: "0.00", currency: "CZK" },
+        remainingAmount: { amount: "35000.00", currency: "CZK" },
+        allocations: [],
+        candidates: [],
+        revision: 2,
+      });
+      const liveServer = Bun.serve({
+        port: 0,
+        fetch(req) {
+          const path = Str.replace(TRAILING_SLASH, "")(new URL(req.url).pathname);
+          if (path === `/api/v1/workspaces/${WS_ID}/bank-movements/${MOV_1}/ignore`) {
+            detail = sampleMovementWire({
+              status: "ignored",
+              allocatedAmount: { amount: "0.00", currency: "CZK" },
+              ignoredAmount: { amount: "35000.00", currency: "CZK" },
+              remainingAmount: { amount: "0.00", currency: "CZK" },
+              ignoreReason: "Tax refund",
+              allocations: [],
+              candidates: [],
+              revision: 3,
+            });
+            return Response.json(detail);
+          }
+          if (path === `/api/v1/workspaces/${WS_ID}/bank-movements/${MOV_1}`) {
+            return Response.json(detail);
+          }
+          if (path === `/api/v1/workspaces/${WS_ID}/lookups`) return lookupResponse({});
+          if (path === `/api/v1/workspaces/${WS_ID}/changes`) {
+            return Response.json({
+              changes: [],
+              nextCursor: null,
+              viewTag: "v1",
+              hasMore: false,
+              tag: "t1",
+            });
+          }
+          return Response.json({ items: [], nextCursor: null });
+        },
+      });
+      const liveOrigin = `http://127.0.0.1:${liveServer.port}`;
+      const userId = ephemeral ? "bm-ephemeral" : "bm-unanchored";
+      const runner = makeSessionApiRunner({
+        origin: liveOrigin,
+        credentials: sessionCookie,
+        acceptLanguage: () => "en",
+        userId,
+        ephemeral,
+      });
+      const has = (id: string) => root.container().querySelector(`[data-testid="${id}"]`) !== null;
+      try {
+        await runner.session((s) => s.activate(userId));
+        await root.render(
+          <TestProviders locale="en" overlay={recordedOverlay()}>
+            <SignedInTestSession origin={liveOrigin} token={null}>
+              <ApiContext.Provider value={runner}>
+                <WorkspaceProvider
+                  workspace={WORKSPACE}
+                  workspaces={[WORKSPACE]}
+                  reload={() => undefined}
+                >
+                  <BankMovementDetailScreen key={`detail-${userId}`} movementId={MOV_1} />
+                </WorkspaceProvider>
+              </ApiContext.Provider>
+            </SignedInTestSession>
+          </TestProviders>,
+        );
+        const text = () => root.container().textContent ?? "";
+        await Effect.runPromise(eventually(() => has("bank-movement-ignore"), text));
+        await act(() => {
+          root
+            .container()
+            .querySelector<HTMLButtonElement>('[data-testid="bank-movement-ignore"]')
+            ?.click();
+        });
+        await Effect.runPromise(eventually(() => has("bank-movement-reopen"), text));
+        expect(has("bank-movement-ignore")).toBe(false);
+      } finally {
+        await root.render(null);
+        await runner.dispose();
+        liveServer.stop(true);
+      }
+    },
+  );
 });

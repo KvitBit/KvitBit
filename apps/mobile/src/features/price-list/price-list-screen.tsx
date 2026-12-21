@@ -38,14 +38,14 @@ import {
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { AutosaveStatus } from "../shared/autosave-status";
-import { PendingRecordRow } from "../shared/pending-records";
 import { requestOwner } from "../shared/request-owner";
+import { SyncGlyph } from "../shared/sync-glyph";
 import type { UseAutosaveResult } from "../shared/use-autosave";
 import {
   type PriceListFormErrorCode,
   type PriceListFormState,
   type PriceListItemRecord,
-  pendingPriceListForm,
+  type PriceListRowModel,
   VAT_TREATMENTS,
 } from "./model";
 import { usePriceList } from "./use-price-list";
@@ -238,27 +238,35 @@ export interface PriceListContentProps {
   readonly includeArchived: boolean;
   readonly onChangeIncludeArchived: (value: boolean) => void;
   readonly itemsRemote: Remote<ReadonlyArray<PriceListItemRecord>>;
-  readonly visibleItems: ReadonlyArray<PriceListItemRecord>;
+  readonly rows: ReadonlyArray<PriceListRowModel>;
   readonly onRetry: () => void;
   readonly editor: PriceListEditorProps | null;
   readonly onStartCreate: () => void;
   readonly onStartEdit: (item: PriceListItemRecord) => void;
+  readonly onContinuePending: (form: PriceListFormState) => void;
   readonly onArchive: (item: PriceListItemRecord) => void;
   readonly onClearFilters: () => void;
 }
 
 function PriceListRow({
-  item,
+  row,
   writable,
   ...props
 }: {
-  readonly item: PriceListItemRecord;
+  readonly row: PriceListRowModel;
   readonly writable: boolean;
   readonly onStartEdit: PriceListContentProps["onStartEdit"];
+  readonly onContinuePending: PriceListContentProps["onContinuePending"];
   readonly onArchive: PriceListContentProps["onArchive"];
 }) {
   const { t, locale } = useI18n();
+  const { item, pendingForm } = row;
   const editable = writable && !item.archived;
+  // A queued intent keeps its input: editing continues its chain, archive waits for the server.
+  // An ordinary online send stays enabled, so a save never flickers the button (ADR-0018 L1).
+  const waiting = pendingForm !== null && row.sync !== "sending";
+  const startEdit = () =>
+    pendingForm === null ? props.onStartEdit(item) : props.onContinuePending(pendingForm);
   const vatLabel =
     item.vat !== null
       ? t(enumKey({ name: "vatTreatment", value: item.vat }))
@@ -283,20 +291,17 @@ function PriceListRow({
         badge={
           item.archived ? <Badge tone="draft" label={t("common.action.archive")} /> : undefined
         }
-        {...(editable ? { onPress: () => props.onStartEdit(item) } : {})}
+        action={<SyncGlyph state={row.sync} testID={`price-list-sync-${row.id}`} />}
+        {...(editable ? { onPress: startEdit } : {})}
       />
       {editable && (
         <View className="flex-row justify-end gap-1 px-1">
-          <Button
-            kind="text"
-            icon={Pencil}
-            label={t("common.action.edit")}
-            onPress={() => props.onStartEdit(item)}
-          />
+          <Button kind="text" icon={Pencil} label={t("common.action.edit")} onPress={startEdit} />
           <Button
             kind="text"
             icon={Archive}
             label={t("common.action.archive")}
+            disabled={waiting}
             onPress={() => props.onArchive(item)}
           />
         </View>
@@ -342,7 +347,7 @@ export function PriceListContent(props: PriceListContentProps) {
         loading={<ListSkeleton rows={5} label={t("common.state.loading")} />}
       >
         {() =>
-          props.visibleItems.length === 0 ? (
+          props.rows.length === 0 ? (
             <Card>
               {hasFilters ? (
                 <EmptyState
@@ -361,12 +366,13 @@ export function PriceListContent(props: PriceListContentProps) {
             </Card>
           ) : (
             <Card density="list">
-              {Arr.map(props.visibleItems, (item) => (
+              {Arr.map(props.rows, (row) => (
                 <PriceListRow
-                  key={item.id}
-                  item={item}
+                  key={row.id}
+                  row={row}
                   writable={writable}
                   onStartEdit={props.onStartEdit}
+                  onContinuePending={props.onContinuePending}
                   onArchive={props.onArchive}
                 />
               ))}
@@ -443,24 +449,15 @@ export function PriceListScreen() {
   const [searchText, setSearchText] = useState("");
   const [includeArchived, setIncludeArchived] = useState<boolean>(false);
 
-  const {
-    pending,
-    openForm,
-    itemsRemote,
-    visibleItems,
-    draft,
-    autosave,
-    handleSave,
-    handleArchive,
-    handleReload,
-  } = usePriceList({
-    api,
-    workspaceId: workspace.id,
-    owner,
-    writable,
-    searchText,
-    includeArchived,
-  });
+  const { openForm, itemsRemote, rows, draft, autosave, handleSave, handleArchive, handleReload } =
+    usePriceList({
+      api,
+      workspaceId: workspace.id,
+      owner,
+      writable,
+      searchText,
+      includeArchived,
+    });
   const { openCreate, openEdit } = draft;
 
   return (
@@ -475,21 +472,6 @@ export function PriceListScreen() {
         ) : undefined
       }
     >
-      {Arr.map(pending, (record) => {
-        const form = pendingPriceListForm(record);
-        return (
-          <PendingRecordRow
-            key={record.head.id}
-            record={record}
-            title={
-              form === null
-                ? t("priceList.new")
-                : `${form.name} · ${form.unitPrice} ${form.currency}`
-            }
-            onOpen={writable && form !== null ? () => openForm(form) : undefined}
-          />
-        );
-      })}
       <PriceListContent
         workspace={workspace}
         searchText={searchText}
@@ -497,11 +479,12 @@ export function PriceListScreen() {
         includeArchived={includeArchived}
         onChangeIncludeArchived={setIncludeArchived}
         itemsRemote={itemsRemote.state}
-        visibleItems={visibleItems}
+        rows={rows}
         onRetry={itemsRemote.reload}
         editor={priceListEditorProps(draft, autosave, handleSave, handleReload)}
         onStartCreate={openCreate}
         onStartEdit={openEdit}
+        onContinuePending={openForm}
         onArchive={handleArchive}
         onClearFilters={() => {
           setSearchText("");

@@ -444,12 +444,8 @@ const errorStateFrom = (
   };
 };
 
-const applyMovementSuccess = (
-  ctx: MovementActionContext,
-  updated: BankMovementView,
-  toastText: string,
-) => {
-  ctx.detailRemote.set(updated);
+// The reply lands in LocalStore through `confirms` (ADR-0018); the scoped read reloads itself.
+const applyMovementSuccess = (ctx: MovementActionContext, toastText: string) => {
   ctx.setError(null);
   ctx.overlay.toast(toastText);
 };
@@ -483,7 +479,7 @@ const runAllocateEffect = Effect.fn("bank-movement.allocate")(function* (
     return;
   }
   onAllocated();
-  applyMovementSuccess(ctx, result.value, ctx.i18n.t("bankMovements.detail.allocatedToast"));
+  applyMovementSuccess(ctx, ctx.i18n.t("bankMovements.detail.allocatedToast"));
 });
 
 const runIgnoreEffect = Effect.fn("bank-movement.ignore")(function* (
@@ -515,7 +511,7 @@ const runIgnoreEffect = Effect.fn("bank-movement.ignore")(function* (
     kind === "ignore"
       ? "bankMovements.detail.ignoredToast"
       : "bankMovements.detail.remainderIgnoredToast";
-  applyMovementSuccess(ctx, result.value, ctx.i18n.t(toastKey));
+  applyMovementSuccess(ctx, ctx.i18n.t(toastKey));
 });
 
 const runReopenEffect = Effect.fn("bank-movement.reopen")(function* (ctx: MovementActionContext) {
@@ -534,7 +530,7 @@ const runReopenEffect = Effect.fn("bank-movement.reopen")(function* (ctx: Moveme
     ctx.setError(errorStateFrom(result.error, ctx.i18n.text));
     return;
   }
-  applyMovementSuccess(ctx, result.value, ctx.i18n.t("bankMovements.detail.reopenedToast"));
+  applyMovementSuccess(ctx, ctx.i18n.t("bankMovements.detail.reopenedToast"));
 });
 
 const paymentParentOf = (

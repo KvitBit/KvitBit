@@ -26,6 +26,7 @@ import type {
 import { retainsStaleConflict } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import type * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import type * as Redacted from "effect/Redacted";
@@ -178,33 +179,69 @@ const consumeCall = <Call>(
   return active;
 };
 
+// A quiet revalidation with an unchanged reply keeps the same state object, so it re-renders
+// nothing; explicit reloads still hand screens a fresh value they may wait on.
+const settleRead = <A>(current: Remote<A>, next: Remote<A>, quiet: boolean): Remote<A> => {
+  if (!quiet || current._tag !== "Ready") return next;
+  if (next._tag === "Ready" && Equal.equals(current.value, next.value)) return current;
+  // A failed background revalidation keeps the shown value; access loss still clears it.
+  if (next._tag === "Failed" && Option.isSome(next.stale)) return current;
+  return next;
+};
+
+// A confirmed mutation supersedes earlier reads, but never a live access denial.
+const applyUnlessSuperseded = <A>({
+  result,
+  fresh,
+  settle,
+}: {
+  readonly result: ApiResult<A>;
+  readonly fresh: boolean;
+  readonly settle: (result: ApiResult<A>) => void;
+}) => {
+  if (fresh || isAccessFailure(result)) settle(result);
+};
+
+// Takes the pending quiet flag; a loud read shows `refreshing` while it runs.
+const startRead = <A>(
+  quiet: { current: boolean } | undefined,
+  setState: Dispatch<SetStateAction<Remote<A>>>,
+): boolean => {
+  const isQuiet = quiet?.current === true;
+  if (quiet !== undefined) quiet.current = false;
+  if (!isQuiet) setState((current) => RemoteOps.load(current));
+  return isQuiet;
+};
+
 const useTrackedReadEffect = <A, Call>(input: {
   readonly call: Call | null;
   readonly overrideCall?: { current: Call | null };
+  readonly quiet?: { current: boolean };
   readonly fork: ForkReloadEffect;
   readonly read: (call: Call) => Promise<ApiResult<A>>;
   readonly reduce: (current: Remote<A>, result: ApiResult<A>) => Remote<A>;
   readonly setState: Dispatch<SetStateAction<Remote<A>>>;
 }) => {
-  const { call, overrideCall, fork, read, reduce, setState } = input;
+  const { call, overrideCall, quiet, fork, read, reduce, setState } = input;
   const writes = useRef(0);
   useEffect(() => {
     const activeCall = consumeCall(call, overrideCall);
     if (activeCall === null) return;
     const atStart = writes.current;
-    setState((current) => RemoteOps.load(current));
-    const update = (result: ApiResult<A>) => {
-      // A confirmed mutation supersedes earlier reads, but never a live access denial.
-      if (atStart !== writes.current && !isAccessFailure(result)) return;
-      setState((current) => reduce(current, result));
-    };
+    const isQuiet = startRead(quiet, setState);
+    const settle = (result: ApiResult<A>) =>
+      setState((current) => settleRead(current, reduce(current, result), isQuiet));
     return fork(
       fromMobilePromise(() => read(activeCall)).pipe(
         Effect.orElseSucceed(() => err(UiError.offline)),
-        Effect.tap((result) => Effect.sync(() => update(result))),
+        Effect.tap((result) =>
+          Effect.sync(() =>
+            applyUnlessSuperseded({ result, fresh: atStart === writes.current, settle }),
+          ),
+        ),
       ),
     );
-  }, [call, overrideCall, read, reduce, fork, setState]);
+  }, [call, overrideCall, quiet, read, reduce, fork, setState]);
   return useCallback(() => {
     writes.current += 1;
   }, []);
@@ -241,6 +278,23 @@ export function useReloadSignal(): readonly [ForkReloadEffect, () => void] {
 }
 
 /**
+ * Store and cache changes revalidate quietly; an explicit reload (pull, Retry, conflict Reload)
+ * clears a pending quiet flag so the user still sees it load and gets a fresh value.
+ */
+function useRevalidation(signal: () => void) {
+  const quiet = useRef(false);
+  const reload = useCallback(() => {
+    quiet.current = false;
+    signal();
+  }, [signal]);
+  const revalidate = useCallback(() => {
+    quiet.current = true;
+    signal();
+  }, [signal]);
+  return { quiet, reload, revalidate };
+}
+
+/**
  * Loads a stable online `call` on mount and when it changes, keeping the stale value while
  * reloading. Pass `null` to stay idle (a missing parameter).
  */
@@ -252,11 +306,13 @@ export function useRemote<A, E>(
   const [state, setState] = useState<Remote<A>>(() =>
     call === null ? RemoteOps.idle : RemoteOps.load(RemoteOps.idle),
   );
-  const [fork, reload] = useReloadSignal();
+  const [fork, signal] = useReloadSignal();
   const watchScope = call !== null && filter?.workspaceId !== undefined;
-  useWorkspaceCacheWatch(watchScope, filter, subscribe, reload);
+  const { quiet, reload, revalidate } = useRevalidation(signal);
+  useWorkspaceCacheWatch(watchScope, filter, subscribe, revalidate);
   const markWrite = useTrackedReadEffect({
     call,
+    quiet,
     fork,
     read: run,
     reduce: remoteFromResult,
@@ -375,7 +431,8 @@ function useStoreRemoteInternal<A, E>(
   const [state, setState] = useState<Remote<A>>(() =>
     call === null ? RemoteOps.idle : RemoteOps.load(RemoteOps.idle),
   );
-  const [fork, reload] = useReloadSignal();
+  const [fork, signal] = useReloadSignal();
+  const { quiet, reload, revalidate } = useRevalidation(signal);
   const reloadWith = useCallback(
     (nextCall: StoreCall<A, E>) => {
       overrideCall.current = nextCall;
@@ -383,10 +440,15 @@ function useStoreRemoteInternal<A, E>(
     },
     [reload],
   );
-  useStoreChanges({ enabled: call !== null && refresh === "onChange", filter, onChange: reload });
+  useStoreChanges({
+    enabled: call !== null && refresh === "onChange",
+    filter,
+    onChange: revalidate,
+  });
   const markWrite = useTrackedReadEffect({
     call,
     overrideCall,
+    quiet,
     fork,
     read: store,
     reduce: storeRemoteFromResult,
@@ -402,8 +464,19 @@ function useStoreRemoteInternal<A, E>(
   return { state, reload, reloadWith, set };
 }
 
+const touchesCollections = (
+  changed: ReadonlyArray<CachedCollection> | undefined,
+  watched: ReadonlyArray<CachedCollection> | undefined,
+): boolean =>
+  watched === undefined ||
+  changed === undefined ||
+  changed.length === 0 ||
+  Arr.some(changed, (collection) => Arr.contains(watched, collection));
+
+// Scoped Outbox notices (ADR-0018) name their collections, like Cache notices; an empty or
+// missing list (another tab's notice) still means the whole scope. A read watching no
+// collections (`[]`) reads the whole outbox, so every Outbox notice in its scope reaches it.
 const matchesStoreChange = (change: LocalChange, filter?: StoreChangeFilter): boolean => {
-  const collections = filter?.collections;
   const workspaceId = filter?.workspaceId;
   if (
     workspaceId !== undefined &&
@@ -411,13 +484,7 @@ const matchesStoreChange = (change: LocalChange, filter?: StoreChangeFilter): bo
   ) {
     return false;
   }
-  if (
-    change._tag === "Cache" &&
-    collections !== undefined &&
-    change.collections.length > 0 &&
-    !Arr.some(change.collections, (collection) => Arr.contains(collections, collection))
-  ) {
-    return false;
-  }
-  return true;
+  const watched = filter?.collections;
+  if (change._tag === "Outbox" && watched !== undefined && watched.length === 0) return true;
+  return touchesCollections(change.collections, watched);
 };

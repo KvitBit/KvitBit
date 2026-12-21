@@ -241,6 +241,8 @@ const deviceUnsynced = Effect.fn("LocalEngine.deviceUnsynced")(function* (engine
 const sessionLost = Effect.fn("LocalEngine.sessionLost")(function* (engine: Engine) {
   engine.queryIndexes.clear();
   yield* Ref.set(engine.coverage, new Map());
+  yield* EngineContext.clearAwaited(engine);
+  yield* EngineContext.clearCreates(engine);
   const user = yield* Ref.modify(engine.session, (state) => [
     sessionUser(state),
     { ...state, paused: true },

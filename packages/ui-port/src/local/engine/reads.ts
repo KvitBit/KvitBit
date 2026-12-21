@@ -3,9 +3,10 @@ import { PAGE_LIMIT_DEFAULT } from "@kvitbit/api-contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
 import * as Ref from "effect/Ref";
-import type * as Schema from "effect/Schema";
+import * as Schema from "effect/Schema";
 
 import { UiError } from "../../api/errors";
 import { CachePlanner } from "../cache";
@@ -24,6 +25,7 @@ import { type GettableCollection, INTENT_SPECS } from "../specs";
 import type { GetRequest, Got, Listed, ListRequest, ReadSource } from "../store";
 import { decodeList, decodeRecord } from "./codecs";
 import { type Engine, EngineContext } from "./context";
+import { listSummaryOf } from "./delta";
 import { Sync } from "./sync";
 import { Tracking } from "./tracking";
 
@@ -128,6 +130,7 @@ const localList = Effect.fn("LocalEngine.localList")(
     request: ListRequest<C>,
     opened: Opened,
     key: string,
+    hasCreates: boolean,
   ) {
     if (Option.isNone(opened) || (request.localOffset ?? 0) > 0) return Option.none();
     const storage = opened.value[1];
@@ -137,7 +140,11 @@ const localList = Effect.fn("LocalEngine.localList")(
     if (key === canonical) return Option.none();
     const page = yield* storage.readList(request.collection, canonical);
     const now = yield* engine.clock.now;
-    const usable = Option.filter(page, (list) => CachePlanner.isListFresh(list, now));
+    const allowStaleCreateContinuity = hasCreates && isUnfilteredFirstPage(request);
+    const usable = Option.filter(
+      page,
+      (list) => CachePlanner.isListFresh(list, now) || allowStaleCreateContinuity,
+    );
     return Option.flatMap(usable, (list) =>
       Option.map(projectList(request.collection, request.query, list), (body) => ({
         ...list,
@@ -196,43 +203,81 @@ const readRemote = <A>(engine: Engine, read: ReadContext, request: Effect.Effect
     Option.isNone(read.owner) ? request : Sync.request(engine, read.owner.value, request, read),
   );
 
-const fetchList = <C extends CachedCollection>(
+const fetchList = Effect.fn("LocalEngine.fetchList")(function* <C extends CachedCollection>(
   engine: Engine,
   request: ListRequest<C>,
   read: ReadContext,
-): Effect.Effect<ListAnswer, UiError> =>
-  Effect.gen(function* () {
-    const { opened } = read;
-    const key = listKeyOf(request);
-    const exact = yield* localList(engine, request, opened, key);
-    const now = yield* engine.clock.now;
-    const { cached, fresh } = availablePage(exact, now);
-    const projected =
-      request.localAll === true || request.localOffset !== undefined || !fresh
-        ? yield* localProjection(engine, request, opened)
-        : Option.none<ProjectedPages>();
-    if ((request.localOffset ?? 0) > 0) return yield* continuation(projected);
-    if ((request.policy ?? "cacheFirst") === "cacheFirst") {
-      if (Option.isSome(projected)) return { ...projected.value, source: "cache" };
-      if (Option.isSome(cached)) {
-        if (!fresh)
-          yield* refresh(
-            engine,
-            opened,
-            `${request.collection}/list/${key}`,
-            fetchList(engine, { ...request, policy: "networkFirst" }, read),
-          );
-        return { body: cached.value.body, source: "cache", stale: !fresh };
-      }
-    }
-    const tag = requestTag(cached, fresh, key);
-    return yield* requestList(engine, request, read, key, cached, tag, projected);
-  });
+): Effect.fn.Return<ListAnswer, UiError> {
+  const { opened } = read;
+  const key = listKeyOf(request);
+  const hasCreates = yield* hasRecentCreates(engine, opened, request.collection);
+  const exact = yield* localList(engine, request, opened, key, hasCreates);
+  const now = yield* engine.clock.now;
+  const { cached, fresh } = availablePage(exact, now, hasCreates);
+  const projected = yield* maybeLocalProjection(engine, request, opened, fresh);
+  if ((request.localOffset ?? 0) > 0) return yield* continuation(projected);
+  if ((request.policy ?? "cacheFirst") === "cacheFirst") {
+    const served = yield* serveCachedList(engine, request, read, key, cached, fresh, projected);
+    if (Option.isSome(served)) return served.value;
+  }
+  const tag = requestTag(cached, fresh, key);
+  return yield* requestList(engine, request, read, key, cached, tag, projected);
+});
+
+const hasRecentCreates = Effect.fn("LocalEngine.hasRecentCreates")(function* (
+  engine: Engine,
+  opened: Opened,
+  collection: CachedCollection,
+) {
+  if (Option.isNone(opened)) return false;
+  const bucket = (yield* Ref.get(engine.recentCreates)).get(
+    EngineContext.createBucketKey(opened.value[0], collection),
+  );
+  return (bucket?.size ?? 0) > 0;
+});
+
+const maybeLocalProjection = <C extends CachedCollection>(
+  engine: Engine,
+  request: ListRequest<C>,
+  opened: Opened,
+  fresh: boolean,
+): Effect.Effect<Option.Option<ProjectedPages>> =>
+  request.localAll === true || request.localOffset !== undefined || !fresh
+    ? localProjection(engine, request, opened)
+    : Effect.succeed(Option.none<ProjectedPages>());
+
+const serveCachedList = Effect.fn("LocalEngine.serveCachedList")(function* <
+  C extends CachedCollection,
+>(
+  engine: Engine,
+  request: ListRequest<C>,
+  read: ReadContext,
+  key: string,
+  cached: Option.Option<CachedList>,
+  fresh: boolean,
+  projected: Option.Option<ProjectedPages>,
+): Effect.fn.Return<Option.Option<ListAnswer>> {
+  if (Option.isSome(projected)) return Option.some({ ...projected.value, source: "cache" });
+  if (Option.isNone(cached)) return Option.none();
+  if (!fresh) {
+    yield* refresh(
+      engine,
+      read.opened,
+      `${request.collection}/list/${key}`,
+      fetchList(engine, { ...request, policy: "networkFirst" }, read),
+    );
+  }
+  return Option.some({ body: cached.value.body, source: "cache", stale: !fresh });
+});
 
 // Stale pages can show known records but cannot prove a query has no matches.
-const availablePage = (exact: Option.Option<CachedList>, now: number) => {
+// A freshly confirmed create still provides a known record even when the prior page was empty.
+const availablePage = (exact: Option.Option<CachedList>, now: number, hasCreates: boolean) => {
   const fresh = Option.exists(exact, (list) => CachePlanner.isListFresh(list, now));
-  return { fresh, cached: Option.filter(exact, (list) => fresh || list.ids.length > 0) };
+  return {
+    fresh,
+    cached: Option.filter(exact, (list) => fresh || list.ids.length > 0 || hasCreates),
+  };
 };
 
 const continuation = (
@@ -303,6 +348,7 @@ const requestList = <C extends CachedCollection>(
       const [scope, storage] = opened.value;
       const now = yield* engine.clock.now;
       const plan = CachePlanner.planList(request.collection, key, reply.success, now);
+      yield* EngineContext.pruneCreates(engine, scope, request.collection, reply.success.ids);
       yield* storage
         .commitCache(CachePlanner.readAt(plan, readAt))
         .pipe(
@@ -318,18 +364,77 @@ const requestList = <C extends CachedCollection>(
     return { body: reply.success.body, source: "server" };
   });
 
+const JsonArray = Schema.decodeUnknownOption(Schema.Array(Schema.Json));
+const JsonPage = Schema.decodeUnknownOption(
+  Schema.Struct({ items: Schema.Array(Schema.Json), nextCursor: Schema.NullOr(Schema.String) }),
+);
+
+const idOfItem = (item: Schema.Json): string | null =>
+  Predicate.isReadonlyObject(item) && Predicate.isString(Reflect.get(item, "id"))
+    ? String(Reflect.get(item, "id"))
+    : null;
+
+const isUnfilteredFirstPage = <C extends CachedCollection>(request: ListRequest<C>): boolean => {
+  if ((request.localOffset ?? 0) > 0) return false;
+  for (const [field, value] of Rec.toEntries<string, unknown>({ ...request.query })) {
+    if (field !== "limit" && value !== undefined) return false;
+  }
+  return true;
+};
+
+/**
+ * Keeps freshly confirmed creates visible in cached list reads until the refreshed server list
+ * includes their permanent id (ADR-0018 Decision 2 create-to-list continuity).
+ */
+const mergeRecentCreates = Effect.fn("LocalEngine.mergeRecentCreates")(function* <
+  C extends CachedCollection,
+>(engine: Engine, request: ListRequest<C>, opened: Opened, answer: ListAnswer) {
+  if (Option.isNone(opened) || answer.source !== "cache" || !isUnfilteredFirstPage(request)) {
+    return answer.body;
+  }
+  const [scope, storage] = opened.value;
+  const bucket = (yield* Ref.get(engine.recentCreates)).get(
+    EngineContext.createBucketKey(scope, request.collection),
+  );
+  if (bucket === undefined || bucket.size === 0) return answer.body;
+  const existing =
+    request.collection === "priceListItems"
+      ? Option.map(JsonArray(answer.body), (items) => ({ items, nextCursor: null }))
+      : JsonPage(answer.body);
+  if (Option.isNone(existing)) return answer.body;
+  const present = new Set(
+    Arr.getSomes(Arr.map(existing.value.items, (item) => Option.fromNullishOr(idOfItem(item)))),
+  );
+  const missingIds = Arr.filter([...bucket], (id) => !present.has(id));
+  if (missingIds.length === 0) return answer.body;
+  const added: Array<Schema.Json> = [];
+  for (const id of missingIds) {
+    const cached = yield* storage
+      .readRecord(request.collection, id)
+      .pipe(Effect.orElseSucceed(() => Option.none()));
+    if (Option.isNone(cached)) continue;
+    const item = listSummaryOf(cached.value);
+    if (item !== undefined) added.push(item);
+  }
+  if (added.length === 0) return answer.body;
+  const merged = [...added, ...existing.value.items];
+  return request.collection === "priceListItems"
+    ? merged
+    : { items: merged, nextCursor: existing.value.nextCursor ?? null };
+});
+
 const listThrough = <C extends CachedCollection>(
   engine: Engine,
   request: ListRequest<C>,
 ): Effect.Effect<Listed<C>, UiError> =>
   Effect.gen(function* () {
     const read = yield* scopeStorage(engine, request.workspaceId);
-    const answer = yield* fetchList(engine, request, read);
-    const value = yield* decodeList[request.collection](answer.body).pipe(
-      Effect.mapError(decodeFailure),
-    );
     const storage = Option.map(read.opened, ([, open]) => open);
+    // Outbox before cache (ADR-0018 OverlayMonotone): prevents observing an absent intent with pre-mutation cache.
     const pending = yield* pendingOf(storage, inCollection(request.collection));
+    const answer = yield* fetchList(engine, request, read);
+    const body = yield* mergeRecentCreates(engine, request, read.opened, answer);
+    const value = yield* decodeList[request.collection](body).pipe(Effect.mapError(decodeFailure));
     const listed = { value, source: answer.source, pending, stale: answer.stale === true };
     return answer.nextLocalOffset === undefined
       ? listed
@@ -474,13 +579,14 @@ const getThrough = <C extends GettableCollection>(
 ): Effect.Effect<Got<C>, UiError> =>
   Effect.gen(function* () {
     const read = yield* scopeStorage(engine, request.workspaceId);
+    const storage = Option.map(read.opened, ([, open]) => open);
+    // Outbox before cache (ADR-0018 OverlayMonotone): pairs with atomic settle to eliminate B -> A -> B.
+    const pending = yield* pendingOf(storage, targets(request.collection, request.id));
     const answer = yield* fetchRecord(engine, request, read);
     const value = yield* decodeRecord[request.collection](answer.body).pipe(
       Effect.mapError(decodeFailure),
     );
-    const storage = Option.map(read.opened, ([, open]) => open);
     yield* rememberStart(engine, read, request, value.revision, answer.body);
-    const pending = yield* pendingOf(storage, targets(request.collection, request.id));
     return { value, source: answer.source, pending };
   });
 

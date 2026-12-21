@@ -14,7 +14,16 @@ import { type ApiRunner, useApi, useStoreRemote } from "../../runtime/api-runtim
 import { useOverlay } from "../../ui";
 import { queueableWrite } from "../shared/queueable-write";
 import { forkFeatureEffect } from "../shared/ui-effect";
-import { afterRead, type InboxPage, inboxQuery, mergeInboxPage, routeForItem } from "./model";
+import {
+  type AckState,
+  type InboxPage,
+  inboxQuery,
+  mergeInboxPage,
+  type OutboxReads,
+  reconcileAcks,
+  routeForItem,
+  withAcks,
+} from "./model";
 import { useNotifications } from "./notifications-context";
 
 const emptyPage: InboxPage = { items: [], nextCursor: null };
@@ -33,54 +42,45 @@ export interface Inbox {
 
 const accountOutbox = (store: LocalStoreService) => store.outbox({ _tag: "Account" });
 
-const pendingMarkReadIds = (rows: ReadonlyArray<Intent> | undefined): ReadonlySet<string> =>
-  new Set(
-    Arr.flatMap(rows ?? [], (row) =>
+const NO_READS: OutboxReads = new Map();
+const NO_ACKS: AckState = { local: new Set(), handedOff: new Set() };
+
+// Blocked reads no longer hold the row: the Sync screen surfaces them for Retry or Discard.
+const outboxReads = (rows: ReadonlyArray<Intent>): OutboxReads =>
+  new Map(
+    Arr.flatMap(rows, (row) =>
       row.kind === "notifications.markRead" &&
       row.state._tag !== "Blocked" &&
       Predicate.isString(row.payload)
-        ? [row.payload]
+        ? [[row.payload, { sending: row.state._tag === "InFlight" }] as const]
         : [],
     ),
   );
 
-const overlayPendingReads = (
-  page: InboxPage,
-  tab: InboxTab,
-  pending: ReadonlySet<string>,
-): InboxPage => {
-  if (pending.size === 0) return page;
-  const items =
-    tab === "unread"
-      ? Arr.filter(page.items, (item) => !pending.has(item.id))
-      : Arr.map(page.items, (item) => (pending.has(item.id) ? { ...item, unread: false } : item));
-  return { ...page, items };
-};
-
-const hasExternalRemoval = (
-  previous: ReadonlySet<string>,
-  current: ReadonlySet<string>,
-  handled: ReadonlySet<string>,
-): boolean => Arr.some(Arr.fromIterable(previous), (id) => !(current.has(id) || handled.has(id)));
-
-function usePendingReads(
-  page: InboxPage,
-  tab: InboxTab,
-  fetchPage: (cursor: string | null) => void,
-  locallyHandled: { readonly current: Set<string> },
-) {
+/** Owns the inbox's read acknowledgements and folds queued ones in from the account outbox. */
+function useAcks(refreshUnread: () => void) {
   const { state } = useStoreRemote(accountOutbox);
-  const rows = state._tag === "Ready" ? state.value : undefined;
-  const pending = useMemo(() => pendingMarkReadIds(rows), [rows]);
-  // Reconcile when a queued read leaves the outbox externally (background replay or discard),
-  // but skip reloads for reads already applied optimistically by this screen.
-  const previous = useRef(pending);
+  const reads = useMemo(
+    () => (state._tag === "Ready" ? outboxReads(state.value) : undefined),
+    [state],
+  );
+  const [acks, setAcks] = useState(NO_ACKS);
+  const latest = useRef(acks);
+  latest.current = acks;
+  const previous = useRef(NO_READS);
   useEffect(() => {
-    if (rows === undefined) return;
-    if (hasExternalRemoval(previous.current, pending, locallyHandled.current)) fetchPage(null);
-    previous.current = pending;
-  }, [pending, rows, fetchPage, locallyHandled]);
-  return overlayPendingReads(page, tab, pending);
+    if (reads === undefined) return;
+    const before = previous.current;
+    previous.current = reads;
+    const { settled } = reconcileAcks({ acks: latest.current, previous: before, current: reads });
+    setAcks((current) => reconcileAcks({ acks: current, previous: before, current: reads }).acks);
+    if (settled.length > 0) refreshUnread();
+  }, [reads, refreshUnread]);
+  const acked = useMemo(
+    () => new Set([...acks.local, ...(reads ?? NO_READS).keys()]),
+    [acks, reads],
+  );
+  return { acked, setAcks };
 }
 
 function useInboxPages(tab: InboxTab) {
@@ -114,80 +114,47 @@ function useInboxPages(tab: InboxTab) {
     setPage(emptyPage);
     fetchPage(null);
   }, [fetchPage]);
-  return { page, setPage, loading, error, setError, fetchPage };
+  return { page, loading, error, setError, fetchPage };
 }
-
-const restoreUnreadItem = (
-  items: ReadonlyArray<NotificationItem>,
-  tab: InboxTab,
-  original: NotificationItem,
-  index: number,
-): ReadonlyArray<NotificationItem> => {
-  if (tab === "all") {
-    return Arr.map(items, (item) => (item.id === original.id ? { ...item, unread: true } : item));
-  }
-  if (Arr.some(items, (item) => item.id === original.id)) return items;
-  const at = Math.min(Math.max(0, index), items.length);
-  return [...items.slice(0, at), original, ...items.slice(at)];
-};
 
 interface MarkReadContext {
   readonly api: ApiRunner;
   readonly overlay: ReturnType<typeof useOverlay>;
   readonly waitingText: string;
   readonly refreshUnread: () => void;
-  readonly setPage: Dispatch<SetStateAction<InboxPage>>;
+  readonly setAcks: Dispatch<SetStateAction<AckState>>;
   readonly setError: Dispatch<SetStateAction<UiError | null>>;
-  readonly pageRef: { readonly current: InboxPage };
-  readonly tabRef: { readonly current: InboxTab };
-  readonly locallyHandled: { readonly current: Set<string> };
 }
 
-const captureOptimisticRead = (ctx: MarkReadContext, id: NotificationItem["id"] | "all") => {
-  const startTab = ctx.tabRef.current;
-  if (id === "all") return { startTab, index: -1, item: undefined };
-  const index = Option.getOrElse(
-    Arr.findFirstIndex(ctx.pageRef.current.items, (row) => row.id === id),
-    () => -1,
-  );
-  const item = index >= 0 ? ctx.pageRef.current.items[index] : undefined;
-  ctx.locallyHandled.current.add(id);
-  ctx.setPage((p) => ({ ...p, items: afterRead({ tab: startTab, items: p.items, id }) }));
-  return { startTab, index, item };
-};
-
-const rollbackOptimisticRead = (
-  ctx: MarkReadContext,
-  id: NotificationItem["id"] | "all",
-  saved: ReturnType<typeof captureOptimisticRead>,
-) => {
-  if (id === "all") return;
-  ctx.locallyHandled.current.delete(id);
-  if (saved.item === undefined || ctx.tabRef.current !== saved.startTab) return;
-  const original = saved.item;
-  ctx.setPage((p) => ({
-    ...p,
-    items: restoreUnreadItem(p.items, saved.startTab, original, saved.index),
-  }));
-};
+const editAcks =
+  (ids: ReadonlyArray<string>, add: boolean, handOff = false) =>
+  (acks: AckState): AckState => {
+    const local = new Set(acks.local);
+    const handedOff = new Set(acks.handedOff);
+    for (const id of ids) {
+      if (add) local.add(id);
+      else local.delete(id);
+      if (handOff) handedOff.add(id);
+    }
+    return { local, handedOff };
+  };
 
 const runMarkRead = Effect.fn("Inbox.markRead")(function* (
   ctx: MarkReadContext,
-  id: NotificationItem["id"] | "all",
+  target: { readonly id: NotificationItem["id"] | "all"; readonly ids: ReadonlyArray<string> },
 ) {
-  const saved = captureOptimisticRead(ctx, id);
-  const result = yield* acknowledge(ctx.api, id);
+  ctx.setAcks(editAcks(target.ids, true));
+  const result = yield* acknowledge(ctx.api, target.id);
   if (result._tag === "Err") {
-    rollbackOptimisticRead(ctx, id, saved);
+    ctx.setAcks(editAcks(target.ids, false));
     ctx.setError(result.error);
     return false;
   }
   if (result.value?._tag === "Queued") {
-    if (id !== "all") ctx.locallyHandled.current.delete(id);
+    ctx.setAcks(editAcks(target.ids, true, true));
     ctx.overlay.toast(ctx.waitingText);
     return true;
   }
-  ctx.setPage((p) => ({ ...p, items: afterRead({ tab: ctx.tabRef.current, items: p.items, id }) }));
   ctx.refreshUnread();
   return true;
 });
@@ -197,37 +164,25 @@ export function useInbox(workspaces: ReadonlyArray<WorkspaceSummary>): Inbox {
   const { t } = useI18n();
   const overlay = useOverlay();
   const { refreshUnread } = useNotifications();
-  const [tab, setTabState] = useState<InboxTab>("unread");
-  const { page, setPage, loading, error, setError, fetchPage } = useInboxPages(tab);
-  const locallyHandled = useRef(new Set<string>());
+  const [tab, setTab] = useState<InboxTab>("unread");
+  const { page, loading, error, setError, fetchPage } = useInboxPages(tab);
+  const { acked, setAcks } = useAcks(refreshUnread);
   const pageRef = useRef(page);
   pageRef.current = page;
-  const tabRef = useRef(tab);
-  tabRef.current = tab;
-
-  const setTab = useCallback((next: InboxTab) => {
-    locallyHandled.current.clear();
-    setTabState(next);
-  }, []);
 
   const waitingText = t("common.state.waitingToSync");
   const markRead = useCallback(
-    (id: NotificationItem["id"] | "all") =>
-      runMarkRead(
-        {
-          api,
-          overlay,
-          waitingText,
-          refreshUnread,
-          setPage,
-          setError,
-          pageRef,
-          tabRef,
-          locallyHandled,
-        },
-        id,
-      ),
-    [api, overlay, waitingText, refreshUnread, setPage, setError],
+    (id: NotificationItem["id"] | "all") => {
+      const ids =
+        id === "all"
+          ? Arr.flatMap(pageRef.current.items, (item) => (item.unread ? [item.id] : []))
+          : [id];
+      return runMarkRead(
+        { api, overlay, waitingText, refreshUnread, setAcks, setError },
+        { id, ids },
+      );
+    },
+    [api, overlay, waitingText, refreshUnread, setAcks, setError],
   );
 
   const open = useCallback(
@@ -242,16 +197,14 @@ export function useInbox(workspaces: ReadonlyArray<WorkspaceSummary>): Inbox {
     [markRead, workspaces],
   );
 
+  const shown = useMemo(() => withAcks({ tab, page, acked }), [tab, page, acked]);
   return {
     tab,
     setTab,
-    page: usePendingReads(page, tab, fetchPage, locallyHandled),
+    page: shown,
     loading,
     error,
-    reload: () => {
-      locallyHandled.current.clear();
-      fetchPage(null);
-    },
+    reload: () => fetchPage(null),
     loadMore: () => {
       if (page.nextCursor !== null) fetchPage(page.nextCursor);
     },

@@ -234,8 +234,16 @@ export const mobile = {
   "mobile.sync.backfillInterrupted":
     "Offline data loading was interrupted. Older records may be unavailable.",
   "mobile.sync.backfillQuota": "Offline data is incomplete because device storage is full.",
+  "mobile.sync.empty": "All changes are synced.",
+  "mobile.sync.needsAttention": "A change needs your attention.",
   "mobile.sync.reconciliationWarning":
     "This change may already have been saved. Check the original result before starting another change.",
+  "mobile.sync.review": "Review",
+  "mobile.sync.signOutUnsynced": {
+    one: "{count} change has not synced yet. Signing out deletes it from this device.",
+    other: "{count} changes have not synced yet. Signing out deletes them from this device.",
+  },
+  "mobile.sync.title": "Sync",
   "mobile.templates.applyChanges": "Apply changes",
   "mobile.templates.createDraft": "Create draft",
   "mobile.templates.documentIssued": "Document issued",

@@ -59,6 +59,7 @@ import {
   Page,
   PageHeader,
   PendingBadge,
+  RowSyncGlyph,
   SearchInput,
   SelectField,
   type SkeletonHeader,
@@ -70,6 +71,8 @@ import {
 import { cn, ui } from "../../ui/styles";
 import {
   adoptReplay,
+  type OverlaidRow,
+  overlayRows,
   PendingRecord,
   pendingRecords,
   pendingRows,
@@ -1033,7 +1036,21 @@ const viewPriceListToolbar = (
   </div>
 );
 
-const viewPriceListItemName = (item: PriceListItemRecord): Markup => (
+/** What a row shows: the confirmed record, or a pending create's queued fields. */
+type RowFields = typeof PendingItemFields.Type & { readonly archived: boolean };
+type PriceRow = OverlaidRow<PriceListItemRecord> & { readonly fields: RowFields };
+
+const priceRows = (
+  items: ReadonlyArray<PriceListItemRecord>,
+  pending: ReadonlyArray<PendingRecord>,
+): ReadonlyArray<PriceRow> =>
+  Arr.flatMap(overlayRows(items, pending), (row): ReadonlyArray<PriceRow> => {
+    if (row.record !== null) return [{ ...row, fields: row.record }];
+    const fields = Schema.decodeUnknownOption(PendingItemFields)(row.pending?.payload);
+    return Option.isSome(fields) ? [{ ...row, fields: { ...fields.value, archived: false } }] : [];
+  });
+
+const viewPriceListItemName = (item: RowFields): Markup => (
   <div class={cn(ui.stack, item.archived && "opacity-65")} style={{ "--kb-gap": "2px" }}>
     <strong>{item.name}</strong>
     {item.description !== null && item.description !== "" && (
@@ -1042,40 +1059,67 @@ const viewPriceListItemName = (item: PriceListItemRecord): Markup => (
   </div>
 );
 
+const editRowMessage = (row: PriceRow): Message =>
+  row.record === null
+    ? Message.EditPending({ id: row.id })
+    : Message.ClickedEdit({ item: row.record });
+
+/** Trailing cell: the row's edit action plus its reserved sync glyph (ADR-0018 L1/L2). */
+const viewRowActions = (
+  row: PriceRow,
+  ctx: PageContext,
+  send: Send<Message>,
+  tr: ReturnType<typeof translator>,
+  writable: boolean,
+): Markup => (
+  <span class="inline-flex items-center justify-end gap-2">
+    {writable && (
+      <Button
+        data-row-primary="true"
+        label={tr.t("common.action.edit")}
+        variant={"ghost"}
+        small={true}
+        onClick={send(editRowMessage(row))}
+      />
+    )}
+    <RowSyncGlyph sync={row.pending?.sync ?? "synced"} {...pendingLabels(ctx.locale)} />
+  </span>
+);
+
 const viewPriceListTable = (
   ctx: PageContext,
   send: Send<Message>,
   tr: ReturnType<typeof translator>,
   writable: boolean,
-  items: ReadonlyArray<PriceListItemRecord>,
+  rows: ReadonlyArray<PriceRow>,
 ): Markup => (
-  <Table<PriceListItemRecord>
+  <Table<PriceRow>
     caption={tr.t("priceList.title")}
-    rows={items}
-    rowKey={(item) => item.id}
+    rows={rows}
+    rowKey={(row) => row.id}
     columns={[
       {
         header: tr.t("priceList.column.name"),
-        cell: (item) => viewPriceListItemName(item),
+        cell: (row) => viewPriceListItemName(row.fields),
       },
       {
         header: tr.t("priceList.column.unit"),
-        cell: (item) => <span class={ui.muted}>{item.unit ?? "—"}</span>,
+        cell: (row) => <span class={ui.muted}>{row.fields.unit ?? "—"}</span>,
       },
       {
         header: tr.t("priceList.column.price"),
         align: "end",
         numeric: true,
-        cell: (item) => moneyText(ctx.locale, item.unitPrice, item.currency),
+        cell: (row) => moneyText(ctx.locale, row.fields.unitPrice, row.fields.currency),
       },
       {
         header: tr.t("priceList.column.vat"),
-        cell: (item) => formatVatLabel(ctx.locale, item.vat),
+        cell: (row) => formatVatLabel(ctx.locale, row.fields.vat),
       },
       {
         header: tr.t("common.field.status"),
-        cell: (item) =>
-          item.archived ? (
+        cell: (row) =>
+          row.fields.archived ? (
             <Badge label={tLocal(ctx.locale, "archivedBadge")} tone={"outline"} />
           ) : (
             <Badge label={tLocal(ctx.locale, "activeBadge")} tone={"paid"} />
@@ -1084,18 +1128,7 @@ const viewPriceListTable = (
       {
         header: "",
         align: "end",
-        cell: (item) =>
-          writable ? (
-            <Button
-              data-row-primary="true"
-              label={tr.t("common.action.edit")}
-              variant={"ghost"}
-              small={true}
-              onClick={send(Message.ClickedEdit({ item }))}
-            />
-          ) : (
-            View.text("")
-          ),
+        cell: (row) => viewRowActions(row, ctx, send, tr, writable),
       },
     ]}
   />
@@ -1113,8 +1146,10 @@ const viewPriceListItems = (
   if (model.items._tag === "Loading" || model.items._tag === "Idle") {
     return <SkeletonTable headers={headers} rows={6} />;
   }
+  const rows = priceRows(items ?? [], model.pending);
   if (model.items._tag === "Failed") {
-    return (
+    // Offline creates stay visible as rows even when the list itself cannot load.
+    const banner = (
       <Banner
         text={textOf(tr, model.items.failure.text)}
         tone={"error"}
@@ -1127,9 +1162,16 @@ const viewPriceListItems = (
         }
       />
     );
+    return rows.length === 0 ? (
+      banner
+    ) : (
+      <div class={ui.stack}>
+        {banner}
+        {viewPriceListTable(ctx, send, tr, writable, rows)}
+      </div>
+    );
   }
-  if (items === undefined || items.length === 0) {
-    if (model.pending.length > 0) return View.text("");
+  if (rows.length === 0) {
     const action = writable
       ? {
           action: (
@@ -1144,7 +1186,7 @@ const viewPriceListItems = (
       : undefined;
     return <EmptyState title={tr.t("priceList.empty.title")} {...action} />;
   }
-  return viewPriceListTable(ctx, send, tr, writable, items);
+  return viewPriceListTable(ctx, send, tr, writable, rows);
 };
 
 const priceListEditorActions = (
@@ -1391,24 +1433,6 @@ export const view: {
         }
       />
       {toolbar}
-      {Arr.map(
-        model.pending,
-        (row) =>
-          Schema.is(PendingItemFields)(row.payload) && (
-            <div key={row.id} class={ui.row}>
-              <strong>{row.payload.name}</strong>
-              {moneyText(ctx.locale, row.payload.unitPrice, row.payload.currency)}
-              {PendingBadge({ edits: [row], ...pendingLabels(ctx.locale) })}
-              {writable && (
-                <Button
-                  label={tr.t("common.action.edit")}
-                  small={true}
-                  onClick={send(Message.EditPending({ id: row.id }))}
-                />
-              )}
-            </div>
-          ),
-      )}
       <div
         class={
           model.editor === null

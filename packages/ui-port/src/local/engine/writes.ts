@@ -6,6 +6,7 @@
  */
 
 import { NotFound } from "@kvitbit/domain/contract";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
@@ -17,7 +18,7 @@ import { UiError } from "../../api/errors";
 import { baseKey, editBase } from "../editBase";
 import { type NewIntent, OutboxReducer } from "../outbox";
 import type { ScopeStorage, SendResult } from "../ports";
-import type { Intent, IntentKind, StorageScope } from "../schema";
+import type { CachedCollection, Intent, IntentKind, StorageScope } from "../schema";
 import {
   aggregateKey,
   INTENT_SPECS,
@@ -239,7 +240,6 @@ const enqueueIntent = <K extends IntentKind>(
         return admission;
       }),
     );
-    if (admitted._tag === "Queued") yield* publish(engine, { _tag: "Outbox", scope });
     return admitted;
   });
 
@@ -265,22 +265,61 @@ const answer = <K extends IntentKind>(
   return Effect.succeed({ _tag: "Queued", intent: settled });
 };
 
+const addAwaited = (engine: Engine, intentId: string) =>
+  Ref.update(engine.awaited, (current) => {
+    const next = new Set(current);
+    next.add(intentId);
+    return next;
+  });
+
+const releaseAwaited = (
+  engine: Engine,
+  scope: StorageScope,
+  intentId: string,
+  collections: ReadonlyArray<CachedCollection>,
+) =>
+  Ref.modify(engine.awaited, (current): readonly [boolean, ReadonlySet<string>] => {
+    if (!current.has(intentId)) return [false, current];
+    const next = new Set(current);
+    next.delete(intentId);
+    return [true, next];
+  }).pipe(
+    Effect.flatMap((removed) =>
+      Effect.when(
+        EngineContext.announce(engine, { _tag: "Outbox", scope, collections }),
+        Effect.succeed(removed),
+      ),
+    ),
+  );
+
 /**
- * The intent's drain result: from this drain, or from one that ran it first (a reconnect). The
- * drain runs in the engine's scope; the timeout ends only the wait, never a send in flight.
+ * The intent's drain result: from this drain, or from one that ran it first (a reconnect). Both
+ * the drain and its bounded `INTERACTIVE_WAIT` live in `engine.fibers`, so screen unmount cannot
+ * prematurely drop the `awaited` lease; release runs on every exit (confirm, fail, timeout, stop).
  */
 const drainFor = Effect.fn("LocalEngine.drainFor")(function* (
   engine: Engine,
   scope: StorageScope,
   intentId: string,
+  collections: ReadonlyArray<CachedCollection>,
 ) {
-  const drain = yield* Effect.forkIn(
-    Drainer.drainScope(engine, scope, { wait: true }),
-    engine.fibers,
+  const done = yield* Deferred.make<Drained | null>();
+  const wait = Effect.gen(function* () {
+    const drain = yield* Effect.forkIn(
+      Drainer.drainScope(engine, scope, { wait: true }),
+      engine.fibers,
+    );
+    yield* Fiber.join(drain).pipe(Effect.timeoutOption(INTERACTIVE_WAIT));
+    const settled = yield* Ref.get(engine.settled);
+    return settled.get(intentId) ?? null;
+  }).pipe(
+    Effect.ensuring(releaseAwaited(engine, scope, intentId, collections)),
+    Effect.flatMap((result) => Deferred.succeed(done, result)),
+    Effect.onInterrupt(() => Deferred.succeed(done, null)),
+    Effect.asVoid,
   );
-  yield* Fiber.join(drain).pipe(Effect.timeoutOption(INTERACTIVE_WAIT));
-  const settled = yield* Ref.get(engine.settled);
-  return settled.get(intentId) ?? null;
+  yield* Effect.forkIn(wait, engine.fibers, { startImmediately: true });
+  return yield* Deferred.await(done);
 });
 
 const queued = <K extends IntentKind>(
@@ -304,8 +343,15 @@ const queued = <K extends IntentKind>(
       return { _tag: "Rejected", intent: null, error: UiError.pendingSync };
     }
     const intent = admitted.intent;
-    if (!(yield* engine.coordination.online)) return { _tag: "Queued", intent };
-    const drained = yield* drainFor(engine, scope, intent.id);
+    const collection = INTENT_SPECS[kind].collection;
+    const collections: ReadonlyArray<CachedCollection> = collection === null ? [] : [collection];
+    const online = yield* engine.coordination.online;
+    const paused = (yield* Ref.get(engine.session)).paused;
+    const canDrain = online && !paused;
+    if (canDrain) yield* addAwaited(engine, intent.id);
+    yield* publish(engine, { _tag: "Outbox", scope, collections });
+    if (!canDrain) return { _tag: "Queued", intent };
+    const drained = yield* drainFor(engine, scope, intent.id, collections);
     return yield* answer(kind, intent, drained);
   });
 

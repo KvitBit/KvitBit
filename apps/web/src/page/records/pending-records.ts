@@ -6,9 +6,11 @@ import {
   type LocalStoreService,
   type RecordRef,
   recordIdOf,
+  recordSyncState,
 } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Predicate from "effect/Predicate";
@@ -16,7 +18,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import { apiCommand } from "../../app/commands";
-import { pendingEdit } from "../../app/pending";
+import { pendingEdit, pendingIntents } from "../../app/pending";
 
 export type RecordGroup = "priceList" | "expenses";
 
@@ -26,19 +28,68 @@ export const PendingRecord = Schema.Struct({
   payload: Schema.Json,
   attention: Schema.Boolean,
   intentIds: Schema.Array(Schema.String),
+  /** Exact phase of the record's intents (ADR-0018): drives the row's reserved sync glyph. */
+  sync: Schema.Literals(["sending", "deferred", "attention"]),
 });
 export type PendingRecord = typeof PendingRecord.Type;
 
+/** One identity-stable list row: a confirmed record, its pending overlay, or a pending create. */
+export interface OverlaidRow<R> {
+  readonly id: string;
+  readonly record: R | null;
+  readonly pending: PendingRecord | null;
+}
+
+/**
+ * The page-model counterpart of `overlayRecords` (ADR-0018 L2): a pending edit decorates its
+ * confirmed row in place, and a pending create is a row keyed by its permanent UUIDv7 id, so a
+ * record keeps one row and one key from optimistic create through confirmation.
+ */
+const overlayRowsImpl = <R extends { readonly id: string }>(
+  records: ReadonlyArray<R>,
+  pending: ReadonlyArray<PendingRecord>,
+): ReadonlyArray<OverlaidRow<R>> => {
+  const byId = new Map(Arr.map(pending, (row) => [row.id, row] as const));
+  const confirmed = new Set(Arr.map(records, (record) => record.id));
+  return [
+    ...Arr.map(
+      Arr.filter(pending, (row) => !confirmed.has(row.id)),
+      (row): OverlaidRow<R> => ({ id: row.id, record: null, pending: row }),
+    ),
+    ...Arr.map(records, (record) => ({
+      id: record.id,
+      record,
+      pending: byId.get(record.id) ?? null,
+    })),
+  ];
+};
+
+export const overlayRows: {
+  (
+    pending: ReadonlyArray<PendingRecord>,
+  ): <R extends { readonly id: string }>(
+    records: ReadonlyArray<R>,
+  ) => ReadonlyArray<OverlaidRow<R>>;
+  <R extends { readonly id: string }>(
+    records: ReadonlyArray<R>,
+    pending: ReadonlyArray<PendingRecord>,
+  ): ReadonlyArray<OverlaidRow<R>>;
+} = Fn.dual(2, overlayRowsImpl);
+
 // The head owns the revision. Each editor writes a complete form, so the last
 // payload is the draft to reopen, even when its target is still a create.
-const drafts = (rows: readonly Intent[], group: RecordGroup) => {
+const drafts = (rows: readonly Intent[], group: RecordGroup, awaited: ReadonlySet<string>) => {
   const result = new Map<string, PendingRecord>();
+  const intents = new Map<string, Intent[]>();
   for (const row of Arr.sort(
     rows,
     Order.mapInput(Order.Number, (intent: Intent) => intent.seq),
   )) {
     if (!Str.startsWith(row.kind, `${group}.`)) continue;
     const previous = result.get(row.aggregate);
+    const own = [...(intents.get(row.aggregate) ?? []), row];
+    intents.set(row.aggregate, own);
+    const sync = recordSyncState(own, awaited);
     const id =
       recordIdOf(row) ??
       (row.target?._tag === "Server" ? row.target.id : (row.target?.intentId ?? row.id));
@@ -48,6 +99,7 @@ const drafts = (rows: readonly Intent[], group: RecordGroup) => {
       payload: row.payload,
       attention: previous?.attention === true || pendingEdit(row).attention,
       intentIds: [...(previous?.intentIds ?? []), row.id],
+      sync: sync === "synced" ? "sending" : sync,
     });
   }
   return [...result.values()];
@@ -74,8 +126,8 @@ export const pendingRecords = ({
       );
       return Stream.concat(Stream.make(undefined), changes).pipe(
         Stream.mapEffect(() =>
-          store.outbox(scope).pipe(
-            Effect.map((rows) => drafts(rows, group)),
+          Effect.zip(pendingIntents(scope), store.awaited).pipe(
+            Effect.map(([rows, awaited]) => drafts(rows, group, awaited)),
             Effect.orElseSucceed(() => []),
           ),
         ),
@@ -147,7 +199,7 @@ const replayed = Effect.fn("Records.replayed")(function* (
   if (editor.id === null || latestIntent === undefined) return null;
   const store = yield* LocalStore;
   const scope = { _tag: "Workspace" as const, workspaceId };
-  const rows = yield* store.outbox(scope).pipe(Effect.orElseSucceed((): readonly Intent[] => []));
+  const rows = yield* pendingIntents(scope).pipe(Effect.orElseSucceed((): readonly Intent[] => []));
   if (Arr.some(rows, (row) => row.id === latestIntent)) return null;
   const confirmed = yield* readConfirmed(store, workspaceId, group, editor.id);
   if (confirmed === null) return null;
@@ -193,9 +245,8 @@ export const recordRef = Effect.fn("Records.recordRef")(function* ({
   never,
   LocalStore
 > {
-  const store = yield* LocalStore;
   const scope = { _tag: "Workspace" as const, workspaceId };
-  const rows = yield* store.outbox(scope).pipe(Effect.orElseSucceed((): readonly Intent[] => []));
+  const rows = yield* pendingIntents(scope).pipe(Effect.orElseSucceed((): readonly Intent[] => []));
   const aggregate = recordAggregate(group, id);
   if (Arr.some(rows, (row) => row.aggregate === aggregate)) {
     return { id, revision: editor.revision };

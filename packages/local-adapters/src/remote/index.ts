@@ -55,7 +55,7 @@ export const LocalRemoteLive = (
                 subscribe(workspaceId, cursor).pipe(
                   Stream.provideServiceEffect(FetchHttpClient.Fetch, streamFetch),
                 ),
-        online: (guard, read) => onlineClient(guard)(api, read),
+        online: (guard, intercept) => onlineClient(guard)(api, intercept),
         site: makeSite({ http, origin }),
       });
     }),

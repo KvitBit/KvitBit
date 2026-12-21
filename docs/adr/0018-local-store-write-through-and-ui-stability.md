@@ -1,6 +1,6 @@
 # ADR 0018. Local store write-through, monotonic overlay handoff, and non-shifting sync UX
 
-Status: Proposed
+Status: Accepted
 
 Date: 2026-12-21
 
@@ -40,7 +40,7 @@ Replace the view-only `ViewRead` hook in `packages/ui-port/src/local/facade.ts` 
 - **Atomic outbox-plus-cache settle:** Add `ScopeStorage.settle` to commit an outbox reduction and its local cache effect (`CacheWrite` / `CacheRemove`, tagged with `readAt(sentAt)`) in one synchronous transaction across outbox and cache stores (IndexedDB keeps them on one per-scope connection; SQLite stores them in one shared database keyed by scope in `sqlite-persistence.ts`; `OutboxReducer.settle` and `CachePlanner` are pure, preserving ADR 0014 IndexedDB invariant 1).
   - Preserve `guardCache` session-loss safety: include the cache plan only when `mayCache` holds, and recheck `cacheAccess === "denied"` after commit to wipe if the session paused concurrently.
   - Preserve outbox quota durability without exposing stale cache: if an IndexedDB `settle` transaction fails with `StorageQuota`, wipe the cache first and retry `settle` with `checkpoint: Option.none()` (matching `scope-storage.ts`); only if that retry still hits `StorageQuota`, commit the outbox settlement alone (after the cache wipe, so no reader can observe a pre-mutation cached revision).
-- **Outbox-before-cache read order:** Update `Reads.getThrough` and `Reads.listThrough` to read the outbox before reading the cache. Combined with atomic `settle` (and cross-tab isolation), any collection read observing intent `i` absent sees either a wiped/deleted cache or a cached revision at or above `i`'s confirmed revision (`OverlayMonotone`, scoped to collection records; lookup overlays in `Lookups.lookup` / `Lookups.confirmed` remain outside `OverlayMonotone`).
+- **Outbox-before-cache read order:** Update `Reads.getThrough` and `Reads.listThrough` to read the outbox before reading the cache. Combined with atomic `settle` (and cross-tab isolation), for unpaused, non-wiped, non-deleted collection records whose settle committed a `CacheWrite`, any collection record read observing intent `i` absent sees a cached revision at or above `i`'s confirmed revision (`OverlayMonotone`; wipe or delete resets that bound, and lookup overlays in `Lookups.lookup` / `Lookups.confirmed` remain outside `OverlayMonotone`).
 - **Create-to-list continuity:** Removing a create intent marks the collection's lists stale before the refreshed list page contains the new id. The list projection or delta repair must keep a freshly confirmed create visible from the confirmed record cache until the next list commit includes it, so a created item never disappears between settlement and list refetch.
 - **Serialized `refreshStatus`:** Move the `allIntents` read inside `SubscriptionRef.updateEffect` (or serialize status refreshes) in `EngineContext.refreshStatus` so concurrent outbox transitions cannot overwrite a newer status with an older snapshot.
 - **Refetch deduplication:** Register `refetch` (`sync.ts`) in `engine.refreshing` (matching `refresh` in `reads.ts`) so a concurrent `getThrough` does not issue a duplicate `GET`.

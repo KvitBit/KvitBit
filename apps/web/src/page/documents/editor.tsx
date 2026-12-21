@@ -72,7 +72,13 @@ import {
   type PageReturn,
   RouteCases,
 } from "../../app/page";
-import { PendingEdit, pendingEdits, pendingFor, pendingLabels } from "../../app/pending";
+import {
+  PendingEdit,
+  pendingEdits,
+  pendingFor,
+  pendingIntents,
+  pendingLabels,
+} from "../../app/pending";
 import * as Remote from "../../app/remote";
 import { encodeForm } from "../../app/review-form";
 import { href } from "../../app/routing";
@@ -1133,32 +1139,28 @@ const loadPendingDraftCommand = (
   storeCommand(
     Message,
     "LoadPendingDraft",
-    LocalStore.pipe(
-      Effect.flatMap((store) =>
-        store.outbox({ _tag: "Workspace", workspaceId }).pipe(
-          Effect.map((rows) => {
-            const input = Option.getOrUndefined(pendingDraftInput(rows, intentId));
-            if (input === undefined) {
-              return Message.FailedPendingDraft({
-                seq,
-                failure: failureFromUnknown(new Error("Pending draft is no longer available")),
-              });
-            }
-            const related = Arr.filter(
-              rows,
-              (row) =>
-                row.id === intentId ||
-                (row.target?._tag === "Pending" && row.target.intentId === intentId),
-            );
-            return Message.LoadedPendingDraft({
-              seq,
-              data: { intentId, input, pending: pendingEdits(related) },
-            });
-          }),
-          Effect.catch((error) =>
-            Effect.succeed(Message.FailedPendingDraft({ seq, failure: failureOf(error) })),
-          ),
-        ),
+    pendingIntents({ _tag: "Workspace", workspaceId }).pipe(
+      Effect.map((rows) => {
+        const input = Option.getOrUndefined(pendingDraftInput(rows, intentId));
+        if (input === undefined) {
+          return Message.FailedPendingDraft({
+            seq,
+            failure: failureFromUnknown(new Error("Pending draft is no longer available")),
+          });
+        }
+        const related = Arr.filter(
+          rows,
+          (row) =>
+            row.id === intentId ||
+            (row.target?._tag === "Pending" && row.target.intentId === intentId),
+        );
+        return Message.LoadedPendingDraft({
+          seq,
+          data: { intentId, input, pending: pendingEdits(related) },
+        });
+      }),
+      Effect.catch((error) =>
+        Effect.succeed(Message.FailedPendingDraft({ seq, failure: failureOf(error) })),
       ),
     ),
   );
@@ -1945,17 +1947,13 @@ const chainedEditWrite = (
 ): Effect.Effect<Message, never, PageServices> => {
   const ref = operation.id;
   if (Predicate.isString(ref)) return editDraftWrite(operation, workspaceId);
-  return Effect.flatMap(LocalStore, (store) =>
-    store.outbox({ _tag: "Workspace", workspaceId }),
-  ).pipe(
-    Effect.matchEffect({
-      onFailure: (error) => Effect.succeed(Message.DraftWriteFailed({ failure: failureOf(error) })),
-      onSuccess: (intents) =>
-        Arr.some(intents, (intent) => intent.id === ref.pendingIntentId)
-          ? editDraftWrite(operation, workspaceId)
-          : Effect.succeed(Message.RefusedSyncedCreate()),
-    }),
-  );
+  return Effect.matchEffect(pendingIntents({ _tag: "Workspace", workspaceId }), {
+    onFailure: (error) => Effect.succeed(Message.DraftWriteFailed({ failure: failureOf(error) })),
+    onSuccess: (intents) =>
+      Arr.some(intents, (intent) => intent.id === ref.pendingIntentId)
+        ? editDraftWrite(operation, workspaceId)
+        : Effect.succeed(Message.RefusedSyncedCreate()),
+  });
 };
 
 /** A queued draft edit carries no number override or party refresh (issued documents only). */
@@ -3099,7 +3097,7 @@ const outboxMessages = ([workspaceId, epoch]: readonly [WorkspaceId, number]) =>
       store.changes.pipe(
         Stream.filter(isWorkspaceOutbox(workspaceId)),
         Stream.merge(Stream.succeed(null)),
-        Stream.mapEffect(() => Effect.option(store.outbox({ _tag: "Workspace", workspaceId }))),
+        Stream.mapEffect(() => Effect.option(pendingIntents({ _tag: "Workspace", workspaceId }))),
         Stream.filter(Option.isSome),
         Stream.map((read) => Message.ReadOutbox({ epoch, edits: pendingEdits(read.value) })),
       ),
@@ -3618,7 +3616,6 @@ const editorErrorAction = (send: Send<Message>, locale: PageContext["locale"], m
       />
     );
   }
-  return undefined;
 };
 
 const renderEditorError = (send: Send<Message>, locale: PageContext["locale"], model: Model) => {

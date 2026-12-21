@@ -6,6 +6,7 @@ import * as Option from "effect/Option";
 import { useCallback, useMemo } from "react";
 import { type RemoteHandle, useScopedStoreRemote } from "../../runtime/api-runtime";
 import { type ScopedEditorHandoff, useEditorHandoff } from "../shared/editor-handoff-context";
+import { workspaceOutbox } from "../shared/use-pending-records";
 import {
   type BankAccountOption,
   type ContactOption,
@@ -93,7 +94,7 @@ function useWorkspaceEditorQueries(workspaceId: WorkspaceId) {
   });
   const pendingOutboxRemote = useScopedStoreRemote({
     call: useCallback(
-      (store: LocalStoreService) => store.outbox({ _tag: "Workspace", workspaceId }),
+      (store: LocalStoreService) => workspaceOutbox({ store, workspaceId }),
       [workspaceId],
     ),
     workspaceId,

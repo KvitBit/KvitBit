@@ -9,7 +9,6 @@ import {
 import { sessionCookie } from "@kvitbit/ui-port/api/transport";
 import { preferenceRows } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
-import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -18,12 +17,11 @@ import type { ReactNode } from "react";
 import { AppState } from "react-native";
 import { makeSessionApiRunner } from "../../runtime/api-client-runtime";
 import { ApiProvider } from "../../runtime/api-provider-view";
-import { ApiContext, type ApiRunner } from "../../runtime/api-runtime";
+import { ApiContext } from "../../runtime/api-runtime";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { SignedInTestSession, TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
-import { PendingWrites } from "../shared/pending-writes";
 import { NotificationsContext, type NotificationsState } from "./notifications-context";
 
 const navigated: Array<string> = [];
@@ -344,6 +342,15 @@ describe("notification hooks against a stub API", () => {
         attempts: 100,
       });
       expect(current().page.items[0]?.unread).toBe(false);
+      current().loadMore();
+      await waitForRender({
+        label: "second page appended",
+        check: () => current().page.items.length === 3,
+        attempts: 100,
+      });
+      const listReads = () =>
+        Arr.filter(requests, (line) => Str.endsWith("/notifications")(line)).length;
+      const readsBeforeDiscard = listReads();
       const rows = await api.store((store) => store.outbox({ _tag: "Account" }));
       if (rows._tag === "Err") throw new Error(rows.error._tag);
       expect(Arr.map(rows.value, (row) => [row.kind, row.payload])).toEqual([
@@ -357,6 +364,9 @@ describe("notification hooks against a stub API", () => {
         check: () => current().page.items[0]?.unread === true,
         attempts: 100,
       });
+      // Leaving the outbox restores the row in place: no page-1 reload drops the loaded page.
+      expect(current().page.items.length).toBe(3);
+      expect(listReads()).toBe(readsBeforeDiscard);
     } finally {
       unavailableRead = null;
       await root.render(null);
@@ -415,7 +425,6 @@ describe("notification hooks against a stub API", () => {
         <TestProviders overlay={overlay}>
           <ApiContext.Provider value={api}>
             <NotificationsContext.Provider value={state}>
-              <PendingWrites />
               <InboxProbe
                 workspaces={[WORKSPACE]}
                 sink={(v) => {
@@ -464,165 +473,6 @@ describe("notification hooks against a stub API", () => {
       await root.render(null);
       await api.dispose();
       delayedServer.stop(true);
-    }
-  });
-
-  test("PendingWrites hides brand-new offline intents until 600ms then reveals them", async () => {
-    const base = makeSessionApiRunner({
-      origin: server.url.origin,
-      credentials: sessionCookie,
-      acceptLanguage: () => "en",
-      userId: "pending-writes-delay",
-    });
-    const now = Effect.runSync(Clock.currentTimeMillis);
-    const freshQueued = {
-      id: "fresh-1",
-      kind: "notifications.markRead" as const,
-      scope: { _tag: "Account" as const, userId: "pending-writes-delay" },
-      aggregate: "notification:fresh",
-      target: null,
-      requestKey: "rk-fresh",
-      expectedRevision: null,
-      payload: "n-fresh",
-      attempts: 0,
-      firstSentAt: null,
-      createdAt: now,
-      seq: 1,
-      state: { _tag: "Queued" as const },
-    };
-    const stubApi: ApiRunner = {
-      ...base,
-      store: (call) =>
-        base.store((store) =>
-          call({
-            ...store,
-            outbox: () => Effect.succeed([freshQueued]),
-          }),
-        ),
-    };
-    try {
-      await root.render(
-        <TestProviders overlay={recordedOverlay()}>
-          <ApiContext.Provider value={stubApi}>
-            <PendingWrites />
-          </ApiContext.Provider>
-        </TestProviders>,
-      );
-      await Effect.runPromise(Effect.sleep("100 millis"));
-      expect(root.container().textContent ?? "").not.toContain("Waiting to sync");
-
-      // Revealed by the internal 600ms timer with no external re-render or store event.
-      await waitForRender({
-        label: "delayed pending row revealed after 600ms",
-        check: () =>
-          Str.includes("Notifications · Waiting to sync")(root.container().textContent ?? ""),
-        attempts: 100,
-      });
-      const discardButtons = Arr.filter(
-        Array.from(root.container().querySelectorAll("Pressable")),
-        (el) => el.textContent === "Discard",
-      );
-      expect(discardButtons).toHaveLength(1);
-      expect(discardButtons[0]?.hasAttribute("disabled")).toBe(false);
-    } finally {
-      await root.render(null);
-      await base.dispose();
-    }
-  });
-
-  test("PendingWrites shows Backoff, Blocked, and retried InFlight rows with Discard disabled only while in flight", async () => {
-    const base = makeSessionApiRunner({
-      origin: server.url.origin,
-      credentials: sessionCookie,
-      acceptLanguage: () => "en",
-      userId: "pending-writes-test",
-    });
-    const now = Effect.runSync(Clock.currentTimeMillis);
-    const retryInFlight = {
-      id: "retry-1",
-      kind: "notifications.markRead" as const,
-      scope: { _tag: "Account" as const, userId: "pending-writes-test" },
-      aggregate: "notification:1",
-      target: null,
-      requestKey: "rk-1",
-      expectedRevision: null,
-      payload: "n1",
-      attempts: 2,
-      firstSentAt: now - 5_000,
-      createdAt: now - 5_000,
-      seq: 1,
-      state: { _tag: "InFlight" as const, since: now },
-    };
-    const backoffRow = {
-      id: "backoff-1",
-      kind: "account.updatePreferences" as const,
-      scope: { _tag: "Account" as const, userId: "pending-writes-test" },
-      aggregate: "account:prefs",
-      target: null,
-      requestKey: "rk-2",
-      expectedRevision: null,
-      payload: {},
-      attempts: 1,
-      firstSentAt: now,
-      createdAt: now,
-      seq: 2,
-      state: { _tag: "Backoff" as const, until: now + 5_000 },
-    };
-    const blockedRow = {
-      id: "blocked-1",
-      kind: "notifications.updatePreferences" as const,
-      scope: { _tag: "Account" as const, userId: "pending-writes-test" },
-      aggregate: "notifications:prefs",
-      target: null,
-      requestKey: "rk-3",
-      expectedRevision: null,
-      payload: {},
-      attempts: 1,
-      firstSentAt: now,
-      createdAt: now,
-      seq: 3,
-      state: { _tag: "Blocked" as const, reason: "rejected" as const, status: 422, code: null },
-    };
-    const stubApi: ApiRunner = {
-      ...base,
-      store: (call) =>
-        base.store((store) =>
-          call({
-            ...store,
-            outbox: () => Effect.succeed([retryInFlight, backoffRow, blockedRow]),
-          }),
-        ),
-    };
-    try {
-      await root.render(
-        <TestProviders overlay={recordedOverlay()}>
-          <ApiContext.Provider value={stubApi}>
-            <PendingWrites />
-          </ApiContext.Provider>
-        </TestProviders>,
-      );
-      await waitForRender({
-        label: "immediate Backoff, Blocked, and retried InFlight rows",
-        check: () => Str.includes("Could not save")(root.container().textContent ?? ""),
-        attempts: 100,
-      });
-      const text = root.container().textContent ?? "";
-      expect(text).toContain("Notifications · Waiting to sync");
-      expect(text).toContain("Appearance · Waiting to sync");
-      expect(text).toContain("Notifications · Could not save");
-      const buttons = Array.from(root.container().querySelectorAll("Pressable"));
-      const retryButtons = Arr.filter(buttons, (el) => el.textContent === "Try again");
-      const discardButtons = Arr.filter(buttons, (el) => el.textContent === "Discard");
-      expect(retryButtons).toHaveLength(1);
-      expect(retryButtons[0]?.hasAttribute("disabled")).toBe(false);
-      expect(Arr.map(discardButtons, (el) => el.hasAttribute("disabled"))).toEqual([
-        true,
-        false,
-        false,
-      ]);
-    } finally {
-      await root.render(null);
-      await base.dispose();
     }
   });
 

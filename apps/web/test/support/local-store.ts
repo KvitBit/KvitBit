@@ -224,6 +224,7 @@ const makeTestLocalStoreImpl = (
   snapshot: () => Effect.succeed(EMPTY_SNAPSHOT),
   write: (kind, input) => writeThrough(remote, kind, input),
   outbox: () => Effect.succeed([]),
+  awaited: Effect.succeed(new Set<string>()),
   discard: () => Effect.void,
   resolve: () => Effect.void,
   site: siteFetch,
@@ -271,6 +272,7 @@ export const testLocalStore = (
 const idleStatus: SyncStatus = {
   mode: "queueing",
   unsynced: 0,
+  deferred: 0,
   attention: 0,
   updatePending: false,
   needsSession: false,

@@ -120,6 +120,8 @@ const clearUserState = (engine: Engine) =>
       Effect.sync(() => engine.queryIndexes.clear()),
       Ref.set(engine.coverage, new Map()),
       Ref.set(engine.active, new Set<string>()),
+      EngineContext.clearAwaited(engine),
+      EngineContext.clearCreates(engine),
     ],
     { concurrency: 1, discard: true },
   );
@@ -155,6 +157,7 @@ const adopt = Effect.fn("LocalEngine.adopt")(function* (
   ephemeral: boolean,
 ) {
   yield* Ref.update(engine.session, (state) => ({ ...state, paused: true }));
+  yield* EngineContext.clearAwaited(engine);
   yield* Tracking.restart(engine);
   const epoch = yield* markBoundary(engine);
   yield* ephemeral ? clearResumed(engine) : markResumed(engine, userId, epoch);
@@ -340,6 +343,7 @@ const pause = Effect.fn("LocalEngine.pause")(
       sessionUser(state),
       { ...state, paused: true },
     ]);
+    yield* EngineContext.clearAwaited(engine);
     yield* Tracking.restart(engine);
     if (Option.isNone(user) || (yield* isCurrentForUser(engine, user.value, noticeEpoch))) {
       yield* wipeCaches(engine);
@@ -365,6 +369,7 @@ const onSignedOut = Effect.fn("LocalEngine.onSignedOut")(
         { _tag: "SignedOut", paused: true, sessionAt: state.sessionAt },
       ],
     );
+    yield* EngineContext.clearAwaited(engine);
     yield* Tracking.restart(engine);
     yield* clearUserState(engine);
     if (Option.isNone(user) || (yield* isCurrentForUser(engine, user.value, noticeEpoch))) {

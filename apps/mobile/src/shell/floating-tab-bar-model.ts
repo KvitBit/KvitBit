@@ -123,3 +123,29 @@ export const createMenuActions = (workspace: WorkspaceSummary): ReadonlyArray<Cr
     { id: "addContact", route: { _tag: "ContactNew", ws } },
   ];
 };
+
+export interface DockBadgeCount {
+  readonly count: number;
+  readonly blocked: boolean;
+  /** What the count is about, for the tab's accessibility label. */
+  readonly label?: string;
+}
+
+/**
+ * Expenses carries the capture queue; More carries sync (ADR-0018 L3) in its already-reserved
+ * badge slot, so a sync transition never moves the dock.
+ */
+export const dockBadge = ({
+  section,
+  capture,
+  sync,
+  syncLabel,
+}: {
+  readonly section: NavSection;
+  readonly capture: DockBadgeCount;
+  readonly sync: DockBadgeCount | undefined;
+  readonly syncLabel: string;
+}): DockBadgeCount | undefined => {
+  if (section === "expenses") return capture;
+  return section === "more" && sync !== undefined ? { ...sync, label: syncLabel } : undefined;
+};
