@@ -380,7 +380,7 @@ const report = Effect.fn("LocalEngine.report")(function* (
   );
 });
 
-const createBucketKey = (scope: StorageScope, collection: CachedCollection): string =>
+const writeBucketKey = (scope: StorageScope, collection: CachedCollection): string =>
   `${databaseName(scope)}:${collection}`;
 
 const putInBucket = (
@@ -442,7 +442,7 @@ const rememberWrite = (
 ) =>
   Ref.update(engine.recentWrites, (current): RecentWriteState => {
     const seq = current.seq + 1;
-    const key = createBucketKey(scope, collection);
+    const key = writeBucketKey(scope, collection);
     return {
       seq,
       updates: putInBucket(current.updates, key, id, seq),
@@ -459,8 +459,8 @@ const pruneWrites = (
     readonly settledBeforeSeq?: number | undefined;
   },
 ) =>
-  Ref.update(engine.recentWrites, (current): RecentWriteState => {
-    const key = createBucketKey(scope, collection);
+  Ref.modify(engine.recentWrites, (current): readonly [boolean, RecentWriteState] => {
+    const key = writeBucketKey(scope, collection);
     const included = new Set(options.includedIds);
     const cutoff = options.settledBeforeSeq;
     const creates = pruneBucket(
@@ -472,8 +472,8 @@ const pruneWrites = (
       cutoff === undefined
         ? current.updates
         : pruneBucket(current.updates, key, (_, seq) => seq <= cutoff);
-    if (creates === current.creates && updates === current.updates) return current;
-    return { seq: current.seq, creates, updates };
+    if (creates === current.creates && updates === current.updates) return [false, current];
+    return [creates !== current.creates, { seq: current.seq, creates, updates }];
   });
 
 const clearWrites = (engine: Engine, scope?: StorageScope) =>
@@ -544,7 +544,7 @@ export const EngineContext = {
   rememberWrite,
   pruneWrites,
   clearWrites,
-  createBucketKey,
+  writeBucketKey,
   refreshStatus,
   report,
 } as const;

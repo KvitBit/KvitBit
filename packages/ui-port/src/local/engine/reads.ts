@@ -11,7 +11,7 @@ import * as Schema from "effect/Schema";
 import { UiError } from "../../api/errors";
 import { CachePlanner } from "../cache";
 import { baseKey, editBase } from "../editBase";
-import type { ScopeStorage } from "../ports";
+import type { ListReply, ScopeStorage } from "../ports";
 import { type ProjectedPages, projectList, projectPages } from "../projection";
 import { LocalQuery } from "../query";
 import {
@@ -229,7 +229,7 @@ const hasRecentCreates = Effect.fn("LocalEngine.hasRecentCreates")(function* <
 >(engine: Engine, request: ListRequest<C>, opened: Opened) {
   if (Option.isNone(opened) || !isUnfilteredFirstPage(request)) return false;
   const bucket = (yield* Ref.get(engine.recentWrites)).creates.get(
-    EngineContext.createBucketKey(opened.value[0], request.collection),
+    EngineContext.writeBucketKey(opened.value[0], request.collection),
   );
   return (bucket?.size ?? 0) > 0;
 });
@@ -298,6 +298,39 @@ const listKeyOf = <C extends CachedCollection>(request: ListRequest<C>) =>
         limit: ("limit" in request.query ? request.query.limit : undefined) ?? PAGE_LIMIT_DEFAULT,
       });
 
+const commitFreshList = Effect.fn("LocalEngine.commitFreshList")(function* <
+  C extends CachedCollection,
+>(
+  engine: Engine,
+  request: ListRequest<C>,
+  opened: Opened,
+  key: string,
+  reply: Extract<ListReply, { readonly _tag: "Fresh" }>,
+  readAt: string | null,
+  startedAtSeq: number,
+  hadCached: boolean,
+) {
+  if (Option.isNone(opened) || readAt === null) return;
+  const [scope, storage] = opened.value;
+  const now = yield* engine.clock.now;
+  const plan = CachePlanner.planList(request.collection, key, reply, now);
+  const prunedCreate = yield* EngineContext.pruneWrites(engine, scope, request.collection, {
+    includedIds: reply.ids,
+    settledBeforeSeq: isUnfilteredFirstPage(request) ? startedAtSeq : undefined,
+  });
+  yield* storage
+    .commitCache(CachePlanner.readAt(plan, readAt))
+    .pipe(
+      Effect.andThen(
+        Effect.when(
+          publish(engine, { _tag: "Cache", scope, collections: [request.collection] }),
+          Effect.succeed(hadCached || prunedCreate),
+        ),
+      ),
+      Effect.ignore,
+    );
+});
+
 const requestList = <C extends CachedCollection>(
   engine: Engine,
   request: ListRequest<C>,
@@ -343,26 +376,16 @@ const requestList = <C extends CachedCollection>(
         ? { body: cached.value.body, source: "notModified" }
         : yield* Effect.fail(UiError.unexpected(304));
     }
-    if (Option.isSome(opened) && readAt !== null) {
-      const [scope, storage] = opened.value;
-      const now = yield* engine.clock.now;
-      const plan = CachePlanner.planList(request.collection, key, reply.success, now);
-      yield* EngineContext.pruneWrites(engine, scope, request.collection, {
-        includedIds: reply.success.ids,
-        settledBeforeSeq: isUnfilteredFirstPage(request) ? startedAtSeq : undefined,
-      });
-      yield* storage
-        .commitCache(CachePlanner.readAt(plan, readAt))
-        .pipe(
-          Effect.andThen(
-            Effect.when(
-              publish(engine, { _tag: "Cache", scope, collections: [request.collection] }),
-              Effect.succeed(Option.isSome(cached)),
-            ),
-          ),
-          Effect.ignore,
-        );
-    }
+    yield* commitFreshList(
+      engine,
+      request,
+      opened,
+      key,
+      reply.success,
+      readAt,
+      startedAtSeq,
+      Option.isSome(cached),
+    );
     return { body: reply.success.body, source: "server" };
   });
 
@@ -475,7 +498,7 @@ const overlayCachedList = Effect.fn("LocalEngine.overlayCachedList")(function* <
   if (Option.isNone(existing)) return answer.body;
   const [scope, storage] = opened.value;
   const recent = yield* Ref.get(engine.recentWrites);
-  const bucketKey = EngineContext.createBucketKey(scope, request.collection);
+  const bucketKey = EngineContext.writeBucketKey(scope, request.collection);
   const refreshed = yield* overlayNewerRecords(
     storage,
     request.collection,

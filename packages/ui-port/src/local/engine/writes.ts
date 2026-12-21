@@ -297,7 +297,7 @@ const releaseAwaited = (
     ),
   );
 
-const makeWaitFiber = Effect.fn("LocalEngine.waitDrain")(
+const waitForDrain = Effect.fn("LocalEngine.waitDrain")(
   function* (
     engine: Engine,
     scope: StorageScope,
@@ -331,7 +331,7 @@ const publishAndForkWait = Effect.fn("LocalEngine.publishAndForkWait")(function*
   yield* addAwaited(engine, intentId);
   yield* publish(engine, { _tag: "Outbox", scope, collections });
   const done = yield* Deferred.make<Drained | null>();
-  const wait = makeWaitFiber(engine, scope, intentId, collections, done);
+  const wait = waitForDrain(engine, scope, intentId, collections, done);
   const fiber = yield* Effect.forkIn(wait, engine.fibers, { startImmediately: true });
   // If `engine.fibers` was already closed, `forkIn` returns an already-interrupted fiber
   // without running `wait` or its ensuring finalizer; clean up here instead of hanging.

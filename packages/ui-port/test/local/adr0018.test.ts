@@ -12,6 +12,7 @@ import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
@@ -21,9 +22,12 @@ import * as Predicate from "effect/Predicate";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import type * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
 import * as Str from "effect/String";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
+import { Paged } from "../../src/api/remote";
+import { ok } from "../../src/api/result";
 import { stringifyJson } from "../../src/json";
 import {
   CachePlanner,
@@ -1092,5 +1096,164 @@ describe("ADR-0018 Decision 3: awaited lease, deferred counts, and pure presenta
 
     expect(result.initialCount).toBe(0);
     expect(result.filteredTag).toBe("Failure");
+  });
+
+  test("ref-counted awaited lease stays held until all duplicate-key callers finish waiting", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { tab } = yield* setup();
+        const sendEntered = yield* Deferred.make<void>();
+        const releaseSend = yield* Deferred.make<void>();
+        const gatedRemote: LocalRemoteService = {
+          ...tab.engine.remote,
+          send: (intent, targetId, stillCurrent) =>
+            Effect.gen(function* () {
+              yield* Deferred.succeed(sendEntered, undefined);
+              yield* Deferred.await(releaseSend);
+              return yield* tab.engine.remote.send(intent, targetId, stillCurrent);
+            }),
+        };
+        const engine = { ...tab.engine, remote: gatedRemote };
+        const store = LocalEngineTesting.makeStore(engine);
+        const key = "01932f5e-7b6a-7c3d-8e9f-0a1b2c3d4eff";
+        const input = {
+          workspaceId: WS,
+          requestKey: key,
+          payload: { name: "Shared Key Co", roles: ["customer"] as const, address: {} },
+        };
+
+        const first = yield* Effect.forkScoped(store.write("contacts.create", input));
+        yield* Deferred.await(sendEntered);
+        const second = yield* Effect.forkScoped(store.write("contacts.create", input));
+        yield* Effect.sleep("10 millis");
+        const countDuringBoth = yield* Ref.get(engine.awaited);
+        const setDuringBoth = yield* store.awaited;
+
+        yield* Deferred.succeed(releaseSend, undefined);
+        const r1 = yield* Fiber.join(first);
+        const r2 = yield* Fiber.join(second);
+        const setAfterBoth = yield* store.awaited;
+        return {
+          r1Tag: r1._tag,
+          r2Tag: r2._tag,
+          sameIntent:
+            r1._tag === "Confirmed" && r2._tag === "Confirmed" && r1.intentId === r2.intentId,
+          refCount: Math.max(0, ...countDuringBoth.values()),
+          setDuringBothSize: setDuringBoth.size,
+          setAfterBothSize: setAfterBoth.size,
+        };
+      }).pipe(Effect.scoped),
+    );
+
+    expect(result).toEqual({
+      r1Tag: "Confirmed",
+      r2Tag: "Confirmed",
+      sameIntent: true,
+      refCount: 2,
+      setDuringBothSize: 1,
+      setAfterBothSize: 0,
+    });
+  });
+
+  test("write after engine.fibers closes returns Queued without hanging and leaks no awaited lease", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { tab } = yield* setup();
+        const closedFibers = yield* Scope.make();
+        yield* Scope.close(closedFibers, Exit.void);
+        const engine = { ...tab.engine, fibers: closedFibers };
+        const store = LocalEngineTesting.makeStore(engine);
+        const written = yield* store
+          .write("contacts.create", {
+            workspaceId: WS,
+            payload: { name: "Closed Scope Co", roles: ["customer"], address: {} },
+          })
+          .pipe(Effect.timeout("2 seconds"));
+        const awaitedSize = (yield* store.awaited).size;
+        return { tag: written._tag, awaitedSize };
+      }).pipe(Effect.scoped),
+    );
+
+    expect(result).toEqual({ tag: "Queued", awaitedSize: 0 });
+  });
+
+  test("Paged.receive deduplicates by id and later-page create prune publishes a Cache notice", async () => {
+    const step1 = Paged.init<{ readonly id: string; readonly name: string }, Record<string, never>>(
+      {},
+    );
+    const afterPage1 = Paged.receive(
+      step1.paged,
+      step1.paged.seq,
+      ok({
+        value: {
+          items: [
+            { id: "bravo", name: "Bravo" },
+            { id: "alpha", name: "Alpha" },
+          ],
+          nextCursor: "1",
+        },
+      }),
+    );
+    const more = Paged.loadMore(afterPage1.paged);
+    const afterPage2 = Paged.receive(
+      more.paged,
+      more.paged.seq,
+      ok({ value: { items: [{ id: "bravo", name: "Bravo" }], nextCursor: null } }),
+    );
+    expect(Arr.map(afterPage2.paged.items, (item) => item.id)).toEqual(["bravo", "alpha"]);
+
+    const published = await run(
+      Effect.gen(function* () {
+        const { tab, server } = yield* setup();
+        const other = ContactId.make("01932f5e-7b6a-7c3d-8e9f-aaaaaaaaaaaa");
+        Fake.serverPut(server, other, "Alpha");
+        const paged: LocalRemoteService = {
+          ...tab.engine.remote,
+          list: (workspaceId, collection, query, ifNoneMatch) => {
+            if (collection !== "contacts") {
+              return tab.engine.remote.list(workspaceId, collection, query, ifNoneMatch);
+            }
+            const rows = [...server.contacts.values()].sort((a, b) =>
+              Str.localeCompare(String(b.body["name"]))(String(a.body["name"])),
+            );
+            const rawCursor = Reflect.get(query, "cursor");
+            const index = Predicate.isString(rawCursor) ? Number(rawCursor) : 0;
+            const page = rows.slice(index, index + 1);
+            const next = index + 1 < rows.length ? String(index + 1) : null;
+            return Effect.succeed({
+              _tag: "Fresh" as const,
+              body: { items: Arr.map(page, (r) => r.body), nextCursor: next },
+              ids: Arr.map(page, (r) => String(r.body["id"])),
+              revisions: Arr.map(page, (r) => r.revision),
+              tag: `p${index}-${server.feed.length}`,
+            });
+          },
+        };
+        const engine = { ...tab.engine, remote: paged };
+        const store = LocalEngineTesting.makeStore(engine);
+        const session = LocalEngineTesting.makeSession(engine);
+        yield* session.sync(WS);
+
+        yield* store.write("contacts.create", {
+          workspaceId: WS,
+          payload: { name: "Bravo", roles: ["customer"], address: {} },
+        });
+        const events = yield* PubSub.subscribe(engine.changes);
+        // Fetching uncached page 2 containing Bravo prunes it from recentCreates and announces Cache.
+        yield* store.list({
+          workspaceId: WS,
+          collection: "contacts",
+          query: { cursor: "1" },
+          policy: "networkFirst",
+        });
+        const notices = yield* PubSub.takeAll(events);
+        return Arr.some(
+          notices,
+          (notice) => notice._tag === "Cache" && Arr.contains(notice.collections ?? [], "contacts"),
+        );
+      }).pipe(Effect.scoped),
+    );
+
+    expect(published).toBe(true);
   });
 });
