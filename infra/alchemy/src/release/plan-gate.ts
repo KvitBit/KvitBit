@@ -37,6 +37,7 @@ export interface ResourceGroupMetadata {
   readonly replaceableInstances: ReadonlyArray<ResourceGroupRule>;
   readonly gcpEdge: ReadonlyArray<ResourceGroupRule>;
   readonly cloudflareEdge: ReadonlyArray<ResourceGroupRule>;
+  readonly retired: ReadonlyArray<ResourceGroupRule>;
 }
 
 /** Declarative ownership table driving deployment and edge-cutover plan gates. */
@@ -86,6 +87,14 @@ export const RESOURCE_GROUP_METADATA: ResourceGroupMetadata = {
       idPattern: /^SecretAccess-kvitbit-(?:prod|staging)-edge-origin-secret-server$/,
     },
   ],
+  // Grants the current graph intentionally dropped; deployments may remove them.
+  retired: [
+    // #869 moved the runner from the pooled URL to `runner-database-url-unpooled`.
+    {
+      type: "GCP.IAM.Member",
+      idPattern: /^SecretAccess-kvitbit-(?:prod|staging)-database-url-runner$/,
+    },
+  ],
 };
 
 const matchesRule = (id: string, type: string, rule: ResourceGroupRule): boolean => {
@@ -105,6 +114,9 @@ const matchesGroup = (
 
 const isReplaceableInstance = (fqn: string, type: string): boolean =>
   matchesGroup(fqn, type, RESOURCE_GROUP_METADATA.replaceableInstances);
+
+const isRetired = (fqn: string, type: string): boolean =>
+  matchesGroup(fqn, type, RESOURCE_GROUP_METADATA.retired);
 
 const canRemoveRetiringEdge = (
   fqn: string,
@@ -136,6 +148,7 @@ export const gateNativeDeploymentPlan = Effect.fn("Release.gateNativeDeploymentP
     if (
       node !== undefined &&
       !isReplaceableInstance(fqn, node.resource.Type) &&
+      !isRetired(fqn, node.resource.Type) &&
       !canRemoveRetiringEdge(fqn, node.resource.Type, edgeActivation)
     ) {
       return yield* failure("Alchemy plans to remove a protected or unrecognized resource");
@@ -146,16 +159,29 @@ export const gateNativeDeploymentPlan = Effect.fn("Release.gateNativeDeploymentP
 const hasDeletion = <A>(nodes: Record.ReadonlyRecord<string, A | undefined>) =>
   Arr.some(Record.values(nodes), (node) => node !== undefined);
 
+const replacesOrRemoves = (plan: NativeDeploymentPlan): boolean =>
+  Arr.some(
+    Record.values(plan.resources),
+    (node) => node.action === "replace" || node.state?.status === "replaced",
+  ) ||
+  hasDeletion(plan.deletions) ||
+  hasDeletion(plan.actionDeletions);
+
 export const gateNativeAdoptionPlan = Effect.fn("Release.gateNativeAdoptionPlan")(function* (
   plan: NativeDeploymentPlan,
 ) {
-  const replacing = Arr.some(
-    Record.values(plan.resources),
-    (node) => node.action === "replace" || node.state?.status === "replaced",
-  );
-  if (replacing || hasDeletion(plan.deletions) || hasDeletion(plan.actionDeletions)) {
+  if (replacesOrRemoves(plan)) {
     return yield* failure(
       "Adoption requires an Alchemy plan without resource removals or replacements",
     );
+  }
+});
+
+/** Foundation holds buckets, secrets and service accounts: it only creates and updates. */
+export const gateFoundationPlan = Effect.fn("Release.gateFoundationPlan")(function* (
+  plan: NativeDeploymentPlan,
+) {
+  if (replacesOrRemoves(plan)) {
+    return yield* failure("Alchemy plans to replace or remove a foundation resource");
   }
 });
