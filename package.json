@@ -9,7 +9,7 @@
     "infra/*"
   ],
   "scripts": {
-    "lint": "bun scripts/turbo-run.ts lint //#lint:root && bun run check:cycles && bun run check:ts-directives",
+    "lint": "bun scripts/turbo-run.ts lint //#lint:root //#check:config-paths && bun run check:cycles && bun run check:ts-directives",
     "lint:root": "biome check --error-on-warnings biome.jsonc crapload.config.json crapload-crap-baseline.json issue-pool.config.ts knip.config.ts package.json tsconfig.base.json tsconfig.effect.json turbo.json formal scripts lint",
     "format": "biome format --write .",
     "format:check": "biome format .",
@@ -114,7 +114,8 @@
     "mutants:domain:changed": "bun scripts/run-mutants.ts domain --in-diff-range origin/main...HEAD",
     "mutants:domain:uncached": "bun --cwd packages/domain mutant-cafe --tsconfig tsconfig.mutants.json",
     "prepare": "if [ -f .githooks/install.sh ]; then sh .githooks/install.sh; fi",
-    "test:static-checks": "bun test scripts/check-changed.test.ts scripts/crapload-config.test.ts scripts/check-migration-compat.test.ts scripts/check-contraction-soak.test.ts scripts/check-openapi-compat.test.ts scripts/check-ts-directives.test.ts scripts/release/mobile-auto-release.test.ts",
+    "test:static-checks": "bun test scripts/check-changed.test.ts scripts/check-config-paths.test.ts scripts/crapload-config.test.ts scripts/check-migration-compat.test.ts scripts/check-contraction-soak.test.ts scripts/check-openapi-compat.test.ts scripts/check-ts-directives.test.ts scripts/release/mobile-auto-release.test.ts",
+    "check:config-paths": "bun scripts/check-config-paths.ts",
     "check:ts-directives": "bun scripts/check-ts-directives.mjs",
     "check:cycles": "bun scripts/check-import-cycles.mjs apps packages infra formal scripts lint"
   },

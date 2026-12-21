@@ -163,6 +163,7 @@
       "env": ["KVITBIT_ALERT_WORKFLOW_FILE"],
       "inputs": [
         "scripts/alert-inbox/**",
+        "!scripts/alert-inbox/**/*.tsbuildinfo",
         "apps/mail-forwarder/package.json",
         "apps/mail-forwarder/src/dkim-core.ts",
         "apps/mail-forwarder/src/mime.ts"
@@ -181,6 +182,20 @@
         "biome.jsonc",
         "lint/**",
         "bun.lock"
+      ],
+      "outputs": []
+    },
+    "//#check:config-paths": {
+      "inputs": [
+        "scripts/check-config-paths.ts",
+        "tsconfig.effect.json",
+        "crapload-crap-baseline.json",
+        "{apps,packages,infra,scripts,formal,e2e,lint}/**/*.{ts,tsx,mts,cts}",
+        "!**/node_modules/**",
+        "!**/dist/**",
+        "!**/.turbo/**",
+        "!**/.expo/**",
+        "!**/.cache/**"
       ],
       "outputs": []
     },
@@ -1468,6 +1483,8 @@
     "//#test:static-checks": {
       "inputs": [
         "scripts/check-changed*.ts",
+        "scripts/check-config-paths*.ts",
+        "scripts/turbo-cache-guard/match.ts",
         "scripts/check-import-cycles.mjs",
         "scripts/check-ts-directives.mjs",
         "scripts/check-ts-directives.test.ts",

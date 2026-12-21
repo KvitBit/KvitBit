@@ -37,6 +37,8 @@ const formalTasksInputs = new Set([
   "package.json",
   "scripts/generate-formal-tasks.ts",
 ]);
+// Only a removed file or an edit to these configs can leave them naming a missing path.
+const configPathsInputs = new Set(["tsconfig.effect.json", "crapload-crap-baseline.json"]);
 const formalDependencies = /^packages\/(?:api-contract|core|db|domain)\//;
 const scriptsDependencies =
   /^(?:(?:lint|scripts|apps\/mobile\/release)\/|(?:issue-pool|knip)\.config\.ts$)/;
@@ -202,6 +204,15 @@ export const planChecks = (input: {
       { name: "Import cycles", args: ["run", "check:cycles"] },
       { name: "TypeScript directives", args: ["run", "check:ts-directives"] },
     );
+  }
+  if (
+    Arr.some(
+      input.files,
+      (file) =>
+        configPathsInputs.has(file) || (codeFile.test(file) && !input.present.includes(file)),
+    )
+  ) {
+    checks.push({ name: "Config paths", args: ["scripts/turbo-run.ts", "//#check:config-paths"] });
   }
   if (codeChanged || Arr.some(input.files, (file) => knipInput.test(file))) {
     checks.push({ name: "Knip", args: ["run", "knip:check"] });

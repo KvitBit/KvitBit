@@ -10,10 +10,9 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { checkFormalTasksSync } from "../generate-formal-tasks";
+import { findUnmatchedInputParts, IGNORED_SEGMENT_PATTERN, normalizeRelPath } from "./match";
 import { checkPackageScriptCachePolicy } from "./script-policy";
 
-const normalizeRelPathPattern = /\/+$/;
-const normalizeRelPathPattern2 = /^(\.\/)+/;
 const tokenizeCommandPattern = /\s/;
 
 interface GuardIssue {
@@ -100,7 +99,6 @@ interface ParsedFormalScript {
 }
 
 const TEST_FILE_PATTERN = /\.(test|spec)\.(ts|tsx|js|jsx|mts|cts)$/;
-const IGNORED_SEGMENT_PATTERN = /(^|\/)(node_modules|dist|\.turbo|\.expo|\.cache)(\/|$)/;
 const EXCLUDED_UNIT_FILE_PATTERN = /\.(integration|contention)\./;
 
 const BUN_TEST_FLAGS_WITH_VALUE = new Set([
@@ -120,12 +118,6 @@ const BUN_TEST_FLAGS_WITH_VALUE = new Set([
   "--coverage-reporter",
   "--coverage-threshold",
 ]);
-
-const normalizeRelPath = (value: string): string =>
-  Str.replace(
-    normalizeRelPathPattern,
-    "",
-  )(Str.replace(normalizeRelPathPattern2, "")(Str.replaceAll("\\", "/")(value)));
 
 const readJsonFile = Effect.fn("CacheGuard.readJsonFile")(function* <T>({
   filePath,
@@ -1012,61 +1004,8 @@ export const checkScriptCachePolicy = Effect.fn("CacheGuard.checkScriptCachePoli
   return { issues };
 });
 
-const GLOB_META_PATTERN = /[*?[\]{}]/;
-const BRACE_GROUP_PATTERN = /\{([^{}]*)\}/;
 const TURBO_MICROSYNTAX_PATTERN = /^\$TURBO_[A-Z]+\$$/;
 const TURBO_ROOT_PREFIX = "$TURBO_ROOT$/";
-
-/** Expands `{a,b}` groups (unnested, as Turbo inputs here use them) into separate patterns. */
-export const expandBraces = (pattern: string): ReadonlyArray<string> => {
-  const group = BRACE_GROUP_PATTERN.exec(pattern);
-  if (group === null) return [pattern];
-  const head = Str.slice(0, group.index)(pattern);
-  const tail = Str.slice(group.index + group[0].length)(pattern);
-  return Arr.flatMap(Str.split(",")(group[1] ?? ""), (alt) => expandBraces(`${head}${alt}${tail}`));
-};
-
-const globMatchesAnyFile = (baseAbs: string, pattern: string): boolean => {
-  for (const rawPath of new Bun.Glob(pattern).scanSync({
-    cwd: baseAbs,
-    onlyFiles: true,
-    dot: true,
-  })) {
-    if (!IGNORED_SEGMENT_PATTERN.test(normalizeRelPath(rawPath))) return true;
-  }
-  return false;
-};
-
-const isFile = Effect.fn("CacheGuard.isFile")(function* (absPath: string) {
-  const fs = yield* FileSystem.FileSystem;
-  return yield* fs.stat(absPath).pipe(
-    Effect.map((info) => info.type === "File"),
-    Effect.orElseSucceed(() => false),
-  );
-});
-
-/** Returns the parts of one input pattern that match no file under any of `basesAbs`. */
-const findUnmatchedInputParts = Effect.fn("CacheGuard.findUnmatchedInputParts")(function* (
-  pattern: string,
-  basesAbs: ReadonlyArray<string>,
-) {
-  const path = yield* Path.Path;
-  const alternatives = expandBraces(pattern);
-  const globs = Arr.filter(alternatives, (alt) => GLOB_META_PATTERN.test(alt));
-  const literals = Arr.filter(alternatives, (alt) => !GLOB_META_PATTERN.test(alt));
-  const missing: Array<string> = [];
-  for (const literal of literals) {
-    const found = yield* Effect.forEach(basesAbs, (base) => isFile(path.join(base, literal)), {
-      concurrency: "unbounded",
-    });
-    if (!Arr.some(found, Fn.identity)) missing.push(literal);
-  }
-  const globMatched = Arr.some(globs, (glob) =>
-    Arr.some(basesAbs, (base) => globMatchesAnyFile(base, glob)),
-  );
-  if (globs.length > 0 && !globMatched) missing.push(pattern);
-  return missing;
-});
 
 interface TurboInputScope {
   readonly location: string;

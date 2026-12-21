@@ -207,12 +207,6 @@
     "apps/mobile/src/platform/capture/capture-storage.web.ts::captureStorage": {
       "score": 96.56159578340497
     },
-    "apps/mobile/src/platform/capture/indexed-db.web.ts::inIndexedStore": {
-      "score": 33.12950625
-    },
-    "apps/mobile/src/platform/capture/indexed-db.web.ts::openIndexedStore": {
-      "score": 48.881819428632326
-    },
     "apps/mobile/src/platform/passkeys/passkey-bridge.native.ts::loadNativeModule": {
       "score": 85.91631304171112
     },
@@ -485,9 +479,6 @@
     },
     "apps/web/vite.config.ts::brandAssets": {
       "score": 97.70238624955122
-    },
-    "infra/alchemy/src/mail-forwarder/mime.ts::decodeRfc5987Param": {
-      "score": 55.38082350070106
     }
   }
 }

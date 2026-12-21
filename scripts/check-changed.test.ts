@@ -133,6 +133,7 @@ test("the plan checks surviving files and includes deleted code in Knip, Turbo, 
     ],
     ["run", "check:cycles"],
     ["run", "check:ts-directives"],
+    ["scripts/turbo-run.ts", "//#check:config-paths"],
     ["run", "knip:check"],
     ["run", "crapload", "--", "packages/domain/src/new.ts"],
     [
@@ -153,7 +154,17 @@ test("the plan checks surviving files and includes deleted code in Knip, Turbo, 
 });
 
 test("shared compiler inputs and deleted workspace manifests typecheck the whole repo", () => {
-  for (const file of ["tsconfig.effect.json", "apps/removed/package.json"]) {
+  const wholeRepo = [
+    ["run", "knip:check"],
+    ["scripts/turbo-run.ts", "typecheck"],
+    ["scripts/turbo-run.ts", "//#typecheck:scripts"],
+    ["scripts/turbo-run.ts", "//#typecheck:formal"],
+  ];
+  const cases: ReadonlyArray<readonly [string, Array<Array<string>>]> = [
+    ["tsconfig.effect.json", [["scripts/turbo-run.ts", "//#check:config-paths"], ...wholeRepo]],
+    ["apps/removed/package.json", wholeRepo],
+  ];
+  for (const [file, expected] of cases) {
     const plan = planChecks({
       files: [file],
       present: [],
@@ -161,13 +172,26 @@ test("shared compiler inputs and deleted workspace manifests typecheck the whole
       tests: [],
       covered: new Set(),
     });
-    expect(Arr.map(plan, (check) => check.args)).toEqual([
-      ["run", "knip:check"],
-      ["scripts/turbo-run.ts", "typecheck"],
-      ["scripts/turbo-run.ts", "//#typecheck:scripts"],
-      ["scripts/turbo-run.ts", "//#typecheck:formal"],
-    ]);
+    expect(Arr.map(plan, (check) => check.args)).toEqual(expected);
   }
+});
+
+test("removed code and edited path-naming configs check config paths, while added code does not", () => {
+  const input = { workspaces: [], tests: [], covered: new Set<string>() };
+  const configPaths = {
+    name: "Config paths",
+    args: ["scripts/turbo-run.ts", "//#check:config-paths"],
+  };
+  for (const [files, present] of [
+    [["apps/mail-forwarder/src/mime.ts"], []],
+    [["infra/alchemy/src/old.ts", "infra/alchemy/src/new.ts"], ["infra/alchemy/src/new.ts"]],
+    [["crapload-crap-baseline.json"], ["crapload-crap-baseline.json"]],
+    [["tsconfig.effect.json"], ["tsconfig.effect.json"]],
+  ] as const) {
+    expect(planChecks({ ...input, files, present })).toContainEqual(configPaths);
+  }
+  const added = ["packages/core/src/new.ts"];
+  expect(planChecks({ ...input, files: added, present: added })).not.toContainEqual(configPaths);
 });
 
 test("a surviving workspace manifest scopes typecheck to its workspace and dependents", () => {
