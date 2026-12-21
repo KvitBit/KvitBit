@@ -4,13 +4,17 @@ import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Order from "effect/Order";
 import * as Record from "effect/Record";
+import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import { type GcmAlert, gcmAlert, gcmEmail, POLICY, PROJECT, RESOURCE } from "./fixtures";
 
-// Loads the T3 workflow file (kept outside the repo in ~/.t3/workflows) against a mock `T3`
-// global, real Effect globals and a fake `scripts/alert-inbox/service.ts` CLI.
+// Loads the T3 workflow file against a mock `T3` global, real Effect globals, a fake
+// `scripts/alert-inbox/service.ts` CLI and a fake `gcloud`. KVITBIT_ALERT_WORKFLOW_FILE points it
+// at another copy, such as the deployed ~/.t3/workflows/kvitbit-alert-inbox.ts.
 
 // The workflow under test reads its paths from the T3 server environment.
 const environment = process.env;
@@ -20,8 +24,8 @@ const setEnv = (name: string, value: string) => {
 };
 
 const WORKFLOW_FILE =
-  readEnv("KVITBIT_ALERT_WORKFLOW_FILE") ?? "/home/dev/.t3/workflows/kvitbit-alert-inbox.ts";
-const workflowExists = await Bun.file(WORKFLOW_FILE).exists();
+  readEnv("KVITBIT_ALERT_WORKFLOW_FILE") ??
+  Bun.fileURLToPath(new URL("./kvitbit-alert-inbox.ts", import.meta.url));
 
 const PROJECT_DIR = "/home/dev/.t3/projects/invoicarr";
 const POOL = "kvitbit-alert-workers";
@@ -94,6 +98,12 @@ interface Answer {
   readonly reason?: string;
 }
 
+interface StartedRun {
+  readonly workflow: string;
+  readonly version: number;
+  readonly payload: Json;
+}
+
 interface AgentCall {
   readonly name: string;
   readonly options: AgentOptions;
@@ -108,7 +118,11 @@ class Harness {
   readonly journal = new Set<string>();
   readonly pools: Array<string> = [];
   readonly store = new Map<string, unknown>();
-  readonly runs = new Map<string, { readonly workflow: string; readonly payload: Json }>();
+  readonly runs = new Map<string, StartedRun>();
+  // Status `runs()` reports for a started run; unlisted runs are waiting.
+  readonly runStatuses = new Map<string, string>();
+  // Started runs `runs()` no longer lists, as after the server prunes them.
+  readonly unlistedRuns = new Set<string>();
   readonly startKeys: Array<string> = [];
   readonly events: Array<string> = [];
   readonly withinCalls: Array<{ readonly pool: string; readonly limit: number }> = [];
@@ -122,7 +136,8 @@ class Harness {
 }
 
 let h = new Harness();
-const registry = new Map<string, Registration>();
+// Registrations in file order; each (name, version) pair is unique.
+const registry: Array<Registration> = [];
 
 const violation = (message: string) =>
   Effect.die(MockError.make({ message: `T3 rule violation: ${message}` }));
@@ -238,7 +253,13 @@ const start = (handle: Registration, payload: Json, options: { readonly key: str
       Effect.map(() => {
         h.startKeys.push(options.key);
         h.events.push(`start:${options.key}`);
-        if (!h.runs.has(options.key)) h.runs.set(options.key, { workflow: handle.name, payload });
+        if (!h.runs.has(options.key)) {
+          h.runs.set(options.key, {
+            workflow: handle.name,
+            version: handle.options.version,
+            payload,
+          });
+        }
         return { runId: `run/${options.key}` };
       }),
     ),
@@ -288,6 +309,8 @@ const entry = (key: string, schema: Codec) => {
 
 const Tick = Schema.Struct({ scheduledAt: Schema.String });
 
+const byVersion = Order.mapInput(Order.Number, (r: Registration) => r.options.version);
+
 const WORKFLOW_OPTIONS = [
   "version",
   "payload",
@@ -303,9 +326,11 @@ const T3 = {
   workflow: (name: string, options: WorkflowOptions, body: Registration["body"]) => {
     const refused = refusedKeys(Reflect.ownKeys(options), WORKFLOW_OPTIONS);
     if (refused.length > 0) throw new Error(`workflow ${name} refuses ${Arr.join(refused, ", ")}`);
-    if (registry.has(name)) throw new Error(`workflow ${name} registered twice`);
+    if (Arr.some(registry, (r) => r.name === name && r.options.version === options.version)) {
+      throw new Error(`workflow ${name}@${options.version} registered twice`);
+    }
     const registration = { name, options, body };
-    registry.set(name, registration);
+    registry.push(registration);
     return registration;
   },
   step,
@@ -319,10 +344,33 @@ const T3 = {
   tags: (values: ReadonlyArray<string>) =>
     bodyOnly("tags", () => Effect.sync(() => h.tagSets.push(values))),
   subject: (value: Json) => bodyOnly("subject", () => Effect.sync(() => h.subjects.push(value))),
+  runs: (filter: { readonly workflow: string; readonly keyPrefix: string }) =>
+    inStepOnly("runs", () =>
+      Effect.sync(() =>
+        Arr.filterMap(Arr.reverse(h.runs), ([key, started]) =>
+          started.workflow === filter.workflow &&
+          Str.startsWith(filter.keyPrefix)(key) &&
+          !h.unlistedRuns.has(key)
+            ? Result.succeed({ key, workflow: started.workflow, status: runStatus(key) })
+            : Result.failVoid,
+        ),
+      ),
+    ),
   store: {
     entry,
+    // All or nothing: a failure restores every row the transaction saw.
     transaction: <A, E>(effect: Effect.Effect<A, E>) =>
-      inStepOnly("store.transaction", () => effect),
+      inStepOnly("store.transaction", () => {
+        const snapshot = new Map(h.store);
+        return effect.pipe(
+          Effect.onError(() =>
+            Effect.sync(() => {
+              h.store.clear();
+              for (const [key, value] of snapshot) h.store.set(key, value);
+            }),
+          ),
+        );
+      }),
   },
   every: (interval: string) => ({ trigger: "every", interval }),
   Tick,
@@ -333,14 +381,22 @@ type Outcome =
   | { readonly kind: "stop" | "skip"; readonly reason: string }
   | { readonly kind: "failed"; readonly error: string };
 
-const registration = (name: string) => {
-  const found = registry.get(name);
-  if (found === undefined) throw new Error(`workflow ${name} is not registered`);
-  return found;
+const runStatus = (key: string) => h.runStatuses.get(key) ?? "waiting";
+
+// The highest registered version, which triggers and the CLI start; or the given version.
+const registration = (name: string, version?: number) => {
+  const versions = Arr.filter(
+    registry,
+    (r) => r.name === name && (version === undefined || r.options.version === version),
+  );
+  const found = Arr.last(Arr.sort(versions, byVersion));
+  if (Option.isNone(found))
+    throw new Error(`workflow ${name}@${version ?? "latest"} is not registered`);
+  return found.value;
 };
 
-const run = (name: string, payload: Json): Promise<Outcome> => {
-  const workflow = registration(name);
+const run = (name: string, payload: Json, version?: number): Promise<Outcome> => {
+  const workflow = registration(name, version);
   h.journal.clear();
   return Effect.succeed(payload).pipe(
     journal(workflow.options.payload),
@@ -380,7 +436,20 @@ const paths = {
   poll: `${tmp}/poll.json`,
   export: `${tmp}/export.json`,
   legacy: `${tmp}/legacy/inbox.sqlite`,
+  gcloud: `${tmp}/bin/gcloud`,
+  gcloudLog: `${tmp}/gcloud.log`,
+  originals: `${tmp}/originals`,
 };
+
+// Serves the archived original named by the last argument from paths.originals, refusing any
+// configuration but the pinned one.
+const FAKE_GCLOUD = `#!/bin/sh
+echo "$*" >> "${paths.gcloudLog}"
+[ "$1" = "--configuration=kvitbit" ] || exit 9
+f="${paths.originals}/$(basename "$5")"
+[ -f "$f" ] || { echo "object not found" >&2; exit 1; }
+cat "$f"
+`;
 
 const JsonText = Schema.fromJsonString(Schema.Unknown);
 const CliCalls = Schema.Struct({
@@ -480,10 +549,43 @@ const runTriage = (payload: Json) => run("kvitbit-alert-triage", payload);
 
 const storedState = () => h.store.get(STATE_KEY);
 
-describe.skipIf(!workflowExists)("alert inbox T3 workflows", () => {
+// Google Cloud Monitoring fixtures: the poll reports the alert, the fake gcloud serves its original.
+const GCM_PREFIX = "kvitbit-alert-inbox/gcm";
+const firing = (dedupKey: string, signedDate: string, overrides: Partial<GcmAlert> = {}) =>
+  gcmAlert({ ...overrides, dedupKey, state: "ALERT", signedDate });
+const resolved = (dedupKey: string, signedDate: string) =>
+  gcmAlert({ dedupKey, state: "RESOLVED", signedDate });
+const archive = (dedupKey: string, incident: string) =>
+  Bun.write(`${paths.originals}/${dedupKey}.eml`, gcmEmail(incident));
+const pollAlerts = (alerts: ReadonlyArray<GcmAlert>) =>
+  setPoll(pollOutput({ scanned: alerts.length, alerts }));
+const startedKeys = () => Arr.sort(h.runs.keys(), Order.String);
+const gcloudCalls = async () =>
+  Arr.filter(Str.split(await Bun.file(paths.gcloudLog).text(), "\n"), Str.isNonEmpty);
+
+const StoredInvestigation = Schema.Struct({
+  policyId: Schema.String,
+  incidentIds: Schema.Array(Schema.String),
+  triageRunKey: Schema.NullOr(Schema.String),
+  evidence: Schema.Array(
+    Schema.Struct({ dedupKey: Schema.String, incidentId: Schema.String, state: Schema.String }),
+  ),
+});
+const investigation = (id: string) =>
+  Option.flatMap(
+    Option.fromUndefinedOr(h.store.get(`${GCM_PREFIX}/investigations/${id}`)),
+    Schema.decodeUnknownOption(StoredInvestigation),
+  );
+const someInvestigation = (id: string) =>
+  Option.getOrThrowWith(investigation(id), () => new Error(`no readable investigation ${id}`));
+
+describe("alert inbox T3 workflows", () => {
   beforeAll(async () => {
     await Bun.$`rm -rf ${tmp}`.quiet();
     await Bun.write(`${paths.repo}/scripts/alert-inbox/service.ts`, FAKE_CLI);
+    await Bun.write(paths.gcloud, FAKE_GCLOUD);
+    await Bun.$`chmod +x ${paths.gcloud}`.quiet();
+    setEnv("KVITBIT_GCLOUD_BIN", paths.gcloud);
     setEnv("KVITBIT_REPO_DIR", paths.repo);
     setEnv("KVITBIT_BUN_BIN", process.execPath);
     setEnv("KVITBIT_ALERT_LEGACY_SQLITE", paths.legacy);
@@ -499,7 +601,9 @@ describe.skipIf(!workflowExists)("alert inbox T3 workflows", () => {
     setEnv("FAKE_CLI_POLL_EXIT", "0");
     setEnv("FAKE_CLI_EXPORT_EXIT", "0");
     await Bun.write(paths.log, "");
-    await Bun.$`rm -f ${paths.legacy}`.quiet();
+    await Bun.write(paths.gcloudLog, "");
+    await Bun.$`rm -rf ${paths.legacy} ${paths.originals}`.quiet();
+    await Bun.$`mkdir -p ${paths.originals}`.quiet();
     await setPoll(pollOutput());
   });
 
@@ -508,15 +612,24 @@ describe.skipIf(!workflowExists)("alert inbox T3 workflows", () => {
   });
 
   describe("registration", () => {
-    test("registers the triage workflow before the poller with their options", () => {
-      expect([...registry.keys()]).toEqual(["kvitbit-alert-triage", "kvitbit-alert-inbox"]);
-      const triage = registration("kvitbit-alert-triage").options;
-      expect(triage.version).toBe(1);
-      expect(triage.concurrency).toBe(30);
-      expect(triage.asks).toEqual({ approval: "Alert needs human decision or approval" });
-      expect(triage.triggers).toBeUndefined();
+    test("keeps earlier versions for unfinished runs and triggers only the newest inbox", () => {
+      expect(
+        Arr.map(
+          registry,
+          (r) => `${r.name}@${r.options.version}:${r.options.triggers?.length ?? 0}`,
+        ),
+      ).toEqual([
+        "kvitbit-alert-triage@1:0",
+        "kvitbit-alert-triage@2:0",
+        "kvitbit-alert-triage@3:0",
+        "kvitbit-alert-inbox@2:0",
+        "kvitbit-alert-inbox@3:1",
+      ]);
+      for (const { options } of Arr.filter(registry, (r) => r.name === "kvitbit-alert-triage")) {
+        expect(options.concurrency).toBe(30);
+        expect(options.asks).toEqual({ approval: "Alert needs human decision or approval" });
+      }
       const inbox = registration("kvitbit-alert-inbox").options;
-      expect(inbox.version).toBe(1);
       expect(inbox.concurrency).toBe(1);
       expect(inbox.payload).toBe(Tick);
       expect(inbox.triggers).toEqual([{ trigger: "every", interval: "5 minutes" }]);
@@ -620,6 +733,8 @@ describe.skipIf(!workflowExists)("alert inbox T3 workflows", () => {
           rejected: 0,
           failures: 0,
           migratedLegacy: 4,
+          grouped: 0,
+          gcmFallbacks: 0,
         },
       });
       const seeded = migratedState({
@@ -698,6 +813,8 @@ describe.skipIf(!workflowExists)("alert inbox T3 workflows", () => {
           rejected: 1,
           failures: 2,
           migratedLegacy: 0,
+          grouped: 0,
+          gcmFallbacks: 0,
         },
       });
       expect(storedState()).toEqual(
@@ -730,6 +847,7 @@ describe.skipIf(!workflowExists)("alert inbox T3 workflows", () => {
       expect(h.events).toEqual(["start:alert/dk-1", "start:alert/dk-2", `store:${STATE_KEY}`]);
       expect(h.runs.get("alert/dk-1")).toEqual({
         workflow: "kvitbit-alert-triage",
+        version: 3,
         payload: alert(1),
       });
       expect([...h.runs.keys()]).toEqual(["alert/dk-1", "alert/dk-2"]);
@@ -785,6 +903,186 @@ describe.skipIf(!workflowExists)("alert inbox T3 workflows", () => {
       await setPoll({ alerts: "none" });
       expect(await runInbox()).toMatchObject({ kind: "stop" });
       expect(h.runs.size).toBe(0);
+    });
+  });
+
+  describe("Google Cloud Monitoring grouping", () => {
+    beforeEach(() => {
+      h.store.set(STATE_KEY, migratedState());
+    });
+
+    test("groups GCM alerts, dispatches only the first firing alert and keeps other alerts", async () => {
+      await archive("f1", "0.i1");
+      await archive("r1", "0.i1");
+      await archive("f2", "0.i2");
+      await pollAlerts([
+        firing("f1", "2026-12-20T16:54:00Z"),
+        resolved("r1", "2026-12-20T16:59:00Z"),
+        firing("f2", "2026-12-20T17:24:00Z"),
+        firing("ph", "2026-12-20T17:25:00Z", {
+          fromAddress: "hey@posthog.com",
+          signedSubject: "PostHog",
+          sourceDomain: "posthog.com",
+          signingDomain: "posthog.com",
+        }),
+        // Its original is missing, so it is triaged on its own.
+        firing("lost", "2026-12-20T17:26:00Z"),
+      ]);
+      expect(await runInbox()).toMatchObject({
+        kind: "completed",
+        value: { dispatched: 3, grouped: 2, gcmFallbacks: 1 },
+      });
+      expect(startedKeys()).toEqual(["alert/f1", "alert/lost", "alert/ph"]);
+      expect(h.runs.get("alert/f1")).toMatchObject({
+        version: 3,
+        payload: {
+          investigation: { storeKey: `${GCM_PREFIX}/investigations/f1`, incidentCount: 2 },
+        },
+      });
+      const record = someInvestigation("f1");
+      expect(Arr.map(record.evidence, (e) => [e.dedupKey, e.incidentId, e.state])).toEqual([
+        ["f1", "0.i1", "firing"],
+        ["r1", "0.i1", "resolved"],
+        ["f2", "0.i2", "firing"],
+      ]);
+      expect(record).toMatchObject({ triageRunKey: "alert/f1", policyId: "7274756244850572170" });
+      // Delivery dedup still records every alert, grouped or not.
+      expect(storedState()).toMatchObject({ knownDedupKeys: ["f1", "r1", "f2", "ph", "lost"] });
+      // The pinned configuration fetched each GCM original, and the missing one twice.
+      expect(await gcloudCalls()).toHaveLength(5);
+    });
+
+    test("a replayed poll adds no evidence and starts nothing new", async () => {
+      await archive("f1", "0.i1");
+      await archive("r1", "0.i1");
+      await pollAlerts([
+        firing("f1", "2026-12-20T16:54:00Z"),
+        resolved("r1", "2026-12-20T16:59:00Z"),
+      ]);
+      await runInbox();
+      const before = [...h.store];
+      expect((await runInbox()).kind).toBe("completed");
+      expect([...h.store]).toEqual(before);
+      expect(startedKeys()).toEqual(["alert/f1"]);
+    });
+
+    test("a resolution alone never dispatches", async () => {
+      await archive("r9", "0.i9");
+      await pollAlerts([resolved("r9", "2026-12-20T16:59:00Z")]);
+      expect(await runInbox()).toMatchObject({ value: { dispatched: 0 } });
+      expect(startedKeys()).toEqual([]);
+      expect(someInvestigation("r9").triageRunKey).toBeNull();
+    });
+
+    test("a seeded investigation absorbs a recurring incident without dispatch", async () => {
+      const row = { investigationId: "seed", lastSeenAt: "2026-12-20T22:23:15.000Z" };
+      h.store.set(`${GCM_PREFIX}/index`, {
+        incidents: { "0.old": row },
+        groups: { [`["${PROJECT}","${POLICY}","${RESOURCE}"]`]: row },
+      });
+      h.store.set(`${GCM_PREFIX}/investigations/seed`, {
+        id: "seed",
+        projectId: PROJECT,
+        policyId: POLICY,
+        resource: RESOURCE,
+        incidentIds: ["0.old"],
+        firedIncidentIds: ["0.old"],
+        triageRunKey: "alert/seed",
+        triageDedupKey: "seed",
+        openedAt: "2026-12-20T16:54:00.000Z",
+        lastSeenAt: "2026-12-20T22:23:15.000Z",
+        evidenceCount: 0,
+        evidence: [],
+      });
+      // The seeded investigation's triage run is still waiting.
+      h.runs.set("alert/seed", {
+        workflow: "kvitbit-alert-triage",
+        version: 3,
+        payload: firing("seed", "2026-12-20T16:54:00Z"),
+      });
+      await archive("n1", "0.new");
+      await pollAlerts([firing("n1", "2026-12-21T08:00:00Z")]);
+      expect(await runInbox()).toMatchObject({ value: { dispatched: 0 } });
+      expect(startedKeys()).toEqual(["alert/seed"]);
+      expect(someInvestigation("seed").incidentIds).toEqual(["0.old", "0.new"]);
+    });
+
+    test("a resolution whose links cannot be read never dispatches, even on retry", async () => {
+      await pollAlerts([resolved("missing", "2026-12-20T16:59:00Z")]);
+      await runInbox();
+      expect(h.store.has(`${GCM_PREFIX}/unmatched/missing`)).toBe(true);
+      await archive("missing", "0.i9");
+      await runInbox();
+      expect(startedKeys()).toEqual([]);
+      expect(Option.isNone(investigation("missing"))).toBe(true);
+    });
+
+    test("a firing whose links could not be read keeps its route on replay", async () => {
+      await pollAlerts([firing("retry", "2026-12-20T21:00:00Z")]);
+      await runInbox();
+      await archive("retry", "0.z");
+      await runInbox();
+      expect(startedKeys()).toEqual(["alert/retry"]);
+      expect(Option.isNone(investigation("retry"))).toBe(true);
+    });
+
+    test("a new incident after triage ended reopens the investigation with its evidence", async () => {
+      for (const next of [
+        firing("first", "2026-12-20T21:00:00Z"),
+        resolved("end", "2026-12-20T21:00:00Z"),
+        firing("again", "2026-12-20T21:00:00Z"),
+      ]) {
+        await archive(next.dedupKey, next.dedupKey === "again" ? "0.y" : "0.x");
+        await pollAlerts([next]);
+        await runInbox();
+        h.runStatuses.set("alert/first", "completed");
+      }
+      expect(startedKeys()).toEqual(["alert/again", "alert/first"]);
+      expect(someInvestigation("first").triageRunKey).toBe("alert/again");
+      expect(h.runs.get("alert/again")?.payload).toMatchObject({
+        investigation: { storeKey: `${GCM_PREFIX}/investigations/first`, incidentCount: 2 },
+      });
+    });
+
+    test.each([false, true])(
+      "a recovery before its firing reopens ended work exactly once (split polls: %p)",
+      async (split) => {
+        await archive("initial", "0.initial");
+        await pollAlerts([firing("initial", "2026-12-20T20:00:00Z")]);
+        await runInbox();
+        // Ended, or pruned so that runs() no longer lists it.
+        if (split) h.unlistedRuns.add("alert/initial");
+        else h.runStatuses.set("alert/initial", "completed");
+        for (const key of ["y-end", "y-fire", "y-repeat"]) await archive(key, "0.y");
+        const recovery = resolved("y-end", "2026-12-20T21:01:00Z");
+        const fired = firing("y-fire", "2026-12-20T21:00:00Z");
+        if (split) {
+          await pollAlerts([recovery]);
+          await runInbox();
+        }
+        // A recovery alone starts nothing.
+        expect(startedKeys()).toEqual(["alert/initial"]);
+        await pollAlerts(split ? [fired] : [recovery, fired]);
+        await runInbox();
+        h.runStatuses.set("alert/y-fire", "completed");
+        await pollAlerts([firing("y-repeat", "2026-12-20T21:02:00Z")]);
+        await runInbox();
+        expect(startedKeys()).toEqual(["alert/initial", "alert/y-fire"]);
+        expect(someInvestigation("initial").triageRunKey).toBe("alert/y-fire");
+      },
+    );
+
+    test("inbox v2 still finishes in-flight runs, dispatching every alert to triage v2", async () => {
+      await archive("f1", "0.i1");
+      await pollAlerts([firing("f1", "2026-12-20T16:54:00Z")]);
+      const outcome = await run(
+        "kvitbit-alert-inbox",
+        { scheduledAt: DateTime.formatIso(DateTime.nowUnsafe()) },
+        2,
+      );
+      expect(outcome).toMatchObject({ kind: "completed", value: { dispatched: 1 } });
+      expect(h.runs.get("alert/f1")?.version).toBe(2);
+      expect(await gcloudCalls()).toEqual([]);
     });
   });
 
@@ -904,6 +1202,17 @@ describe.skipIf(!workflowExists)("alert inbox T3 workflows", () => {
       expect(asked?.options.choices).toEqual(["renew", "dismiss"]);
       expect(asked?.options.title).toBe("Renew the certificate now? (recommended: renew)");
       expect(Arr.map(h.agentCalls, (call) => call.name)).toEqual(["triage-and-fix"]);
+    });
+
+    test("the brief and the question point at the live investigation", async () => {
+      const live = { storeKey: `${GCM_PREFIX}/investigations/test`, incidentCount: 3 };
+      h.agentReplies.set("triage-and-fix", needsHuman());
+      h.askReply = Option.some({ choice: "dismiss" });
+      await runTriage({ ...firing("test", "2026-12-20T21:00:00Z"), investigation: live });
+      expect(firstAgent().options.brief).toContain(
+        `Review the investigation (3 incidents at dispatch). Check for new firings and resolutions before deciding with t3 workflow store list ${live.storeKey} --json.`,
+      );
+      expect(h.askCalls[0]?.options.data).toMatchObject({ investigation: live });
     });
 
     test("an unanswered question stops the run", async () => {

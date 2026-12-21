@@ -11,6 +11,8 @@ export default {
     "packages/domain/src/modules/expenses.ts": ["duplicates"],
     // Loaded dynamically from Vite's built SSR output in tooling.test.mjs.
     "packages/effect-ui-jsx/test/vite-entry.ts": ["exports"],
+    // Deployed byte-for-byte to the T3 workflow runtime; it exports more than the repo imports.
+    "scripts/alert-inbox/workflow/kvitbit-alert-inbox-lib/gcm.ts": ["exports", "types"],
     // Intentional error fixture checked by tooling.test.mjs.
     "packages/effect-ui-jsx/test/fixtures/errors.etsx": ["unresolved", "exports", "types"],
   },

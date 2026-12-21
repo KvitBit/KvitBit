@@ -96,7 +96,7 @@
     "db:generate": "bun scripts/turbo-run.ts db:generate --filter=@kvitbit/db",
     "test:lint-rules": "bun test ./lint",
     "notice": "bun scripts/system-notice.ts",
-    "typecheck:scripts": "effect-tsgo tsc -p scripts/tsconfig.json",
+    "typecheck:scripts": "effect-tsgo tsc -p scripts/tsconfig.json && effect-tsgo tsc -p scripts/alert-inbox/workflow/tsconfig.json",
     "check:changed": "bun scripts/check-changed.ts",
     "knip:check:files": "bun --bun knip --files --dependencies",
     "knip:check:exports": "bun --bun knip --exports",

@@ -284,6 +284,22 @@
             "options": { "diagnosticSeverity": { "missingPipeableSignature": "off" } }
           },
           {
+            // The alert inbox workflow helper is deployed byte-for-byte to the T3 workflow runtime,
+            // which strips types and injects no Effect into helpers.
+            "include": ["scripts/alert-inbox/workflow/kvitbit-alert-inbox-lib/*.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalDate": "off",
+                "globalJson": "off",
+                "missingPipeableSignature": "off",
+                "preferEffectArray": "off",
+                "preferEffectRecord": "off",
+                "preferEffectString": "off",
+                "strictBooleanExpressions": "off"
+              }
+            }
+          },
+          {
             // Validate arrays from the Bun lockfile parser before Effect is installed.
             "include": ["scripts/bun-lock-boundary.ts"],
             "options": { "diagnosticSeverity": { "preferEffectArray": "off" } }
