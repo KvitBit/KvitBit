@@ -543,7 +543,7 @@
       "id": "release.model",
       "skill": "verify-release-rollback",
       "tier": 1,
-      "syncCommit": "9680439dd",
+      "syncCommit": "a7fa76e1b",
       "kind": "tlc",
       "turboSlug": "release",
       "spec": "formal/release/ReleaseRollback.tla",
@@ -681,7 +681,7 @@
         },
         {
           "path": "infra/alchemy/src/release/orchestrator.ts",
-          "sha256": "13ffc3c44ac20cef3b2a1ca57bc57005ad50fb35b1520394041195ab43dbd65e"
+          "sha256": "50a4a9a18eaa861872c1acce32af5b5623a087e88d4eca02869375860e7ee52c"
         },
         {
           "path": "formal/release/ReleaseRollback.cfg",
@@ -764,7 +764,7 @@
       "id": "release.replay",
       "skill": "verify-release-rollback",
       "tier": 1,
-      "syncCommit": "9680439dd",
+      "syncCommit": "a7fa76e1b",
       "kind": "replay",
       "turboSlug": "release",
       "turboInputs": ["infra/alchemy/src/release/**"],
@@ -781,7 +781,7 @@
         },
         {
           "path": "infra/alchemy/test/release.test.ts",
-          "sha256": "a31a5981dc5ca3e16c37152053ddeaecf12a90595dcb441dc4d06eb07239d560"
+          "sha256": "d55ca57a8f752c09030f04b4335ca6c4919339a9320df768d7bc41211c434b18"
         },
         {
           "path": "infra/alchemy/src/release/contraction.ts",
@@ -793,7 +793,7 @@
         },
         {
           "path": "infra/alchemy/src/release/orchestrator.ts",
-          "sha256": "13ffc3c44ac20cef3b2a1ca57bc57005ad50fb35b1520394041195ab43dbd65e"
+          "sha256": "50a4a9a18eaa861872c1acce32af5b5623a087e88d4eca02869375860e7ee52c"
         },
         {
           "path": "formal/release/release.replay.test.ts",

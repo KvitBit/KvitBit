@@ -98,6 +98,6 @@ Keep the model's action boundaries aligned with the release operations and revie
 
 ## Coverage record
 
-- Sync commit: `9c58e533e` (updated: rollback refuses history the current graph cannot replay; the model adds `Legacy`, `RollbackTargetReplayable` and the `rollback-to-unreplayable` mutant, and the replay adds the `restorable` refusal. Base, wide and every mutant rerun green).
+- Sync commit: `a7fa76e1b` (updated: rollback refuses history the current graph cannot replay; the model adds `Legacy`, `RollbackTargetReplayable` and the `rollback-to-unreplayable` mutant, and the replay adds the `restorable` refusal, which `AlchemyPort` now requires. Base, wide and every mutant rerun green).
 
 The model checks the rollback floor through successful claims, aborted operations, partial migration failures, and crash recovery. The replay covers the runtime transitions at the provider boundaries; the TLC model checks eventual settlement within its stated fairness assumptions.
