@@ -132,6 +132,7 @@ class Harness {
   readonly agentReplies = new Map<string, Json>();
   readonly askCalls: Array<{ readonly name: string; readonly options: AskOptions }> = [];
   readonly stepRetries: Array<StepOptions["retry"] | null> = [];
+  readonly stepReturns: Array<Codec> = [];
   readonly titles: Array<string> = [];
   readonly tagSets: Array<ReadonlyArray<string>> = [];
   readonly subjects: Array<Json> = [];
@@ -173,6 +174,7 @@ const messageOf = (cause: unknown) => (cause instanceof Error ? cause.message : 
 const runStep = (name: string, options: StepOptions, effect: BodyEffect) =>
   bodyOnly(`step ${name}`, () => {
     h.stepRetries.push(options.retry ?? null);
+    h.stepReturns.push(options.returns);
     return claim(name).pipe(
       Effect.andThen(
         Effect.sync(() => {
@@ -427,13 +429,12 @@ import { appendFileSync, readFileSync } from "node:fs";
 const args = process.argv.slice(2);
 const stdin = args.includes("--state-json") ? await Bun.stdin.text() : "";
 appendFileSync(process.env.FAKE_CLI_LOG, JSON.stringify({ args, stdin, cwd: process.cwd(), path: process.env.PATH }) + "\\n");
-const mode = args[0] === "--export-legacy-sqlite" ? "EXPORT" : "POLL";
-const exitCode = Number(process.env["FAKE_CLI_" + mode + "_EXIT"] ?? "0");
+const exitCode = Number(process.env.FAKE_CLI_POLL_EXIT ?? "0");
 if (exitCode !== 0) {
-  process.stderr.write("fake " + mode + " failure");
+  process.stderr.write("fake POLL failure");
   process.exit(exitCode);
 }
-process.stdout.write(readFileSync(process.env["FAKE_CLI_" + mode], "utf8"));
+process.stdout.write(readFileSync(process.env.FAKE_CLI_POLL, "utf8"));
 `;
 
 const tmp = `/tmp/kvitbit-alert-inbox-workflow-${process.pid}`;
@@ -441,8 +442,6 @@ const paths = {
   repo: `${tmp}/repo`,
   log: `${tmp}/cli.log`,
   poll: `${tmp}/poll.json`,
-  export: `${tmp}/export.json`,
-  legacy: `${tmp}/legacy/inbox.sqlite`,
   gcloud: `${tmp}/bin/gcloud`,
   gcloudLog: `${tmp}/gcloud.log`,
   originals: `${tmp}/originals`,
@@ -481,8 +480,6 @@ const cliCalls = () =>
     Effect.runPromise,
   );
 
-const cliArgs = async () => Arr.map(await cliCalls(), (call) => call.args);
-
 // ---------------------------------------------------------------------------------------------
 // Fixtures
 
@@ -518,8 +515,7 @@ const pollOutput = (overrides: Readonly<Record<string, Json>> = {}) => ({
   ...overrides,
 });
 
-const migratedState = (overrides: Readonly<Record<string, Json>> = {}) => ({
-  migratedLegacySqlite: true,
+const inboxState = (overrides: Readonly<Record<string, Json>> = {}) => ({
   knownObjects: [],
   knownDeliveryHashes: [],
   knownDedupKeys: [],
@@ -595,10 +591,8 @@ describe("alert inbox T3 workflows", () => {
     setEnv("KVITBIT_GCLOUD_BIN", paths.gcloud);
     setEnv("KVITBIT_REPO_DIR", paths.repo);
     setEnv("KVITBIT_BUN_BIN", process.execPath);
-    setEnv("KVITBIT_ALERT_LEGACY_SQLITE", paths.legacy);
     setEnv("FAKE_CLI_LOG", paths.log);
     setEnv("FAKE_CLI_POLL", paths.poll);
-    setEnv("FAKE_CLI_EXPORT", paths.export);
     Object.assign(globalThis, { T3, Effect, Schema, Option, Duration, Schedule });
     await import(WORKFLOW_FILE);
   });
@@ -606,10 +600,9 @@ describe("alert inbox T3 workflows", () => {
   beforeEach(async () => {
     h = new Harness();
     setEnv("FAKE_CLI_POLL_EXIT", "0");
-    setEnv("FAKE_CLI_EXPORT_EXIT", "0");
     await Bun.write(paths.log, "");
     await Bun.write(paths.gcloudLog, "");
-    await Bun.$`rm -rf ${paths.legacy} ${paths.originals}`.quiet();
+    await Bun.$`rm -rf ${paths.originals}`.quiet();
     await Bun.$`mkdir -p ${paths.originals}`.quiet();
     await setPoll(pollOutput());
   });
@@ -710,58 +703,53 @@ describe("alert inbox T3 workflows", () => {
   });
 
   describe("poller", () => {
-    test("marks the legacy migration done without exporting when no database exists", async () => {
+    test("polls with an empty state and stores nothing when the store holds none", async () => {
       expect(await runInbox()).toEqual({ kind: "skip", reason: "no new alerts" });
       const calls = await cliCalls();
       expect(Arr.map(calls, (call) => call.args)).toEqual([["--state-json", "-"]]);
+      expect(await parseJson(calls[0]?.stdin ?? "null")).toEqual(inboxState());
       expect(calls[0]?.cwd).toBe(paths.repo);
       expect(calls[0]?.path).toStartWith(`${readEnv("HOME")}/.local/bin:`);
-      expect(storedState()).toEqual(migratedState());
+      expect(storedState()).toBeUndefined();
       expect(h.titles).toHaveLength(1);
       expect(h.titles[0]).toMatch(INBOX_TITLE);
       expect(h.tagSets).toEqual([["kvitbit", "alert-inbox"]]);
     });
 
-    test("seeds the store from the legacy database once", async () => {
-      await Bun.write(paths.legacy, "sqlite");
-      await writeJson(paths.export, {
-        objectKeys: ["old-1"],
-        deliveryHashes: ["h-1"],
-        dedupKeys: ["k-1"],
-        messageIds: ["m-1"],
-      });
-      expect(await runInbox()).toEqual({
-        kind: "completed",
-        value: {
-          stale: false,
-          scanned: 0,
-          dispatched: 0,
-          duplicates: 0,
-          rejected: 0,
-          failures: 0,
-          migratedLegacy: 4,
-          grouped: 0,
-          gcmFallbacks: 0,
-        },
-      });
-      const seeded = migratedState({
-        knownObjects: ["old-1"],
-        knownDeliveryHashes: ["h-1"],
-        knownDedupKeys: ["k-1"],
-        knownMessageIds: ["m-1"],
-      });
-      expect(storedState()).toEqual(seeded);
-      const calls = await cliCalls();
-      expect(Arr.map(calls, (call) => call.args)).toEqual([
-        ["--export-legacy-sqlite", paths.legacy],
-        ["--state-json", "-"],
-      ]);
-      expect(await parseJson(calls[1]?.stdin ?? "null")).toEqual(seeded);
+    // The legacy SQLite import is gone; stored state still carries its flag.
+    test("reads and keeps the retired legacy flag without importing", async () => {
+      for (const migratedLegacySqlite of [true, false]) {
+        h = new Harness();
+        await Bun.write(paths.log, "");
+        const before = { ...inboxState(), migratedLegacySqlite };
+        h.store.set(STATE_KEY, before);
+        await setPoll(pollOutput({ scanned: 1, alerts: [alert(1)] }));
+        expect((await runInbox()).kind).toBe("completed");
+        const calls = await cliCalls();
+        expect(Arr.map(calls, (call) => call.args)).toEqual([["--state-json", "-"]]);
+        expect(await parseJson(calls[0]?.stdin ?? "null")).toEqual(before);
+        expect(storedState()).toEqual({
+          ...inboxState({
+            knownObjects: ["inbound/alerts/1.eml"],
+            knownDeliveryHashes: ["dh-1"],
+            knownDedupKeys: ["dk-1"],
+            knownMessageIds: ["<m1@grafana.net>"],
+          }),
+          migratedLegacySqlite,
+        });
+      }
+    });
 
-      await Bun.write(paths.log, "");
-      expect(await runInbox()).toEqual({ kind: "skip", reason: "no new alerts" });
-      expect(await cliArgs()).toEqual([["--state-json", "-"]]);
-      expect(storedState()).toEqual(seeded);
+    test("reads poll summaries journaled by earlier inbox versions", async () => {
+      await runInbox("2026-01-01T00:00:00.000Z");
+      const [returns] = h.stepReturns;
+      if (returns === undefined) throw new Error("the poll step has no returns schema");
+      const decode = Schema.decodeUnknownOption(returns);
+      const counts = { scanned: 1, dispatched: 1, duplicates: 0, rejected: 0, failures: 0 };
+      const v2 = { stale: false, ...counts, migratedLegacy: 0 };
+      expect(decode(v2)).toEqual(Option.some(v2));
+      const v3 = { ...v2, grouped: 0, gcmFallbacks: 0 };
+      expect(decode(v3)).toEqual(Option.some(v3));
     });
 
     test("merges a pass into the state with union semantics", async () => {
@@ -772,7 +760,7 @@ describe("alert inbox T3 workflows", () => {
       });
       h.store.set(
         STATE_KEY,
-        migratedState({
+        inboxState({
           knownObjects: ["seen"],
           knownDeliveryHashes: ["dh-1"],
           knownDedupKeys: ["old-key"],
@@ -819,13 +807,12 @@ describe("alert inbox T3 workflows", () => {
           duplicates: 2,
           rejected: 1,
           failures: 2,
-          migratedLegacy: 0,
           grouped: 0,
           gcmFallbacks: 0,
         },
       });
       expect(storedState()).toEqual(
-        migratedState({
+        inboxState({
           knownObjects: [
             "seen",
             "inbound/alerts/1.eml",
@@ -848,7 +835,7 @@ describe("alert inbox T3 workflows", () => {
     });
 
     test("starts one keyed triage run per alert before writing the state", async () => {
-      h.store.set(STATE_KEY, migratedState());
+      h.store.set(STATE_KEY, inboxState());
       await setPoll(pollOutput({ scanned: 2, alerts: [alert(1), alert(2)] }));
       await runInbox();
       expect(h.events).toEqual(["start:alert/dk-1", "start:alert/dk-2", `store:${STATE_KEY}`]);
@@ -862,7 +849,7 @@ describe("alert inbox T3 workflows", () => {
     });
 
     test("a retried pass starts no second run for the same alert", async () => {
-      h.store.set(STATE_KEY, migratedState());
+      h.store.set(STATE_KEY, inboxState());
       await setPoll(pollOutput({ scanned: 1, alerts: [alert(1)] }));
       h.failUpdates = 1;
       expect((await runInbox()).kind).toBe("completed");
@@ -875,7 +862,7 @@ describe("alert inbox T3 workflows", () => {
     });
 
     test("stops instead of pausing when the CLI fails", async () => {
-      h.store.set(STATE_KEY, migratedState());
+      h.store.set(STATE_KEY, inboxState());
       setEnv("FAKE_CLI_POLL_EXIT", "3");
       expect(await runInbox()).toEqual({
         kind: "stop",
@@ -886,7 +873,7 @@ describe("alert inbox T3 workflows", () => {
         ["kvitbit", "alert-inbox", "needs-attention"],
       ]);
       expect(await cliCalls()).toHaveLength(3);
-      expect(storedState()).toEqual(migratedState());
+      expect(storedState()).toEqual(inboxState());
       expect(h.runs.size).toBe(0);
     });
 
@@ -900,13 +887,13 @@ describe("alert inbox T3 workflows", () => {
     });
 
     test("an empty pass leaves the state untouched", async () => {
-      h.store.set(STATE_KEY, migratedState({ lastScheduledQueue: "fresh" }));
+      h.store.set(STATE_KEY, inboxState({ lastScheduledQueue: "fresh" }));
       expect(await runInbox()).toEqual({ kind: "skip", reason: "no new alerts" });
       expect(h.events).toEqual([]);
     });
 
     test("stops when the CLI prints output that does not fit the contract", async () => {
-      h.store.set(STATE_KEY, migratedState());
+      h.store.set(STATE_KEY, inboxState());
       await setPoll({ alerts: "none" });
       expect(await runInbox()).toMatchObject({ kind: "stop" });
       expect(h.runs.size).toBe(0);
@@ -915,7 +902,7 @@ describe("alert inbox T3 workflows", () => {
 
   describe("Google Cloud Monitoring grouping", () => {
     beforeEach(() => {
-      h.store.set(STATE_KEY, migratedState());
+      h.store.set(STATE_KEY, inboxState());
     });
 
     test("groups GCM alerts, dispatches only the first firing alert and keeps other alerts", async () => {
