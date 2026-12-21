@@ -15,13 +15,17 @@ import {
   declareKvitbitStack,
   KVITBIT_FOUNDATION_STACK_NAME,
   KVITBIT_STACK_NAME,
+  workloadEdgeFqns,
 } from "../src/bootstrap";
 import { loadFoundationStackConfig, loadStackConfig } from "../src/config";
 import {
   copyFoundationRows,
+  deployFoundation,
   dropMovedRows,
   foundationDeployed,
   foundationFqns,
+  handBackWorkloadRows,
+  pendingHandBack,
 } from "../src/foundation-deploy";
 import {
   gateFoundationPlan,
@@ -47,17 +51,31 @@ const withEnv = <A, E>(effect: Effect.Effect<A, E>, env: Record<string, string> 
     Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { ...ENV, ...env } }))),
   );
 
-const foundationConfig = () => loadFoundationStackConfig.pipe(withEnv, Effect.runPromise);
+const CLOUDFLARE = {
+  KVITBIT_EDGE_PROVIDER: "cloudflare",
+  KVITBIT_EDGE_DOMAINS: "kvitbit.com",
+  KVITBIT_DNS_ZONES: "kvitbit.com",
+  CLOUDFLARE_ACCOUNT_ID: "0123456789abcdef0123456789abcdef",
+  KVITBIT_EDGE_ORIGIN_SECRET: "test-origin-secret",
+} as const;
+const GCP_DNS = { KVITBIT_DNS_ZONES: "kvitbit.com" } as const;
 
-const workloadFqns = async () => {
-  const config = await Effect.runPromise(
-    withEnv(loadStackConfig, { KVITBIT_IMAGE_DIGEST: DIGEST }),
-  );
+const foundationConfig = (env: Record<string, string> = {}) =>
+  loadFoundationStackConfig.pipe((effect) => withEnv(effect, env), Effect.runPromise);
+
+const workloadFqns = async (env: Record<string, string> = {}) => {
+  const all = { KVITBIT_IMAGE_DIGEST: DIGEST, ...env };
+  const config = await Effect.runPromise(withEnv(loadStackConfig, all));
   const compiled = await Stack.Stack(
     KVITBIT_STACK_NAME,
     { state: State.inMemoryState(), providers: Layer.empty },
     declareKvitbitStack(config).pipe(Effect.orDie),
-  ).pipe(Effect.provideService(Stage, config.stage), Effect.scoped, withEnv, Effect.runPromise);
+  ).pipe(
+    Effect.provideService(Stage, config.stage),
+    Effect.scoped,
+    (effect) => withEnv(effect, all),
+    Effect.runPromise,
+  );
   return Record.keys(compiled.resources);
 };
 
@@ -112,14 +130,24 @@ const store = (
 };
 
 describe("foundation stack split", () => {
-  test("the foundation and workload programs never declare the same FQN", async () => {
-    const foundation = await foundationFqns(await foundationConfig()).pipe(Effect.runPromise);
-    const workload = new Set(await workloadFqns());
-    expect(foundation).toContain("KvitbitImages");
-    expect(foundation).toContain("KvitbitServerSa");
-    expect(workload.has("KvitbitServer")).toBe(true);
-    expect(Arr.filter(foundation, (fqn) => workload.has(fqn))).toEqual([]);
-  });
+  test.each([
+    ["GCP", GCP_DNS, "CloudDnsApi"],
+    ["Cloudflare", CLOUDFLARE, "SecretAccess-kvitbit-prod-edge-origin-secret-server"],
+  ])(
+    "with the %s edge the two programs never declare the same FQN and the workload owns the edge",
+    async (_, env, edgeFqn) => {
+      const config = await foundationConfig(env);
+      const foundation = await foundationFqns(config).pipe(Effect.runPromise);
+      const workload = new Set(await workloadFqns(env));
+      expect(foundation).toContain("KvitbitImages");
+      expect(foundation).toContain("KvitbitServerSa");
+      expect(workload.has("KvitbitServer")).toBe(true);
+      expect(workload.has(edgeFqn)).toBe(true);
+      expect(workloadEdgeFqns(config)).toContain(edgeFqn);
+      expect(Arr.filter(foundation, (fqn) => workload.has(fqn))).toEqual([]);
+      expect(Arr.filter(workloadEdgeFqns(config), (fqn) => foundation.includes(fqn))).toEqual([]);
+    },
+  );
 
   test("copies settled rows, narrows downstream edges, and leaves workload rows in place", async () => {
     const { rows, service } = store({
@@ -183,6 +211,69 @@ describe("foundation stack split", () => {
     expect(await dropMovedRows(service, "prod", ["KvitbitImages"]).pipe(Effect.runPromise)).toEqual(
       [],
     );
+  });
+
+  test("hands edge rows back to the workload and leaves foundation rows alone", async () => {
+    const grant = "SecretAccess-kvitbit-prod-edge-origin-secret-server";
+    const { rows, service } = store(
+      { KvitbitServer: row("KvitbitServer") },
+      {
+        [grant]: row(grant, { downstream: ["KvitbitServer"] }),
+        KvitbitImages: row("KvitbitImages"),
+      },
+    );
+    const fqns = workloadEdgeFqns(await foundationConfig());
+    expect(await pendingHandBack(service, "prod", fqns).pipe(Effect.runPromise)).toEqual([grant]);
+
+    const handed = await handBackWorkloadRows(service, "prod", fqns).pipe(Effect.runPromise);
+
+    expect(handed).toEqual([grant]);
+    expect(rows[KVITBIT_STACK_NAME].prod[grant]?.instanceId).toBe(`instance-${grant}`);
+    expect(rows[KVITBIT_STACK_NAME].prod[grant]?.downstream).toEqual([]);
+    expect(Record.keys(rows[KVITBIT_FOUNDATION_STACK_NAME].prod)).toEqual(["KvitbitImages"]);
+    expect(await pendingHandBack(service, "prod", fqns).pipe(Effect.runPromise)).toEqual([]);
+    expect(await handBackWorkloadRows(service, "prod", fqns).pipe(Effect.runPromise)).toEqual([]);
+  });
+
+  test("a deploy hands edge rows back before the foundation plans", async () => {
+    const grant = "SecretAccess-kvitbit-prod-edge-origin-secret-server";
+    const { rows, service } = store(
+      {},
+      { [grant]: row(grant), KvitbitImages: row("KvitbitImages") },
+      { [KVITBIT_FOUNDATION_STACK_NAME]: { prod: { stage: "prod" } } },
+    );
+    const withStore = <A, E>(use: (state: State.StateService) => Effect.Effect<A, E>) =>
+      use(service);
+    let planned: ReadonlyArray<string> = [];
+    const apply = Effect.sync(() => {
+      planned = Record.keys(rows[KVITBIT_FOUNDATION_STACK_NAME].prod);
+    });
+
+    await deployFoundation(
+      withStore,
+      "prod",
+      { fqns: ["KvitbitImages"], edgeFqns: workloadEdgeFqns(await foundationConfig()) },
+      apply,
+    ).pipe(Effect.runPromise);
+
+    expect(planned).toEqual(["KvitbitImages"]);
+    expect(Record.keys(rows[KVITBIT_STACK_NAME].prod)).toEqual([grant]);
+  });
+
+  test("keeps the workload's row when both stacks hold one, and refuses a busy row", async () => {
+    const both = store(
+      { CloudDnsApi: row("CloudDnsApi", { instanceId: "workload" }) },
+      { CloudDnsApi: row("CloudDnsApi", { instanceId: "foundation" }) },
+    );
+    await handBackWorkloadRows(both.service, "prod", ["CloudDnsApi"]).pipe(Effect.runPromise);
+    expect(both.rows[KVITBIT_STACK_NAME].prod["CloudDnsApi"]?.instanceId).toBe("workload");
+    expect(both.rows[KVITBIT_FOUNDATION_STACK_NAME].prod["CloudDnsApi"]).toBeUndefined();
+
+    const busy = store({}, { CloudDnsApi: updating("CloudDnsApi") });
+    await expect(
+      handBackWorkloadRows(busy.service, "prod", ["CloudDnsApi"]).pipe(Effect.runPromise),
+    ).rejects.toThrow("while its state is 'updating'");
+    expect(busy.rows[KVITBIT_STACK_NAME].prod["CloudDnsApi"]).toBeUndefined();
   });
 
   test("keeps a workload row the foundation stack does not own", async () => {

@@ -2,6 +2,7 @@
 
 import { createHash } from "node:crypto";
 import * as DNS from "@alchemy.run/gcp/DNS";
+import { ProjectService } from "@alchemy.run/gcp/ServiceUsage";
 import { adopt } from "alchemy/AdoptPolicy";
 import * as Output from "alchemy/Output";
 import { retain } from "alchemy/RemovalPolicy";
@@ -72,6 +73,20 @@ export const normalizeMxRrdata = (raw: string): string => {
   const fqdn = Str.endsWith(".")(host) ? host : `${host}.`;
   return `${priority} ${fqdn}`;
 };
+
+/** Logical ID of the Cloud DNS API service, which the GCP edge's zones wait on. */
+export const CLOUD_DNS_API_ID = "CloudDnsApi";
+
+/** Enables Cloud DNS for the GCP edge. A Cloudflare cutover retires it with the zones. */
+export const declareCloudDnsApi = Effect.fn("KvitbitStack.declareCloudDnsApi")(function* (
+  config: KvitbitStackConfig,
+) {
+  const api = yield* ProjectService(CLOUD_DNS_API_ID, {
+    project: config.projectId,
+    service: "dns.googleapis.com",
+  });
+  return api.state;
+});
 
 export const declareKvitbitDns = Effect.fn("KvitbitStack.declareDns")(function* (
   config: KvitbitStackConfig,

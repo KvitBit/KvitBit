@@ -5,6 +5,10 @@
  * after the split moves their rows (same instance IDs, so no cloud resource changes identity)
  * into `KvitbitFoundation`, applies the foundation plan, and only then drops the moved rows from
  * `Kvitbit`, whose plan gate would otherwise see them as removals.
+ *
+ * Edge resources went the other way: the foundation declared them until they moved back to the
+ * workload, whose edge-activation gate retires them. Their rows return to `Kvitbit` before the
+ * foundation plans, so its gate never sees them as removals.
  */
 
 import * as BunRuntime from "@effect/platform-bun/BunRuntime";
@@ -23,6 +27,7 @@ import {
   declareKvitbitFoundationStack,
   KVITBIT_FOUNDATION_STACK_NAME,
   KVITBIT_STACK_NAME,
+  workloadEdgeFqns,
 } from "./bootstrap";
 import type { KvitbitStackConfig } from "./config";
 import { gateFoundationPlan } from "./release/plan-gate";
@@ -117,6 +122,50 @@ export const dropMovedRows = Effect.fn("Foundation.dropMovedRows")(function* (
   return dropped;
 });
 
+/**
+ * Moves `KvitbitFoundation` rows for workload-owned FQNs to `Kvitbit` without touching the cloud
+ * resource. A row the workload already holds wins: both name the same IAM binding or API.
+ */
+export const handBackWorkloadRows = Effect.fn("Foundation.handBackWorkloadRows")(function* (
+  state: State.StateService,
+  stage: string,
+  fqns: ReadonlyArray<string>,
+) {
+  const handed: Array<string> = [];
+  for (const fqn of fqns) {
+    const owned = yield* resourceRow(state, KVITBIT_FOUNDATION_STACK_NAME, stage, fqn);
+    if (owned === undefined) continue;
+    if (!settledStatuses.has(owned.status)) {
+      return yield* failure(`Cannot hand back ${fqn} while its state is '${owned.status}'`);
+    }
+    if ((yield* resourceRow(state, KVITBIT_STACK_NAME, stage, fqn)) === undefined) {
+      yield* state
+        .set({ stack: KVITBIT_STACK_NAME, stage, fqn, value: { ...owned, downstream: [] } })
+        .pipe(Effect.mapError(() => failure(`Cannot write workload state ${fqn}`)));
+    }
+    yield* state
+      .delete({ stack: KVITBIT_FOUNDATION_STACK_NAME, stage, fqn })
+      .pipe(Effect.mapError(() => failure(`Cannot release foundation state ${fqn}`)));
+    handed.push(fqn);
+  }
+  return handed;
+});
+
+/** Foundation rows that a deploy hands back to the workload before it plans. */
+export const pendingHandBack = Effect.fn("Foundation.pendingHandBack")(function* (
+  state: State.StateService,
+  stage: string,
+  fqns: ReadonlyArray<string>,
+) {
+  const pending: Array<string> = [];
+  for (const fqn of fqns) {
+    if ((yield* resourceRow(state, KVITBIT_FOUNDATION_STACK_NAME, stage, fqn)) !== undefined) {
+      pending.push(fqn);
+    }
+  }
+  return pending;
+});
+
 /** FQNs the foundation program declares for `config`, compiled without state or providers. */
 export const foundationFqns = Effect.fn("Foundation.fqns")(function* (config: KvitbitStackConfig) {
   const compiled = yield* Stack.Stack(
@@ -152,26 +201,60 @@ const planAndApply = (stage: string, apply: boolean) =>
     }),
   );
 
+type StateAccess = <A, E>(
+  use: (state: State.StateService) => Effect.Effect<A, E>,
+) => Effect.Effect<A, E>;
+
+/**
+ * Deploy order: the plan must see every moved row in its owning stack, so rows move in both
+ * directions before `apply` plans, and moved workload rows are released only after it applies.
+ */
+export const deployFoundation = Effect.fn("Foundation.deploy")(function* <E, R>(
+  withStore: StateAccess,
+  stage: string,
+  owned: { readonly fqns: ReadonlyArray<string>; readonly edgeFqns: ReadonlyArray<string> },
+  apply: Effect.Effect<void, E, R>,
+) {
+  const copied = yield* withStore((state) => copyFoundationRows(state, stage, owned.fqns));
+  yield* Console.log(`Moved ${copied.length} state rows into KvitbitFoundation.`);
+  const handed = yield* withStore((state) => handBackWorkloadRows(state, stage, owned.edgeFqns));
+  yield* Console.log(`Handed ${handed.length} edge state rows back to Kvitbit.`);
+  yield* apply;
+  const dropped = yield* withStore((state) => dropMovedRows(state, stage, owned.fqns));
+  yield* Console.log(`Released ${dropped.length} moved state rows from Kvitbit.`);
+});
+
+// A plan cannot move state rows, so it waits for the deploy that moves them.
+const planOnly = Effect.fn("Foundation.plan")(function* (
+  stage: string,
+  edgeFqns: ReadonlyArray<string>,
+) {
+  if (!(yield* withState((state) => foundationDeployed(state, stage)))) {
+    return yield* Console.log(
+      "KvitbitFoundation has no state yet; a deploy moves its rows from Kvitbit.",
+    );
+  }
+  const pending = yield* withState((state) => pendingHandBack(state, stage, edgeFqns));
+  if (pending.length > 0) {
+    return yield* Console.log(
+      `KvitbitFoundation still holds workload rows (${Arr.join(pending, ", ")}); a deploy hands them back to Kvitbit before planning.`,
+    );
+  }
+  return yield* planAndApply(stage, false);
+});
+
 const run = Effect.fn("Foundation.run")(function* (action: "plan" | "deploy") {
   const stackConfig = yield* loadAlchemyFoundationConfig.pipe(
     Effect.mapError(() => failure("Invalid foundation stack configuration")),
   );
   const stage = stackConfig.stage;
   const fqns = yield* foundationFqns(stackConfig);
-  if (action === "plan") {
-    if (!(yield* withState((state) => foundationDeployed(state, stage)))) {
-      yield* Console.log(
-        "KvitbitFoundation has no state yet; a deploy moves its rows from Kvitbit.",
-      );
-      return;
-    }
-    return yield* planAndApply(stage, false);
+  const edgeFqns = workloadEdgeFqns(stackConfig);
+  if (Arr.some(edgeFqns, (fqn) => fqns.includes(fqn))) {
+    return yield* failure("The foundation declares a workload-owned edge resource");
   }
-  const copied = yield* withState((state) => copyFoundationRows(state, stage, fqns));
-  yield* Console.log(`Moved ${copied.length} state rows into KvitbitFoundation.`);
-  yield* planAndApply(stage, true);
-  const dropped = yield* withState((state) => dropMovedRows(state, stage, fqns));
-  yield* Console.log(`Released ${dropped.length} moved state rows from Kvitbit.`);
+  if (action === "plan") return yield* planOnly(stage, edgeFqns);
+  return yield* deployFoundation(withState, stage, { fqns, edgeFqns }, planAndApply(stage, true));
 });
 
 if (import.meta.main) {
