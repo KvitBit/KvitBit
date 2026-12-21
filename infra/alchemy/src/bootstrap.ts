@@ -10,6 +10,9 @@
  * populated-state guard workarounds.
  */
 
+import * as IAM from "@alchemy.run/gcp/IAM";
+import * as SecretManager from "@alchemy.run/gcp/SecretManager";
+import type { Input } from "alchemy/Input";
 import * as Output from "alchemy/Output";
 import { Stage } from "alchemy/Stage";
 import * as Arr from "effect/Array";
@@ -17,16 +20,15 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import {
   bankMailWebhookSecretId,
-  edgeOriginSecretBinding,
   type KvitbitStackConfig,
   resourceNames,
   secretResourceName,
 } from "./config";
 import { declareReleaseAdoption } from "./resources/adoption";
 import { declareCloudflareDns, declareCloudflareEdge } from "./resources/cloudflare";
-import { declareKvitbitDns } from "./resources/dns";
+import { CLOUD_DNS_API_ID, declareCloudDnsApi, declareKvitbitDns } from "./resources/dns";
 import { declareKvitbitEdge, declareTokenRouteLogExclusion } from "./resources/edge";
-import { declareFoundation } from "./resources/foundation";
+import { declareFoundation, edgeOriginSecretGrant } from "./resources/foundation";
 import { declareMailForwarder } from "./resources/mail";
 import { declareMonitoring } from "./resources/monitoring";
 import { declareNetworkAndRunners } from "./resources/network";
@@ -46,7 +48,6 @@ export interface KvitbitFoundationOutputs {
   readonly serverServiceAccountEmail: string;
   readonly runnerServiceAccountEmail: string;
   readonly monitoringApiState: string | undefined;
-  readonly dnsApiState: string | undefined;
   readonly resendSecretName: string | undefined;
   readonly turboCacheTokenSecretName: string | undefined;
   readonly bankMailWebhookSecretName: string | undefined;
@@ -81,19 +82,14 @@ const assertStageMatches = Effect.fn("KvitbitStack.assertStageMatches")(function
 /**
  * Declares the long-lived Foundation stack (`KvitbitFoundation`): Artifact Registry, GCS buckets,
  * runtime service accounts, Secret Manager containers & IAM grants, GCP APIs, and log exclusions.
+ * It is the same for every edge provider; edge resources belong to the workload.
  */
 export const declareKvitbitFoundationStack = Effect.fn("declareKvitbitFoundationStack")(function* (
   config: KvitbitStackConfig,
-  servingEdge = config.edge,
 ) {
   yield* assertStageMatches(config);
 
-  // The serving Cloudflare revision can still start instances while GCP is staged.
-  const secrets =
-    servingEdge?.provider === "cloudflare" && config.edge?.provider !== "cloudflare"
-      ? [...config.secrets, edgeOriginSecretBinding(config.stage)]
-      : config.secrets;
-  const foundation = yield* declareFoundation({ ...config, edge: servingEdge, secrets });
+  const foundation = yield* declareFoundation(config);
   const tokenRouteExclusion = yield* declareTokenRouteLogExclusion(config);
 
   const secretNameEntries: Record<string, Output.Output<string>> = {};
@@ -111,7 +107,6 @@ export const declareKvitbitFoundationStack = Effect.fn("declareKvitbitFoundation
     serverServiceAccountEmail: foundation.serverServiceAccountEmail,
     runnerServiceAccountEmail: foundation.runnerServiceAccountEmail,
     monitoringApiState: foundation.monitoringApi.state,
-    dnsApiState: foundation.dnsApi?.state,
     resendSecretName: foundation.resendSecretName,
     turboCacheTokenSecretName: foundation.turboCacheTokenSecretName,
     bankMailWebhookSecretName: foundation.secretResources.get(bankMailWebhookSecretId(config.stage))
@@ -145,14 +140,26 @@ export const declareKvitbitStack = Effect.fn("declareKvitbitStack")(function* (
     runnerDependencies: [...adoption.secretDependencies],
   });
 
+  const serverServiceAccountEmail = foundationRef.pipe(
+    Output.map((f) => f.serverServiceAccountEmail),
+  );
+  const edgeOriginGrant = yield* declareEdgeOriginGrant(
+    config,
+    servingEdge,
+    serverServiceAccountEmail,
+  );
   const server = yield* declareServerService(config, {
     ingressEdge: servingEdge,
     networkName: network.networkName,
     subnetworkName: network.subnetworkName,
     blobsBucketName: config.blobsBucket,
     mobileAssetsBucketName: config.mobileAssetsBucket,
-    serverServiceAccountEmail: foundationRef.pipe(Output.map((f) => f.serverServiceAccountEmail)),
-    serverDependencies: [...adoption.secretDependencies, ...network.networkReadyDependencies],
+    serverServiceAccountEmail,
+    serverDependencies: [
+      ...adoption.secretDependencies,
+      ...network.networkReadyDependencies,
+      ...(edgeOriginGrant === undefined ? [] : [edgeOriginGrant.member]),
+    ],
   });
 
   const mail = yield* declareOptionalMail({
@@ -161,7 +168,10 @@ export const declareKvitbitStack = Effect.fn("declareKvitbitStack")(function* (
     projectSecretName,
   });
   const turboCache = yield* declareOptionalTurboCache(config, projectSecretName);
-  const dnsApiReady = resolveDnsApiReady(config, servingEdge, foundationRef);
+  const dnsApiReady =
+    servingEdge?.provider === "cloudflare" || config.dnsZones.length === 0
+      ? undefined
+      : yield* declareCloudDnsApi(config);
   const edgeResult = yield* declareServingEdge({
     config,
     servingEdge,
@@ -216,7 +226,7 @@ const declareOptionalMail = Effect.fn(function* (params: {
   >["networkSelfLink"];
   readonly projectSecretName: (secretId: string) => Output.Output<string>;
 }) {
-  if (params.config.mail === undefined) return undefined;
+  if (params.config.mail === undefined) return;
   const { prefix } = resourceNames(params.config);
   return yield* declareMailForwarder(params.config, params.config.mail, {
     networkSelfLink: params.networkSelfLink,
@@ -235,21 +245,42 @@ const declareOptionalTurboCache = Effect.fn(function* (
   config: KvitbitStackConfig,
   projectSecretName: (secretId: string) => Output.Output<string>,
 ) {
-  if (config.turboCache === undefined) return undefined;
+  if (config.turboCache === undefined) return;
   const { prefix } = resourceNames(config);
   return yield* declareTurboCache(config, config.turboCache, {
     tokenSecretName: projectSecretName(`${prefix}-turbo-cache-token`),
   });
 });
 
-const resolveDnsApiReady = (
+/**
+ * The Cloudflare Worker's origin secret is mounted by Cloud Run while either the serving or the
+ * target edge is Cloudflare, so a cutback keeps the grant until the GCP edge activates.
+ */
+export const declareEdgeOriginGrant = Effect.fn(function* (
   config: KvitbitStackConfig,
   servingEdge: KvitbitStackConfig["edge"],
-  foundationRef: Output.Output<KvitbitFoundationOutputs>,
-): Output.Output<string | undefined> | undefined => {
-  if (servingEdge?.provider === "cloudflare" || config.dnsZones.length === 0) return undefined;
-  return foundationRef.pipe(Output.map((f) => f.dnsApiState));
-};
+  serverServiceAccountEmail: Input<string>,
+) {
+  if (config.edge?.provider !== "cloudflare" && servingEdge?.provider !== "cloudflare") return;
+  const grant = edgeOriginSecretGrant(config);
+  // Keep the props the foundation stored: a changed name or member replaces the grant, and
+  // Secret Manager names carry the project number.
+  const secret = SecretManager.Secret.lookup({ secretId: grant.secretId });
+  return yield* IAM.Member(grant.id, {
+    ...grant.props,
+    name: secret.name,
+    member: Output.interpolate`serviceAccount:${serverServiceAccountEmail}`,
+  });
+});
+
+/**
+ * Workload-owned edge resources that `KvitbitFoundation` state may still hold from when the
+ * foundation declared them. `foundation-deploy.ts` hands their rows back before planning.
+ */
+export const workloadEdgeFqns = (config: KvitbitStackConfig): ReadonlyArray<string> => [
+  CLOUD_DNS_API_ID,
+  edgeOriginSecretGrant(config).id,
+];
 
 const buildWorkloadOutputs = (params: {
   readonly config: KvitbitStackConfig;

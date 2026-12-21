@@ -995,7 +995,7 @@ describe("Native Alchemy 2.0 stack split (KvitbitFoundation + Kvitbit via Output
       declareKvitbitStack(config).pipe(Effect.orDie),
     ).pipe(Effect.provideService(Stage, config.stage), Effect.scoped, Effect.runPromise);
 
-  test("KvitbitFoundation declares project primitives, deduped secrets, and optional CloudDnsApi without workloads or zones", async () => {
+  test("KvitbitFoundation declares project primitives and deduped secrets without edge resources, workloads or zones", async () => {
     const dnsConfig = sampleProdConfig({ imageDigest: "", dnsZones: PROD_DNS_ZONES });
     const compiled = await compileFoundation(dnsConfig);
     expect(compiled.resources["KvitbitImages"]).toBeDefined();
@@ -1005,10 +1005,7 @@ describe("Native Alchemy 2.0 stack split (KvitbitFoundation + Kvitbit via Output
     expect(compiled.resources["KvitbitRunnerSa"]).toBeDefined();
     expect(compiled.resources["CloudMonitoringApi"]).toBeDefined();
     expect(compiled.resources["EdgeTokenRouteExclusion"]).toBeDefined();
-    expect(compiled.resources["CloudDnsApi"]?.Props).toEqual({
-      project: "kvitbit-prod",
-      service: "dns.googleapis.com",
-    });
+    expect(compiled.resources["CloudDnsApi"]).toBeUndefined();
     expect(compiled.resources["KvitbitServer"]).toBeUndefined();
     expect(compiled.resources["KvitbitVpc"]).toBeUndefined();
     expect(
@@ -2635,7 +2632,6 @@ describe("Pure-Alchemy Cloud DNS", () => {
             serverServiceAccountEmail: `kvitbit-${stage}-server@kvitbit-prod.iam.gserviceaccount.com`,
             runnerServiceAccountEmail: `kvitbit-${stage}-runner@kvitbit-prod.iam.gserviceaccount.com`,
             monitoringApiState: "ENABLED",
-            dnsApiState: "ENABLED",
             resendSecretName: undefined,
             turboCacheTokenSecretName: undefined,
             bankMailWebhookSecretName: undefined,
@@ -2666,18 +2662,11 @@ describe("Pure-Alchemy Cloud DNS", () => {
 
   test("declares public zones and exports each zone's nameservers before edge setup", async () => {
     const dnsConfig = sampleProdConfig({ dnsZones: PROD_DNS_ZONES, edge: undefined });
-    const foundation = await Effect.scoped(
-      Stack.Stack(
-        KVITBIT_FOUNDATION_STACK_NAME,
-        { state: State.inMemoryState(), providers: Layer.empty },
-        declareKvitbitFoundationStack(dnsConfig).pipe(Effect.orDie),
-      ),
-    ).pipe(Effect.provideService(Stage, "prod"), Effect.runPromise);
-    const api = foundation.resources["CloudDnsApi"];
+    const compiled = await compile(dnsConfig);
+    const api = compiled.resources["CloudDnsApi"];
     expect(api?.Type).toBe("GCP.ServiceUsage.ProjectService");
     expect(api?.Props).toEqual({ project: "kvitbit-prod", service: "dns.googleapis.com" });
 
-    const compiled = await compile(dnsConfig);
     expect(
       Arr.filter(
         EffectRecord.keys(compiled.resources),
@@ -2686,6 +2675,7 @@ describe("Pure-Alchemy Cloud DNS", () => {
     ).toEqual(Arr.map(PROD_DNS_ZONES, (domain) => `DnsZone-${domain}`));
 
     const upstream: Record<string, Schema.Json> = {};
+    upstream["CloudDnsApi"] = { state: "ENABLED" };
     const expectedNameServers: Record<string, string[]> = {};
     for (const [index, domain] of PROD_DNS_ZONES.entries()) {
       const id = `DnsZone-${domain}`;
@@ -2827,17 +2817,16 @@ describe("Pure-Alchemy Cloud DNS", () => {
       staticCdnEnabled: false,
       restrictDirectIngress: false,
     };
-    const foundation = await Effect.scoped(
-      Stack.Stack(
-        KVITBIT_FOUNDATION_STACK_NAME,
-        { state: State.inMemoryState(), providers: Layer.empty },
-        declareKvitbitFoundationStack(candidate, servingEdge).pipe(Effect.orDie),
-      ),
-    ).pipe(Effect.provideService(Stage, candidate.stage), Effect.runPromise);
-    expect(
-      foundation.resources["SecretAccess-kvitbit-prod-edge-origin-secret-server"],
-    ).toBeDefined();
     const { resources } = await compile(candidate, false, servingEdge);
+    expect(resources["SecretAccess-kvitbit-prod-edge-origin-secret-server"]?.Props).toMatchObject({
+      kind: "secretmanager.secret",
+      role: "roles/secretmanager.secretAccessor",
+    });
+    // Activation serves GCP, so the grant leaves the desired graph there.
+    const activated = await compile(candidate);
+    expect(
+      activated.resources["SecretAccess-kvitbit-prod-edge-origin-secret-server"],
+    ).toBeUndefined();
     expect(resources["KvitbitServer"]?.Props).toMatchObject({
       ingress: "INGRESS_TRAFFIC_ALL",
       traffic: [{ revision: "kvitbit-prod-server-serving", percent: 100 }],
@@ -3213,7 +3202,6 @@ describe("Cloud Monitoring", () => {
                   runnerServiceAccountEmail:
                     "kvitbit-prod-runner@kvitbit-prod.iam.gserviceaccount.com",
                   monitoringApiState: "ENABLED",
-                  dnsApiState: "ENABLED",
                   resendSecretName: undefined,
                   turboCacheTokenSecretName: undefined,
                   bankMailWebhookSecretName: undefined,
