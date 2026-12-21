@@ -17,11 +17,11 @@ import {
   checkTurboCacheGraph,
   checkTurboInputsExist,
   checkWorkspaceTestCoverage,
-  expandBraces,
   formatGuardReport,
   matchesTurboInputs,
   parseBunTestTargets,
 } from "./check";
+import { expandBraces } from "./match";
 
 const encodePrettyJsonValue = Schema.encodeResult(
   Schema.fromJsonString(Schema.Unknown, { space: 2 }),

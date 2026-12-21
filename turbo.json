@@ -1484,6 +1484,7 @@
       "inputs": [
         "scripts/check-changed*.ts",
         "scripts/check-config-paths*.ts",
+        "scripts/turbo-cache-guard/match.ts",
         "scripts/check-import-cycles.mjs",
         "scripts/check-ts-directives.mjs",
         "scripts/check-ts-directives.test.ts",

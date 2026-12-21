@@ -8,15 +8,13 @@ import * as Path from "effect/Path";
 import * as EffectRecord from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import { findUnmatchedInputParts } from "./turbo-cache-guard/match";
 
 // Moves leave these paths behind silently: an override that matches no file stops applying,
 // and a baseline entry for a vanished file keeps an old limit on the books. The Turbo task
 // hashes every TypeScript source, so deleting a named file invalidates its cached pass.
 const EFFECT_CONFIG = "tsconfig.effect.json";
 const CRAP_BASELINE = "crapload-crap-baseline.json";
-
-const GLOB_META = /[*?[\]{}]/;
-const IGNORED_SEGMENT = /(^|\/)(node_modules|dist|\.turbo|\.expo|\.cache)(\/|$)/;
 
 const EffectConfigSchema = Schema.Struct({
   compilerOptions: Schema.Struct({
@@ -46,41 +44,25 @@ const parseJsonc = (file: string, text: string) =>
     catch: (cause) => ConfigPathsError.make({ message: `${file} is not valid JSONC: ${cause}` }),
   });
 
-/** Splits a pattern into the literal directory before its first glob segment and the rest. */
-const splitGlob = (pattern: string) => {
-  const segments = Str.split("/")(pattern);
-  const firstGlob = Arr.findFirstIndex(segments, (segment) => GLOB_META.test(segment));
-  if (firstGlob._tag === "None") return;
-  return {
-    dir: Arr.join(Arr.take(segments, firstGlob.value), "/"),
-    glob: Arr.join(Arr.drop(segments, firstGlob.value), "/"),
-  };
-};
-
-const globMatchesFile = (cwd: string, glob: string): boolean => {
-  for (const match of new Bun.Glob(glob).scanSync({ cwd, onlyFiles: true, dot: true })) {
-    if (!IGNORED_SEGMENT.test(match)) return true;
-  }
-  return false;
-};
-
-/** True when a root-relative path names an existing file or a glob matches at least one. */
-const patternMatches = Effect.fn("ConfigPaths.patternMatches")(function* (
+/** Root-relative patterns match as Turbo cache guard inputs do: each brace literal must exist. */
+const reportUnmatched = Effect.fn("ConfigPaths.reportUnmatched")(function* (
   root: string,
-  pattern: string,
+  label: string,
+  patterns: ReadonlyArray<string>,
 ) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const parts = splitGlob(pattern);
-  if (parts === undefined) {
-    return yield* fs.stat(path.join(root, pattern)).pipe(
-      Effect.map((info) => info.type === "File"),
-      Effect.orElseSucceed(() => false),
-    );
-  }
-  const cwd = path.join(root, parts.dir);
-  const dirExists = yield* fs.exists(cwd);
-  return dirExists && globMatchesFile(cwd, parts.glob);
+  const issues = yield* Effect.forEach(
+    patterns,
+    (pattern) =>
+      Effect.map(findUnmatchedInputParts(pattern, [root]), (parts) =>
+        Arr.map(parts, (part) =>
+          part === pattern
+            ? `${label} "${pattern}" matches no file`
+            : `${label} "${pattern}" names missing file "${part}"`,
+        ),
+      ),
+    { concurrency: "unbounded" },
+  );
+  return Arr.flatten(issues);
 });
 
 /**
@@ -101,9 +83,7 @@ export const findStaleOverrideIncludes = Effect.fn("ConfigPaths.findStaleOverrid
       ),
     );
     const located = Arr.filter(includes, (include) => !Str.startsWith("**/")(include));
-    return yield* Effect.filter(located, (include) =>
-      Effect.map(patternMatches(root, include), (matched) => !matched),
-    );
+    return yield* reportUnmatched(root, `${EFFECT_CONFIG}: override include`, located);
   },
 );
 
@@ -118,9 +98,7 @@ export const findStaleBaselinePaths = Effect.fn("ConfigPaths.findStaleBaselinePa
   const files = Arr.dedupe(
     Arr.map(EffectRecord.keys(baseline.entries), (key) => Str.split("::")(key)[0] ?? key),
   );
-  return yield* Effect.filter(files, (file) =>
-    Effect.map(patternMatches(root, file), (matched) => !matched),
-  );
+  return yield* reportUnmatched(root, `${CRAP_BASELINE}: entry file`, files);
 });
 
 export const checkConfigPaths = Effect.fn("ConfigPaths.check")(function* (root: string) {
@@ -128,13 +106,7 @@ export const checkConfigPaths = Effect.fn("ConfigPaths.check")(function* (root: 
     [findStaleOverrideIncludes(root), findStaleBaselinePaths(root)],
     { concurrency: 2 },
   );
-  return [
-    ...Arr.map(
-      overrides,
-      (include) => `${EFFECT_CONFIG}: override include "${include}" matches no file`,
-    ),
-    ...Arr.map(baseline, (file) => `${CRAP_BASELINE}: entries name missing file "${file}"`),
-  ];
+  return [...overrides, ...baseline];
 });
 
 const main = Effect.fn("ConfigPaths.main")(function* () {

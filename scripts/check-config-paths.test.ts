@@ -20,6 +20,7 @@ const effectConfig = `{
               "src/moved.ts",
               "src/lib/*.ts",
               "src/lib/*.tsx",
+              "src/{present,gone}.ts",
               "gone/*.ts",
               "src/lib"
             ],
@@ -61,9 +62,10 @@ test("reports override includes and baseline files that match nothing, once each
     expect(issues).toEqual([
       'tsconfig.effect.json: override include "src/moved.ts" matches no file',
       'tsconfig.effect.json: override include "src/lib/*.tsx" matches no file',
+      'tsconfig.effect.json: override include "src/{present,gone}.ts" names missing file "src/gone.ts"',
       'tsconfig.effect.json: override include "gone/*.ts" matches no file',
       'tsconfig.effect.json: override include "src/lib" matches no file',
-      'crapload-crap-baseline.json: entries name missing file "src/moved.ts"',
+      'crapload-crap-baseline.json: entry file "src/moved.ts" matches no file',
     ]);
   }).pipe(Effect.scoped, Effect.provide(BunServices.layer), Effect.runPromise));
 
