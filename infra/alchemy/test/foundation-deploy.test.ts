@@ -20,6 +20,7 @@ import {
 import { loadFoundationStackConfig, loadStackConfig } from "../src/config";
 import {
   copyFoundationRows,
+  deployFoundation,
   dropMovedRows,
   foundationDeployed,
   foundationFqns,
@@ -232,6 +233,31 @@ describe("foundation stack split", () => {
     expect(Record.keys(rows[KVITBIT_FOUNDATION_STACK_NAME].prod)).toEqual(["KvitbitImages"]);
     expect(await pendingHandBack(service, "prod", fqns).pipe(Effect.runPromise)).toEqual([]);
     expect(await handBackWorkloadRows(service, "prod", fqns).pipe(Effect.runPromise)).toEqual([]);
+  });
+
+  test("a deploy hands edge rows back before the foundation plans", async () => {
+    const grant = "SecretAccess-kvitbit-prod-edge-origin-secret-server";
+    const { rows, service } = store(
+      {},
+      { [grant]: row(grant), KvitbitImages: row("KvitbitImages") },
+      { [KVITBIT_FOUNDATION_STACK_NAME]: { prod: { stage: "prod" } } },
+    );
+    const withStore = <A, E>(use: (state: State.StateService) => Effect.Effect<A, E>) =>
+      use(service);
+    let planned: ReadonlyArray<string> = [];
+    const apply = Effect.sync(() => {
+      planned = Record.keys(rows[KVITBIT_FOUNDATION_STACK_NAME].prod);
+    });
+
+    await deployFoundation(
+      withStore,
+      "prod",
+      { fqns: ["KvitbitImages"], edgeFqns: workloadEdgeFqns(await foundationConfig()) },
+      apply,
+    ).pipe(Effect.runPromise);
+
+    expect(planned).toEqual(["KvitbitImages"]);
+    expect(Record.keys(rows[KVITBIT_STACK_NAME].prod)).toEqual([grant]);
   });
 
   test("keeps the workload's row when both stacks hold one, and refuses a busy row", async () => {

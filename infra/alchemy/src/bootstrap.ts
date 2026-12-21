@@ -1,9 +1,10 @@
 /**
  * Native Alchemy 2.0 stack split for Kvitbit:
  * - `KvitbitFoundation` (`foundation.run.ts`): Artifact Registry, GCS buckets, service accounts,
- *   Secret Manager containers, IAM grants, Monitoring/DNS APIs, and token-route log exclusion.
+ *   Secret Manager containers, IAM grants, the Monitoring API, and token-route log exclusion.
  * - `Kvitbit` (`alchemy.run.ts`): Workload resources (VPC/runners, Cloud Run server, mail
- *   forwarder, turbo cache, edge/DNS, monitoring) referencing `KvitbitFoundation` outputs via
+ *   forwarder, turbo cache, monitoring) and every edge resource (GCP or Cloudflare edge, Cloud DNS
+ *   API and zones, the origin-secret grant), referencing `KvitbitFoundation` outputs via
  *   Alchemy 2.0's native `Output.stackRef`.
  *
  * Retires the 6 mutually exclusive bootstrap boolean flags, CLI `--include` argv policing, and

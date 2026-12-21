@@ -14,6 +14,7 @@ import * as SecretManager from "@alchemy.run/gcp/SecretManager";
 import * as ServiceUsage from "@alchemy.run/gcp/ServiceUsage";
 import * as Storage from "@alchemy.run/gcp/Storage";
 import * as Alchemist from "alchemy/Alchemist";
+import * as Output from "alchemy/Output";
 import * as Plan from "alchemy/Plan";
 import * as Provider from "alchemy/Provider";
 import * as Stack from "alchemy/Stack";
@@ -254,6 +255,10 @@ describe("Cloudflare -> GCP edge cutback", () => {
     const target = Option.getOrThrow(Option.fromNullishOr(config.edge));
     const staged = await compileWorkload(config, { ...target, provider: "cloudflare" });
     expect(staged.resources[GRANT]).toBeDefined();
+    // Cloud Run starts a revision that mounts the origin secret only after the grant exists.
+    expect(Record.keys(Output.upstreamAny(staged.resources["KvitbitServer"]?.Props))).toContain(
+      GRANT,
+    );
     expect(staged.resources["CloudDnsApi"]).toBeUndefined();
 
     const activated = await compileWorkload(config, target);

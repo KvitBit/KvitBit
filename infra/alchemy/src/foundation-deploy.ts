@@ -201,6 +201,29 @@ const planAndApply = (stage: string, apply: boolean) =>
     }),
   );
 
+type StateAccess = <A, E>(
+  use: (state: State.StateService) => Effect.Effect<A, E>,
+) => Effect.Effect<A, E>;
+
+/**
+ * Deploy order: the plan must see every moved row in its owning stack, so rows move in both
+ * directions before `apply` plans, and moved workload rows are released only after it applies.
+ */
+export const deployFoundation = Effect.fn("Foundation.deploy")(function* <E, R>(
+  withStore: StateAccess,
+  stage: string,
+  owned: { readonly fqns: ReadonlyArray<string>; readonly edgeFqns: ReadonlyArray<string> },
+  apply: Effect.Effect<void, E, R>,
+) {
+  const copied = yield* withStore((state) => copyFoundationRows(state, stage, owned.fqns));
+  yield* Console.log(`Moved ${copied.length} state rows into KvitbitFoundation.`);
+  const handed = yield* withStore((state) => handBackWorkloadRows(state, stage, owned.edgeFqns));
+  yield* Console.log(`Handed ${handed.length} edge state rows back to Kvitbit.`);
+  yield* apply;
+  const dropped = yield* withStore((state) => dropMovedRows(state, stage, owned.fqns));
+  yield* Console.log(`Released ${dropped.length} moved state rows from Kvitbit.`);
+});
+
 // A plan cannot move state rows, so it waits for the deploy that moves them.
 const planOnly = Effect.fn("Foundation.plan")(function* (
   stage: string,
@@ -231,13 +254,7 @@ const run = Effect.fn("Foundation.run")(function* (action: "plan" | "deploy") {
     return yield* failure("The foundation declares a workload-owned edge resource");
   }
   if (action === "plan") return yield* planOnly(stage, edgeFqns);
-  const copied = yield* withState((state) => copyFoundationRows(state, stage, fqns));
-  yield* Console.log(`Moved ${copied.length} state rows into KvitbitFoundation.`);
-  const handed = yield* withState((state) => handBackWorkloadRows(state, stage, edgeFqns));
-  yield* Console.log(`Handed ${handed.length} edge state rows back to Kvitbit.`);
-  yield* planAndApply(stage, true);
-  const dropped = yield* withState((state) => dropMovedRows(state, stage, fqns));
-  yield* Console.log(`Released ${dropped.length} moved state rows from Kvitbit.`);
+  return yield* deployFoundation(withState, stage, { fqns, edgeFqns }, planAndApply(stage, true));
 });
 
 if (import.meta.main) {
