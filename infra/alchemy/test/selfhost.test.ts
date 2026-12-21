@@ -11,7 +11,7 @@ import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import { parseDeployWorkflow } from "./deploy-workflow";
+import { parseDeployWorkflow, parseNightlyWorkflow } from "./deploy-workflow";
 import { runCommand, runSerial, systemPath } from "./process-fixture";
 
 const encodeJsonValue = Schema.encodeResult(Schema.fromJsonString(Schema.Unknown));
@@ -1337,10 +1337,37 @@ printf '%s %s %s\\n' "${tool}" "\${KVITBIT_MANAGE_NEON_PROJECT:-unset}" "$*"
       },
     });
     expect(ci).toContain("bun scripts/check-migration-compat.ts --all");
+    const driftSteps = parseNightlyWorkflow(nightly).jobs["release-drift"].steps;
+    const driftStepIndex = (predicate: (step: (typeof driftSteps)[number]) => boolean) =>
+      Option.getOrElse(Arr.findFirstIndex(driftSteps, predicate), () => -1);
+    // Without the dedicated account, auth federates as the bare GitHub principal and fails later.
+    const guardIdx = driftStepIndex((step) => step.name === "Require the drift service account");
+    const authIdx = driftStepIndex(
+      (step) =>
+        step.uses === "google-github-actions/auth@v3" &&
+        step.with?.["service_account"] ===
+          literalInterpolation("{ vars.GCP_DRIFT_SERVICE_ACCOUNT }"),
+    );
+    expect(guardIdx).toBeGreaterThan(-1);
+    expect(authIdx).toBeGreaterThan(guardIdx);
+    // The drift job may only load credentials the deploy job maintains; others never existed.
+    const driftRun =
+      driftSteps[driftStepIndex((step) => step.name === "Check production release drift")]?.run ??
+      "";
+    const driftSecrets = Arr.map(
+      Array.from(Str.matchAll(/load_credential\s+([^\s)]+)/g)(driftRun)),
+      (match) => Str.replaceAll(/["']/g, "")(match[1] ?? ""),
+    );
+    expect(driftSecrets).toEqual([
+      "kvitbit-prod-neon-api-key",
+      "kvitbit-prod-resend-api-key",
+      "kvitbit-prod-github-access-token",
+    ]);
+    for (const secret of driftSecrets) expect(credentials?.run).toContain(`load_secret ${secret} `);
     expect(Bun.YAML.parse(nightly)).toMatchObject({
       jobs: {
         "release-drift": {
-          if: "github.event_name == 'schedule'",
+          if: "github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')",
           permissions: { contents: "read", "id-token": "write" },
           steps: expect.arrayContaining([
             expect.objectContaining({
