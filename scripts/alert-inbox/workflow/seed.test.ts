@@ -10,7 +10,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
-import { gcmAlert, gcmEmail } from "./fixtures";
+import { type GcmAlert, gcmAlert, gcmEmail } from "./fixtures";
 
 const SEED = Bun.fileURLToPath(new URL("./seed-gcm-investigation.ts", import.meta.url));
 const PREFIX = "kvitbit-alert-inbox/gcm/";
@@ -18,12 +18,14 @@ const PrintedWrite = Schema.fromJsonString(
   Schema.Struct({ key: Schema.String, value: Schema.Struct({ triageRunKey: Schema.String }) }),
 );
 
-const createTriageRuns = (file: string, keys: ReadonlyArray<string>) =>
+const triageRun = (dedupKey: string) =>
+  gcmAlert({ dedupKey, state: "ALERT", signedDate: "2026-12-20T21:00:00Z" });
+
+const createTriageRuns = (file: string, alerts: ReadonlyArray<GcmAlert>) =>
   Effect.sync(() => {
     const db = new Database(file, { create: true, strict: true });
     db.run("CREATE TABLE workflow_runs(workflow, started_at, input_json)");
-    for (const dedupKey of keys) {
-      const alert = gcmAlert({ dedupKey, state: "ALERT", signedDate: "2026-12-20T21:00:00Z" });
+    for (const alert of alerts) {
       db.query("INSERT INTO workflow_runs VALUES('kvitbit-alert-triage', ?, ?)").run(
         "2026-12-20",
         JSON.stringify(alert),
@@ -32,18 +34,27 @@ const createTriageRuns = (file: string, keys: ReadonlyArray<string>) =>
     db.close();
   });
 
-test("seed validates the selected triage, refuses clashes and publishes the index last", () =>
+test("seed skips other alerts, validates the triage, refuses clashes and writes the index last", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const dir = yield* fs.makeTempDirectoryScoped({ prefix: "kvitbit-seed-gcm-" });
     const file = (name: string) => path.join(dir, name);
-    yield* createTriageRuns(file("db"), ["a", "b"]);
-    yield* fs.writeFileString(file("mail"), gcmEmail("0.seed"));
-    yield* fs.writeFileString(file("gcloud"), `#!/bin/sh\ncat "${file("mail")}"\n`, {
-      mode: 0o700,
+    // A non-GCM alert is never fetched or grouped.
+    const posthog = gcmAlert({
+      ...triageRun("ph"),
+      state: "ALERT",
+      signedDate: "2026-12-20T21:00:00Z",
+      fromAddress: "hey@posthog.com",
     });
+    yield* createTriageRuns(file("db"), [triageRun("a"), posthog, triageRun("b")]);
+    yield* fs.writeFileString(file("mail"), gcmEmail("0.seed"));
+    yield* fs.writeFileString(
+      file("gcloud"),
+      `#!/bin/sh\n[ -z "$GCLOUD_FAIL" ] || { echo "denied" >&2; exit 1; }\ncat "${file("mail")}"\n`,
+      { mode: 0o700 },
+    );
     // `t3 workflow store list` prints $CLASH; `store set` records the key it writes.
     yield* fs.writeFileString(
       file("t3"),
@@ -51,7 +62,7 @@ test("seed validates the selected triage, refuses clashes and publishes the inde
       { mode: 0o700 },
     );
 
-    const seed = (triageDedupKey: string, apply: boolean, clash = "") =>
+    const seed = (triageDedupKey: string, apply: boolean, clash = "", gcloudFail = "") =>
       Effect.gen(function* () {
         const args = [
           SEED,
@@ -61,13 +72,18 @@ test("seed validates the selected triage, refuses clashes and publishes the inde
         ];
         const child = yield* spawner.spawn(
           ChildProcess.make(process.execPath, args, {
-            env: { PATH: `${dir}:${Bun.env["PATH"] ?? ""}`, CLASH: clash },
+            env: {
+              PATH: `${dir}:${Bun.env["PATH"] ?? ""}`,
+              CLASH: clash,
+              GCLOUD_FAIL: gcloudFail,
+            },
             extendEnv: true,
           }),
         );
         return yield* Effect.all(
           {
             stdout: child.stdout.pipe(Stream.decodeText, Stream.mkString),
+            stderr: child.stderr.pipe(Stream.decodeText, Stream.mkString),
             exitCode: child.exitCode,
           },
           { concurrency: "unbounded" },
@@ -83,8 +99,19 @@ test("seed validates the selected triage, refuses clashes and publishes the inde
       key: `${PREFIX}investigations/a`,
       value: { triageRunKey: "alert/b" },
     });
+    expect(Arr.filter(Str.split(preview.stdout, "\n"), Str.isNonEmpty)).toHaveLength(2);
+    expect(preview.stdout).not.toContain('"dedupKey":"ph"');
 
-    expect(Number((yield* seed("unknown", true)).exitCode)).not.toBe(0);
+    // Errors go to stderr, so stdout keeps only the rows.
+    const unknown = yield* seed("unknown", true);
+    expect(Number(unknown.exitCode)).not.toBe(0);
+    expect(unknown.stdout).toBe("");
+    expect(unknown.stderr).toContain("--triage-dedup-key unknown is not evidence");
+    const unreadable = yield* seed("b", false, "", "1");
+    expect(Number(unreadable.exitCode)).not.toBe(0);
+    expect(unreadable.stdout).toBe("");
+    expect(unreadable.stderr).toContain("denied");
+
     expect(Number((yield* seed("b", true, `${PREFIX}index`)).exitCode)).not.toBe(0);
     const wroteEarly = yield* fs.exists(file("writes"));
     expect(wroteEarly).toBe(false);

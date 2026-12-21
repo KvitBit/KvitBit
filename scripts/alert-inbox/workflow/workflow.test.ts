@@ -112,6 +112,8 @@ interface AgentCall {
 
 class Harness {
   failUpdates = 0;
+  // Store keys whose `set` fails, as a store outage part-way through a write would.
+  readonly failSets = new Set<string>();
   askReply: Option.Option<Answer> = Option.none();
   readonly askReplies = new Map<string, Option.Option<Answer>>();
   readonly openSteps: Array<string> = [];
@@ -285,7 +287,12 @@ const entry = (key: string, schema: Codec) => {
   });
   return {
     get: inStepOnly("store.get", () => read),
-    set: (value: Json) => inStepOnly("store.set", () => write(value)),
+    set: (value: Json) =>
+      inStepOnly<void, MockError | Schema.SchemaError>("store.set", () =>
+        h.failSets.has(key)
+          ? Effect.fail(MockError.make({ message: `store write ${key} failed` }))
+          : write(value),
+      ),
     delete: inStepOnly("store.delete", () => remove),
     update: (next: (current: Option.Option<unknown>) => Json | undefined) =>
       inStepOnly<Option.Option<unknown>, MockError | Schema.SchemaError>("store.update", () => {
@@ -966,6 +973,21 @@ describe("alert inbox T3 workflows", () => {
       expect(startedKeys()).toEqual(["alert/f1"]);
     });
 
+    test("a failed index write rolls back the investigation and starts nothing", async () => {
+      await archive("f1", "0.i1");
+      await pollAlerts([firing("f1", "2026-12-20T16:54:00Z")]);
+      h.failSets.add(`${GCM_PREFIX}/index`);
+      expect(await runInbox()).toMatchObject({ kind: "stop" });
+      expect(h.store.has(`${GCM_PREFIX}/investigations/f1`)).toBe(false);
+      expect(h.store.has(`${GCM_PREFIX}/index`)).toBe(false);
+      expect(startedKeys()).toEqual([]);
+
+      h.failSets.clear();
+      expect((await runInbox()).kind).toBe("completed");
+      expect(someInvestigation("f1").triageRunKey).toBe("alert/f1");
+      expect(startedKeys()).toEqual(["alert/f1"]);
+    });
+
     test("a resolution alone never dispatches", async () => {
       await archive("r9", "0.i9");
       await pollAlerts([resolved("r9", "2026-12-20T16:59:00Z")]);
@@ -1014,7 +1036,7 @@ describe("alert inbox T3 workflows", () => {
       await archive("missing", "0.i9");
       await runInbox();
       expect(startedKeys()).toEqual([]);
-      expect(Option.isNone(investigation("missing"))).toBe(true);
+      expect(h.store.has(`${GCM_PREFIX}/investigations/missing`)).toBe(false);
     });
 
     test("a firing whose links could not be read keeps its route on replay", async () => {
@@ -1023,7 +1045,7 @@ describe("alert inbox T3 workflows", () => {
       await archive("retry", "0.z");
       await runInbox();
       expect(startedKeys()).toEqual(["alert/retry"]);
-      expect(Option.isNone(investigation("retry"))).toBe(true);
+      expect(h.store.has(`${GCM_PREFIX}/investigations/retry`)).toBe(false);
     });
 
     test("a new incident after triage ended reopens the investigation with its evidence", async () => {
@@ -1212,7 +1234,11 @@ describe("alert inbox T3 workflows", () => {
       expect(firstAgent().options.brief).toContain(
         `Review the investigation (3 incidents at dispatch). Check for new firings and resolutions before deciding with t3 workflow store list ${live.storeKey} --json.`,
       );
-      expect(h.askCalls[0]?.options.data).toMatchObject({ investigation: live });
+      const asked = Schema.decodeUnknownOption(Schema.Struct({ investigation: Schema.Unknown }))(
+        h.askCalls[0]?.options.data,
+      );
+      // Exactly the dispatched investigation: no extra keys.
+      expect(Option.map(asked, (data) => data.investigation)).toEqual(Option.some(live));
     });
 
     test("an unanswered question stops the run", async () => {

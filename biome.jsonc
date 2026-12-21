@@ -15,7 +15,7 @@
       "!assets",
       "!**/*.md",
       // Deployed byte-for-byte to the T3 workflow runtime, which injects T3 and Effect as globals.
-      // Its tests and scripts/alert-inbox/workflow/tsconfig.json check it instead.
+      // Its tests check it; scripts/alert-inbox/workflow/tsconfig.json type-checks the helper.
       "!scripts/alert-inbox/workflow/kvitbit-alert-inbox.ts",
       "!scripts/alert-inbox/workflow/kvitbit-alert-inbox-lib"
     ]

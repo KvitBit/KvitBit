@@ -222,7 +222,8 @@ const applyWrites = Effect.fn("SeedGcm.applyWrites")(function* (
   // The index goes last, so a failure part-way leaves no index row pointing at a missing record.
   for (const write of writes) {
     const json = yield* encodeJson(write.value);
-    yield* run("t3", ["workflow", "store", "set", write.key, json]);
+    const output = yield* run("t3", ["workflow", "store", "set", write.key, json]);
+    yield* Console.error(Str.trimEnd(decoder.decode(output)));
   }
 });
 
@@ -257,4 +258,17 @@ const program = Effect.gen(function* () {
   });
 });
 
-BunRuntime.runMain(program.pipe(Effect.provide(BunServices.layer)));
+// Errors go to stderr, so stdout carries only the `{key, value}` lines.
+program.pipe(
+  Effect.catch((error) =>
+    Console.error(`seed-gcm-investigation: ${error.message}`).pipe(
+      Effect.andThen(
+        Effect.sync(() => {
+          process.exitCode = 1;
+        }),
+      ),
+    ),
+  ),
+  Effect.provide(BunServices.layer),
+  BunRuntime.runMain,
+);

@@ -8,8 +8,10 @@ in a fresh worktree and asks a person when the agent needs a decision.
 
 The T3 runtime runs these two files with Node's type stripping and injects `T3`, `Effect`,
 `Schema`, `Option`, `Duration` and `Schedule` as globals. They cannot follow the repo's Effect and
-Biome rules, so Biome skips them and `tsconfig.json` in this folder checks only the helper,
-under relaxed settings. `workflow.test.ts` loads the workflow file against a mock `T3`.
+Biome rules, so Biome skips them. `tsconfig.json` in this folder type-checks the helper and its
+importers (`gcm.test.ts`, `seed-gcm-investigation.ts`) with index access unchecked and the DOM
+`TextDecoder`. Nothing type-checks the workflow file; `workflow.test.ts` loads it against a mock
+`T3`.
 
 ## Deploy
 
