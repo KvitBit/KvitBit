@@ -9,7 +9,16 @@
   "css": { "parser": { "tailwindDirectives": true } },
   "files": {
     "ignoreUnknown": true,
-    "includes": ["**", "!**/drizzle/meta", "!assets", "!**/*.md"]
+    "includes": [
+      "**",
+      "!**/drizzle/meta",
+      "!assets",
+      "!**/*.md",
+      // Deployed byte-for-byte to the T3 workflow runtime, which injects T3 and Effect as globals.
+      // Its tests check it; scripts/alert-inbox/workflow/tsconfig.json type-checks the helper.
+      "!scripts/alert-inbox/workflow/kvitbit-alert-inbox.ts",
+      "!scripts/alert-inbox/workflow/kvitbit-alert-inbox-lib"
+    ]
   },
   "formatter": {
     "enabled": true,

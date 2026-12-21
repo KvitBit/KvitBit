@@ -1,0 +1,8 @@
+{
+  // The deployed helper was written for Node's type stripping: index access is unchecked and
+  // TextDecoder takes any label. Its importers are checked here; the workflow file is not, because
+  // it runs on globals the T3 runtime injects. scripts/tsconfig.json excludes all of them.
+  "extends": "../../../tsconfig.effect.json",
+  "compilerOptions": { "lib": ["ES2023", "DOM"], "noUncheckedIndexedAccess": false },
+  "include": ["kvitbit-alert-inbox-lib/*.ts", "gcm.test.ts", "seed-gcm-investigation.ts"]
+}

@@ -8,6 +8,8 @@ export default {
     "**/generated/**": ["exports", "types", "duplicates"],
     // ExpensePatch intentionally aliases ExpenseInput in the domain contract.
     "packages/domain/src/modules/expenses.ts": ["duplicates"],
+    // Deployed byte-for-byte to the T3 workflow runtime; it exports more than the repo imports.
+    "scripts/alert-inbox/workflow/kvitbit-alert-inbox-lib/gcm.ts": ["exports", "types"],
     // Intentional error fixture checked by tooling.test.mjs.
     "packages/effect-ui-jsx/test/fixtures/errors.tsx": ["unresolved", "exports", "types"],
     // Implicit TypeScript/Vite jsxImportSource runtime hooks (`jsx`, `jsxs`, `jsxDEV`, `Fragment`, `JSX`).

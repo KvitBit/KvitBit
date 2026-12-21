@@ -164,6 +164,7 @@
       "outputs": []
     },
     "//#test:alert-inbox": {
+      "env": ["KVITBIT_ALERT_WORKFLOW_FILE"],
       "inputs": [
         "scripts/alert-inbox/**",
         "infra/alchemy/src/mail-forwarder/dkim-core.ts",
