@@ -357,11 +357,16 @@ test.describe("Group 2: Workspace onboarding, switching, team & ownership", () =
           new Set([expired.messageId]),
         );
         expect(memberInvite.token).not.toBe(expired.token);
-        // Renewal reuses the invitation row, so after a reload it is listed once, pending again.
+        // Renewal closes the expired row and issues a fresh pending invitation, so after a
+        // reload the email is listed once as pending while the old link stays expired.
         await gotoAndHydrate(ownerPage, `/w/${ws1}/settings/team`);
         await expect(row).toHaveCount(1);
         await expect(row).toContainText("Pending");
-        await expectInvitationBanner(guestPage, expired, "This invitation does not exist.");
+        await expectInvitationBanner(
+          guestPage,
+          expired,
+          "This invitation has expired. Ask for a new one.",
+        );
       });
 
       await test.step("2.5 accept as a signed-in invitee and via the P10 locked-email sign-up", async () => {

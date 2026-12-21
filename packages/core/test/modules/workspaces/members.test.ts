@@ -347,6 +347,15 @@ describe("invitations", () => {
         const renewed = yield* as(s.admin)(ws.invite(s.admin, "outsider@example.cz", "member"));
         expect(renewed.id).not.toBe(invitation.id);
         expect(renewed).toMatchObject({ status: "pending" });
+        // Listing hides the superseded expired row so the email appears once as pending,
+        // while the superseded token still reports expired.
+        const listedAfterRenew = yield* as(s.admin)(ws.invitations(s.admin));
+        expect(EffectArray.map(listedAfterRenew, (i) => ({ id: i.id, status: i.status }))).toEqual([
+          { id: renewed.id, status: "pending" },
+        ]);
+        expect(
+          (yield* as(invitationHolder(second))(ws.peekInvitation(invitationHolder(second)))).status,
+        ).toBe("expired");
         const allSent = yield* Ref.get(capture.sent);
         expect(
           EffectArray.map(
@@ -362,6 +371,8 @@ describe("invitations", () => {
         ).toEqual([0]);
         const third = yield* lastToken;
         yield* as(accountOf(OUTSIDER))(ws.acceptInvitation(accountOf(OUTSIDER), third));
+        const listedAfterAccept = yield* as(s.admin)(ws.invitations(s.admin));
+        expect(listedAfterAccept).toEqual([]);
         const members = yield* as(s.admin)(ws.members(s.admin));
         expect(EffectArray.map(members, (m) => m.userId)).toContain(OUTSIDER);
       }),

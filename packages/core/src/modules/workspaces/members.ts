@@ -315,6 +315,36 @@ export const members = Effect.fnUntraced(function* (
   );
 });
 
+const INVITATION_STATUS_PRIORITY = {
+  expired: 0,
+  revoked: 1,
+  accepted: 2,
+  pending: 3,
+} as const;
+
+const isNewerInvitation = (candidate: InvitationRow, current: InvitationRow): boolean => {
+  if (candidate.createdAt !== current.createdAt) return candidate.createdAt > current.createdAt;
+  if (candidate.expiresAt !== current.expiresAt) return candidate.expiresAt > current.expiresAt;
+  if (candidate.status !== current.status) {
+    return (
+      INVITATION_STATUS_PRIORITY[candidate.status] > INVITATION_STATUS_PRIORITY[current.status]
+    );
+  }
+  return candidate.id > current.id;
+};
+
+/** Keep only the latest invitation per email so superseded expired rows never duplicate or linger. */
+const latestInvitationsByEmail = (
+  rows: ReadonlyArray<InvitationRow>,
+): ReadonlyMap<string, InvitationRow> => {
+  const latest = new Map<string, InvitationRow>();
+  for (const row of rows) {
+    const current = latest.get(row.emailLower);
+    if (current === undefined || isNewerInvitation(row, current)) latest.set(row.emailLower, row);
+  }
+  return latest;
+};
+
 export const invitations = Effect.fnUntraced(function* (
   services: Pick<WorkspaceServices, "repo" | "directory">,
   ...[caller]: Parameters<WorkspacesImpl["invitations"]>
@@ -326,9 +356,13 @@ export const invitations = Effect.fnUntraced(function* (
     DateTime.formatIso,
   );
   const value_1 = yield* services.repo.listInvitations(workspaceId);
+  const latestByEmail = latestInvitationsByEmail(value_1);
   const rows = EffectArray.filter(
     value_1,
-    (i) => (i.status === "pending" || i.status === "expired") && i.expiresAt > cutoff,
+    (i) =>
+      latestByEmail.get(i.emailLower)?.id === i.id &&
+      (i.status === "pending" || i.status === "expired") &&
+      i.expiresAt > cutoff,
   );
   const users = yield* names(
     services,
