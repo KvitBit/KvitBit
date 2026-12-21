@@ -91,6 +91,7 @@ describe("DiscardReminder", () => {
         <DiscardReminder workspaceId={WS} row={{ intentId: "intent-1", requestKey: "req-1" }} />,
       );
       const discardButton = Option.getOrThrow(buttonByLabel(tree, "Discard"));
+      await base.activate();
 
       overlay.answer = false;
       discardButton.props.onPress?.();

@@ -62,7 +62,9 @@ const withSession = async (
   }
 };
 
-const today = (): string => new Date().toISOString().slice(0, 10);
+/** Prague calendar day matching `todayIso()` (`pragueDate`) in the web app. */
+const today = (): string =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Prague" }).format(new Date());
 
 const heading = (page: Page): Locator => page.locator("#main h1");
 const main = (page: Page): Locator => page.locator("#main");
