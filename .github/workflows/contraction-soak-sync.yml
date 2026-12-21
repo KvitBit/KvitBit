@@ -8,11 +8,10 @@ name: Kvitbit Contraction Soak
 # reach the job, and it runs the trusted script from the default branch, never PR code; the
 # script reads PR migrations through git.
 #
-# Production promotion history comes from the GCS release ledger. The job federates through the
-# repo-bound workload identity provider to GCP_RELEASE_LEDGER_READER_SERVICE_ACCOUNT, whose only
-# grant is storage.objects.get on the ledger object, and passes the short-lived access token to
-# the script. Auth failure is non-fatal: the script reads the ledger only for PRs with resolvable
-# `kvitbit:contract-after` prerequisites, so every other PR still gets its status.
+# The GCS release ledger is read as GCP_RELEASE_LEDGER_READER_SERVICE_ACCOUNT, whose only grant is
+# storage.objects.get on the ledger object. Auth failure is non-fatal: the script reads the ledger
+# only for PRs with resolvable `kvitbit:contract-after` prerequisites, so other PRs still get a
+# status.
 on:
   pull_request:
     types: [opened, reopened, synchronize, ready_for_review, edited]
@@ -82,6 +81,7 @@ jobs:
           service_account: ${{ vars.GCP_RELEASE_LEDGER_READER_SERVICE_ACCOUNT }}
           token_format: access_token
           access_token_lifetime: 900s
+          access_token_scopes: https://www.googleapis.com/auth/devstorage.read_only
           create_credentials_file: false
           export_environment_variables: false
       - name: Publish contraction soak status
