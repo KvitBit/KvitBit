@@ -117,6 +117,31 @@
       "env": ["TZ"],
       "passThroughEnv": ["CI"],
       "outputs": []
+    },
+    "mutants": {
+      "dependsOn": ["^transit"],
+      "inputs": [
+        "package.json",
+        "tsconfig.json",
+        "tsconfig.mutants.json",
+        "src/**",
+        "test/**",
+        "!mutants.out/**",
+        "$TURBO_ROOT$/packages/db/drizzle/*/migration.sql",
+        "$TURBO_ROOT$/scripts/run-mutants/leaf.ts",
+        "$TURBO_ROOT$/scripts/run-mutants/plan.ts"
+      ],
+      "env": [
+        "TZ",
+        "KVITBIT_MUTANTS_DIFF_SHA",
+        "KVITBIT_MUTANTS_MAX",
+        "KVITBIT_MUTANTS_ADVISORY",
+        "KVITBIT_MUTANTS_FORMAT",
+        "KVITBIT_MUTANTS_EXCLUDES",
+        "KVITBIT_MUTANTS_EXPORTED_ONLY"
+      ],
+      "passThroughEnv": ["CI", "KVITBIT_MUTANTS_RANGE", "KVITBIT_MUTANTS_JOBS"],
+      "outputs": [".mutants-cache/summary.md"]
     }
   }
 }

@@ -1405,6 +1405,16 @@
       "inputs": ["scripts/turbo-run.ts", "scripts/turbo-run/**"],
       "outputs": []
     },
+    "//#test:run-mutants": {
+      "inputs": [
+        "scripts/run-mutants.ts",
+        "scripts/run-mutants/**",
+        "scripts/turbo-run/**",
+        "packages/domain/turbo.json",
+        "packages/core/turbo.json"
+      ],
+      "outputs": []
+    },
     "//#test:verify-formal": {
       "inputs": [
         "formal/manifest.json",
@@ -1420,18 +1430,6 @@
       "outputs": []
     },
     "//#format:check": {
-      "cache": false
-    },
-    "//#mutants:core": {
-      "cache": false
-    },
-    "//#mutants:core:changed": {
-      "cache": false
-    },
-    "//#mutants:domain": {
-      "cache": false
-    },
-    "//#mutants:domain:changed": {
       "cache": false
     },
     "//#e2e:preview": {
