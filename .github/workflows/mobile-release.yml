@@ -132,6 +132,8 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    env:
+      IS_AUTOMATIC_MAIN: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || (inputs.action == 'auto' && !inputs.dry_run)) }}
     outputs:
       source-sha: ${{ steps.source.outputs.source-sha }}
       before-sha: ${{ steps.source.outputs.before-sha }}
@@ -145,8 +147,7 @@ jobs:
 
       - name: Authenticate to Google Cloud as the release ledger reader
         if: >-
-          github.ref == 'refs/heads/main' &&
-          (github.event_name == 'push' || (inputs.action == 'auto' && !inputs.dry_run)) &&
+          env.IS_AUTOMATIC_MAIN == 'true' &&
           vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' &&
           vars.GCP_RELEASE_LEDGER_READER_SERVICE_ACCOUNT != ''
         uses: google-github-actions/auth@v3
@@ -156,8 +157,7 @@ jobs:
 
       - name: Set up gcloud
         if: >-
-          github.ref == 'refs/heads/main' &&
-          (github.event_name == 'push' || (inputs.action == 'auto' && !inputs.dry_run)) &&
+          env.IS_AUTOMATIC_MAIN == 'true' &&
           vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' &&
           vars.GCP_RELEASE_LEDGER_READER_SERVICE_ACCOUNT != ''
         uses: google-github-actions/setup-gcloud@v3
@@ -169,15 +169,11 @@ jobs:
           MOBILE_RELEASE_CHANNEL: ${{ inputs.deployed_sha == '' && inputs.channel || 'production' }}
           MOBILE_RELEASE_PLATFORM: ${{ inputs.deployed_sha == '' && inputs.platform || 'android' }}
           MOBILE_RELEASE_RUNTIME: ${{ inputs.deployed_sha == '' && inputs.runtime_version || '' }}
-          INPUT_ACTION: ${{ inputs.action }}
-          INPUT_DRY_RUN: ${{ inputs.dry_run }}
           DEPLOYED_SHA: ${{ inputs.action == 'auto' && inputs.deployed_sha || '' }}
           BEFORE_SHA: ${{ github.event.before }}
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_REF" == refs/heads/main ]] &&
-             { [[ "$GITHUB_EVENT_NAME" == push ]] ||
-               [[ "$INPUT_ACTION" == auto && "$INPUT_DRY_RUN" != true ]]; }; then
+          if [[ "$IS_AUTOMATIC_MAIN" == true ]]; then
             bash scripts/release/mobile-production-source.sh "$GITHUB_SHA" "$DEPLOYED_SHA" "$BEFORE_SHA"
             printf 'automatic=true\n' >> "$GITHUB_OUTPUT"
           else

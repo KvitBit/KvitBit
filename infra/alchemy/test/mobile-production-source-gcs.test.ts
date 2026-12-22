@@ -57,6 +57,18 @@ case "$sub" in
     done
     path="$(key_of "$dst")"
     gen_file="$path.gen"
+    # Real gcloud storage cp issues a bucket-level storage.objects.list with
+    # prefix=<object> when the destination object does not yet exist.
+    if [[ ! -f "$gen_file" && -n "\${FAKE_GCS_ENFORCE_OBJECT_LIST_PREFIX:-}" ]]; then
+      rel="\${dst#gs://}"
+      bucket_name="\${rel%%/*}"
+      object_path="\${rel#*/}"
+      allowed="\${FAKE_GCS_ALLOWED_LIST_PREFIX:-}"
+      if [[ -z "$allowed" || "$object_path" != "$allowed"* ]]; then
+        echo "HTTPError 403: Permission 'storage.objects.list' denied on resource '//storage.googleapis.com/projects/_/buckets/$bucket_name'" >&2
+        exit 1
+      fi
+    fi
     mkdir -p "$(dirname "$path")"
     current_gen=0
     if [[ -f "$gen_file" ]]; then
@@ -285,6 +297,50 @@ describe("mobile-production-source.sh authoritative GCS ledger & CAS markers", (
       const midRollout = await fx.runScript(["--verify"]);
       expect(midRollout.exitCode).toBe(1);
       expect(midRollout.stderr).toContain("Production rollout is in progress");
+    } finally {
+      await fx.cleanup();
+    }
+  });
+
+  test("creating the first reservation marker requires prefix-scoped storage.objects.list permission", async () => {
+    const fx = await setupFixture();
+    try {
+      await fx.putGcs(
+        "release/prod.json",
+        encodeJson({
+          phase: "idle",
+          lkgManifest: {
+            releaseId: "r1",
+            imageDigest: "sha256:0000",
+            revision: "kvitbit-prod-server-r1",
+            sourceSha: fx.baseSha,
+            inputs: {},
+          },
+          candidateManifest: null,
+          history: [],
+        }),
+      );
+
+      const denied = await fx.runScript(["--reserve"], {
+        MOBILE_RELEASE_BEFORE_SHA: fx.baseSha,
+        FAKE_GCS_ENFORCE_OBJECT_LIST_PREFIX: "1",
+        FAKE_GCS_ALLOWED_LIST_PREFIX: "",
+      });
+      expect(denied.exitCode).toBe(1);
+      expect(denied.stderr).toContain("storage.objects.list");
+
+      const allowed = await fx.runScript(["--reserve"], {
+        MOBILE_RELEASE_BEFORE_SHA: fx.baseSha,
+        FAKE_GCS_ENFORCE_OBJECT_LIST_PREFIX: "1",
+        FAKE_GCS_ALLOWED_LIST_PREFIX: "release/mobile/",
+      });
+      expect(allowed.exitCode).toBe(0);
+
+      const recorded = await fx.runScript(["--record"], {
+        FAKE_GCS_ENFORCE_OBJECT_LIST_PREFIX: "1",
+        FAKE_GCS_ALLOWED_LIST_PREFIX: "",
+      });
+      expect(recorded.exitCode).toBe(0);
     } finally {
       await fx.cleanup();
     }

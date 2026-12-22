@@ -28,6 +28,7 @@ const workflowSchema = Schema.Struct({
       concurrency: Schema.optional(Schema.Struct({ group: Schema.String })),
       environment: Schema.optional(Schema.String),
       permissions: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+      env: Schema.optional(Schema.Record(Schema.String, Schema.String)),
       steps: stepSchema.pipe(Schema.Array, Schema.optional),
     }),
   ),
@@ -44,6 +45,8 @@ const falsyTernary = /&&\s*(?:0|false|''|"")\s*\|\|/;
 const targetJsApiVersionOutput = /target_js_api_version=[1-9]\d*\n/;
 const stateBucketVar = /^\$\{\{ vars\.ALCHEMY_STATE_BUCKET \}\}$/;
 const ledgerReaderAccountVar = /^\$\{\{ vars\.GCP_RELEASE_LEDGER_READER_SERVICE_ACCOUNT \}\}$/;
+const automaticMainExpr =
+  /^\$\{\{ github\.ref == 'refs\/heads\/main' && \(github\.event_name == 'push' \|\| \(inputs\.action == 'auto' && !inputs\.dry_run\)\) \}\}$/;
 
 const { fileSystem, path } = Effect.runSync(
   Effect.all({ fileSystem: FileSystem.FileSystem, path: Path.Path }, { concurrency: 1 }).pipe(
@@ -97,12 +100,18 @@ test("every mobile-production-source.sh call runs after GCP auth with the GCS re
   }
   expect(checked.length).toBe(8);
 
-  const selectSteps = Rec.get(workflow.jobs, "select-source").pipe(Option.getOrThrow).steps ?? [];
+  const selectJob = Rec.get(workflow.jobs, "select-source").pipe(Option.getOrThrow);
+  const selectSteps = selectJob.steps ?? [];
   const selectAuth = Arr.findFirst(selectSteps, (step) =>
     Str.startsWith("google-github-actions/auth@")(step.uses ?? ""),
   ).pipe(Option.getOrThrow);
+  const selectGcloud = Arr.findFirst(selectSteps, (step) =>
+    Str.startsWith("google-github-actions/setup-gcloud@")(step.uses ?? ""),
+  ).pipe(Option.getOrThrow);
+  expect(selectJob.env?.["IS_AUTOMATIC_MAIN"]).toMatch(automaticMainExpr);
   expect(selectAuth.with?.["service_account"]).toMatch(ledgerReaderAccountVar);
-  expect(selectAuth.if).toContain("github.ref == 'refs/heads/main'");
+  expect(selectAuth.if).toContain("env.IS_AUTOMATIC_MAIN == 'true'");
+  expect(selectGcloud.if).toContain("env.IS_AUTOMATIC_MAIN == 'true'");
 });
 
 test("only the APK build step receives the Android signing keystore", () => {
@@ -255,36 +264,48 @@ test("only source selection and publish jobs share the production deployment que
 });
 
 test.each([
-  ["push", "refs/heads/main", "", "false", "eligible"],
-  ["workflow_dispatch", "refs/heads/main", "auto", "false", "eligible"],
-  ["workflow_dispatch", "refs/heads/main", "auto", "true", "explicit"],
-  ["workflow_dispatch", "refs/heads/main", "ota-only", "false", "explicit"],
-  ["push", "refs/tags/mobile-v1.2.3", "", "false", "explicit"],
-  ["pull_request", "refs/pull/42/merge", "", "false", "explicit"],
+  ["push", "refs/heads/main", "", "false", true, "eligible"],
+  ["workflow_dispatch", "refs/heads/main", "auto", "false", true, "eligible"],
+  ["workflow_dispatch", "refs/heads/main", "auto", "true", false, "explicit"],
+  ["workflow_dispatch", "refs/heads/main", "ota-only", "false", false, "explicit"],
+  ["push", "refs/tags/mobile-v1.2.3", "", "false", false, "explicit"],
+  ["pull_request", "refs/pull/42/merge", "", "false", false, "explicit"],
 ])(
   "source selection handles %s on %s with action %s and dry-run %s",
-  async (event, ref, action, dryRun, source) => {
-    const step = Arr.findFirst(
-      workflow.jobs["select-source"]?.steps ?? [],
-      ({ id }) => id === "source",
+  async (event, ref, action, dryRun, expectAuth, source) => {
+    const selectJob = Rec.get(workflow.jobs, "select-source").pipe(Option.getOrThrow);
+    const selectSteps = selectJob.steps ?? [];
+    expect(selectJob.env?.["IS_AUTOMATIC_MAIN"]).toMatch(automaticMainExpr);
+    const isAutomaticMain =
+      ref === "refs/heads/main" && (event === "push" || (action === "auto" && dryRun !== "true"));
+    expect(isAutomaticMain).toBe(expectAuth);
+
+    const authStep = Arr.findFirst(selectSteps, (step) =>
+      Str.startsWith("google-github-actions/auth@")(step.uses ?? ""),
     ).pipe(Option.getOrThrow);
+    const gcloudStep = Arr.findFirst(selectSteps, (step) =>
+      Str.startsWith("google-github-actions/setup-gcloud@")(step.uses ?? ""),
+    ).pipe(Option.getOrThrow);
+    expect(authStep.if).toContain("env.IS_AUTOMATIC_MAIN == 'true'");
+    expect(gcloudStep.if).toContain("env.IS_AUTOMATIC_MAIN == 'true'");
+
+    const sourceStep = Arr.findFirst(selectSteps, ({ id }) => id === "source").pipe(
+      Option.getOrThrow,
+    );
     const fixture = `
     GITHUB_OUTPUT=$(mktemp)
     trap 'cat "$GITHUB_OUTPUT"; rm -f "$GITHUB_OUTPUT"' EXIT
     git() { echo explicit; }
     bash() { echo source-sha=eligible >> "$GITHUB_OUTPUT"; }
-    ${step.run ?? ""}
+    ${sourceStep.run ?? ""}
   `;
     const result = await runReleaseProcess(
       ChildProcess.make("bash", ["-c", fixture], {
         env: {
-          GITHUB_EVENT_NAME: event,
-          GITHUB_REF: ref,
+          IS_AUTOMATIC_MAIN: isAutomaticMain ? "true" : "false",
           GITHUB_SHA: "event",
           BEFORE_SHA: "before",
           DEPLOYED_SHA: "",
-          INPUT_ACTION: action,
-          INPUT_DRY_RUN: dryRun,
         },
       }),
     );
