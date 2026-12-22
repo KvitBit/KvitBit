@@ -1,4 +1,10 @@
 import { expect, test } from "bun:test";
+import { fromAccessToken } from "@distilled.cloud/gcp/Credentials";
+import {
+  WORKER_DIAGNOSTIC_RESOURCE_TYPE,
+  workerDiagnosticLogId,
+  workerDiagnosticLogName,
+} from "@kvitbit/config-contract";
 import {
   Conflict,
   type MemberCaller,
@@ -6,11 +12,16 @@ import {
   UserId,
   type WorkspaceId,
 } from "@kvitbit/domain/contract";
+import * as Arr from "effect/Array";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
@@ -18,6 +29,7 @@ import { ImportWrite, witnessCommit } from "../../src/imports/commit";
 import { coordinate } from "../../src/imports/coordinator";
 import { admit, journal, lookup, prepare } from "../../src/imports/journal";
 import { ImportLeaseWakeups } from "../../src/imports/reconciliation";
+import { makeCloudLoggingDiagnosticLayers } from "../../src/logging/cloudLogging";
 import { DiagnosticSignalSink } from "../../src/logging/diagnostics";
 import { col } from "../../src/persistence/table";
 import { ImportLeaseExpiryWorkflow, importLeaseExpiryLayer } from "../../src/runtime/workflows";
@@ -628,6 +640,149 @@ test("a renewed lease re-arms the wake, which fences the worker once it stops re
       const rows = yield* sql`select state from import_attempts where id=${wake.attemptId}`;
       expect(rows).toEqual([{ state: "unresolved" }]);
     }).pipe(Effect.provide(leaseWakes(signals))),
+  );
+}, 30000);
+
+test("an early wake with an unchanged lease sleeps again in place and fences the worker once the lease lapses", () => {
+  const signals: string[] = [];
+  return runStore(
+    Effect.gen(function* () {
+      const { sql, wake } = yield* admitWithWake;
+      // Database clock still trails the wake: lease deadline is unchanged and still in the future.
+      yield* TestClock.adjust("6 minutes");
+      yield* awaitWake(wake, "Suspended");
+      const stillRunning = yield* sql`select state from import_attempts where id=${wake.attemptId}`;
+      expect(stillRunning).toEqual([{ state: "running" }]);
+      expect(signals).toEqual([]);
+      // Once the database clock passes the lease and the skew sleep finishes, the same execution fences it.
+      yield* sql`update import_attempts set lease=now()-interval '1 minute' where id=${wake.attemptId}`;
+      yield* TestClock.adjust("6 minutes");
+      const outcome = yield* wakeOutcome(wake);
+      expect(outcome).toBe("expired");
+      expect(signals).toEqual(["attempt_unresolved"]);
+      const rows = yield* sql`select state from import_attempts where id=${wake.attemptId}`;
+      expect(rows).toEqual([{ state: "unresolved" }]);
+    }).pipe(Effect.provide(leaseWakes(signals))),
+  );
+}, 30000);
+
+test("worker Cloud Logging ships attempt_unresolved diagnostics matching the worker alert metric filter", () => {
+  const logId = workerDiagnosticLogId("kvitbit-prod");
+  const CloudLoggingPayloadSchema = Schema.Struct({
+    logName: Schema.String,
+    resource: Schema.Struct({
+      type: Schema.Literal(WORKER_DIAGNOSTIC_RESOURCE_TYPE),
+      labels: Schema.Struct({ project_id: Schema.String }),
+    }),
+    entries: Schema.Array(
+      Schema.Struct({
+        severity: Schema.Literals(["INFO", "WARNING", "ERROR"]),
+        jsonPayload: Schema.Struct({
+          message: Schema.String,
+          annotations: Schema.Record(Schema.String, Schema.Unknown),
+        }),
+      }),
+    ),
+  });
+  type CapturedBody = typeof CloudLoggingPayloadSchema.Type;
+  const captured: Array<{
+    readonly url: string;
+    readonly auth: string | undefined;
+    readonly body: CapturedBody;
+  }> = [];
+  const decodeBody = Schema.decodeUnknownEffect(Schema.fromJsonString(CloudLoggingPayloadSchema));
+
+  const cloudLoggingLayer = makeCloudLoggingDiagnosticLayers({
+    projectId: "kvitbit-prod",
+    logId,
+  }).pipe(
+    Layer.provide(
+      fromAccessToken({ accessToken: Redacted.make("gcp-test-token"), project: "kvitbit-prod" }),
+    ),
+    Layer.provide(
+      Layer.succeed(
+        HttpClient.HttpClient,
+        HttpClient.make((request) =>
+          Effect.gen(function* () {
+            const raw =
+              request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "";
+            const body = yield* decodeBody(raw).pipe(Effect.orDie);
+            captured.push({ url: request.url, auth: request.headers["authorization"], body });
+            return HttpClientResponse.fromWeb(request, new Response("{}", { status: 200 }));
+          }),
+        ),
+      ),
+    ),
+  );
+
+  const workerWakes = importLeaseExpiryLayer.pipe(
+    Layer.provideMerge(ImportLeaseWakeupsLive),
+    Layer.provideMerge(WorkflowEngine.layerMemory),
+    Layer.provideMerge(cloudLoggingLayer),
+    Layer.provideMerge(TestClock.layer()),
+  );
+
+  return runStore(
+    Effect.gen(function* () {
+      const { sql, wake } = yield* admitWithWake;
+      yield* sql`update import_attempts set lease=now()-interval '1 minute' where id=${wake.attemptId}`;
+      yield* TestClock.adjust("6 minutes");
+      const expired = yield* wakeOutcome(wake);
+      expect(expired).toBe("expired");
+      expect(captured).toHaveLength(2);
+      for (const req of captured) {
+        expect(req.url).toBe("https://logging.googleapis.com/v2/entries:write");
+        expect(req.auth).toBe("Bearer gcp-test-token");
+        expect(req.body.logName).toBe(
+          workerDiagnosticLogName({ projectId: "kvitbit-prod", logId }),
+        );
+        expect(req.body.resource).toEqual({
+          type: WORKER_DIAGNOSTIC_RESOURCE_TYPE,
+          labels: { project_id: "kvitbit-prod" },
+        });
+      }
+      const attemptEvent = Option.getOrUndefined(
+        Arr.findFirst(
+          captured,
+          (req) =>
+            req.body.entries[0]?.jsonPayload.annotations["event"] ===
+            "diagnostic.attempt_unresolved",
+        ),
+      );
+      expect(attemptEvent?.body.entries[0]).toMatchObject({
+        severity: "WARNING",
+        jsonPayload: {
+          annotations: {
+            event: "diagnostic.attempt_unresolved",
+            operation: "imports.execute",
+            eventKind: "attempt_unresolved",
+            phase: "unresolved",
+          },
+        },
+      });
+      const signalEvent = Option.getOrUndefined(
+        Arr.findFirst(
+          captured,
+          (req) => req.body.entries[0]?.jsonPayload.annotations["event"] === "diagnostic_signal",
+        ),
+      );
+      expect(signalEvent?.body.entries[0]).toMatchObject({
+        severity: "ERROR",
+        jsonPayload: {
+          annotations: {
+            event: "diagnostic_signal",
+            signal: "attempt_unresolved",
+            eventKind: "attempt_unresolved",
+            operation: "imports.execute",
+            phase: "unresolved",
+          },
+        },
+      });
+      const signalJson = JSON.stringify(signalEvent?.body.entries[0]);
+      for (const forbidden of ["requestId", "attemptId", "traceId", "eventId", "predecessor"]) {
+        expect(signalJson).not.toContain(forbidden);
+      }
+    }).pipe(Effect.provide(workerWakes)),
   );
 }, 30000);
 

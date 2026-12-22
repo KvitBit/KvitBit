@@ -151,7 +151,7 @@ export const maintainImports = Effect.fn("Import.maintain")(function* (sql: SqlC
 type ImportLeaseCheck =
   | { readonly _tag: "Settled" }
   | { readonly _tag: "Expired" }
-  | { readonly _tag: "Active"; readonly dueAt: string };
+  | { readonly _tag: "Active"; readonly dueAt: string; readonly remainingMs: number };
 
 /**
  * Checks one attempt at its lease wake. A renewed lease reports its new deadline; a lapsed one
@@ -166,12 +166,18 @@ export const checkImportLease = Effect.fn("Import.checkLease")(function* (
     state: string;
     lease: string | null;
     active: boolean;
-  }>`select state,${sql.unsafe(col.instant("lease"))},coalesce(lease>clock_timestamp(),false) as active
+    remaining_ms: number | null;
+  }>`select state,${sql.unsafe(col.instant("lease"))},coalesce(lease>clock_timestamp(),false) as active,
+ greatest(1,ceil(extract(epoch from (lease-clock_timestamp()))*1000))::int as remaining_ms
  from import_attempts where id=${attemptId} and workspace_id=${workspaceId}`;
   if (row === undefined || row.state !== "running")
     return { _tag: "Settled" } as const satisfies ImportLeaseCheck;
   if (row.active && row.lease !== null)
-    return { _tag: "Active", dueAt: row.lease } as const satisfies ImportLeaseCheck;
+    return {
+      _tag: "Active",
+      dueAt: row.lease,
+      remainingMs: row.remaining_ms ?? 1_000,
+    } as const satisfies ImportLeaseCheck;
   const expired = yield* sql<ExpiredAttempt>`update import_attempts
  set state='unresolved',generation=generation+1,updated_at=now()
  where id=${attemptId} and workspace_id=${workspaceId} and state='running' and lease<=clock_timestamp()

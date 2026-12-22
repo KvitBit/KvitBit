@@ -195,7 +195,7 @@ export const ImportLeaseExpiryWorkflow = Workflow.make("kvitbit/ImportLeaseExpir
 const ImportLeaseCheckSchema = Schema.Union([
   Schema.TaggedStruct("Settled", {}),
   Schema.TaggedStruct("Expired", {}),
-  Schema.TaggedStruct("Active", { dueAt: Schema.String }),
+  Schema.TaggedStruct("Active", { dueAt: Schema.String, remainingMs: Schema.Int }),
 ]);
 
 const DataExportOutcome = Schema.Literals(["ready", "failed"]);
@@ -602,22 +602,36 @@ export const digestWakeLayer = DigestWakeWorkflow.toLayer(
   }),
 );
 
-/** Fences an attempt whose lease lapsed; a renewed lease arms the wake for its new deadline. */
+/**
+ * Fences an attempt whose lease lapsed. A renewed lease arms a new wake key; an early wake with
+ * an unchanged deadline (DB clock trailing worker clock) sleeps again inside the same execution.
+ */
 export const importLeaseExpiryLayer = ImportLeaseExpiryWorkflow.toLayer(
   Effect.fn("handleImportLeaseExpiry")(function* ({ workspaceId, attemptId, dueAt }) {
-    yield* sleepUntil("lease", Date.parse(dueAt));
+    const initialDueMs = Date.parse(dueAt);
+    yield* sleepUntil("lease/0", initialDueMs);
     const sql = yield* SqlClient.SqlClient;
-    const check = yield* Activity.make({
-      name: "check",
-      success: ImportLeaseCheckSchema,
-      execute: retryWakeStep(checkImportLease(sql, workspaceId, attemptId)).pipe(Effect.orDie),
-    });
-    if (check._tag === "Active") {
-      const wakeups = yield* ImportLeaseWakeups;
-      yield* wakeups.schedule({ workspaceId, attemptId, dueAt: check.dueAt });
-      return "rescheduled" as const;
+    for (let round = 0; ; round += 1) {
+      const check = yield* Activity.make({
+        name: `check/${round}`,
+        success: ImportLeaseCheckSchema,
+        execute: retryWakeStep(checkImportLease(sql, workspaceId, attemptId)).pipe(Effect.orDie),
+      });
+      if (check._tag !== "Active") {
+        return check._tag === "Expired" ? ("expired" as const) : ("settled" as const);
+      }
+      if (Date.parse(check.dueAt) !== initialDueMs) {
+        const wakeups = yield* ImportLeaseWakeups;
+        yield* wakeups.schedule({ workspaceId, attemptId, dueAt: check.dueAt });
+        return "rescheduled" as const;
+      }
+      // Unchanged deadline means the database clock is still behind the wake; sleep again in place.
+      yield* DurableClock.sleep({
+        name: `skew/${round + 1}`,
+        duration: Duration.millis(Math.max(1_000, check.remainingMs)),
+        inMemoryThreshold: Duration.zero,
+      });
     }
-    return check._tag === "Expired" ? ("expired" as const) : ("settled" as const);
   }),
 );
 

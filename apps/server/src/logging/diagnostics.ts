@@ -817,10 +817,29 @@ export const makeDeduplicatingSink = ({
   };
 };
 
-const emitToStructuredLog = Effect.fnUntraced(function* (record: SerializedDiagnosticRecord) {
-  const correlation = yield* RequestLogContext;
+type DiagnosticAnnotationValue =
+  | string
+  | number
+  | boolean
+  | DiagnosticDispositionCounts
+  | Readonly<Record<string, number>>
+  | undefined;
+
+export interface StructuredDiagnosticLogPayload {
+  readonly severity: "INFO" | "WARNING" | "ERROR";
+  readonly message: string;
+  readonly annotations: Readonly<Record<string, DiagnosticAnnotationValue>>;
+}
+
+export const diagnosticRecordLogPayload = ({
+  record,
+  correlation,
+}: {
+  readonly record: SerializedDiagnosticRecord;
+  readonly correlation: ReturnType<typeof RequestLogContext.defaultValue>;
+}): StructuredDiagnosticLogPayload => {
   const { requestId, traceId, ...rest } = record;
-  const annotations = Object.assign(EffectRecord.empty<string, unknown>(), {
+  const annotations = Object.assign(EffectRecord.empty<string, DiagnosticAnnotationValue>(), {
     event: `diagnostic.${record.eventKind}`,
     ...rest,
   });
@@ -840,7 +859,19 @@ const emitToStructuredLog = Effect.fnUntraced(function* (record: SerializedDiagn
   const isNormalInfo =
     record.eventKind === "attempt_started" ||
     (record.eventKind === "attempt_terminal" && record.failureClass === undefined);
-  yield* (isNormalInfo ? Effect.logInfo(message) : Effect.logWarning(message)).pipe(
+  return {
+    severity: isNormalInfo ? "INFO" : "WARNING",
+    message,
+    annotations,
+  };
+};
+
+export const emitToStructuredLog = Effect.fnUntraced(function* (
+  record: SerializedDiagnosticRecord,
+) {
+  const correlation = yield* RequestLogContext;
+  const { severity, message, annotations } = diagnosticRecordLogPayload({ record, correlation });
+  yield* (severity === "INFO" ? Effect.logInfo(message) : Effect.logWarning(message)).pipe(
     Effect.annotateLogs(annotations),
   );
 });
@@ -854,7 +885,9 @@ export const DiagnosticSink = Context.Reference<DiagnosticSinkService>(
   { defaultValue: () => defaultStructuredLogSink },
 );
 
-const emitSignalToLog = Effect.fnUntraced(function* (signal: DiagnosticSignal) {
+export const diagnosticSignalLogPayload = (
+  signal: DiagnosticSignal,
+): StructuredDiagnosticLogPayload => {
   const annotations = Object.assign(EffectRecord.empty<string, string>(), {
     event: DIAGNOSTIC_SIGNAL_EVENT,
     signal: signal.signal,
@@ -870,9 +903,16 @@ const emitSignalToLog = Effect.fnUntraced(function* (signal: DiagnosticSignal) {
   if (signal.sinkFailure !== undefined) {
     annotations["sinkFailure"] = signal.sinkFailure;
   }
-  yield* Effect.logError(`Diagnostic signal: ${signal.signal}`).pipe(
-    Effect.annotateLogs(annotations),
-  );
+  return {
+    severity: "ERROR",
+    message: `Diagnostic signal: ${signal.signal}`,
+    annotations,
+  };
+};
+
+export const emitSignalToLog = Effect.fnUntraced(function* (signal: DiagnosticSignal) {
+  const { message, annotations } = diagnosticSignalLogPayload(signal);
+  yield* Effect.logError(message).pipe(Effect.annotateLogs(annotations));
 });
 
 const defaultDiagnosticSignalSink: DiagnosticSignalSinkService = {

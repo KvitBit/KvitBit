@@ -19,6 +19,7 @@ import {
   ApiKeyId,
   expandAccess,
   type Principal,
+  schemaIssuePaths,
   Unauthorized,
 } from "@kvitbit/api-contract";
 import { Credentials, can, roleCan, roleScopeCeiling } from "@kvitbit/core";
@@ -41,10 +42,8 @@ import * as Effect from "effect/Effect";
 import type * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Predicate from "effect/Predicate";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
-import * as SchemaIssue from "effect/SchemaIssue";
 import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 import { HttpConfig, type HttpConfigValues } from "../http/config";
@@ -109,14 +108,6 @@ const textDecoder = new TextDecoder();
 const fromBase64Url = (value: string): Uint8Array<ArrayBuffer> =>
   new Uint8Array(Buffer.from(value, "base64url"));
 
-const formatIssues = SchemaIssue.makeFormatterStandardSchemaV1();
-const pathSegment = (segment: PropertyKey | { readonly key: PropertyKey }): string =>
-  String(Predicate.isObjectOrArray(segment) ? segment.key : segment);
-const issuePaths = (error: Schema.SchemaError): ReadonlyArray<string> =>
-  Arr.map(formatIssues(error.issue).issues, (issue) =>
-    Arr.join(Arr.map(issue.path ?? [], pathSegment), "."),
-  );
-
 // Crypto failures surface as a closed `Unavailable`, so the logs keep the cause.
 const cryptoUnavailable = (message: string) => Effect.catch(failDatabaseUnavailable(message));
 
@@ -165,7 +156,7 @@ const unsealPayload = Effect.fn("cliAuth.unsealPayload")(function* (
   return yield* Schema.decodeEffect(ApprovedPayloadJson)(json).pipe(
     Effect.catch((error) =>
       Effect.logError("cliAuth: approved payload failed to decode", {
-        paths: issuePaths(error),
+        paths: schemaIssuePaths(error),
       }).pipe(Effect.andThen(Effect.fail(Unavailable.make({ dependency: "database" })))),
     ),
   );

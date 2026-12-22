@@ -1,4 +1,9 @@
 import { Metric } from "@alchemy.run/gcp/Logging";
+import {
+  WORKER_DIAGNOSTIC_RESOURCE_TYPE,
+  workerDiagnosticLogId,
+  workerDiagnosticLogName,
+} from "@kvitbit/config-contract";
 import * as Output from "alchemy/Output";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -240,6 +245,107 @@ const declareDiagnosticMonitoring = Effect.fn("KvitbitStack.declareDiagnosticMon
       }),
       notificationChannels,
     });
+
+    const workerLogName = workerDiagnosticLogName({
+      projectId: project,
+      logId: workerDiagnosticLogId(prefix),
+    });
+    const workerSignals = yield* Metric("WorkerDiagnosticSignals", {
+      metricId: `${prefix}-worker-diagnostic-signals`,
+      filter: workerLogFilter(workerLogName, [
+        "severity=ERROR",
+        'jsonPayload.annotations.event="diagnostic_signal"',
+        "jsonPayload.annotations.signal:*",
+      ]),
+      metricDescriptor: {
+        metricKind: "DELTA",
+        valueType: "INT64",
+        labels: [
+          { key: "signal", valueType: "STRING" },
+          { key: "event_kind", valueType: "STRING" },
+          { key: "operation", valueType: "STRING" },
+          { key: "provider", valueType: "STRING" },
+          { key: "phase", valueType: "STRING" },
+          { key: "reason", valueType: "STRING" },
+        ],
+      },
+      labelExtractors: {
+        signal: "EXTRACT(jsonPayload.annotations.signal)",
+        event_kind: "EXTRACT(jsonPayload.annotations.eventKind)",
+        operation: "EXTRACT(jsonPayload.annotations.operation)",
+        provider: "EXTRACT(jsonPayload.annotations.provider)",
+        phase: "EXTRACT(jsonPayload.annotations.phase)",
+        reason: "EXTRACT(jsonPayload.annotations.reason)",
+      },
+    });
+
+    yield* Metric("WorkerImportAttemptEvents", {
+      metricId: `${prefix}-worker-import-attempt-events`,
+      filter: workerLogFilter(workerLogName, [
+        'jsonPayload.annotations.event=~"^diagnostic\\.(attempt_started|attempt_terminal|attempt_unresolved|attempt_reconciled|operation_failure)$"',
+        'jsonPayload.annotations.operation="imports.execute"',
+        'jsonPayload.annotations.eventKind=~"^(attempt_started|attempt_terminal|attempt_unresolved|attempt_reconciled|operation_failure)$"',
+      ]),
+      metricDescriptor: {
+        metricKind: "DELTA",
+        valueType: "INT64",
+        labels: [
+          { key: "event_kind", valueType: "STRING" },
+          { key: "operation", valueType: "STRING" },
+          { key: "provider", valueType: "STRING" },
+          { key: "phase", valueType: "STRING" },
+          { key: "failure_class", valueType: "STRING" },
+          { key: "reason", valueType: "STRING" },
+        ],
+      },
+      labelExtractors: {
+        event_kind: "EXTRACT(jsonPayload.annotations.eventKind)",
+        operation: "EXTRACT(jsonPayload.annotations.operation)",
+        provider: "EXTRACT(jsonPayload.annotations.provider)",
+        phase: "EXTRACT(jsonPayload.annotations.phase)",
+        failure_class: "EXTRACT(jsonPayload.annotations.failureClass)",
+        reason: "EXTRACT(jsonPayload.annotations.reason)",
+      },
+    });
+
+    yield* AlertPolicy("MonitoringWorkerDiagnosticDeliveryFailures", {
+      project,
+      apiReady,
+      displayName: `${prefix} worker diagnostic delivery failure`,
+      condition: userMetricThreshold({
+        displayName: "Any worker diagnostic sink delivery failure in five minutes",
+        metricId: workerSignals.metricId,
+        resourceType: WORKER_DIAGNOSTIC_RESOURCE_TYPE,
+        extraFilter: 'metric.label.signal="sink_delivery_failed"',
+        alignmentPeriod: "300s",
+        groupByFields: ["metric.label.operation", "metric.label.reason"],
+        thresholdValue: 0,
+      }),
+      notificationChannels,
+    });
+
+    yield* AlertPolicy("MonitoringWorkerMissingTerminalEvidence", {
+      project,
+      apiReady,
+      displayName: `${prefix} worker unresolved or missing import terminal evidence`,
+      condition: userMetricThreshold({
+        displayName:
+          "Any worker-reported unresolved import attempt or missing terminal evidence in five minutes",
+        metricId: workerSignals.metricId,
+        resourceType: WORKER_DIAGNOSTIC_RESOURCE_TYPE,
+        extraFilter:
+          '(metric.label.signal="attempt_unresolved" OR metric.label.signal="missing_terminal_evidence")',
+        alignmentPeriod: "300s",
+        groupByFields: [
+          "metric.label.signal",
+          "metric.label.operation",
+          "metric.label.provider",
+          "metric.label.phase",
+        ],
+        thresholdValue: 0,
+      }),
+      notificationChannels,
+    });
   },
 );
 
@@ -326,9 +432,16 @@ const cloudRunLogFilter = (
     ),
   );
 
+const workerLogFilter = (logName: string, predicates: ReadonlyArray<string>) =>
+  Arr.join(
+    [`resource.type="${WORKER_DIAGNOSTIC_RESOURCE_TYPE}"`, `logName="${logName}"`, ...predicates],
+    " AND ",
+  );
+
 const userMetricThreshold = ({
   displayName,
   metricId,
+  resourceType = "cloud_run_revision",
   extraFilter,
   alignmentPeriod,
   groupByFields,
@@ -336,6 +449,7 @@ const userMetricThreshold = ({
 }: {
   readonly displayName: string;
   readonly metricId: Output.Output<string>;
+  readonly resourceType?: "cloud_run_revision" | typeof WORKER_DIAGNOSTIC_RESOURCE_TYPE;
   readonly extraFilter?: string;
   readonly alignmentPeriod: "300s" | "1200s";
   readonly groupByFields: ReadonlyArray<string>;
@@ -347,8 +461,8 @@ const userMetricThreshold = ({
       filter: metricId.pipe(
         Output.map((id) =>
           extraFilter === undefined
-            ? `metric.type="logging.googleapis.com/user/${id}" AND resource.type="cloud_run_revision"`
-            : `metric.type="logging.googleapis.com/user/${id}" AND resource.type="cloud_run_revision" AND ${extraFilter}`,
+            ? `metric.type="logging.googleapis.com/user/${id}" AND resource.type="${resourceType}"`
+            : `metric.type="logging.googleapis.com/user/${id}" AND resource.type="${resourceType}" AND ${extraFilter}`,
         ),
       ),
       aggregations: [
