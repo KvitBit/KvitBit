@@ -813,7 +813,7 @@
       "id": "release.mobile-ota-gate",
       "skill": "verify-release-rollback",
       "tier": 1,
-      "syncCommit": "874d1d90",
+      "syncCommit": "729254ce3",
       "kind": "tlc",
       "turboSlug": "mobile-ota-gate",
       "spec": "formal/release/MobileOtaGate.tla",
@@ -866,7 +866,7 @@
       "coveredFiles": [
         {
           "path": "scripts/release/mobile-production-source.sh",
-          "sha256": "346328885cfcb7c6e56622a54756792e61a9db08c15ee1dc02d26985974330c1"
+          "sha256": "b874e12fc71caceec40ed4975e70c9f338cad4ffecc63f49fc5c1cc2cf5e31bb"
         },
         {
           "path": "scripts/release/backend-relevant-diff.sh",
@@ -891,7 +891,7 @@
       "id": "release.mobile-ota-closure",
       "skill": "verify-release-rollback",
       "tier": 1,
-      "syncCommit": "874d1d90",
+      "syncCommit": "729254ce3",
       "kind": "replay",
       "turboSlug": "mobile-ota-closure",
       "turboInputs": [
@@ -929,7 +929,7 @@
         },
         {
           "path": "scripts/release/mobile-production-source.sh",
-          "sha256": "346328885cfcb7c6e56622a54756792e61a9db08c15ee1dc02d26985974330c1"
+          "sha256": "b874e12fc71caceec40ed4975e70c9f338cad4ffecc63f49fc5c1cc2cf5e31bb"
         },
         {
           "path": "apps/mobile/release/ota-backend-closure.verify.test.ts",
@@ -937,7 +937,7 @@
         },
         {
           "path": "apps/mobile/release/mobile-production-source.test.ts",
-          "sha256": "c4b7c0658843ada33dbb4d86aa9b1daa1e372d3cac1b59567fbdadd1b847f50c"
+          "sha256": "c3cc3a7e99ed4e0da67fd734f1c3408712e0461f685ef7043d3898caf8d22732"
         }
       ],
       "guardedSymbols": ["backend-relevant-diff.sh", "mobile-production-source.sh"],
