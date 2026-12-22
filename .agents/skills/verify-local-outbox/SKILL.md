@@ -418,6 +418,8 @@ Commit verification and digest updates separately from product fixes.
 
 ## Coverage record
 
+- At `8b315aba2`, all ten checks (`local-outbox.{model,replay}`, `local-cache.{model,replay}`, `local-cache-reader.model`, `local-session.{model,replay}`, `local-retention.model`, `local-resume.model`, `local-signins.model`) remain in sync after merging `origin/main` (ADR-0018) with the structured error-logging changes in `engine/{intents,session,sync,writes}.ts`; all seven bounded models with their mutants and all three replay suites (`localOutbox.replay.test.ts` 12/12, `localCache.replay.test.ts` 68/68, `localSession.replay.test.ts` 33/33) passed.
+
 - At `b12dfea60`, all nine checks (`local-outbox.{model,replay}`, `local-cache.{model,replay}`, `local-session.{model,replay}`, `local-retention.model`, `local-resume.model`, `local-signins.model`) remain in sync: `engine/{intents,lookups,session,sync,writes}.ts` only add structured logging on previously dropped error arguments for `no-dropped-error-argument` without changing outbox transitions, cache checkpoints, revocation, retention, or session epochs; all bounded models, mutants, and replays rerun green.
 
 - At `d78b33588`, all nine checks remain in sync after merging `#850` (`UNREVISIONED_KINDS` in `outbox.ts` and `schema.ts`, with `UNREVISIONED_KINDS` made non-exported for Knip). All three replay suites (`localOutbox.replay.test.ts` 12/12, `localCache.replay.test.ts` 64/64, `localSession.replay.test.ts` 33/33) passed against the merged `LocalEngine`, and all six `.tla`/`.cfg` specs are unchanged from `2495ae223`.
