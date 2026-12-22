@@ -82,16 +82,34 @@ read_marker() {
 }
 
 write_marker_cas() {
-  local uri="$1" generation="$2" source_sha="$3" previous="$4" is_completed="$5" body
+  local uri="$1" generation="$2" source_sha="$3" previous="$4" is_completed="$5"
+  local body object_path encoded_bucket encoded_object token upload_url response
   body=$(jq -n \
     --arg sourceSha "$source_sha" \
     --arg previousSourceSha "$previous" \
     --arg runtime "$runtime" \
     --argjson completed "$is_completed" \
     '{sourceSha: $sourceSha, previousSourceSha: $previousSourceSha, runtime: $runtime, completed: $completed}')
-  gcloud storage cp - "$uri" \
-    --content-type=application/json \
-    --if-generation-match="$generation" <<< "$body" >/dev/null
+  # Upload via the GCS JSON API so first-marker creation uses only object-scoped
+  # storage.objects.create + ifGenerationMatch CAS without gcloud storage cp's
+  # bucket-level storage.objects.list target lookup.
+  object_path="${uri#"gs://${bucket}/"}"
+  encoded_bucket=$(jq -rn --arg s "$bucket" '$s | @uri')
+  encoded_object=$(jq -rn --arg s "$object_path" '$s | @uri')
+  token=$(gcloud auth print-access-token)
+  upload_url="${KVITBIT_GCS_UPLOAD_BASE_URL:-https://storage.googleapis.com}/upload/storage/v1/b/${encoded_bucket}/o?uploadType=media&name=${encoded_object}&ifGenerationMatch=${generation}"
+  if ! response=$(
+    printf 'header = "Authorization: Bearer %s"\n' "$token" |
+      curl --silent --show-error --fail-with-body \
+        --request POST \
+        --header "Content-Type: application/json" \
+        --config - \
+        --data-raw "$body" \
+        "$upload_url"
+  ); then
+    [[ -n "$response" ]] && printf '%s\n' "$response" >&2
+    return 1
+  fi
 }
 
 if [[ "$operation" == --record ]]; then

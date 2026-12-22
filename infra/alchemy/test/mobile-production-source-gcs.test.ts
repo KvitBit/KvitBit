@@ -18,10 +18,16 @@ const encodeJson = Fn.flow(
 const decodeJson = (text: string) =>
   Result.getOrThrow(Schema.decodeResult(Schema.fromJsonString(Schema.Unknown))(text));
 
+const gcsUploadPathPattern = /^\/upload\/storage\/v1\/b\/([^/]+)\/o$/;
+
 const fakeGcloudScript = `#!/usr/bin/env bash
 set -euo pipefail
 store="$FAKE_GCS_STORE"
 cmd="$1"; shift
+if [[ "$cmd" == "auth" && "$1" == "print-access-token" ]]; then
+  printf 'fake-gcs-access-token\\n'
+  exit 0
+fi
 [[ "$cmd" == "storage" ]] || exit 1
 sub="$1"; shift
 
@@ -48,43 +54,8 @@ case "$sub" in
     cat "$path"
     ;;
   cp)
-    src="$1"; dst="$2"; shift 2
-    expected_gen=""
-    for arg in "$@"; do
-      case "$arg" in
-        --if-generation-match=*) expected_gen="\${arg#--if-generation-match=}" ;;
-      esac
-    done
-    path="$(key_of "$dst")"
-    gen_file="$path.gen"
-    # Real gcloud storage cp issues a bucket-level storage.objects.list with
-    # prefix=<object> when the destination object does not yet exist.
-    if [[ ! -f "$gen_file" && -n "\${FAKE_GCS_ENFORCE_OBJECT_LIST_PREFIX:-}" ]]; then
-      rel="\${dst#gs://}"
-      bucket_name="\${rel%%/*}"
-      object_path="\${rel#*/}"
-      allowed="\${FAKE_GCS_ALLOWED_LIST_PREFIX:-}"
-      if [[ -z "$allowed" || "$object_path" != "$allowed"* ]]; then
-        echo "HTTPError 403: Permission 'storage.objects.list' denied on resource '//storage.googleapis.com/projects/_/buckets/$bucket_name'" >&2
-        exit 1
-      fi
-    fi
-    mkdir -p "$(dirname "$path")"
-    current_gen=0
-    if [[ -f "$gen_file" ]]; then
-      current_gen="$(cat "$gen_file")"
-    fi
-    if [[ -n "$expected_gen" && "$expected_gen" != "$current_gen" ]]; then
-      echo "412 Precondition Failed: expected generation $expected_gen, got $current_gen" >&2
-      exit 1
-    fi
-    if [[ "$src" == "-" ]]; then
-      cat > "$path"
-    else
-      cp "$src" "$path"
-    fi
-    next_gen=$((current_gen + 1))
-    printf '%s' "$next_gen" > "$gen_file"
+    echo "Unexpected gcloud storage cp call (triggers bucket-level storage.objects.list)" >&2
+    exit 1
     ;;
   *)
     exit 1
@@ -165,6 +136,83 @@ const setupFixture = async () => {
     await Effect.runPromise(fixtureFileSystem.writeFileString(`${full}.gen`, String(generation)));
   };
 
+  const uploadRequests: Array<{
+    method: string;
+    bucket: string;
+    name: string;
+    uploadType: string | null;
+    ifGenerationMatch: string | null;
+    authorization: string | null;
+    contentType: string | null;
+  }> = [];
+  let forceConflictOnce = false;
+
+  const uploadServer = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: async (req) => {
+      const url = new URL(req.url);
+      const match = gcsUploadPathPattern.exec(url.pathname);
+      if (req.method !== "POST" || match === null) {
+        return new Response("Not Found", { status: 404 });
+      }
+      const bucket = decodeURIComponent(match[1] ?? "");
+      const name = url.searchParams.get("name") ?? "";
+      const uploadType = url.searchParams.get("uploadType");
+      const ifGenerationMatch = url.searchParams.get("ifGenerationMatch");
+      const authorization = req.headers.get("authorization");
+      const contentType = req.headers.get("content-type");
+      uploadRequests.push({
+        method: req.method,
+        bucket,
+        name,
+        uploadType,
+        ifGenerationMatch,
+        authorization,
+        contentType,
+      });
+      if (authorization !== "Bearer fake-gcs-access-token") {
+        return new Response(encodeJson({ error: { code: 401, message: "Unauthorized" } }), {
+          status: 401,
+        });
+      }
+      if (uploadType !== "media" || !Str.startsWith("release/mobile/")(name)) {
+        return new Response(
+          encodeJson({ error: { code: 403, message: "Object path outside release/mobile/" } }),
+          { status: 403 },
+        );
+      }
+      const full = join(gcsStore, bucket, name);
+      const genFile = `${full}.gen`;
+      const currentGen = (await Bun.file(genFile).exists())
+        ? Str.trim(await Bun.file(genFile).text())
+        : "0";
+      if (forceConflictOnce || (ifGenerationMatch !== null && ifGenerationMatch !== currentGen)) {
+        forceConflictOnce = false;
+        return new Response(
+          encodeJson({
+            error: {
+              code: 412,
+              message: `Precondition Failed: expected generation ${ifGenerationMatch}, got ${currentGen}`,
+            },
+          }),
+          { status: 412 },
+        );
+      }
+      const body = await req.text();
+      const nextGen = String(Number(currentGen) + 1);
+      await Effect.runPromise(
+        fixtureFileSystem.makeDirectory(resolve(full, ".."), { recursive: true }),
+      );
+      await Effect.runPromise(fixtureFileSystem.writeFileString(full, body));
+      await Effect.runPromise(fixtureFileSystem.writeFileString(genFile, nextGen));
+      return new Response(encodeJson({ name, generation: nextGen }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    },
+  });
+
   const runScript = async (args: string[], extraEnv: Record<string, string> = {}) => {
     const proc = await runCommand({
       command: ["bash", scriptPath, ...args],
@@ -173,6 +221,7 @@ const setupFixture = async () => {
         PATH: `${binDir}:${systemPath}`,
         FAKE_GCS_STORE: gcsStore,
         KVITBIT_ALCHEMY_STATE_BUCKET: "test-state-bucket",
+        KVITBIT_GCS_UPLOAD_BASE_URL: uploadServer.url.origin,
         GITHUB_OUTPUT: outputFile,
         MOBILE_RELEASE_CHANNEL: "production",
         MOBILE_RELEASE_PLATFORM: "android",
@@ -194,10 +243,16 @@ const setupFixture = async () => {
     gcsStore,
     baseSha,
     mobileSha,
+    uploadRequests,
+    forceNextUploadConflict: () => {
+      forceConflictOnce = true;
+    },
     putGcs,
     runScript,
-    cleanup: () =>
-      Effect.runPromise(fixtureFileSystem.remove(root, { recursive: true, force: true })),
+    cleanup: async () => {
+      uploadServer.stop(true);
+      await Effect.runPromise(fixtureFileSystem.remove(root, { recursive: true, force: true }));
+    },
   };
 };
 
@@ -302,7 +357,7 @@ describe("mobile-production-source.sh authoritative GCS ledger & CAS markers", (
     }
   });
 
-  test("creating the first reservation marker requires prefix-scoped storage.objects.list permission", async () => {
+  test("writes markers directly via GCS JSON API CAS without gcloud storage cp and surfaces 412 conflicts", async () => {
     const fx = await setupFixture();
     try {
       await fx.putGcs(
@@ -321,26 +376,51 @@ describe("mobile-production-source.sh authoritative GCS ledger & CAS markers", (
         }),
       );
 
-      const denied = await fx.runScript(["--reserve"], {
+      fx.forceNextUploadConflict();
+      const conflicted = await fx.runScript(["--reserve"], {
         MOBILE_RELEASE_BEFORE_SHA: fx.baseSha,
-        FAKE_GCS_ENFORCE_OBJECT_LIST_PREFIX: "1",
-        FAKE_GCS_ALLOWED_LIST_PREFIX: "",
       });
-      expect(denied.exitCode).toBe(1);
-      expect(denied.stderr).toContain("storage.objects.list");
+      expect(conflicted.exitCode).toBe(1);
+      expect(conflicted.stderr).toContain("412");
+      expect(conflicted.stderr).toContain("Precondition Failed");
 
-      const allowed = await fx.runScript(["--reserve"], {
+      const reserved = await fx.runScript(["--reserve"], {
         MOBILE_RELEASE_BEFORE_SHA: fx.baseSha,
-        FAKE_GCS_ENFORCE_OBJECT_LIST_PREFIX: "1",
-        FAKE_GCS_ALLOWED_LIST_PREFIX: "release/mobile/",
       });
-      expect(allowed.exitCode).toBe(0);
+      expect(reserved.exitCode).toBe(0);
 
-      const recorded = await fx.runScript(["--record"], {
-        FAKE_GCS_ENFORCE_OBJECT_LIST_PREFIX: "1",
-        FAKE_GCS_ALLOWED_LIST_PREFIX: "",
-      });
+      const recorded = await fx.runScript(["--record"]);
       expect(recorded.exitCode).toBe(0);
+
+      expect(fx.uploadRequests).toEqual([
+        {
+          method: "POST",
+          bucket: "test-state-bucket",
+          name: "release/mobile/production/android.json",
+          uploadType: "media",
+          ifGenerationMatch: "0",
+          authorization: "Bearer fake-gcs-access-token",
+          contentType: "application/json",
+        },
+        {
+          method: "POST",
+          bucket: "test-state-bucket",
+          name: "release/mobile/production/android.json",
+          uploadType: "media",
+          ifGenerationMatch: "0",
+          authorization: "Bearer fake-gcs-access-token",
+          contentType: "application/json",
+        },
+        {
+          method: "POST",
+          bucket: "test-state-bucket",
+          name: "release/mobile/production/android.json",
+          uploadType: "media",
+          ifGenerationMatch: "1",
+          authorization: "Bearer fake-gcs-access-token",
+          contentType: "application/json",
+        },
+      ]);
     } finally {
       await fx.cleanup();
     }
