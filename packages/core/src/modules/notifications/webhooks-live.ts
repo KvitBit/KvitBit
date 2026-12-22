@@ -234,12 +234,7 @@ const audit = (
   });
 
 const existing = (repo: Deps["repo"], workspaceId: WorkspaceId, id: WebhookId) =>
-  Effect.flatMap(repo.find(workspaceId, id), (row) =>
-    row.pipe(
-      Effect.fromOption,
-      Effect.mapError(() => notFound(id)),
-    ),
-  );
+  Effect.flatMap(repo.find(workspaceId, id), (row) => Effect.fromOption(row, () => notFound(id)));
 
 const DISABLED: WebhookTestResult = { delivered: false, status: null, error: "disabled" };
 
@@ -250,7 +245,13 @@ const encryptNewSecret = Effect.fn("encryptNewSecret")(function* (deps: Deps) {
   // Production without KVITBIT_WEBHOOK_SECRET_ENCRYPTION_KEY: refuse, don't 500.
   const secretCiphertext = yield* deps.cipher
     .encrypt(secret)
-    .pipe(Effect.catchDefect(() => Effect.fail(notConfigured)));
+    .pipe(
+      Effect.catchDefect((defect) =>
+        Effect.logError("Webhook secret did not encrypt", defect).pipe(
+          Effect.andThen(Effect.fail(notConfigured)),
+        ),
+      ),
+    );
   return { secret, secretCiphertext };
 });
 

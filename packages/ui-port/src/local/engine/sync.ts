@@ -366,7 +366,13 @@ const evictSnapshots = Effect.fn("LocalEngine.evictSnapshots")(
     const mark = Tracking.markRedaction(engine, scope);
     const shared =
       wiped ||
-      (yield* EngineContext.withAdmission(engine, [scope], mark).pipe(Effect.catch(() => mark)));
+      (yield* EngineContext.withAdmission(engine, [scope], mark).pipe(
+        Effect.catch((error) =>
+          Effect.logDebug("Redaction marker admission failed; marking directly", error).pipe(
+            Effect.andThen(mark),
+          ),
+        ),
+      ));
     if (yield* stillCurrent(engine, sent))
       yield* EngineContext.report(engine, scope.workspaceId, reason);
     yield* publish(

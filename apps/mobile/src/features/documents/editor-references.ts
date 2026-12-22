@@ -170,10 +170,14 @@ function getDocument(
       return latest;
     }
     return yield* store.get({ collection: "documents", workspaceId, id }).pipe(
-      Effect.tapError(() =>
-        Effect.sync(() => {
-          latest = null;
-        }),
+      Effect.tapError((error) =>
+        Effect.logDebug("Editor document read failed", error).pipe(
+          Effect.andThen(
+            Effect.sync(() => {
+              latest = null;
+            }),
+          ),
+        ),
       ),
       Effect.map(({ value }) => {
         if (latest === null || latest.revision <= value.revision) latest = value;

@@ -171,10 +171,7 @@ const decodeDelivery = (row: DbRow): DeliveryRecord => ({
 const notFound = (id: string) => NotFound.make({ entity: "Notification", id });
 
 const single = <A>(rows: ReadonlyArray<A>, id: string) =>
-  Arr.head(rows).pipe(
-    Effect.fromOption,
-    Effect.mapError(() => notFound(id)),
-  );
+  Effect.fromOption(Arr.head(rows), () => notFound(id));
 
 export const NotificationsRepoSql: Layer.Layer<NotificationsRepo, never, SqlClient.SqlClient> =
   Layer.effect(

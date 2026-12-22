@@ -244,9 +244,12 @@ const htmlNotFound = (response: HttpServerResponse.HttpServerResponse) => {
 };
 
 const isPathType = (fs: FileSystem.FileSystem, filePath: string, type: FileSystem.File.Type) =>
-  fs
-    .stat(filePath)
-    .pipe(Effect.match({ onSuccess: (info) => info.type === type, onFailure: () => false }));
+  fs.stat(filePath).pipe(
+    Effect.map((info) => info.type === type),
+    Effect.catch((error) =>
+      Effect.logDebug("Static path is not readable", error).pipe(Effect.as(false)),
+    ),
+  );
 
 const decodePath = Option.liftThrowable(decodeURIComponent);
 const LEADING_SLASHES = /^\/+/;
@@ -277,9 +280,12 @@ const serveFile = Effect.fn("serveStaticFile")(function* (
 ) {
   const bytes = headOnly ? new Uint8Array(0) : yield* Effect.orDie(fs.readFile(filePath));
   const size = headOnly
-    ? yield* fs
-        .stat(filePath)
-        .pipe(Effect.match({ onSuccess: (info) => info.size, onFailure: () => 0 }))
+    ? yield* fs.stat(filePath).pipe(
+        Effect.map((info) => info.size),
+        Effect.catch((error) =>
+          Effect.logDebug("Static file size is unreadable; sending 0", error).pipe(Effect.as(0)),
+        ),
+      )
     : bytes.byteLength;
   return HttpServerResponse.uint8Array(bytes, {
     status: 200,

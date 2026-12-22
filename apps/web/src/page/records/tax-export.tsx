@@ -492,7 +492,11 @@ const restorePrefsCommand = (ctx: PageContext, workspaceId: WorkspaceId): PageCo
   const restore = canExportTaxProfile(ctx)
     ? lookupStrict({ kind: "taxDefaults", workspaceId, policy: "networkFirst" }).pipe(
         Effect.map((defaults): Message => Message.LoadedDefaults({ defaults })),
-        Effect.catch(() => local),
+        Effect.catch((error) =>
+          Effect.logWarning("Tax defaults lookup failed; restoring local preferences", error).pipe(
+            Effect.andThen(local),
+          ),
+        ),
       )
     : local;
   return apiCommand(Message, "TaxExportRestorePrefs", restore);
@@ -552,10 +556,12 @@ const readFilingsCommand = (epoch: number, files: ReadonlyArray<File>): PageComm
       files,
       (file) =>
         readTextFile(file).pipe(
-          Effect.mapBoth({
-            onSuccess: ({ name, content }) => ({ name, text: content }),
-            onFailure: () => file.name,
-          }),
+          Effect.map(({ name, content }) => ({ name, text: content })),
+          Effect.catch((error) =>
+            Effect.logWarning("Previous filing could not be read", error).pipe(
+              Effect.andThen(Effect.fail(file.name)),
+            ),
+          ),
         ),
       { concurrency: 1 },
     ).pipe(

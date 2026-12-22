@@ -27,7 +27,11 @@ export const AddressBookAnchorsLive: Layer.Layer<
           { workspaceId: row.workspaceId, id: row.bookId, ...row.connection },
           "workflow",
         ).pipe(
-          Effect.mapError(() => SecretBoxError.make({ reason: "malformed" })),
+          Effect.catch((error) =>
+            Effect.logWarning("Address book credential did not open or decode", error).pipe(
+              Effect.andThen(Effect.fail(SecretBoxError.make({ reason: "malformed" }))),
+            ),
+          ),
           Effect.provideService(SecretBox, box),
         ),
       ),

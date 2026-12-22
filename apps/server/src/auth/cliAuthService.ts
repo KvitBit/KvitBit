@@ -41,13 +41,19 @@ import * as Effect from "effect/Effect";
 import type * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
+import * as SchemaIssue from "effect/SchemaIssue";
 import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 import { HttpConfig, type HttpConfigValues } from "../http/config";
 import { enterWorkspace } from "../http/edge/middleware";
-import { dbUnavailable, enforceRoleScopeCap } from "../http/groups/credentials/helpers";
+import {
+  dbUnavailable,
+  enforceRoleScopeCap,
+  failDatabaseUnavailable,
+} from "../http/groups/credentials/helpers";
 
 const CLI_AUTH_TTL_MS = 10 * 60 * 1000;
 const CLI_AUTH_POLL_INTERVAL_MS = 2_000;
@@ -103,15 +109,24 @@ const textDecoder = new TextDecoder();
 const fromBase64Url = (value: string): Uint8Array<ArrayBuffer> =>
   new Uint8Array(Buffer.from(value, "base64url"));
 
+const formatIssues = SchemaIssue.makeFormatterStandardSchemaV1();
+const pathSegment = (segment: PropertyKey | { readonly key: PropertyKey }): string =>
+  String(Predicate.isObjectOrArray(segment) ? segment.key : segment);
+const issuePaths = (error: Schema.SchemaError): ReadonlyArray<string> =>
+  Arr.map(formatIssues(error.issue).issues, (issue) =>
+    Arr.join(Arr.map(issue.path ?? [], pathSegment), "."),
+  );
+
+// Crypto failures surface as a closed `Unavailable`, so the logs keep the cause.
+const cryptoUnavailable = (message: string) => Effect.catch(failDatabaseUnavailable(message));
+
 const deriveAesKey = Effect.fn("cliAuth.deriveAesKey")(function* (
   secret: Redacted.Redacted<string>,
 ) {
   const keyBytes = new Uint8Array(
     CryptoHasher.hash("sha256", `kvitbit-cli-auth:${Redacted.value(secret)}`),
   );
-  return yield* importAesGcmKey(keyBytes).pipe(
-    Effect.mapError(() => Unavailable.make({ dependency: "database" })),
-  );
+  return yield* importAesGcmKey(keyBytes).pipe(cryptoUnavailable("cliAuth: key import failed"));
 });
 
 const sealPayload = Effect.fn("cliAuth.sealPayload")(function* (
@@ -125,7 +140,7 @@ const sealPayload = Effect.fn("cliAuth.sealPayload")(function* (
     key,
     plaintext: textEncoder.encode(plaintext),
     aad: textEncoder.encode(rowId),
-  }).pipe(Effect.mapError(() => Unavailable.make({ dependency: "database" })));
+  }).pipe(cryptoUnavailable("cliAuth: sealing the approved payload failed"));
   return {
     _tag: "Approved" as const,
     iv: Buffer.from(iv).toString("base64url"),
@@ -144,10 +159,15 @@ const unsealPayload = Effect.fn("cliAuth.unsealPayload")(function* (
     iv: fromBase64Url(sealed.iv),
     ciphertext: fromBase64Url(sealed.ciphertext),
     aad: textEncoder.encode(rowId),
-  }).pipe(Effect.mapError(() => Unavailable.make({ dependency: "database" })));
+  }).pipe(cryptoUnavailable("cliAuth: opening the approved payload failed"));
   const json = textDecoder.decode(decrypted);
+  // The decrypted payload holds the API key, so log the failing paths and never the issue text.
   return yield* Schema.decodeEffect(ApprovedPayloadJson)(json).pipe(
-    Effect.mapError(() => Unavailable.make({ dependency: "database" })),
+    Effect.catch((error) =>
+      Effect.logError("cliAuth: approved payload failed to decode", {
+        paths: issuePaths(error),
+      }).pipe(Effect.andThen(Effect.fail(Unavailable.make({ dependency: "database" })))),
+    ),
   );
 });
 
@@ -218,7 +238,7 @@ const purgeExpiredSessions = (sql: SqlClient.SqlClient, now: Date) =>
     ],
     { concurrency: 1, discard: true },
   ).pipe(
-    Effect.tapError(() => Effect.logWarning("cliAuth: expired session purge failed")),
+    Effect.tapError((error) => Effect.logWarning("cliAuth: expired session purge failed", error)),
     Effect.ignore,
   );
 

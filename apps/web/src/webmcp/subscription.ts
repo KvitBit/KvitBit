@@ -51,7 +51,9 @@ export const webMcpSubscriptions = ({
           ),
         ).pipe(
           Stream.drain,
-          Stream.catchCause(() => Stream.empty),
+          Stream.catchCause((cause) =>
+            Stream.fromEffectDrain(Effect.logWarning("WebMCP tools stopped", cause)),
+          ),
         ),
     ),
   ];

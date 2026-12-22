@@ -18,7 +18,9 @@ export const feedbackSubscription = ({ session, path, prefs }: Model) =>
                 Effect.map(({ mountFeedback }) =>
                   Stream.fromEffect(mountFeedback({ locale, mode })).pipe(
                     Stream.drain,
-                    Stream.catch(() => Stream.empty),
+                    Stream.catch((error) =>
+                      Stream.fromEffectDrain(Effect.logWarning("Feedback overlay stopped", error)),
+                    ),
                   ),
                 ),
                 Effect.orElseSucceed(() => Stream.empty),

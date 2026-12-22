@@ -175,12 +175,20 @@ const guard = Effect.fn("LocalEngine.guard")(function* (engine: Engine, call: On
   const touched = touchedAggregates(call);
   if (touched.aggregates.length === 0) return;
   const scopes = yield* EngineContext.userScopes(engine).pipe(
-    Effect.mapError(() => UiError.pendingSync),
+    Effect.catch((error) =>
+      Effect.logWarning("Guard could not list the user's scopes", error).pipe(
+        Effect.andThen(Effect.fail(UiError.pendingSync)),
+      ),
+    ),
   );
   for (const scope of scopes) {
     const rows = yield* openStorage(engine, scope).pipe(
       Effect.flatMap((storage) => storage.readOutbox),
-      Effect.mapError(() => UiError.pendingSync),
+      Effect.catch((error) =>
+        Effect.logWarning("Guard could not read the outbox", error).pipe(
+          Effect.andThen(Effect.fail(UiError.pendingSync)),
+        ),
+      ),
     );
     if (collides(scope, touched, rows)) return yield* Effect.fail(UiError.pendingSync);
   }

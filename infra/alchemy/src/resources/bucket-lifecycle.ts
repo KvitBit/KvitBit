@@ -69,7 +69,7 @@ const sync = Effect.fn(function* (bucketName: string, desired?: typeof Lifecycle
         if (response.status === 200) {
           return response.json.pipe(
             Effect.flatMap(Schema.decodeUnknownEffect(Bucket)),
-            Effect.mapError(() => failure("Invalid GCS lifecycle response")),
+            Effect.mapError((error) => failure(`Invalid GCS lifecycle response: ${error.message}`)),
           );
         }
         return Effect.fail(failure(`GCS lifecycle request returned ${response.status}`));

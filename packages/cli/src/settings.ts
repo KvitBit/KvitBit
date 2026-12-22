@@ -5,6 +5,7 @@
  */
 import { CLI_CONFIG_FILE, CLI_DEFAULT_BASE_URL, CLI_ENV } from "@kvitbit/api-contract";
 import { WorkspaceId } from "@kvitbit/domain/contract";
+import * as Arr from "effect/Array";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -14,6 +15,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
+import * as SchemaIssue from "effect/SchemaIssue";
 import * as Str from "effect/String";
 import { usageError, usageFailure } from "./errors";
 import { CliHost } from "./host";
@@ -162,6 +164,14 @@ export const configPath = Effect.fn("cli.configPath")(function* () {
   return path.join(home.value, ".config", CLI_CONFIG_FILE.directory, CLI_CONFIG_FILE.file);
 });
 
+const formatIssues = SchemaIssue.makeFormatterStandardSchemaV1();
+const pathSegment = (segment: PropertyKey | { readonly key: PropertyKey }): string =>
+  String(Predicate.isObjectOrArray(segment) ? segment.key : segment);
+const issuePaths = (error: Schema.SchemaError): ReadonlyArray<string> =>
+  Arr.map(formatIssues(error.issue).issues, (issue) =>
+    Arr.join(Arr.map(issue.path ?? [], pathSegment), "."),
+  );
+
 export const readStored = Effect.fn("cli.readStored")(function* (file: string) {
   const fs = yield* FileSystem.FileSystem;
   const text = yield* fs.readFileString(file).pipe(
@@ -172,11 +182,19 @@ export const readStored = Effect.fn("cli.readStored")(function* (file: string) {
   return yield* Schema.decodeEffect(StoredConfigDiskJson, { onExcessProperty: "error" })(
     text.value,
   ).pipe(
-    Effect.mapBoth({
-      onSuccess: normalizeStored,
-      onFailure: () =>
-        usageError(`The config file ${file} is not valid. Fix it or run \`kvitbit config clear\`.`),
-    }),
+    Effect.map(normalizeStored),
+    // The file can hold a plaintext API key, so log the failing paths and never the issue text.
+    Effect.catch((error) =>
+      Effect.logDebug("Config file failed to decode", { paths: issuePaths(error) }).pipe(
+        Effect.andThen(
+          Effect.fail(
+            usageError(
+              `The config file ${file} is not valid. Fix it or run \`kvitbit config clear\`.`,
+            ),
+          ),
+        ),
+      ),
+    ),
   );
 });
 
@@ -200,7 +218,13 @@ const writeStored = Effect.fn("cli.writeStored")(function* ({ file, stored }: St
     yield* fs.writeFileString(staged, `${text}\n`, { mode: FILE_MODE, flag: "wx" });
     yield* fs.chmod(staged, FILE_MODE);
     yield* fs.rename(staged, file);
-  }).pipe(Effect.onError(() => Effect.ignore(fs.remove(staged))));
+  }).pipe(
+    Effect.onError((cause) =>
+      Effect.logDebug("Config write failed; removing the staged file", cause).pipe(
+        Effect.andThen(Effect.ignore(fs.remove(staged))),
+      ),
+    ),
+  );
 });
 
 const removeStored = Effect.fn("cli.removeStored")(function* (file: string) {

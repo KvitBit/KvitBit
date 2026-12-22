@@ -7,7 +7,7 @@ import * as Record from "effect/Record";
 import * as Str from "effect/String";
 import type { ReleaseError, ReleaseManifest } from "./ledger";
 import type { AlchemyPort } from "./orchestrator";
-import { type CommandRunner, config, failure, makeCommand } from "./support";
+import { type CommandRunner, config, failure, failureWith, makeCommand } from "./support";
 
 const RELEASE_INPUT_KEYS: ReadonlyArray<string> = [
   "CLOUDFLARE_ACCOUNT_ID",
@@ -137,7 +137,7 @@ export const makeAlchemyRelease = Effect.fn(function* (stage: string) {
       Record.fromEntries(
         Arr.map(RELEASE_INPUT_KEYS, (key) => [key, Config.option(Config.String(key))] as const),
       ),
-    ).pipe(Effect.mapError(() => failure("Could not read release settings")));
+    ).pipe(Effect.mapError(failureWith("Could not read release settings")));
     const recorded = {
       ...release,
       inputs: { ...Record.getSomes(ambient), ...release.inputs },

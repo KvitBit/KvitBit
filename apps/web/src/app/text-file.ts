@@ -21,7 +21,13 @@ const decodeText = Effect.fn("decodeText")((buffer: ArrayBuffer) => {
     });
   // Unlabelled CSV exports and older EPO files can use the Czech Windows code page.
   return declared === undefined
-    ? decode("utf-8").pipe(Effect.catch(() => decode("windows-1250")))
+    ? decode("utf-8").pipe(
+        Effect.catch((error) =>
+          Effect.logDebug("UTF-8 decoding failed; retrying as windows-1250", error).pipe(
+            Effect.andThen(decode("windows-1250")),
+          ),
+        ),
+      )
     : decode(declared);
 });
 

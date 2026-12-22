@@ -185,7 +185,11 @@ const submit = Effect.fn("EditConflicts.submit")(function* (
   const schema = kind === "contacts.update" ? ContactView : DocumentView;
   const body = yield* Schema.encodeUnknownEffect(Schema.toCodecJson(schema))(latest.value).pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(Schema.Json)),
-    Effect.mapError(() => UiError.pendingSync),
+    Effect.catch((error) =>
+      Effect.logWarning("Edit conflict's latest value did not encode", error).pipe(
+        Effect.andThen(Effect.fail(UiError.pendingSync)),
+      ),
+    ),
   );
   yield* store.resolve({ _tag: "Workspace", workspaceId }, intentId, revision, {
     scope: { _tag: "Workspace", workspaceId, userId },

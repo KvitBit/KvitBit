@@ -36,6 +36,7 @@ import type { PrincipalResolver } from "../auth/PrincipalResolver";
 import { RateLimiter } from "../http/edge/RateLimiter";
 import { withRequestLogging } from "../http/edge/requestId";
 import {
+  defectType,
   emitPreAdmissionOutcome,
   type FailureClass,
   type RecommendedAction,
@@ -572,11 +573,14 @@ const resolveOptionalSession = Effect.fnUntraced(function* (
   };
 });
 
-const handleMcpDefect = Effect.fnUntraced(function* (
+const handleMcpDefect = Effect.fnUntraced(function* <D>(
+  defect: D,
   requestId: string,
   baseHeaders: ResponseHeaders,
 ) {
-  // Never log raw defect text or stack arguments across the privacy boundary.
+  // Never log raw defect text or stack arguments across the privacy boundary: the span
+  // records only the defect's class name.
+  yield* Effect.annotateCurrentSpan("error.type", defectType(defect));
   const logContext = yield* RequestLogContext;
   yield* Effect.logError("Unhandled MCP error").pipe(
     Effect.annotateLogs({
@@ -620,7 +624,7 @@ const withMcpCorrelation = <R>(
       };
       const response = yield* body(sanitized, baseHeaders, requestId).pipe(
         Effect.catch(Effect.succeed),
-        Effect.catchDefect(() => handleMcpDefect(requestId, baseHeaders)),
+        Effect.catchDefect((defect) => handleMcpDefect(defect, requestId, baseHeaders)),
       );
       yield* Effect.annotateCurrentSpan("http.response.status_code", response.status);
       return response;

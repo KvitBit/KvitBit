@@ -200,7 +200,10 @@ export const setBrandingImage = Effect.fnUntraced(function* <E = never>(
       maxBytes: BRANDING_IMAGE_MAX_BYTES,
     }),
     Schema.is(BlobTooLarge),
-    () => Effect.fail(invalid(["file"], "branding.image_too_large")),
+    (error) =>
+      Effect.logDebug("Branding image exceeded the blob limit", error).pipe(
+        Effect.andThen(Effect.fail(invalid(["file"], "branding.image_too_large"))),
+      ),
   );
   const fresh: StoredImageRef = {
     contentType,

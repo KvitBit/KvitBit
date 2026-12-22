@@ -18,13 +18,21 @@ const readText = Effect.fn("cli.readInputText")(function* (raw: string) {
   const fs = yield* FileSystem.FileSystem;
   return yield* fs
     .readFileString(file)
-    .pipe(Effect.mapError(() => invalidInput(`Cannot read the input file ${file}.`)));
+    .pipe(
+      Effect.mapError((error) =>
+        invalidInput(`Cannot read the input file ${file} (${error.reason._tag}).`),
+      ),
+    );
 });
 
 export const readJson = Effect.fn("cli.readJson")(function* (raw: string) {
   const text = yield* readText(raw);
   return yield* Schema.decodeEffect(JsonText)(text).pipe(
-    Effect.mapError(() => invalidInput("--input is not valid JSON.")),
+    Effect.catch((error) =>
+      Effect.logDebug("--input failed to parse as JSON", error).pipe(
+        Effect.andThen(Effect.fail(invalidInput("--input is not valid JSON."))),
+      ),
+    ),
   );
 });
 

@@ -25,7 +25,11 @@ export function PdfPage({ pdf, accessibilityLabel, downloadLabel }: PdfPageProps
               setFailed(false);
             }),
           ),
-          Effect.catch(() => Effect.sync(() => setFailed(true))),
+          Effect.catch((error) =>
+            Effect.logWarning("PDF page render failed", error).pipe(
+              Effect.andThen(Effect.sync(() => setFailed(true))),
+            ),
+          ),
         ),
         onExit: () => undefined,
       }),

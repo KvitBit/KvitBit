@@ -204,7 +204,9 @@ const parseSession = (currentSessionId: string) =>
 
 const guard = <A>(workflow: Effect.Effect<AuthResult<A>>): Promise<AuthResult<A>> =>
   workflow.pipe(
-    Effect.catchCause(() => Effect.succeed(err(UiError.offline))),
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Auth workflow failed", cause).pipe(Effect.as(err(UiError.offline))),
+    ),
     runFeatureEffect,
   );
 

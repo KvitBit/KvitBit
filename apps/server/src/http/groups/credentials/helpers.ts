@@ -46,12 +46,20 @@ export const enforceRoleScopeCap = Effect.fnUntraced(function* (
   }
 });
 
+/** Fails with `Unavailable{dependency: "database"}` after logging the error it replaces. */
+export const failDatabaseUnavailable =
+  (message: string) =>
+  <E>(error: E) =>
+    Effect.logError(message, error).pipe(
+      Effect.andThen(Effect.fail(Unavailable.make({ dependency: "database" }))),
+    );
+
 /** Maps `SqlError` to `Unavailable{dependency: "database"}` while preserving domain errors. */
 export const dbUnavailable = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.catchIf(
     effect,
     (error): error is Extract<E, SqlError.SqlError> => SqlError.isSqlError(error),
-    () => Effect.fail(Unavailable.make({ dependency: "database" })),
+    failDatabaseUnavailable("Database query failed"),
   );
 
 const isScope = Schema.is(Scope);

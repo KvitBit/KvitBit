@@ -315,6 +315,14 @@ export const classifyBoundaryFailure = (cause: unknown): FailureClassification =
     : UNKNOWN_FAILURE_CLASSIFICATION;
 };
 
+const SAFE_ERROR_NAME = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+
+/** A defect's class name for telemetry; never its message, stack, or fields. */
+export const defectType = <D>(defect: D): string => {
+  if (!Predicate.isError(defect)) return "unknown";
+  return SAFE_ERROR_NAME.test(defect.name) ? defect.name : "Error";
+};
+
 const PRE_ADMISSION_BY_STATUS: Readonly<Record<number, FailureClassification>> = {
   400: {
     failureClass: "bad_request",
@@ -767,6 +775,18 @@ interface DiagnosticSignalSinkService {
 
 const MAX_DEDUPE_IDS = 4096;
 
+/** Frees a failed event's id so a retry is not deduplicated away. */
+const releaseFailedEvent =
+  (seen: Set<string>, eventId: string) =>
+  <E>(cause: Cause.Cause<E>) =>
+    Effect.sync(() => {
+      seen.delete(eventId);
+    }).pipe(
+      Effect.andThen(
+        Effect.logDebug("Diagnostic sink emit failed; its event id can be retried", cause),
+      ),
+    );
+
 export const makeDeduplicatingSink = ({
   inner,
   maxEntries = MAX_DEDUPE_IDS,
@@ -792,13 +812,7 @@ export const makeDeduplicatingSink = ({
           seen.delete(record.eventId);
           return Effect.die(attempt.failure);
         }
-        return attempt.success.pipe(
-          Effect.onError(() =>
-            Effect.sync(() => {
-              seen.delete(record.eventId);
-            }),
-          ),
-        );
+        return attempt.success.pipe(Effect.onError(releaseFailedEvent(seen, record.eventId)));
       }),
   };
 };
@@ -1121,7 +1135,7 @@ export const emitPreAdmissionOutcome = Effect.fnUntraced(function* (
 
 /** Pre-admission edge middleware errors (excludes handler-level 412/428 precondition errors). */
 export const isPreAdmissionEdgeError = (error: DeclaredFailure | Types.unhandled): boolean => {
-  if (!Predicate.isObject(error) || !Predicate.hasProperty(error, "_tag")) return false;
+  if (!(Predicate.isObject(error) && Predicate.hasProperty(error, "_tag"))) return false;
   switch (error._tag) {
     case "Unauthorized":
     case "OriginRejected":

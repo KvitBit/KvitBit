@@ -1,14 +1,27 @@
 import { expect, test } from "bun:test";
-import { Conflict, type MemberCaller, Unavailable, UserId } from "@kvitbit/domain/contract";
+import {
+  Conflict,
+  type MemberCaller,
+  Unavailable,
+  UserId,
+  type WorkspaceId,
+} from "@kvitbit/domain/contract";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
+import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
 import { ImportWrite, witnessCommit } from "../../src/imports/commit";
 import { coordinate } from "../../src/imports/coordinator";
 import { admit, journal, lookup, prepare } from "../../src/imports/journal";
-import { monitorImportLeases } from "../../src/imports/reconciliation";
+import { ImportLeaseWakeups } from "../../src/imports/reconciliation";
 import { DiagnosticSignalSink } from "../../src/logging/diagnostics";
+import { col } from "../../src/persistence/table";
+import { ImportLeaseExpiryWorkflow, importLeaseExpiryLayer } from "../../src/runtime/workflows";
+import { ImportLeaseWakeupsLive } from "../../src/wiring/workflows";
 import { runStore, seedWorkspace } from "./support";
 
 const fixture = Effect.gen(function* () {
@@ -513,35 +526,133 @@ test(
   30000,
 );
 
-test(
-  "the API sweep flags a missing terminal once without a status request",
-  () =>
-    runStore(
-      Effect.gen(function* () {
-        const { sql, caller, input } = yield* fixture;
-        const { id } = yield* admit(sql, caller, input, []);
-        yield* sql`update import_attempts set lease=now()-interval '1 minute' where id=${id}`;
-        const signals: string[] = [];
-        yield* Effect.gen(function* () {
-          yield* monitorImportLeases(sql);
-          yield* TestClock.adjust("2 minutes");
-        }).pipe(
-          Effect.scoped,
-          Effect.provide(TestClock.layer()),
-          Effect.provideService(DiagnosticSignalSink, {
-            emit: ({ signal }) =>
-              Effect.sync(() => {
-                signals.push(signal);
-              }),
+/** The lease wake on an in-memory engine; `signals` collects every diagnostic signal. */
+const leaseWakes = (signals: string[]) =>
+  importLeaseExpiryLayer.pipe(
+    Layer.provideMerge(ImportLeaseWakeupsLive),
+    Layer.provideMerge(WorkflowEngine.layerMemory),
+    Layer.provideMerge(
+      Layer.succeed(DiagnosticSignalSink, {
+        emit: ({ signal }) =>
+          Effect.sync(() => {
+            signals.push(signal);
           }),
-        );
-        expect(signals).toEqual(["attempt_unresolved"]);
-        const rows = yield* sql`select state from import_attempts where id=${id}`;
-        expect(rows).toEqual([{ state: "unresolved" }]);
       }),
     ),
-  30000,
-);
+    Layer.provideMerge(TestClock.layer()),
+  );
+
+/** The attempt's stored lease, as the wake key formats it. */
+const leaseOf = (id: string) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const [row] = yield* sql<{
+      lease: string;
+    }>`select ${sql.unsafe(col.instant("lease"))} from import_attempts where id=${id}`;
+    if (row === undefined) return yield* Effect.die(new Error("Missing attempt"));
+    return row.lease;
+  });
+
+/** Polls one lease wake until it is suspended in its sleep or complete. */
+const awaitWake = (
+  wake: { workspaceId: WorkspaceId; attemptId: string; dueAt: string },
+  tag: "Suspended" | "Complete",
+) =>
+  Effect.gen(function* () {
+    const executionId = yield* ImportLeaseExpiryWorkflow.executionId(wake);
+    for (let wait = 0; wait < 300; wait++) {
+      const result = yield* ImportLeaseExpiryWorkflow.poll(executionId);
+      if (Option.isSome(result) && result.value._tag === tag) return result.value;
+      yield* Effect.promise(() => Bun.sleep(10));
+    }
+    return yield* Effect.die(new Error(`lease wake did not reach ${tag}`));
+  });
+
+const wakeOutcome = (wake: { workspaceId: WorkspaceId; attemptId: string; dueAt: string }) =>
+  Effect.flatMap(awaitWake(wake, "Complete"), (result) =>
+    result._tag === "Complete" && Exit.isSuccess(result.exit)
+      ? Effect.succeed(result.exit.value)
+      : Effect.die(new Error("lease wake did not succeed")),
+  );
+
+/** Admits an attempt and arms its lease wake the way `coordinate` does. */
+const admitWithWake = Effect.gen(function* () {
+  const { sql, caller, input } = yield* fixture;
+  const { id, lease } = yield* admit(sql, caller, input, []);
+  // Align the engine clock with the database clock at admission (lease = now + 5 minutes).
+  yield* TestClock.setTime(Date.parse(lease) - 5 * 60_000);
+  const wake = { workspaceId: caller.workspaceId, attemptId: id, dueAt: lease };
+  yield* (yield* ImportLeaseWakeups).schedule(wake);
+  yield* awaitWake(wake, "Suspended");
+  return { sql, caller, input, wake };
+});
+
+test("the lease wake flags a crashed worker once without a status request", () => {
+  const signals: string[] = [];
+  return runStore(
+    Effect.gen(function* () {
+      const { sql, wake } = yield* admitWithWake;
+      // The worker died without renewing: its lease lapses before the wake fires.
+      yield* sql`update import_attempts set lease=now()-interval '1 minute' where id=${wake.attemptId}`;
+      yield* TestClock.adjust("6 minutes");
+      const expired = yield* wakeOutcome(wake);
+      expect(expired).toBe("expired");
+      expect(signals).toEqual(["attempt_unresolved"]);
+      const rows = yield* sql`select state from import_attempts where id=${wake.attemptId}`;
+      expect(rows).toEqual([{ state: "unresolved" }]);
+    }).pipe(Effect.provide(leaseWakes(signals))),
+  );
+}, 30000);
+
+test("a renewed lease re-arms the wake, which fences the worker once it stops renewing", () => {
+  const signals: string[] = [];
+  return runStore(
+    Effect.gen(function* () {
+      const { sql, wake } = yield* admitWithWake;
+      // Progress renews the lease past the first wake.
+      yield* sql`update import_attempts set lease=now()+interval '10 minutes' where id=${wake.attemptId}`;
+      const renewed = { ...wake, dueAt: yield* leaseOf(wake.attemptId) };
+      yield* TestClock.adjust("6 minutes");
+      const first = yield* wakeOutcome(wake);
+      expect(first).toBe("rescheduled");
+      yield* awaitWake(renewed, "Suspended");
+      const running = yield* sql`select state from import_attempts where id=${wake.attemptId}`;
+      expect(running).toEqual([{ state: "running" }]);
+      expect(signals).toEqual([]);
+      // The worker then crashes; the follow-up wake fences it at the renewed deadline.
+      yield* sql`update import_attempts set lease=now()-interval '1 minute' where id=${wake.attemptId}`;
+      yield* TestClock.adjust("6 minutes");
+      const followUp = yield* wakeOutcome(renewed);
+      expect(followUp).toBe("expired");
+      expect(signals).toEqual(["attempt_unresolved"]);
+      const rows = yield* sql`select state from import_attempts where id=${wake.attemptId}`;
+      expect(rows).toEqual([{ state: "unresolved" }]);
+    }).pipe(Effect.provide(leaseWakes(signals))),
+  );
+}, 30000);
+
+test("a completed import settles its lease wake without a signal", () => {
+  const signals: string[] = [];
+  return runStore(
+    Effect.gen(function* () {
+      const { sql, caller, input } = yield* fixture;
+      const { outcome } = yield* coordinate(sql, caller, input, [], () => Effect.void);
+      expect(outcome.state).toBe("completed");
+      if (outcome.attemptId === undefined) throw new Error("Missing attempt");
+      const lease = yield* leaseOf(outcome.attemptId);
+      const wake = { workspaceId: caller.workspaceId, attemptId: outcome.attemptId, dueAt: lease };
+      yield* TestClock.setTime(Date.parse(lease) - 5 * 60_000);
+      yield* awaitWake(wake, "Suspended");
+      const before = [...signals];
+      yield* TestClock.adjust("6 minutes");
+      const settled = yield* wakeOutcome(wake);
+      expect(settled).toBe("settled");
+      expect(signals).toEqual(before);
+      const rows = yield* sql`select state from import_attempts where id=${wake.attemptId}`;
+      expect(rows).toEqual([{ state: "completed" }]);
+    }).pipe(Effect.provide(leaseWakes(signals))),
+  );
+}, 30000);
 
 test(
   "a stopped unknown write blocks corrections and exact resubmissions until reconciled",

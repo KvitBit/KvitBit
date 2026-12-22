@@ -76,7 +76,11 @@ const makeApi = Effect.fn(function* (zoneId: string) {
       Effect.gen(function* () {
         const response = yield* client
           .execute(request.pipe(Request.bearerToken(Redacted.value(credential))))
-          .pipe(Effect.mapError(() => failure("Cloudflare ruleset API did not respond")));
+          .pipe(
+            Effect.mapError((error) =>
+              failure(`Cloudflare ruleset API did not respond: ${error.message}`),
+            ),
+          );
         if (response.status === 404) return;
         if (response.status < 200 || response.status >= 300) {
           return yield* failure(`Cloudflare ruleset API returned HTTP ${response.status}`);
@@ -84,7 +88,9 @@ const makeApi = Effect.fn(function* (zoneId: string) {
         if (request.method === "DELETE") return;
         const decoded = yield* response.json.pipe(
           Effect.flatMap(Schema.decodeUnknownEffect(Result)),
-          Effect.mapError(() => failure("Invalid Cloudflare ruleset response")),
+          Effect.mapError((error) =>
+            failure(`Invalid Cloudflare ruleset response: ${error.message}`),
+          ),
         );
         return decoded.result;
       }),

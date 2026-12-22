@@ -191,13 +191,19 @@ function useCaptureJobs(
     const refresh = () =>
       runFeatureEffect(
         fromMobilePromise(() => queue.load(access.scope)).pipe(
-          Effect.match({
-            onSuccess: (loaded) => {
-              if (active) setJobs(loaded);
-            },
-            onFailure: () => {
-              if (active) setBannerError(t("error.unknown"));
-            },
+          Effect.matchEffect({
+            onSuccess: (loaded) =>
+              Effect.sync(() => {
+                if (active) setJobs(loaded);
+              }),
+            onFailure: (error) =>
+              Effect.logWarning("Receipt capture queue load failed", error).pipe(
+                Effect.andThen(
+                  Effect.sync(() => {
+                    if (active) setBannerError(t("error.unknown"));
+                  }),
+                ),
+              ),
           }),
         ),
       );
@@ -371,12 +377,16 @@ const discardCapture = Effect.fn("ExpenseCapture.discard")(function* (actions: C
   );
   if (!(confirmed && access.canWrite())) return;
   yield* fromMobilePromise(() => actions.queue.discard(access, job.key)).pipe(
-    Effect.match({
-      onFailure: () => setBannerError(t("error.unknown")),
-      onSuccess: () => {
-        setCaptureId(undefined);
-        setBannerError(null);
-      },
+    Effect.matchEffect({
+      onFailure: (error) =>
+        Effect.logWarning("Receipt capture discard failed", error).pipe(
+          Effect.andThen(Effect.sync(() => setBannerError(t("error.unknown")))),
+        ),
+      onSuccess: () =>
+        Effect.sync(() => {
+          setCaptureId(undefined);
+          setBannerError(null);
+        }),
     }),
   );
 });

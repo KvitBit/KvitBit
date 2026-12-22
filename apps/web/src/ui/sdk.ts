@@ -68,7 +68,11 @@ export const registerUiSdk = Effect.gen(function* () {
   const load = (entry: UiSdkEntry) =>
     Effect.promise(UI_SDK_ENTRIES[entry]).pipe(
       Effect.andThen(Effect.sync(replayHeldClicks)),
-      Effect.catchCause(() => Effect.sync(() => requested.delete(entry))),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("UI SDK chunk failed to load", cause).pipe(
+          Effect.andThen(Effect.sync(() => requested.delete(entry))),
+        ),
+      ),
     );
   const define = (entries: ReadonlyArray<UiSdkEntry>) =>
     Effect.forEach(

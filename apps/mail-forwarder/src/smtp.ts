@@ -606,11 +606,14 @@ class SmtpSession {
     };
     this.resetTransaction();
     const result = yield* Effect.suspend(() => this.context.options.onMessage(message)).pipe(
-      Effect.catchDefect(() =>
-        Effect.succeed({
-          smtpCode: 451 as const,
-          smtpMessage: "4.3.0 Temporary local error",
-        }),
+      Effect.catchDefect((defect) =>
+        Effect.logError("smtp_message_handler_defect", defect).pipe(
+          Effect.annotateLogs({ remoteIp: message.remoteIp }),
+          Effect.as({
+            smtpCode: 451 as const,
+            smtpMessage: "4.3.0 Temporary local error",
+          }),
+        ),
       ),
     );
     this.writeLine(`${result.smtpCode} ${result.smtpMessage}`);

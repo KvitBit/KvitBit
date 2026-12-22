@@ -481,7 +481,11 @@ const createNewContact = Effect.fn("createNewContact")(function* (
   const created = yield* writeNewContact(api, workspaceId, key, payload);
   if (settlesRequestIntent(created)) {
     yield* Effect.promise(() => completeRequestKey(owner, operation, key)).pipe(
-      Effect.catchCause(() => Effect.sync(() => overlay.toast(t("error.unknown")))),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Contact request key cleanup failed", cause).pipe(
+          Effect.andThen(Effect.sync(() => overlay.toast(t("error.unknown")))),
+        ),
+      ),
     );
   }
   return created;

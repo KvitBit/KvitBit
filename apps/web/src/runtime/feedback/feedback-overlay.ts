@@ -911,10 +911,15 @@ class FeedbackOverlay {
     this.beginCapture();
     this.enqueue(
       captureAreaScreenshot(rect, sensitive).pipe(
-        Effect.match({
+        Effect.matchEffect({
           onSuccess: (captured) =>
-            this.completeCapture(target, { element, snapshot, pageRect, captured }),
-          onFailure: () => this.failCapture(target),
+            Effect.sync(() =>
+              this.completeCapture(target, { element, snapshot, pageRect, captured }),
+            ),
+          onFailure: (error) =>
+            Effect.logWarning("Feedback screenshot capture failed", error).pipe(
+              Effect.andThen(Effect.sync(() => this.failCapture(target))),
+            ),
         }),
       ),
     );
@@ -1006,7 +1011,10 @@ class FeedbackOverlay {
       sendFeedback(submission).pipe(
         Effect.matchEffect({
           onSuccess: (result) => this.completeSubmission(token, result),
-          onFailure: () => Effect.sync(() => this.failSubmission(token, draft)),
+          onFailure: (error) =>
+            Effect.logWarning("Feedback submission failed", error).pipe(
+              Effect.andThen(Effect.sync(() => this.failSubmission(token, draft))),
+            ),
         }),
       ),
     );
@@ -1205,7 +1213,13 @@ export const mountFeedback = ({
             Queue.offerUnsafe(submissions, effect);
           }),
         catch: () => FeedbackError.make({ operation: "mount controls" }),
-      }).pipe(Effect.tapError(() => Effect.sync(() => controller.abort()))),
+      }).pipe(
+        Effect.tapError((error) =>
+          Effect.logDebug("Feedback controls failed to mount", error).pipe(
+            Effect.andThen(Effect.sync(() => controller.abort())),
+          ),
+        ),
+      ),
       (dispose) =>
         Effect.sync(() => {
           controller.abort();

@@ -19,7 +19,13 @@ import {
   SESSION_COOKIE,
   Unauthorized,
 } from "@kvitbit/api-contract";
-import { type Locale, Scope, Unavailable, UserId, WorkspaceId } from "@kvitbit/domain/contract";
+import {
+  type Locale,
+  Scope,
+  type Unavailable,
+  UserId,
+  WorkspaceId,
+} from "@kvitbit/domain/contract";
 import { CryptoHasher } from "bun";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
@@ -32,6 +38,7 @@ import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 import { HttpConfig } from "../http/config";
 import { bearerToken, resolveLocale } from "../http/edge/request";
+import { failDatabaseUnavailable } from "../http/groups/credentials/helpers";
 import { AuthServer } from "./AuthServer";
 import { withDrizzleSqlContext } from "./drizzleBridge";
 import {
@@ -70,6 +77,18 @@ const toStringArray = <A>(value: A): ReadonlyArray<string> => {
   return [];
 };
 
+// Callers see only the closed edge or domain error, so the logs keep the failure.
+const failLogged =
+  <F>(message: string, failure: F) =>
+  <E>(error: E) =>
+    Effect.logWarning(message, error).pipe(Effect.andThen(Effect.fail(failure)));
+
+const invalidAfter = (message: string) =>
+  Effect.catch(failLogged(message, Unauthorized.make({ reason: "invalid" })));
+
+const databaseUnavailableAfter = (message: string) =>
+  Effect.catch(failDatabaseUnavailable(message));
+
 const userLocaleOf = (
   sql: SqlClient.SqlClient,
   userId: string,
@@ -78,7 +97,11 @@ const userLocaleOf = (
   sql<{ locale: Locale | null }>`
     select locale from user_preferences where user_id = ${userId} limit 1`.pipe(
     Effect.map((rows) => resolveLocale(rows[0]?.locale, acceptLanguage)),
-    Effect.catchCause(() => Effect.succeed(resolveLocale(undefined, acceptLanguage))),
+    Effect.catchCause((cause) =>
+      Effect.logWarning("User locale lookup failed; using the request locale", cause).pipe(
+        Effect.as(resolveLocale(undefined, acceptLanguage)),
+      ),
+    ),
   );
 
 const resolveApiKey = Effect.fn("resolveApiKey")(function* (
@@ -111,7 +134,7 @@ const resolveApiKey = Effect.fn("resolveApiKey")(function* (
       join auth."user" u on u.id = k.created_by
       left join user_preferences p on p.user_id = u.id
       where k.id = ${keyId}
-      limit 1`.pipe(Effect.mapError(() => Unauthorized.make({ reason: "invalid" })));
+      limit 1`.pipe(invalidAfter("API key lookup failed"));
 
   const row = rows[0];
   if (row === undefined || !row.enabled || row.deleted_at !== null) {
@@ -173,7 +196,7 @@ const fromApiRequest = Effect.fn("fromApiRequest")(function* (
 
   const sessionResult = yield* withDrizzleSqlContext(() =>
     auth.api.getSession({ headers: request.headers }),
-  ).pipe(Effect.mapError(() => Unauthorized.make({ reason: "invalid" })));
+  ).pipe(invalidAfter("Session lookup failed"));
   if (sessionResult === null || sessionResult === undefined) {
     return yield* Unauthorized.make({ reason: "invalid" });
   }
@@ -188,7 +211,7 @@ const fromApiRequest = Effect.fn("fromApiRequest")(function* (
   // Reject soft-deleted users.
   const tombstone = yield* sql<{ deleted_at: Date | string | null }>`
       select deleted_at from auth."user" where id = ${user.id} limit 1`.pipe(
-    Effect.mapError(() => Unauthorized.make({ reason: "invalid" })),
+    invalidAfter("Session user lookup failed"),
   );
   if (tombstone[0] === undefined || tombstone[0].deleted_at !== null) {
     return yield* Unauthorized.make({ reason: "invalid" });
@@ -226,7 +249,7 @@ const fromSessionCookie = Effect.fn("fromSessionCookie")(function* (
     }),
   ).pipe(
     Effect.provideService(SqlClient.SqlClient, sql),
-    Effect.mapError(() => Unavailable.make({ dependency: "database" })),
+    databaseUnavailableAfter("Session cookie lookup failed"),
   );
   if (sessionResult === null || sessionResult === undefined) return Option.none();
 
@@ -239,7 +262,7 @@ const fromSessionCookie = Effect.fn("fromSessionCookie")(function* (
 
   const tombstone = yield* sql<{ deleted_at: Date | string | null }>`
     select deleted_at from auth."user" where id = ${user.id} limit 1
-  `.pipe(Effect.mapError(() => Unavailable.make({ dependency: "database" })));
+  `.pipe(databaseUnavailableAfter("Session cookie user lookup failed"));
   if (tombstone[0] === undefined || tombstone[0].deleted_at !== null) {
     return Option.none();
   }
@@ -312,7 +335,7 @@ const fromMcpBearer = Effect.fn("fromMcpBearer")(function* (
       left join auth."user" u on u.id = t.user_id
       left join user_preferences p on p.user_id = u.id
       where t.token = ${digest}
-      limit 1`.pipe(Effect.mapError(() => Unauthorized.make({ reason: "invalid" })));
+      limit 1`.pipe(invalidAfter("MCP access token lookup failed"));
 
   const row = rows[0];
   if (
@@ -404,7 +427,7 @@ const fromMcpGrant = Effect.fn("fromMcpGrant")(function* (
        and g.workspace_id = ${input.workspaceId}
        and g.user_id = ${input.userId}
        and client.disabled is not true
-  `.pipe(Effect.mapError(() => Unavailable.make({ dependency: "database" })));
+  `.pipe(databaseUnavailableAfter("MCP grant lookup failed"));
   if (grant === undefined) return Option.none();
   const scopes = decodeGrantScopes(grant.scopes);
   if (Option.isNone(scopes)) return Option.none();
