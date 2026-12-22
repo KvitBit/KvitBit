@@ -41,6 +41,7 @@ import {
   useAutosave,
   type WriteAdapter,
 } from "../shared/use-autosave";
+import { workspaceOutbox } from "../shared/use-pending-records";
 import {
   buildScheduleEvery,
   buildTemplateInput,
@@ -634,7 +635,7 @@ function useTemplatePending(workspaceId: WorkspaceSummary["id"], templateId: Tem
     workspaceId,
     collections: [],
     call: useCallback(
-      (store: LocalStoreService) => store.outbox({ _tag: "Workspace", workspaceId }),
+      (store: LocalStoreService) => workspaceOutbox({ store, workspaceId }),
       [workspaceId],
     ),
   });

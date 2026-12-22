@@ -246,8 +246,18 @@ export const mobile = {
   "mobile.sync.backfillInterrupted":
     "Завантаження офлайн-даних перервано. Старіші записи можуть бути недоступні.",
   "mobile.sync.backfillQuota": "Офлайн-дані неповні, бо на пристрої закінчилося місце.",
+  "mobile.sync.empty": "Усі зміни синхронізовано.",
+  "mobile.sync.needsAttention": "Зміна потребує вашої уваги.",
   "mobile.sync.reconciliationWarning":
     "Цю зміну, можливо, уже збережено. Перш ніж вносити її знову, перевірте початковий результат.",
+  "mobile.sync.review": "Переглянути",
+  "mobile.sync.signOutUnsynced": {
+    one: "{count} зміну ще не синхронізовано. Вихід видалить її з цього пристрою.",
+    few: "{count} зміни ще не синхронізовано. Вихід видалить їх з цього пристрою.",
+    many: "{count} змін ще не синхронізовано. Вихід видалить їх з цього пристрою.",
+    other: "{count} зміни ще не синхронізовано. Вихід видалить їх з цього пристрою.",
+  },
+  "mobile.sync.title": "Синхронізація",
   "mobile.templates.applyChanges": "Застосувати зміни",
   "mobile.templates.createDraft": "Створити чернетку",
   "mobile.templates.documentIssued": "Документ виставлено",

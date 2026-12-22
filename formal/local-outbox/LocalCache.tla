@@ -10,7 +10,11 @@
 (*                     guardPlan: checkpointAfter CAS, readAtCursor guard.*)
 (*   engine/sync.ts    followFeed, rehydrate, rehydrateCollection, refetch*)
 (*   engine/context.ts cacheStorage: a commit drops while the tab paused. *)
-(*   engine/drain.ts   step/runEffect: the CacheWrite after a 2xx.        *)
+(*   engine/drain.ts   step/settleSend: the outbox settle and its          *)
+(*                     CacheWrite after a 2xx, one ScopeStorage.settle.    *)
+(*   engine/reads.ts   getThrough/listThrough: outbox read, then cache.    *)
+(*   engine/landConfirmed.ts onlineIntercept: LocalStore.online write-    *)
+(*                     through (ADR-0018), confirmedPlan with readAt.     *)
 (*   engine/revoke.ts  sessionLost: pause, wipe every cache, notify.      *)
 (*   engine/layer.ts   onNotice "session": pause and wipe; "signedOut":   *)
 (*                     pause, forget the user and wipe (onSignedOut).     *)
@@ -38,6 +42,13 @@
 (* IndexedDB the commit can suspend after the check; a pause landing      *)
 (* there is answered by a second wipe after the commit, which reaches a   *)
 (* state the model has.                                                   *)
+(* ADR-0018. Settling a drained write commits the outbox removal and its *)
+(* CacheWrite in one step (ScopeStorage.settle). A collection read is two *)
+(* steps, outbox then cache, so every step may land between them          *)
+(* (OverlayMonotone). An online write-through is sent with the cursor     *)
+(* read before it (OnlineWriteStart) and lands like a drained write       *)
+(* (OnlineWriteLand). The sync LocalEngine.online forks afterwards is a   *)
+(* SyncStart, which the model may take at any time.                       *)
 (* Not modelled: network reads through reads.ts (tagged with readAt like *)
 (* refetch), the 412 FetchCurrent path, the Account database and other    *)
 (* collections. Re-activation, other users' databases, the lost-session   *)
@@ -48,8 +59,9 @@
 (* server may compact its feed once (cursor_mismatch for older cursors)  *)
 (* and the session cookie may be lost once; no server event follows the  *)
 (* loss (no reply could observe it). The session ends at most once: by    *)
-(* the lost cookie or by a sign-out, not both. The tabs queue at most     *)
-(* MaxIntents updates of x, named i1, i2 in queue order; one drainer runs *)
+(* the lost cookie or by a sign-out, not both. The tabs write x at most   *)
+(* MaxIntents times: queued updates, named i1, i2 in queue order, and     *)
+(* online write-throughs share the bound. One drainer runs                *)
 (* at a time (the database's Web Lock). A commit to a dropped database    *)
 (* recreates it, as LocalMemory does. The tabs are symmetric (SYMMETRY).  *)
 (***************************************************************************)
@@ -58,7 +70,7 @@ EXTENDS Naturals, Integers, Sequences, FiniteSets, TLC
 CONSTANTS
   Tabs,       \* the tabs of the origin, e.g. {"a", "b"}
   MaxOther,   \* writes of x by other devices
-  MaxIntents, \* updates of x queued by the tabs (at most 2)
+  MaxIntents, \* writes of x by the tabs, queued or online (at most 2)
   Bug         \* "none" in the base; a mutant config names the broken step
 
 Intents == {"i1", "i2"}
@@ -71,8 +83,9 @@ VARIABLES
   forgot,    \* [at, below]: from event `at` on, cursors below `below` get 422
   lostAt,    \* the event that lost the session cookie (0: still valid)
   others,    \* writes made by other devices so far
-  cache,     \* [rec: revision of x cached (0 none), stale, list: a cached
-             \*  list holds x, cp: checkpoint cursor (-1 none)]
+  cache,     \* [rec: revision of x cached (0 none), stale, raced: x landed
+             \*  from a read the checkpoint overtook, list: a cached list
+             \*  holds x, cp: checkpoint cursor (-1 none)]
   outbox,    \* the database's intents, in order
   blocked,   \* intents a 404 or 401 settled (kept, no longer picked)
   accepted,  \* ghost: intents the user was told are queued
@@ -85,19 +98,27 @@ VARIABLES
   sy,        \* tab -> its feed sync fiber
   dr,        \* the drainer (one at a time: Web Lock)
   so,        \* the sign-out between its count and its drop
+  ow,        \* the online write-through in flight; n: how many were sent
+  rdr,       \* the collection read between its two steps (ADR-0018)
+  conf,      \* ghost: intent -> the revision its settle committed to the
+             \*  cache (0: none, or the settle could not commit it)
   act        \* history: <<step, tab, detail, server event answered>>
 
+AdrVars == <<ow, rdr, conf>>
+
 vars == <<clock, feed, forgot, lostAt, others, cache, outbox, blocked, accepted,
-          dropped, discarded, user, paused, inbox, sy, dr, so, act>>
+          dropped, discarded, user, paused, inbox, sy, dr, so, AdrVars, act>>
 
 (* Configs fingerprint states without the history variable (VIEW View). *)
 View == <<sse, clock, feed, forgot, lostAt, others, cache, outbox, blocked, accepted,
-          dropped, discarded, user, paused, inbox, sy, dr, so>>
+          dropped, discarded, user, paused, inbox, sy, dr, so, AdrVars>>
 
-EmptyCache == [rec |-> 0, stale |-> FALSE, list |-> 0, cp |-> -1]
+EmptyCache == [rec |-> 0, stale |-> FALSE, raced |-> FALSE, list |-> 0, cp |-> -1]
 Idle == [pc |-> "idle", cur |-> -1, rd |-> -1, since |-> 0, why |-> "none"]
 NoDrain == [pc |-> "idle", tab |-> "none", it |-> "none", rd |-> -1, val |-> -1]
 NoSignOut == [pc |-> "idle", tab |-> "none"]
+NoOnline == [pc |-> "idle", tab |-> "none", rd |-> -1, val |-> -1, n |-> 0]
+NoRead == [pc |-> "idle", seen |-> -1, broke |-> FALSE]
 
 (* Reply codes. *)
 Err == -2       \* the request failed (401 on a read): sessionLost
@@ -134,14 +155,21 @@ Start(initialCache) ==
   /\ sy = [t \in Tabs |-> Idle]
   /\ dr = NoDrain
   /\ so = NoSignOut
+  /\ ow = NoOnline
+  /\ rdr = NoRead
+  /\ conf = [i \in Intents |-> 0]
   /\ act = <<"Init", "none", "", 0>>
 
 -----------------------------------------------------------------------------
 (* Cache plans (cache.ts), applied as applyCachePlan does.                 *)
 
-(* mergeRecord: a lower revision never replaces a cached one. *)
+(* mergeRecord: a lower revision never replaces a cached one. guardPlan  *)
+(* lands a moved read stale, and raced once a checkpoint exists; a feed   *)
+(* mark keeps raced, the next write replaces it.                          *)
 Merge(c, r, mark) ==
-  IF c.rec = 0 \/ r >= c.rec THEN [c EXCEPT !.rec = r, !.stale = mark] ELSE c
+  IF c.rec = 0 \/ r >= c.rec
+    THEN [c EXCEPT !.rec = r, !.stale = mark, !.raced = mark /\ c.cp # -1]
+    ELSE c
 
 PageUpserts(from, to) == \E i \in (from + 1)..to : feed[i].op = "upsert"
 PageDeletes(from, to) == \E i \in (from + 1)..to : feed[i].op = "delete"
@@ -154,7 +182,8 @@ Invalidate(c) == IF c.list > 0 THEN [c EXCEPT !.list = -1] ELSE c
 PageApply(c, from, to) ==
   LET c1 == IF PageUpserts(from, to) /\ c.rec > 0 THEN [c EXCEPT !.stale = TRUE] ELSE c
       c2 == IF PageDeletes(from, to)
-              THEN [c1 EXCEPT !.rec = 0, !.stale = FALSE, !.list = 0] ELSE c1
+              THEN [c1 EXCEPT !.rec = 0, !.stale = FALSE, !.raced = FALSE, !.list = 0]
+              ELSE c1
       c3 == IF PageUpserts(from, to) /\ Bug # "fresh_list" THEN Invalidate(c2) ELSE c2
   IN IF Bug = "no_cas" \/ c.cp = from THEN [c3 EXCEPT !.cp = to] ELSE c3
 
@@ -166,7 +195,7 @@ Moved(c, rd) == (rd = -1 /\ Bug # "unanchored_fresh") \/ c.cp # rd
 (* refetch: planRemove on 404, else planRecord with readAt. *)
 GetMoved(c, rd) == Bug # "refetch_no_readat" /\ Moved(c, rd)
 GetApply(c, r, rd) ==
-  IF r = 0 THEN [c EXCEPT !.rec = 0, !.stale = FALSE, !.list = 0]
+  IF r = 0 THEN [c EXCEPT !.rec = 0, !.stale = FALSE, !.raced = FALSE, !.list = 0]
   ELSE IF c.cp = -1 THEN c ELSE Merge(c, r, GetMoved(c, rd))
 
 (* planCheckpoint: the head cursor commits only onto an empty checkpoint. *)
@@ -312,7 +341,7 @@ ListLand(t, e) ==
 (* enqueueIntent: queued while signed in, paused or not. A sign-out holds  *)
 (* the admission lock from its count to its drop.                          *)
 Enqueue(t) ==
-  /\ user[t] /\ Cardinality(accepted) < MaxIntents
+  /\ user[t] /\ Cardinality(accepted) + ow.n < MaxIntents
   /\ so.pc = "idle" \/ Bug = "signout_no_lock"
   /\ outbox' = Append(outbox, NextIntent)
   /\ accepted' = accepted \cup {NextIntent}
@@ -339,37 +368,150 @@ DrainSend(t) ==
   /\ act' = <<"DrainSend", t, "", clock>>
   /\ UNCHANGED <<forgot, lostAt, others, OutboxVars, cache, user, paused, inbox, sy, so>>
 
-(* settle, runEffect, then the next pick while mayDrain holds. *)
+(* The CacheWrite of a 2xx, then the next pick while mayDrain holds.     *)
+DrainCommit(t, rest) ==
+  LET next == DrainCache(t, dr.val, dr.rd) IN
+  /\ cache' = next
+  /\ IF user[t] /\ ~paused[t] /\ Pickable(rest)
+       THEN Send(t, Head(rest), next.cp)
+       ELSE /\ dr' = NoDrain /\ UNCHANGED <<clock, feed>>
+  /\ act' = <<"DrainLand", t,
+              CASE paused[t] /\ Bug # "drain_unguarded" -> "dropped"
+                [] cache.cp = -1 /\ dr.rd = -1 -> "unanchored"
+                [] DrainMoved(cache, dr.rd) -> "stale"
+                [] OTHER -> "fresh", clock>>
+
+(* settleSend: one ScopeStorage.settle removes the intent and commits its *)
+(* CacheWrite (guardCache drops the cache plan while the tab is paused).  *)
+(* Mutant settle_outbox_before_cache: the outbox removal commits first    *)
+(* and the CacheWrite is a later step (DrainSettled), the order before    *)
+(* ADR-0018.                                                              *)
+SettleSplit == Bug = "settle_outbox_before_cache"
+
+(* The revision the settle of dr commits to the cache: none while the tab *)
+(* is paused (guardCache) or the cache has no checkpoint (guardPlan).     *)
+Commits(t) == ~paused[t] /\ cache.cp # -1
+ConfAfterSettle == [conf EXCEPT ![dr.it] = IF Commits(dr.tab) THEN dr.val ELSE 0]
+
+(* A wipe or a delete of x ends what earlier settles bound: the rehydrate *)
+(* that follows may anchor before them, and once the tombstone cleared x  *)
+(* a read sent before the write may land fresh. conf holds the settles    *)
+(* since x was last cleared.                                              *)
+NoConf == [i \in Intents |-> 0]
+KeepConf == conf' = IF cache'.cp = -1 \/ cache'.rec = 0 THEN NoConf ELSE conf
+
 DrainLand ==
   /\ dr.pc = "sent"
   /\ LET t == dr.tab
          rest == SelectSeq(outbox, LAMBDA i : i # dr.it)
      IN
-     CASE dr.val > 0 ->
-            LET next == DrainCache(t, dr.val, dr.rd) IN
+     CASE dr.val > 0 /\ SettleSplit ->
             /\ outbox' = rest
-            /\ cache' = next
-            /\ IF user[t] /\ ~paused[t] /\ Pickable(rest)
-                 THEN Send(t, Head(rest), next.cp)
-                 ELSE /\ dr' = NoDrain /\ UNCHANGED <<clock, feed>>
-            /\ act' = <<"DrainLand", t,
-                        CASE paused[t] /\ Bug # "drain_unguarded" -> "dropped"
-                          [] cache.cp = -1 /\ dr.rd = -1 -> "unanchored"
-                          [] DrainMoved(cache, dr.rd) -> "stale"
-                          [] OTHER -> "fresh", clock>>
+            /\ conf' = ConfAfterSettle
+            /\ dr' = [dr EXCEPT !.pc = "settled"]
+            /\ act' = <<"DrainSettle", t, "", clock>>
+            /\ UNCHANGED <<clock, feed, cache, blocked, user, paused, inbox>>
+       [] dr.val > 0 ->
+            /\ outbox' = rest
+            /\ conf' = ConfAfterSettle
+            /\ DrainCommit(t, rest)
             /\ UNCHANGED <<blocked, user, paused, inbox>>
        [] dr.val = 0 ->
             /\ blocked' = blocked \cup {dr.it}
             /\ dr' = NoDrain
             /\ act' = <<"DrainLand", t, "404", clock>>
-            /\ UNCHANGED <<clock, feed, outbox, cache, user, paused, inbox>>
+            /\ UNCHANGED <<clock, feed, outbox, cache, user, paused, inbox, conf>>
        [] OTHER ->
             /\ blocked' = blocked \cup {dr.it}
             /\ LostEffect(t)
             /\ dr' = NoDrain
             /\ act' = <<"DrainLand", t, "401", clock>>
+            /\ KeepConf
             /\ UNCHANGED <<clock, feed, outbox, user>>
-  /\ UNCHANGED <<forgot, lostAt, others, accepted, dropped, discarded, sy, so>>
+  /\ UNCHANGED <<forgot, lostAt, others, accepted, dropped, discarded, sy, so, ow, rdr>>
+
+(* Mutant settle_outbox_before_cache: the CacheWrite after the removal. *)
+DrainSettled ==
+  /\ dr.pc = "settled"
+  /\ DrainCommit(dr.tab, outbox)
+  /\ UNCHANGED <<forgot, lostAt, others, OutboxVars, user, paused, inbox, sy, so, AdrVars>>
+
+-----------------------------------------------------------------------------
+(* ADR-0018 Decision 1: LocalStore.online write-through                   *)
+(* (landConfirmed.ts onlineIntercept). prepareConfirm reads the cursor    *)
+(* before the send (sentAt); Intents.guard refuses the call (PendingSync) *)
+(* while the outbox holds an intent on x. The server applies the write    *)
+(* when it goes out; the reply lands later. Error replies are not         *)
+(* modelled (they take the invalidateAccess path of a read).              *)
+OnlineWriteStart(t) ==
+  /\ ow.pc = "idle" /\ Cardinality(accepted) + ow.n < MaxIntents
+  /\ user[t] /\ ~paused[t] /\ outbox = <<>>
+  /\ Cookie /\ Srv > 0
+  /\ clock' = clock + 1
+  /\ feed' = Append(feed, [op |-> "upsert", rev |-> Srv + 1, at |-> clock + 1])
+  /\ ow' = [pc |-> "sent", tab |-> t, rd |-> cache.cp, val |-> Srv + 1, n |-> ow.n + 1]
+  /\ act' = <<"OnlineWriteStart", t, "", clock + 1>>
+  /\ UNCHANGED <<forgot, lostAt, others, OutboxVars, cache, user, paused, inbox, sy, dr, so,
+                 rdr, conf>>
+
+(* landConfirmed: commits only while stillCurrent and mayCache hold and   *)
+(* sentAt is some cursor (else it only announces in-tab); confirmedPlan   *)
+(* is planRecord (never lowers a revision), the collection's lists stale, *)
+(* tagged readAt(sentAt). Mutant writethrough_no_readat drops the tag.    *)
+WriteThroughMoved(c, rd) == Bug # "writethrough_no_readat" /\ Moved(c, rd)
+WriteThrough(t, r, rd) ==
+  IF paused[t] \/ ~user[t] \/ rd = -1 THEN cache
+  ELSE IF cache.cp = -1 /\ Bug # "writethrough_no_readat" THEN cache
+  ELSE Merge(Invalidate(cache), r, WriteThroughMoved(cache, rd))
+
+OnlineWriteLand ==
+  /\ ow.pc = "sent"
+  /\ LET t == ow.tab IN
+     /\ cache' = WriteThrough(t, ow.val, ow.rd)
+     /\ act' = <<"OnlineWriteLand", t,
+                 CASE paused[t] \/ ~user[t] -> "dropped"
+                   [] ow.rd = -1 -> "unanchored"
+                   [] cache.cp = -1 /\ Bug # "writethrough_no_readat" -> "wiped"
+                   [] WriteThroughMoved(cache, ow.rd) -> "stale"
+                   [] OTHER -> "fresh", clock>>
+  /\ ow' = [NoOnline EXCEPT !.n = ow.n]
+  /\ UNCHANGED <<ServerVars, OutboxVars, user, paused, inbox, sy, dr, so, rdr, conf>>
+
+-----------------------------------------------------------------------------
+(* ADR-0018 Decision 2: a collection read (reads.ts getThrough,           *)
+(* listThrough) reads the outbox, then the cache. Its first step records  *)
+(* the highest revision a settled intent committed (the intent is absent  *)
+(* from the outbox it read); its second step reads the cached x as        *)
+(* fetchRecord serves it (a raced record is skipped). Between the steps   *)
+(* any other step may land. Outbox first, a read is never older than an  *)
+(* atomic read at its second step (Confirmed only grows), which           *)
+(* OverlayMonotone checks at every state; the two-step read is taken only *)
+(* where it adds behaviours: while a drained write is in flight after a  *)
+(* settle committed (cache first: while one is in flight at all).         *)
+(* Mutant read_cache_before_outbox: the cache first, then the outbox, the *)
+(* order before ADR-0018.                                                 *)
+CacheFirst == Bug = "read_cache_before_outbox"
+Confirmed == IF conf["i1"] >= conf["i2"] THEN conf["i1"] ELSE conf["i2"]
+Visible == IF cache.raced THEN 0 ELSE cache.rec
+
+(* A read saw x at `rec` (0: wiped, deleted or raced) and the outbox      *)
+(* without the intents whose settles committed up to `need`.              *)
+Regressed(rec, need) == rec > 0 /\ rec < need
+
+ReadBegin(t) ==
+  /\ rdr.pc = "idle" /\ user[t] /\ ~paused[t] /\ dr.pc # "idle"
+  /\ CacheFirst \/ Confirmed > 0
+  /\ rdr' = [rdr EXCEPT !.pc = "read", !.seen = IF CacheFirst THEN Visible ELSE Confirmed]
+  /\ act' = <<"ReadBegin", t, IF CacheFirst THEN "cache" ELSE "outbox", clock>>
+  /\ UNCHANGED <<ServerVars, OutboxVars, cache, user, paused, inbox, sy, dr, so, ow, conf>>
+
+ReadEnd ==
+  /\ rdr.pc = "read"
+  /\ LET rec == IF CacheFirst THEN rdr.seen ELSE Visible
+         need == IF CacheFirst THEN Confirmed ELSE rdr.seen
+     IN /\ rdr' = [NoRead EXCEPT !.broke = rdr.broke \/ Regressed(rec, need)]
+        /\ act' = <<"ReadEnd", "none", IF CacheFirst THEN "outbox" ELSE "cache", clock>>
+  /\ UNCHANGED <<ServerVars, OutboxVars, cache, user, paused, inbox, sy, dr, so, ow, conf>>
 
 -----------------------------------------------------------------------------
 (* The session.                                                            *)
@@ -449,18 +591,21 @@ LoseCookie ==
 (* Every fiber idle is not a deadlock: the tabs wait for the user. *)
 Rest ==
   /\ \A t \in Tabs : sy[t].pc = "idle"
-  /\ dr.pc = "idle" /\ so.pc = "idle"
+  /\ dr.pc = "idle" /\ so.pc = "idle" /\ ow.pc = "idle" /\ rdr.pc = "idle"
   /\ UNCHANGED vars
 
 Next ==
-  \/ \E t \in Tabs :
-       \/ SyncStart(t) \/ Enqueue(t) \/ DrainSend(t) \/ SessionLost(t) \/ Hear(t)
-       \/ \E e \in 0..clock : FeedLand(t, e) \/ GetLand(t, e) \/ HeadLand(t, e) \/ ListLand(t, e)
-       \/ \E mode \in {"keep", "discard"} : SignOutCount(t, mode)
-  \/ DrainLand \/ SignOutDrop
-  \/ \E op \in {"upsert", "delete"} : OtherWrite(op)
-  \/ Compact \/ LoseCookie
-  \/ Rest
+  \/ /\ \/ \E t \in Tabs :
+          \/ SyncStart(t) \/ Enqueue(t) \/ DrainSend(t) \/ SessionLost(t) \/ Hear(t)
+          \/ \E e \in 0..clock : FeedLand(t, e) \/ GetLand(t, e) \/ HeadLand(t, e) \/ ListLand(t, e)
+          \/ \E mode \in {"keep", "discard"} : SignOutCount(t, mode)
+       \/ SignOutDrop
+       \/ \E op \in {"upsert", "delete"} : OtherWrite(op)
+       \/ Compact \/ LoseCookie
+       \/ Rest
+     /\ UNCHANGED <<ow, rdr>> /\ KeepConf
+  \/ DrainLand \/ DrainSettled \/ OnlineWriteLand \/ ReadEnd
+  \/ \E t \in Tabs : OnlineWriteStart(t) \/ ReadBegin(t)
 
 (* A second initial state keeps the push scheduler independent of drainer
    interleavings. Start with a warm database. A write queues one coalesced
@@ -519,7 +664,8 @@ PushNext ==
 
 PushInit == Start([EmptyCache EXCEPT !.cp = 0, !.rec = 1, !.list = 1]) /\ sse = PushState(TRUE)
 PlainInit == Start(EmptyCache) /\ sse = PushState(FALSE)
-Step == IF sse.enabled THEN PushNext ELSE Next /\ UNCHANGED sse
+Step == IF sse.enabled THEN PushNext /\ UNCHANGED <<ow, rdr>> /\ KeepConf
+        ELSE Next /\ UNCHANGED sse
 Spec == PlainInit /\ [][Step]_<<vars, sse>>
 CombinedSpec == (PlainInit \/ PushInit) /\ [][Step]_<<vars, sse>>
 PushSpec == PushInit /\ [][Step]_<<vars, sse>>
@@ -527,7 +673,7 @@ PushSpec == PushInit /\ [][Step]_<<vars, sse>>
 (* The replay remote answers synchronously. Restrict its environmental
    inputs to between drains, with compaction before hint delivery. *)
 WitnessNext ==
-  /\ PushNext
+  /\ PushNext /\ UNCHANGED <<ow, rdr>> /\ KeepConf
   /\ act'[1] \in {"Hide", "Reconnect", "AccessLost", "OtherUpsert", "Nudge", "Compact"}
      => PushIdle /\ ~sse.dirty
 PushWitnessSpec == PushInit /\ [][WitnessNext]_<<vars, sse>>
@@ -551,11 +697,14 @@ NotW_AccessLost == ~sse.revoked
 -----------------------------------------------------------------------------
 TypeOK ==
   /\ clock \in Nat /\ lostAt \in 0..clock
-  /\ cache.rec \in Nat /\ cache.stale \in BOOLEAN /\ cache.list \in Int /\ cache.list >= -1
+  /\ cache.rec \in Nat /\ cache.stale \in BOOLEAN /\ cache.raced \in BOOLEAN
+  /\ cache.raced => cache.stale /\ cache.list \in Int /\ cache.list >= -1
   /\ cache.cp \in -1..Len(feed)
   /\ Range(outbox) \subseteq Intents
   /\ \A t \in Tabs : sy[t].pc \in {"idle", "feed", "get", "head", "list"}
-  /\ dr.pc \in {"idle", "sent"}
+  /\ dr.pc \in {"idle", "sent", "settled"}
+  /\ ow.pc \in {"idle", "sent"} /\ ow.n \in 0..MaxIntents
+  /\ rdr.pc \in {"idle", "read"}
 
 (* CacheCovered: every change at or below the checkpoint is reflected. A  *)
 (* non-stale cached x is at least the revision of the last change at or   *)
@@ -570,6 +719,14 @@ CacheCovered ==
          ch.op = "upsert" /\ cache.rec >= ch.rev
     /\ cache.list # 0 => ch.op # "delete"
     /\ cache.list > 0 => cache.list >= ch.rev
+
+(* OverlayMonotone (ADR-0018): a collection read that observed intent i  *)
+(* absent from the outbox sees x wiped, deleted, raced, or cached at or   *)
+(* above the revision i's settle committed to the cache: a two-step read  *)
+(* that completed, and an atomic read at every state. A settle that could *)
+(* not commit its CacheWrite (tab paused, no checkpoint) bounds nothing,  *)
+(* and a wipe or a delete of x ends the bound (KeepConf).                 *)
+OverlayMonotone == ~rdr.broke /\ ~Regressed(Visible, Confirmed)
 
 (* Once every tab knows the session is gone (paused or signed out) and no *)
 (* sign-out is between its count and its drop, the caches are empty, and  *)
@@ -607,6 +764,10 @@ W_Drain401 == act[1] = "DrainLand" /\ act[3] = "401" /\ outbox # <<>>
 W_SignOutDiscard == act[1] = "SignOutDrop" /\ dropped # {}
 W_EnqueueAfterSignOut == act[1] = "Enqueue" /\ \E u \in Tabs : ~user[u]
 W_HearSignedOut == act[1] = "Hear" /\ \A u \in Tabs : ~user[u]
+W_WriteThroughFresh == act[1] = "OnlineWriteLand" /\ act[3] = "fresh" /\ cache.rec > 1
+W_WriteThroughStale == act[1] = "OnlineWriteLand" /\ act[3] = "stale" /\ cache.cp > 0
+W_WriteThroughDropped == act[1] = "OnlineWriteLand" /\ act[3] = "dropped" /\ lostAt > 0
+W_OutboxFirstRead == act[1] = "ReadEnd" /\ act[3] = "cache"
 
 NotW_ExpiredFeed == ~W_ExpiredFeed
 NotW_Invalidated == ~W_Invalidated
@@ -623,4 +784,8 @@ NotW_Drain401 == ~W_Drain401
 NotW_SignOutDiscard == ~W_SignOutDiscard
 NotW_EnqueueAfterSignOut == ~W_EnqueueAfterSignOut
 NotW_HearSignedOut == ~W_HearSignedOut
+NotW_WriteThroughFresh == ~W_WriteThroughFresh
+NotW_WriteThroughStale == ~W_WriteThroughStale
+NotW_WriteThroughDropped == ~W_WriteThroughDropped
+NotW_OutboxFirstRead == ~W_OutboxFirstRead
 =============================================================================

@@ -90,7 +90,7 @@ contacts.search | GET | list contacts | store
 contacts.get | GET | get contacts | store
 contacts.create | POST | queue contacts.create | store
 contacts.update | PUT | queue contacts.update | store
-contacts.fromIco | POST | write | server — Archival and registry import check live references
+contacts.fromIco | POST | write | server — Archival and registry import check live references | confirms contacts
 contacts.archive | POST | write | server — Archival and registry import check live references
 priceList.list | GET | list priceListItems | store
 priceList.create | POST | queue priceList.create | store
@@ -99,16 +99,16 @@ priceList.archive | POST | write | server — Archiving has no revision precondi
 documents.list | GET | list documents | store
 documents.preview | POST | read | server — The server renders the draft with current settings
 documents.createDraft | POST | queue documents.createDraft | store
-documents.issueFromInput | POST | write | server — Numbering, lifecycle and delivery require current document state
+documents.issueFromInput | POST | write | server — Numbering, lifecycle and delivery require current document state | confirms documents
 documents.get | GET | get documents | store
-documents.edit | PATCH | issued documents.editDraft | server — Issued edits may override a number and refresh parties
+documents.edit | PATCH | issued documents.editDraft | server — Issued edits may override a number and refresh parties | confirms documents
 documents.discardDraft | DELETE | queue documents.discardDraft | store
-documents.issueDraft | POST | write | server — Numbering, lifecycle and delivery require current document state
-documents.lock | POST | write | server — Numbering, lifecycle and delivery require current document state
-documents.unlock | POST | write | server — Numbering, lifecycle and delivery require current document state
-documents.cancel | POST | write | server — Numbering, lifecycle and delivery require current document state
-documents.correct | POST | write | server — Numbering, lifecycle and delivery require current document state
-documents.issueFinalInvoice | POST | write | server — Numbering, lifecycle and delivery require current document state
+documents.issueDraft | POST | write | server — Numbering, lifecycle and delivery require current document state | confirms documents
+documents.lock | POST | write | server — Numbering, lifecycle and delivery require current document state | confirms documents
+documents.unlock | POST | write | server — Numbering, lifecycle and delivery require current document state | confirms documents
+documents.cancel | POST | write | server — Numbering, lifecycle and delivery require current document state | confirms documents.{document,creditNote}
+documents.correct | POST | write | server — Numbering, lifecycle and delivery require current document state | confirms documents
+documents.issueFinalInvoice | POST | write | server — Numbering, lifecycle and delivery require current document state | confirms documents
 documents.previewSend | POST | read | server — Numbering, lifecycle and delivery require current document state
 documents.previewFinalInvoice | POST | read | server — Numbering, lifecycle and delivery require current document state
 documents.previewCorrection | POST | read | server — Numbering, lifecycle and delivery require current document state
@@ -118,7 +118,7 @@ documents.history | GET | read | server — Exact workspace snapshot on connecti
 shareLinks.create | PUT | write | server — Sharing requires current access and revocation state
 shareLinks.revoke | DELETE | write | server — Sharing requires current access and revocation state
 shareLinks.views | GET | read | server — Sharing requires current access and revocation state
-payments.record | POST | write | server — Settlement depends on current balances and locks
+payments.record | POST | write | server — Settlement depends on current balances and locks | confirms documents.{issued}
 payments.remove | POST | paymentRemoval | server — Removal must guard the parent record before changing its balance
 payments.listForDocument | GET | read | server — Exact workspace snapshot on connection loss, invalidated by the change feed
 payments.listForExpense | GET | read | server — Exact workspace snapshot on connection loss, invalidated by the change feed
@@ -129,10 +129,10 @@ bankMovements.rotateFeed | POST | write | server — Rotating a bank mail feed t
 bankMovements.listInboundLogs | GET | read | server — Exact workspace snapshot on connection loss, invalidated by the change feed
 bankMovements.list | GET | list bankMovements | store
 bankMovements.get | GET | get bankMovements | store
-bankMovements.allocate | POST | bankMovementAllocate | server — Allocation records payments and must guard target documents and expenses
-bankMovements.ignore | POST | write | server — Reconciliation status changes require current movement state
-bankMovements.ignoreRemainder | POST | write | server — Reconciliation status changes require current movement state
-bankMovements.reopen | POST | write | server — Reopening a movement requires current movement and payment state
+bankMovements.allocate | POST | bankMovementAllocate | server — Allocation records payments and must guard target documents and expenses | confirms bankMovements
+bankMovements.ignore | POST | write | server — Reconciliation status changes require current movement state | confirms bankMovements
+bankMovements.ignoreRemainder | POST | write | server — Reconciliation status changes require current movement state | confirms bankMovements
+bankMovements.reopen | POST | write | server — Reopening a movement requires current movement and payment state | confirms bankMovements
 expenses.list | GET | list expenses | store
 expenses.record | POST | queue expenses.record | store
 expenses.get | GET | get expenses | store
@@ -151,7 +151,7 @@ templates.removeSchedule | DELETE | queue templates.removeSchedule | store
 templates.resume | POST | write | server — Resume can issue and send overdue occurrences
 templates.runs | GET | read | server — Exact workspace snapshot on connection loss, invalidated by the change feed
 templates.previewUse | POST | read | server — Template preview resolves current template defaults on the server
-templates.use | POST | write | server — Instantiation resolves current template and document defaults
+templates.use | POST | write | server — Instantiation resolves current template and document defaults | confirms documents
 reports.dashboard | GET | read | server — Exact workspace snapshot on connection loss, invalidated by the change feed
 reports.run | GET | read | server — Exact workspace snapshot on connection loss, invalidated by the change feed
 reports.export | GET | download | server — Exports and exchange rates use authoritative financial data
@@ -173,12 +173,61 @@ addressBooks.remove | DELETE | write | server — Removal disconnects an externa
 addressBooks.getBackend | GET | read | server — Exact workspace snapshot on connection loss, invalidated by the change feed
 addressBooks.setBackend | PUT | write | server — External address book access requires server credentials
 addressBooks.browse | GET | read | server — External address book access requires server credentials
-addressBooks.adopt | POST | write | server — External address book access requires server credentials
-addressBooks.refresh | POST | write | server — External address book access requires server credentials
+addressBooks.adopt | POST | write | server — External address book access requires server credentials | confirms contacts
+addressBooks.refresh | POST | write | server — External address book access requires server credentials | confirms contacts.{contact}
 sync.lookups | GET | lookupSync | store
 sync.changes | GET | feed | store
 sync.subscribeChanges | GET | stream | store
 taxProfile.defaults | GET | lookup taxDefaults | store
 taxProfile.get | GET | lookup taxProfile | store
 taxProfile.save | PUT | write | server — Tax rules affect statutory output"
+`;
+
+
+exports[`ADR-0018 write-through confirmations confirmations and intent surfaces are reviewed 2`] = `
+{
+  "account.updatePreferences": "setting",
+  "bankMovements.updateFeed": "setting",
+  "branding.updateBranding": "setting",
+  "contacts.create": "record",
+  "contacts.update": "record",
+  "documents.createDraft": "record",
+  "documents.discardDraft": "record",
+  "documents.editDraft": "record",
+  "expenses.edit": "record",
+  "expenses.record": "record",
+  "notifications.markRead": "ack",
+  "notifications.updatePreferences": "setting",
+  "priceList.create": "record",
+  "priceList.update": "record",
+  "templates.create": "record",
+  "templates.removeSchedule": "record",
+  "templates.update": "record",
+  "workspace.updateSettings": "setting",
+  "workspaceNotifications.updatePreferences": "setting",
+  "workspaceWebhooks.updateWebhook": "setting",
+}
+`;
+
+exports[`ADR-0018 write-through confirmations confirmations and intent surfaces are reviewed 1`] = `
+"contacts.fromIco | reply contacts | confirms contacts
+documents.preview | reply documents | confirms -
+documents.issueFromInput | reply documents | confirms documents
+documents.edit | reply documents | confirms documents
+documents.issueDraft | reply documents | confirms documents
+documents.lock | reply documents | confirms documents
+documents.unlock | reply documents | confirms documents
+documents.cancel | reply documents.{creditNote,document} | confirms documents.{creditNote,document}
+documents.correct | reply documents | confirms documents
+documents.issueFinalInvoice | reply documents | confirms documents
+documents.previewFinalInvoice | reply documents | confirms -
+documents.previewCorrection | reply documents | confirms -
+payments.record | reply documents.{issued} | confirms documents.{issued}
+bankMovements.allocate | reply bankMovements | confirms bankMovements
+bankMovements.ignore | reply bankMovements | confirms bankMovements
+bankMovements.ignoreRemainder | reply bankMovements | confirms bankMovements
+bankMovements.reopen | reply bankMovements | confirms bankMovements
+templates.use | reply documents | confirms documents
+addressBooks.adopt | reply contacts | confirms contacts
+addressBooks.refresh | reply contacts.{contact} | confirms contacts.{contact}"
 `;

@@ -5,13 +5,28 @@
  */
 
 import type { I18n } from "@kvitbit/ui-port";
-import { type Intent, IntentKind, recordIdOf } from "@kvitbit/ui-port/local";
+import {
+  type Intent,
+  IntentKind,
+  LocalStore,
+  type OutboxScope,
+  recordIdOf,
+} from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Schema from "effect/Schema";
 import { copy } from "./i18n";
 
 type Locale = I18n.Locale;
+
+/**
+ * The one page-side reader of raw outbox rows (ADR-0018): overlays, save guards and draft
+ * restores read pending intents here, never through `store.outbox`, so presentation rules stay
+ * in one seam. `test/verify/outbox-readers.test.ts` holds the allowlist of direct readers.
+ */
+export const pendingIntents = (scope: OutboxScope) =>
+  Effect.flatMap(LocalStore, (store) => store.outbox(scope));
 
 /** Intent states that wait on the user (Stale, Blocked, Unconfirmed, NeedsSignIn). */
 const ATTENTION = new Set(["Stale", "Blocked", "Unconfirmed", "NeedsSignIn"]);

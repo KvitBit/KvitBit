@@ -13,6 +13,7 @@ import * as Ref from "effect/Ref";
 import type * as Reactivity from "effect/reactivity/Reactivity";
 import type * as Scope from "effect/Scope";
 import type * as Semaphore from "effect/Semaphore";
+import * as Str from "effect/String";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import { UiError } from "../../api/errors";
@@ -30,8 +31,9 @@ import type {
   StorageError,
   StoreNotice,
 } from "../ports";
+import { isDeferredIntent } from "../presentation";
 import type { QueryIndex } from "../query-index";
-import { databaseName, type StorageScope } from "../schema";
+import { type CachedCollection, databaseName, type StorageScope } from "../schema";
 import type { BackfillStatus, LocalChange, SyncStatus } from "../store";
 import type { Drained } from "./drain";
 import { type makeTracking, Tracking } from "./tracking";
@@ -58,6 +60,18 @@ const sessionStoredUser = (state: SessionState): Option.Option<string> =>
 
 export const isEphemeralSession = (state: SessionState): boolean =>
   state._tag === "Active" && state.mode === "ephemeral";
+
+export interface RecentWriteState {
+  readonly seq: number;
+  readonly creates: ReadonlyMap<string, ReadonlyMap<string, number>>;
+  readonly updates: ReadonlyMap<string, ReadonlyMap<string, number>>;
+}
+
+export const emptyRecentWrites: RecentWriteState = {
+  seq: 0,
+  creates: new Map(),
+  updates: new Map(),
+};
 
 export interface Engine {
   readonly push: Effect.Success<ReturnType<typeof makeTracking>>;
@@ -91,6 +105,10 @@ export interface Engine {
   readonly syncGate: Semaphore.Semaphore;
   /** Background work (syncs after online writes, drains after resolve) runs in the layer scope. */
   readonly fibers: Scope.Scope;
+  /** In-memory ref-counted intent ids currently inside an interactive bounded drain wait (ADR-0018). */
+  readonly awaited: Ref.Ref<ReadonlyMap<string, number>>;
+  /** Freshly confirmed creates/updates kept visible until the next list fetch covers them. */
+  readonly recentWrites: Ref.Ref<RecentWriteState>;
 }
 
 /** Waits until no `activate` runs in this tab, so a write sees the session it settles on. */
@@ -171,6 +189,21 @@ const guardCache = (engine: Engine, scope: StorageScope, storage: ScopeStorage):
       Effect.when(mayCache(engine, scope)),
       Effect.asVoid,
     ),
+  settle: (f, cachePlan) =>
+    Effect.flatMap(mayCache(engine, scope), (allowed) =>
+      storage
+        .settle(f, allowed ? cachePlan : undefined)
+        .pipe(
+          Effect.tap(() =>
+            Effect.when(
+              storage.wipeCache,
+              cachePlan !== undefined && allowed
+                ? Effect.map(cacheAccess(engine, scope), (access) => access === "denied")
+                : Effect.succeed(false),
+            ),
+          ),
+        ),
+    ),
 });
 
 /** A scope's storage for reads and sync, with `guardCache`. */
@@ -248,7 +281,13 @@ const storeOf = (change: LocalChange): StoreNotice["store"] =>
 
 const reactivityKeys = (change: LocalChange): ReadonlyArray<string> => {
   const database = databaseName(change.scope);
-  if (change._tag === "Outbox") return [`${database}:outbox`];
+  if (change._tag === "Outbox") {
+    const collections = change.collections ?? [];
+    return [
+      `${database}:outbox`,
+      ...Arr.map(collections, (collection) => `${database}:outbox:${collection}`),
+    ];
+  }
   return [`${database}:cache`, ...Arr.map(change.collections, (c) => `${database}:${c}`)];
 };
 
@@ -341,24 +380,141 @@ const report = Effect.fn("LocalEngine.report")(function* (
   );
 });
 
-/** Recomputes the shell status; an unreadable outbox keeps the last counts. */
+const writeBucketKey = (scope: StorageScope, collection: CachedCollection): string =>
+  `${databaseName(scope)}:${collection}`;
+
+const putInBucket = (
+  buckets: ReadonlyMap<string, ReadonlyMap<string, number>>,
+  key: string,
+  id: string,
+  seq: number,
+): ReadonlyMap<string, ReadonlyMap<string, number>> => {
+  const next = new Map(buckets);
+  const bucket = new Map(buckets.get(key) ?? []);
+  bucket.set(id, seq);
+  next.set(key, bucket);
+  return next;
+};
+
+const pruneBucket = (
+  buckets: ReadonlyMap<string, ReadonlyMap<string, number>>,
+  key: string,
+  shouldDelete: (id: string, seq: number) => boolean,
+): ReadonlyMap<string, ReadonlyMap<string, number>> => {
+  const existing = buckets.get(key);
+  if (existing === undefined || existing.size === 0) return buckets;
+  const remaining = new Map<string, number>();
+  for (const [id, seq] of existing) {
+    if (!shouldDelete(id, seq)) remaining.set(id, seq);
+  }
+  if (remaining.size === existing.size) return buckets;
+  const next = new Map(buckets);
+  if (remaining.size === 0) next.delete(key);
+  else next.set(key, remaining);
+  return next;
+};
+
+const dropScopeBuckets = (
+  buckets: ReadonlyMap<string, ReadonlyMap<string, number>>,
+  scope?: StorageScope,
+): ReadonlyMap<string, ReadonlyMap<string, number>> => {
+  if (scope === undefined) return new Map();
+  const prefix = `${databaseName(scope)}:`;
+  const next = new Map(buckets);
+  for (const key of buckets.keys()) {
+    if (Str.startsWith(prefix)(key)) next.delete(key);
+  }
+  return next;
+};
+
+const writeSeq = (engine: Engine) =>
+  engine.recentWrites.pipe(
+    Ref.get,
+    Effect.map((s) => s.seq),
+  );
+
+const rememberWrite = (
+  engine: Engine,
+  scope: StorageScope,
+  collection: CachedCollection,
+  id: string,
+  isCreate: boolean,
+) =>
+  Ref.update(engine.recentWrites, (current): RecentWriteState => {
+    const seq = current.seq + 1;
+    const key = writeBucketKey(scope, collection);
+    return {
+      seq,
+      updates: putInBucket(current.updates, key, id, seq),
+      creates: isCreate ? putInBucket(current.creates, key, id, seq) : current.creates,
+    };
+  });
+
+const pruneWrites = (
+  engine: Engine,
+  scope: StorageScope,
+  collection: CachedCollection,
+  options: {
+    readonly includedIds: ReadonlyArray<string>;
+    readonly settledBeforeSeq?: number | undefined;
+  },
+) =>
+  Ref.modify(engine.recentWrites, (current): readonly [boolean, RecentWriteState] => {
+    const key = writeBucketKey(scope, collection);
+    const included = new Set(options.includedIds);
+    const cutoff = options.settledBeforeSeq;
+    const creates = pruneBucket(
+      current.creates,
+      key,
+      (id, seq) => included.has(id) || (cutoff !== undefined && seq <= cutoff),
+    );
+    const updates =
+      cutoff === undefined
+        ? current.updates
+        : pruneBucket(current.updates, key, (_, seq) => seq <= cutoff);
+    if (creates === current.creates && updates === current.updates) return [false, current];
+    return [creates !== current.creates, { seq: current.seq, creates, updates }];
+  });
+
+const clearWrites = (engine: Engine, scope?: StorageScope) =>
+  Ref.update(
+    engine.recentWrites,
+    (current): RecentWriteState => ({
+      seq: current.seq,
+      creates: dropScopeBuckets(current.creates, scope),
+      updates: dropScopeBuckets(current.updates, scope),
+    }),
+  );
+
+const awaitedSet = (engine: Engine) =>
+  engine.awaited.pipe(
+    Ref.get,
+    Effect.map((counts): ReadonlySet<string> => new Set(counts.keys())),
+  );
+
+const clearAwaited = (engine: Engine) => Ref.set(engine.awaited, new Map<string, number>());
+
+/** Serializes status recomputation inside `SubscriptionRef.updateEffect` so older reads cannot win. */
 const refreshStatus = Effect.fn("LocalEngine.refreshStatus")(function* (engine: Engine) {
-  const read = yield* Effect.option(allIntents(engine));
-  if (Option.isNone(read)) return;
-  const intents = read.value;
-  const state = yield* Ref.get(engine.session);
-  const status: SyncStatus = {
-    mode: yield* syncMode(engine),
-    unsynced: intents.length,
-    attention: Arr.filter(intents, OutboxReducer.needsAttention).length,
-    updatePending: yield* Ref.get(engine.updatePending),
-    needsSession: state.paused,
-  };
-  yield* SubscriptionRef.updateEffect(engine.status, () =>
-    engine.coverage.pipe(
-      Ref.get,
-      Effect.map((coverage) => ({ ...status, ...aggregate(coverage) })),
-    ),
+  yield* SubscriptionRef.updateEffect(
+    engine.status,
+    Effect.fn("LocalEngine.refreshStatusLocked")(function* (previous: SyncStatus) {
+      const read = yield* Effect.option(allIntents(engine));
+      if (Option.isNone(read)) return previous;
+      const intents = read.value;
+      const state = yield* Ref.get(engine.session);
+      const awaited = yield* awaitedSet(engine);
+      const coverage = yield* Ref.get(engine.coverage);
+      return {
+        mode: yield* syncMode(engine),
+        unsynced: intents.length,
+        deferred: Arr.filter(intents, isDeferredIntent(awaited)).length,
+        attention: Arr.filter(intents, OutboxReducer.needsAttention).length,
+        updatePending: yield* Ref.get(engine.updatePending),
+        needsSession: state.paused,
+        ...aggregate(coverage),
+      };
+    }),
   );
 });
 
@@ -382,6 +538,13 @@ export const EngineContext = {
   userScopes,
   allIntents,
   syncMode,
+  awaitedSet,
+  clearAwaited,
+  writeSeq,
+  rememberWrite,
+  pruneWrites,
+  clearWrites,
+  writeBucketKey,
   refreshStatus,
   report,
 } as const;

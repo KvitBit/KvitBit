@@ -17,6 +17,7 @@ import * as Str from "effect/String";
 import { queuedWrite, request, responseText, settle, site } from "./api";
 import { browserServiceWorker, browserUserAgent } from "./browser";
 import { apiCommand, type RunApi } from "./commands";
+import { pendingIntents } from "./pending";
 import * as Remote from "./remote";
 import { Message, type Model, type NotificationsState } from "./root";
 import { href } from "./routing";
@@ -149,7 +150,9 @@ const cmdLoadInbox = (seq: number, tab: NotificationsState["tab"], today: string
         const page = yield* store.online((c) =>
           c.notifications.list({ query: tab === "unread" ? { unread: "true" } : {} }),
         );
-        const rows = yield* store.outbox({ _tag: "Account" }).pipe(Effect.orElseSucceed(() => []));
+        const rows = yield* pendingIntents({ _tag: "Account" }).pipe(
+          Effect.orElseSucceed(() => []),
+        );
         const pending = new Set(
           Arr.flatMap(rows, (row) =>
             row.kind === "notifications.markRead" && row.state._tag !== "Blocked"

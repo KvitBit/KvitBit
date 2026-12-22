@@ -172,4 +172,56 @@ describe("AdaptiveWorkspaceNav", () => {
       currentPathname = "/w/acme";
     },
   );
+
+  test.each(["rail", "drawer"] as const)(
+    "%s keeps a Sync entry beside Settings that opens the Sync screen and carries its badge",
+    (mode) => {
+      navigated.length = 0;
+      const status = (attention: number, deferred: number) => ({
+        mode: "queueing" as const,
+        unsynced: attention + deferred,
+        deferred,
+        attention,
+        updatePending: false,
+        needsSession: false,
+      });
+      const render = (syncStatus: ReturnType<typeof status> | null) =>
+        hostTree(<AdaptiveWorkspaceNav mode={mode} syncStatus={syncStatus} />, within);
+      const pressables = (tree: ReturnType<typeof render>) =>
+        findAll<{ accessibilityLabel?: string; onPress?: () => void }>(tree, "Pressable");
+      const labels = (tree: ReturnType<typeof render>) =>
+        Arr.map(pressables(tree), (el) => el.props.accessibilityLabel ?? allText(el));
+      // The rail overlays its badge on the icon; the drawer keeps a trailing slot laid out.
+      const badge = (tree: ReturnType<typeof render>) =>
+        Arr.findFirst(findAll<{ testID?: string }>(tree, "View"), (v) =>
+          Arr.contains(["nav-badge-sync", "nav-badge-slot-sync"], v.props.testID ?? ""),
+        ).pipe(
+          Option.map(allText),
+          Option.filter((text) => text !== ""),
+          Option.getOrUndefined,
+        );
+      const slot = (tree: ReturnType<typeof render>) =>
+        Arr.some(
+          findAll<{ testID?: string }>(tree, "View"),
+          (v) => v.props.testID === "nav-badge-slot-sync",
+        );
+
+      const idle = render(null);
+      const order = labels(idle);
+      expect(order.indexOf("Sync")).toBeGreaterThanOrEqual(0);
+      expect(order.indexOf("Sync")).toBe(order.indexOf("Settings") - 1);
+      Arr.findFirst(
+        pressables(idle),
+        (el) => (el.props.accessibilityLabel ?? allText(el)) === "Sync",
+      )
+        .pipe(Option.getOrUndefined)
+        ?.props.onPress?.();
+      expect(navigated).toEqual([{ pathname: "/w/[ws]/sync", params: { ws: "acme" } }]);
+
+      expect(slot(idle)).toBe(mode === "drawer");
+      expect(badge(idle)).toBeUndefined();
+      expect(badge(render(status(0, 3)))).toBe("3");
+      expect(badge(render(status(1, 3)))).toBe("1");
+    },
+  );
 });

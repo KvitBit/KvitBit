@@ -21,11 +21,9 @@ const copy = {
 export function RefreshSourceContact({
   workspace,
   contactId,
-  onRefreshed,
 }: {
   readonly workspace: WorkspaceSummary;
   readonly contactId: ContactId;
-  readonly onRefreshed: () => void;
 }) {
   const { t } = useI18n();
   const api = useApi();
@@ -55,8 +53,8 @@ export function RefreshSourceContact({
           setError(result.error);
           return;
         }
+        // The refreshed contact lands in LocalStore through `confirms`; the detail reloads itself.
         setStatus(result.value.outcome);
-        onRefreshed();
       }),
     );
   };

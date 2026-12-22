@@ -117,6 +117,12 @@ const summary = (row: CachedRecord): Item | undefined => {
   }
 };
 
+/** Projects a confirmed cached record to its list item shape (including unpaged price list items). */
+export const listSummaryOf = (row: CachedRecord): Item | undefined => {
+  if (row.collection === "priceListItems") return record(row.body) ? row.body : undefined;
+  return summary(row);
+};
+
 const replacements = Effect.fn("Backfill.replacements")(function* (
   storage: ScopeStorage,
   collection: CachedCollection,

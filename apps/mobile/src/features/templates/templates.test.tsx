@@ -32,7 +32,6 @@ import { SignedInTestSession, TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
 import { TemplatesProbe } from "../../testing/test-probes";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
-import { PendingWrites } from "../shared/pending-writes";
 import {
   buildScheduleEvery,
   buildTemplateInput,
@@ -61,6 +60,7 @@ installExpoRouterStandIn(() => ({
 
 const { TemplatesListScreen } = await import("./templates-list-screen");
 const { TemplateDetailScreen } = await import("./template-detail-screen");
+const { SyncScreen } = await import("../sync/sync-screen");
 const { TemplateActionsProbe, TemplateFormActionsProbe } = await import(
   "./template-actions.test-probe"
 );
@@ -863,7 +863,13 @@ describe("templates screens and API integration", () => {
         await root.render(
           <ApiContext.Provider value={api}>
             <TestProviders overlay={overlay}>
-              <PendingWrites workspaceId={WS_ID} />
+              <WorkspaceProvider
+                workspace={WORKSPACE}
+                workspaces={[WORKSPACE]}
+                reload={() => undefined}
+              >
+                <SyncScreen />
+              </WorkspaceProvider>
             </TestProviders>
           </ApiContext.Provider>,
         );
@@ -898,24 +904,32 @@ describe("templates screens and API integration", () => {
         api.store((store) =>
           call({
             ...store,
-            outbox: () =>
-              Effect.succeed([
-                {
-                  id: "detach",
-                  kind: "templates.removeSchedule",
-                  scope: { _tag: "Workspace", workspaceId: WS_ID, userId: "conflicted-removal" },
-                  aggregate: `template:${TPL_1}`,
-                  target: { _tag: "Server", id: TPL_1 },
-                  requestKey: "detach",
-                  expectedRevision: 1,
-                  payload: null,
-                  attempts: 1,
-                  firstSentAt: 1,
-                  createdAt: 1,
-                  seq: 1,
-                  state: { _tag: "Stale", reason: "revisionChanged" },
-                },
-              ]),
+            outbox: (scope) =>
+              Effect.succeed(
+                scope._tag === "Account"
+                  ? []
+                  : [
+                      {
+                        id: "detach",
+                        kind: "templates.removeSchedule",
+                        scope: {
+                          _tag: "Workspace",
+                          workspaceId: WS_ID,
+                          userId: "conflicted-removal",
+                        },
+                        aggregate: `template:${TPL_1}`,
+                        target: { _tag: "Server", id: TPL_1 },
+                        requestKey: "detach",
+                        expectedRevision: 1,
+                        payload: null,
+                        attempts: 1,
+                        firstSentAt: 1,
+                        createdAt: 1,
+                        seq: 1,
+                        state: { _tag: "Stale", reason: "revisionChanged" },
+                      },
+                    ],
+              ),
           }),
         ),
     };
@@ -923,7 +937,13 @@ describe("templates screens and API integration", () => {
       await root.render(
         <ApiContext.Provider value={conflicted}>
           <TestProviders overlay={recordedOverlay()}>
-            <PendingWrites workspaceId={WS_ID} />
+            <WorkspaceProvider
+              workspace={WORKSPACE}
+              workspaces={[WORKSPACE]}
+              reload={() => undefined}
+            >
+              <SyncScreen />
+            </WorkspaceProvider>
           </TestProviders>
         </ApiContext.Provider>,
       );

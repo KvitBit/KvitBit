@@ -517,4 +517,31 @@ describe("MoreScreen", () => {
       true,
     );
   });
+
+  test("compact More lists a Sync row that opens the Sync screen; wide layouts use the nav entry", () => {
+    navigated.length = 0;
+    const compact = renderMore(ws());
+    const sync = Arr.findFirst(
+      findAll<{ testID?: string; onPress?: () => void }>(compact, "Pressable"),
+      (p) => p.props.testID === "more-sync",
+    ).pipe(Option.getOrUndefined);
+    expect(sync).toBeDefined();
+    expect(allText(compact)).toContain("Sync");
+    sync?.props.onPress?.();
+    expect(navigated).toEqual([{ pathname: "/w/[ws]/sync", params: { ws: "acme" } }]);
+
+    const wide = renderMore(
+      ws(),
+      [ws()],
+      <TestWindowDimensions.Provider value={{ width: 1024, height: 768, scale: 2, fontScale: 1 }}>
+        <MoreScreen />
+      </TestWindowDimensions.Provider>,
+    );
+    expect(
+      Arr.some(
+        findAll<{ testID?: string }>(wide, "Pressable"),
+        (p) => p.props.testID === "more-sync",
+      ),
+    ).toBe(false);
+  });
 });

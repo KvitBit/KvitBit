@@ -13,7 +13,7 @@ import * as Schema from "effect/Schema";
 import type * as Stream from "effect/Stream";
 
 import type { UiError } from "../api/errors";
-import type { ViewRead } from "./facade";
+import type { Intercept } from "./facade";
 import type { OnlineCall, OnlineClient } from "./online";
 import type {
   CachedCollection,
@@ -156,6 +156,14 @@ export interface ScopeStorage {
   readonly readOutbox: Effect.Effect<ReadonlyArray<Intent>, StorageError>;
   /** Strict durability. `f` returns the next rows and a result; it must not throw or yield. */
   readonly updateOutbox: <A>(f: OutboxUpdate<A>) => Effect.Effect<A, StorageError>;
+  /**
+   * Atomically reduces the outbox and applies the derived local cache plan (if any) in one
+   * synchronous strict-durability transaction (ADR-0018 `OverlayMonotone`).
+   */
+  readonly settle: <A>(
+    f: OutboxUpdate<A>,
+    cachePlan?: (result: A) => CachePlan | null,
+  ) => Effect.Effect<A, StorageError>;
   /** Deletes every cached record, list and the checkpoint; the outbox stays. */
   readonly wipeCache: Effect.Effect<void, StorageError>;
   /**
@@ -364,7 +372,7 @@ export interface LocalRemoteService {
   /** The typed client minus store-owned endpoints; `guard` runs before every call. */
   readonly online: (
     guard: (call: OnlineCall) => Effect.Effect<void, UiError>,
-    read?: ViewRead,
+    intercept?: Intercept,
   ) => OnlineClient;
   readonly site: (request: SiteRequest) => Effect.Effect<SiteResponse, UiError>;
 }

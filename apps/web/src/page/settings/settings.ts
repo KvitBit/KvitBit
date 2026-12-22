@@ -26,7 +26,6 @@ import {
   type WorkspaceSettingsPatch,
 } from "@kvitbit/domain";
 import { Api, I18n, Theme, ViewModels } from "@kvitbit/ui-port";
-import { LocalStore } from "@kvitbit/ui-port/local";
 import { Autosave, type AutosaveInput } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -61,7 +60,7 @@ import { translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
 import { localCacheChanges } from "../../app/local-cache-subscription";
 import type { MessageHandlers, PageContext, PageReturn, RouteChange } from "../../app/page";
-import { type PendingEdit, pendingEdits, pendingLabels } from "../../app/pending";
+import { type PendingEdit, pendingEdits, pendingIntents, pendingLabels } from "../../app/pending";
 import * as Remote from "../../app/remote";
 import { reportExportKey, startReportExport } from "../../app/report-export";
 import { href } from "../../app/routing";
@@ -511,7 +510,7 @@ const cmdLoadPending = (workspaceId: WorkspaceId, seq: number) =>
   cmd(
     Message,
     "Settings.LoadPending",
-    Effect.flatMap(LocalStore, (store) => store.outbox({ _tag: "Workspace", workspaceId })).pipe(
+    pendingIntents({ _tag: "Workspace", workspaceId }).pipe(
       Effect.map((intents) =>
         Message.GotPending({
           seq,

@@ -1235,6 +1235,7 @@ const pendingSave = () => {
       revision: null,
       intentIds: ["create"],
       attention: false,
+      sync: "deferred" as const,
       payload: { ...SAMPLE_VIEW, supplier: null, vat: null, status: "incomplete" },
     },
   ];

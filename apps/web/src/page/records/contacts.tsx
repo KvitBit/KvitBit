@@ -852,7 +852,10 @@ const refreshAresCommand = (workspaceId: string, ico: string): PageCommand<Messa
     ),
   );
 
-const buildEmailTextEntry = (subject: string, body: string) => {
+const buildEmailTextEntry = (
+  subject: string,
+  body: string,
+): { readonly subject?: string; readonly body?: string } | undefined => {
   const s = Str.trim(subject);
   const b = Str.trim(body);
   if (s !== "" && b !== "") return { subject: s, body: b };
@@ -1507,12 +1510,10 @@ const contactDetailHandlers = (
       };
     },
 
-    RefreshedAres: ({ contact }) => ({
-      model: {
-        ...model,
-        refreshingAres: false,
-        detail: refreshedContactDetail(model.detail, contact),
-      },
+    // `contacts.fromIco` confirms into LocalStore before it resolves (ADR-0018 write-through);
+    // the detail reloads from the store's Cache notice instead of patching the reply in.
+    RefreshedAres: () => ({
+      model: { ...model, refreshingAres: false },
       outMessage: Intent_.toast(tr.t("contacts.detail.refreshed"), "info"),
     }),
 
@@ -2049,14 +2050,14 @@ const addressBookRefreshHandlers = (model: Model, ctx: PageContext) => {
         outcome: null,
       });
     },
-    RefreshedSource: ({ contact, outcome }) => {
+    // `addressBooks.refresh` confirms `.contact` into LocalStore (ADR-0018); see RefreshedAres.
+    RefreshedSource: ({ outcome }) => {
       if (workspaceId === undefined) return { model };
       const list = Remote.load(model.list);
       return {
         model: {
           ...patch({ busy: false, outcome }),
           list,
-          detail: refreshedContactDetail(model.detail, contact),
         },
         commands: [
           loadListCommand(workspaceId, Remote.seqOf(list), model.search, model.roleFilter),
@@ -2065,14 +2066,6 @@ const addressBookRefreshHandlers = (model: Model, ctx: PageContext) => {
     },
   } satisfies Partial<UpdateHandlers>;
 };
-
-function refreshedContactDetail(detail: Model["detail"], contact: ContactRecord): Model["detail"] {
-  return detail._tag === "Loaded" &&
-    detail.data.id === contact.id &&
-    detail.data.revision <= contact.revision
-    ? { ...detail, data: contact }
-    : detail;
-}
 
 const adoptAddressBookCard = (workspaceId: WorkspaceId, bookId: string, uid: string, key: string) =>
   apiCommand(

@@ -38,6 +38,7 @@ export interface RemovingPayment {
   readonly hasTaxDocument: boolean;
 }
 
+// Confirmed replies land in LocalStore (ADR-0018 `confirms`); the mounted read reloads itself.
 interface DetailActionContext {
   readonly workspace: WorkspaceSummary;
   readonly i18n: I18n;
@@ -52,7 +53,6 @@ interface DetailActionContext {
   readonly setBusyAction: (action: string | null) => void;
   readonly setActionError: (error: string | null) => void;
   readonly reportError: (message: string) => void;
-  readonly setDocument: (document: DocumentView) => void;
   readonly reloadDocument: () => void;
   readonly reloadPayments: () => void;
   readonly pdfTemplate: PdfTemplate;
@@ -97,7 +97,6 @@ const handleIssue = Effect.fn("handleIssue")(function* (
     context.reportError(requestErrorText(result.error, context.i18n));
     return;
   }
-  context.setDocument(result.value);
   context.overlay.toast(
     context.i18n.t("documents.issue.done", { number: result.value.number ?? "" }),
   );
@@ -155,8 +154,7 @@ const handleLock = Effect.fn("handleLock")(function* (
   context: DetailActionContext,
   doc: DocumentView,
 ) {
-  const { workspace, i18n, run, overlay, setBusyAction, setActionError, reportError, setDocument } =
-    context;
+  const { workspace, i18n, run, overlay, setBusyAction, setActionError, reportError } = context;
   const { t } = i18n;
   const confirmed = yield* fromMobilePromise(() =>
     overlay.confirm({
@@ -181,7 +179,6 @@ const handleLock = Effect.fn("handleLock")(function* (
     reportError(requestErrorText(result.error, i18n));
     return;
   }
-  setDocument(result.value);
   overlay.toast(t("documents.detail.locked"));
 }, runFeatureEffect);
 
@@ -199,7 +196,6 @@ const handleUnlock = Effect.fn("handleUnlock")(function* (
     setBusyAction,
     setActionError,
     reportError,
-    setDocument,
   } = context;
   const { t } = i18n;
   setBusyAction("unlock");
@@ -218,7 +214,6 @@ const handleUnlock = Effect.fn("handleUnlock")(function* (
     return;
   }
   setActiveDialog(null);
-  setDocument(result.value);
   overlay.toast(t("documents.detail.unlock"));
 }, runFeatureEffect);
 
@@ -236,7 +231,6 @@ const handleCancel = Effect.fn("handleCancel")(function* (
     setBusyAction,
     setActionError,
     reportError,
-    setDocument,
   } = context;
   const { t } = i18n;
   setBusyAction("cancel");
@@ -258,7 +252,6 @@ const handleCancel = Effect.fn("handleCancel")(function* (
     return;
   }
   setActiveDialog(null);
-  setDocument(result.value.document);
   overlay.toast(t("documents.cancel.done"));
   if (result.value.creditNote !== null) {
     navigate({

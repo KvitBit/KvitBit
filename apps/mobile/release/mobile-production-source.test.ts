@@ -59,6 +59,10 @@ const fixture = `
 
   gcloud() {
     local cmd="$1"; shift
+    if [[ "$cmd" == "auth" && "$1" == "print-access-token" ]]; then
+      printf 'fixture-token\n'
+      return 0
+    fi
     [[ "$cmd" == "storage" ]] || return 1
     local sub="$1"; shift
     case "$sub" in
@@ -76,29 +80,49 @@ const fixture = `
         [[ -f "$path" ]] || return 1
         cat "$path"
         ;;
-      cp)
-        local src="$1" dst="$2"; shift 2
-        local expected_gen=""
-        for arg in "$@"; do
-          case "$arg" in
-            --if-generation-match=*) expected_gen="\${arg#--if-generation-match=}" ;;
-          esac
-        done
-        local path="$gcs_store/\${dst#gs://}"
-        mkdir -p "$(dirname "$path")"
-        local current_gen=0
-        if [[ -f "$path.gen" ]]; then current_gen="$(cat "$path.gen")"; fi
-        if [[ -n "$expected_gen" && "$expected_gen" != "$current_gen" ]]; then
-          echo "412 Precondition Failed" >&2
-          return 1
-        fi
-        if [[ "$src" == "-" ]]; then cat > "$path"; else cp "$src" "$path"; fi
-        printf '%s' "$((current_gen + 1))" > "$path.gen"
-        ;;
       *) return 1 ;;
     esac
   }
-  export -f gcloud
+  curl() {
+    local body="" url=""
+    local config_stdin
+    config_stdin=$(cat)
+    [[ "$config_stdin" == *'Authorization: Bearer fixture-token'* ]] || return 1
+    while [[ "$#" -gt 0 ]]; do
+      case "$1" in
+        --data-raw) body="$2"; shift 2 ;;
+        --request | --header | --config) shift 2 ;;
+        --silent | --show-error | --fail-with-body) shift ;;
+        http://*|https://*) url="$1"; shift ;;
+        *) shift ;;
+      esac
+    done
+    local query="\${url#*?}"
+    local bkt="\${url#*/b/}"
+    bkt="\${bkt%%/o?*}"
+    local encoded_name="" expected_gen=""
+    local IFS='&'
+    local param
+    for param in $query; do
+      case "$param" in
+        name=*) encoded_name="\${param#name=}" ;;
+        ifGenerationMatch=*) expected_gen="\${param#ifGenerationMatch=}" ;;
+      esac
+    done
+    local decoded_name
+    decoded_name=$(printf '%b' "\${encoded_name//%/\\\\x}")
+    local path="$gcs_store/$bkt/$decoded_name"
+    mkdir -p "$(dirname "$path")"
+    local current_gen=0
+    if [[ -f "$path.gen" ]]; then current_gen="$(cat "$path.gen")"; fi
+    if [[ -n "$expected_gen" && "$expected_gen" != "$current_gen" ]]; then
+      echo "412 Precondition Failed" >&2
+      return 22
+    fi
+    printf '%s' "$body" > "$path"
+    printf '%s' "$((current_gen + 1))" > "$path.gen"
+  }
+  export -f gcloud curl
   if [[ "$verify" == runtime ]]; then
     git checkout --quiet --detach "$plugin"
     MOBILE_RELEASE_RUNTIME=alternate-runtime bash "$REPO/scripts/release/mobile-production-source.sh" --reserve

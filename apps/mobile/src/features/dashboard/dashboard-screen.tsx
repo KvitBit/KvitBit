@@ -33,7 +33,6 @@ import {
   useWindowSizeClass,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
-import { EditReminders } from "../shared/edit-reminders";
 import {
   OverdueDocuments,
   RecentActivity,
@@ -341,7 +340,6 @@ function WorkspaceDashboardQuery({
         </>
       }
     >
-      <EditReminders workspace={workspace} />
       <DashboardContent
         workspace={workspace}
         preset={preset}

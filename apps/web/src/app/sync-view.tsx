@@ -1,8 +1,9 @@
 /** @jsxImportSource @kvitbit/effect-ui-jsx */
 /**
- * Sync status of the shell (ADR-0014): a header button with the unsynced count that opens the
- * list of edits waiting on the user, and the sign-out consent when unsynced edits would be lost.
- * State and Commands live in app/sync.ts; these views render it and send Messages.
+ * Sync status of the shell (ADR-0014, ADR-0018 L3): an always-mounted header button with the
+ * deferred or attention count that opens the list of edits waiting on the user, and the sign-out
+ * consent when unsynced edits would be lost. State and Commands live in app/sync.ts; these views
+ * render it and send Messages.
  */
 import { ContactId, DocumentId } from "@kvitbit/domain";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
@@ -16,6 +17,7 @@ import { Icon } from "../ui/icons";
 import { ActionButton, Button, Dialog, LinkButton } from "../ui/kit";
 import { UiButton } from "../ui/sdk";
 import { copy } from "./i18n";
+import { intentKindLabel } from "./intent-labels";
 import type { PageContext } from "./page";
 import type { Locale } from "./prefs";
 import { reviewCopy } from "./review-copy";
@@ -222,7 +224,8 @@ const statusLine = (model: Model, locale: Locale): string | null => {
   const backfill = backfillLine(status, locale);
   if (backfill !== null) return backfill;
   if (status.attention > 0) return text(locale, "attention", { count: status.attention });
-  if (status.unsynced > 0) return text(locale, "unsynced", { count: status.unsynced });
+  // Durable `unsynced` also counts this tab's in-progress sends; only sign-out reads it.
+  if (status.deferred > 0) return text(locale, "unsynced", { count: status.deferred });
   if (status.mode === "readOnly") return text(locale, "readOnly");
   if (status.updatePending) return text(locale, "updatePending");
   return status.mode === "readThrough" ? text(locale, "readThrough") : null;
@@ -240,10 +243,19 @@ const stateLabel = (intent: SyncIntent, locale: Locale): string => {
     case "Unconfirmed":
     case "NeedsSignIn":
       return text(locale, intent.state);
+    case "InFlight":
+      return I18n.translator(locale).t("common.state.sending");
     default:
       return I18n.translator(locale).t("common.state.waitingToSync");
   }
 };
+
+const ATTENTION_STATES: ReadonlySet<SyncIntent["state"]> = new Set([
+  "Stale",
+  "Blocked",
+  "Unconfirmed",
+  "NeedsSignIn",
+]);
 
 /**
  * The header counts every scope of the user, but the panel lists the workspaces the session
@@ -251,7 +263,7 @@ const stateLabel = (intent: SyncIntent, locale: Locale): string => {
  */
 const hiddenAttention = (model: Model): boolean =>
   model.sync.status.attention >
-  Arr.filter(model.sync.intents, (row) => row.state !== "Queued" && row.state !== "Backoff").length;
+  Arr.filter(model.sync.intents, (row) => ATTENTION_STATES.has(row.state)).length;
 
 const Comparison = (comparison: NonNullable<SyncIntent["comparison"]>, locale: Locale): Markup => {
   const { t } = I18n.translator(locale);
@@ -272,10 +284,7 @@ const Comparison = (comparison: NonNullable<SyncIntent["comparison"]>, locale: L
 };
 
 const rowLabel = (model: Model, intent: SyncIntent, locale: Locale) => {
-  const operation =
-    intent.kind === "templates.removeSchedule"
-      ? I18n.translator(locale).t("templates.schedule.detach")
-      : intent.kind;
+  const operation = intentKindLabel(locale, intent.kind);
   const scope = intent.scope;
   if (scope._tag !== "Workspace" || model.session._tag !== "SignedIn") return operation;
   const workspace = Arr.findFirst(
@@ -343,6 +352,8 @@ const IntentRow = ({ model, intent, ctx, send }: { intent: SyncIntent } & Props)
         label: text(ctx.locale, "discard"),
         variant: "ghost",
         small: true,
+        // A send in progress may already have reached the server; discard after it settles.
+        disabled: intent.state === "InFlight",
         onClick: send(Message.ClickedDiscardIntent({ intent })),
       })}
     </span>
@@ -386,14 +397,30 @@ const SyncPanel = ({ model, ctx, send }: Props): Markup =>
     ],
   });
 
-/** Header button: hidden while everything is in sync and no edit waits on the user. */
-export const SyncIndicator = ({ model, ctx, send }: Props): Markup | null => {
+type IndicatorTone = "idle" | "deferred" | "attention";
+
+const indicatorTone = (status: Model["sync"]["status"], backfill: string | null): IndicatorTone => {
+  if (status.attention > 0 || backfill !== null) return "attention";
+  return status.deferred > 0 ? "deferred" : "idle";
+};
+
+const badgeCount = (status: Model["sync"]["status"]): number =>
+  status.attention > 0 ? status.attention : status.deferred;
+
+const ICONS = { idle: "check", deferred: "upload", attention: "alert" } as const;
+
+/**
+ * Header button, always mounted in its reserved slot (ADR-0018 L3): sends in progress, idle and
+ * deferred states change only its icon and absolutely positioned badge, so header siblings never
+ * shift. The badge shows `attention`, else `deferred`; durable `unsynced` only guards sign-out.
+ */
+export const SyncIndicator = ({ model, ctx, send }: Props): Markup => {
   const line = statusLine(model, ctx.locale);
-  if (line === null && !model.sync.panelOpen) return null;
   const backfill = backfillLine(model.sync.status, ctx.locale);
-  const attention = model.sync.status.attention > 0 || backfill !== null;
+  const tone = indicatorTone(model.sync.status, backfill);
+  const count = badgeCount(model.sync.status);
   return (
-    <div class="relative" data-slot="sync-status">
+    <div class="relative" data-slot="sync-status" data-state={line === null ? "idle" : tone}>
       <UiButton onAction={send(Message.ToggledSyncPanel())}>
         <ActionButton
           look="iconGhost"
@@ -403,17 +430,19 @@ export const SyncIndicator = ({ model, ctx, send }: Props): Markup | null => {
           aria-expanded={String(model.sync.panelOpen)}
           data-testid="sync-status"
         >
-          <Icon name={attention ? "alert" : "upload"} />
-          {model.sync.status.unsynced > 0 && (
+          <span class={line === null ? "opacity-50" : undefined}>
+            <Icon name={ICONS[line === null ? "idle" : tone]} />
+          </span>
+          {count > 0 && (
             <span
               class={
-                attention
+                tone === "attention"
                   ? "absolute -top-0.5 -right-0.5 min-w-4.5 rounded-full bg-error px-1 text-center text-xs leading-4.5 text-on-error"
                   : "absolute -top-0.5 -right-0.5 min-w-4.5 rounded-full bg-surface-container-high px-1 text-center text-xs leading-4.5 text-on-surface-variant"
               }
               aria-hidden="true"
             >
-              {String(model.sync.status.unsynced)}
+              {String(count)}
             </span>
           )}
         </ActionButton>
