@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { fromAccessToken } from "@distilled.cloud/gcp/Credentials";
 import {
+  WORKER_DIAGNOSTIC_LOG_ID_ENV,
   WORKER_DIAGNOSTIC_RESOURCE_TYPE,
   workerDiagnosticLogId,
   workerDiagnosticLogName,
@@ -13,15 +14,18 @@ import {
   type WorkspaceId,
 } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
@@ -29,8 +33,11 @@ import { ImportWrite, witnessCommit } from "../../src/imports/commit";
 import { coordinate } from "../../src/imports/coordinator";
 import { admit, journal, lookup, prepare } from "../../src/imports/journal";
 import { ImportLeaseWakeups } from "../../src/imports/reconciliation";
-import { makeCloudLoggingDiagnosticLayers } from "../../src/logging/cloudLogging";
-import { DiagnosticSignalSink } from "../../src/logging/diagnostics";
+import {
+  makeCloudLoggingDiagnosticLayers,
+  WorkerCloudLoggingDiagnosticsLive,
+} from "../../src/logging/cloudLogging";
+import { DiagnosticSignalSink, emitDiagnostic } from "../../src/logging/diagnostics";
 import { col } from "../../src/persistence/table";
 import { ImportLeaseExpiryWorkflow, importLeaseExpiryLayer } from "../../src/runtime/workflows";
 import { ImportLeaseWakeupsLive } from "../../src/wiring/workflows";
@@ -783,6 +790,139 @@ test("worker Cloud Logging ships attempt_unresolved diagnostics matching the wor
         expect(signalJson).not.toContain(forbidden);
       }
     }).pipe(Effect.provide(workerWakes)),
+  );
+}, 30000);
+
+test("failed worker Cloud Logging record write emits sink_delivery_failed and releases dedupe id", () => {
+  const logId = workerDiagnosticLogId("kvitbit-prod");
+  const seenEvents: string[] = [];
+  let recordAttempts = 0;
+  let failRecord = true;
+
+  const cloudLoggingLayer = makeCloudLoggingDiagnosticLayers({
+    projectId: "kvitbit-prod",
+    logId,
+  }).pipe(
+    Layer.provide(
+      fromAccessToken({ accessToken: Redacted.make("gcp-test-token"), project: "kvitbit-prod" }),
+    ),
+    Layer.provide(
+      Layer.succeed(
+        HttpClient.HttpClient,
+        HttpClient.make((request) =>
+          Effect.sync(() => {
+            const raw =
+              request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "";
+            const isSignal = Str.includes('"diagnostic_signal"')(raw);
+            if (!isSignal) {
+              recordAttempts += 1;
+              if (failRecord) {
+                return HttpClientResponse.fromWeb(
+                  request,
+                  new Response('{"error":{"code":403,"status":"PERMISSION_DENIED"}}', {
+                    status: 403,
+                  }),
+                );
+              }
+            }
+            seenEvents.push(raw);
+            return HttpClientResponse.fromWeb(request, new Response("{}", { status: 200 }));
+          }),
+        ),
+      ),
+    ),
+  );
+
+  return Effect.runPromise(
+    Effect.gen(function* () {
+      const input = {
+        eventKind: "attempt_unresolved" as const,
+        eventId: "attempt-retry-1:attempt_unresolved",
+        attemptId: "attempt-retry-1",
+        requestId: "req-retry-1",
+        provider: "other" as const,
+        channel: "web" as const,
+        operation: "imports.execute",
+        parserVersion: "1",
+        observationSource: "reconciliation" as const,
+        phase: "unresolved" as const,
+      };
+      // First attempt fails record delivery with 403 -> must trigger sink_delivery_failed signal.
+      yield* emitDiagnostic(input);
+      expect(recordAttempts).toBe(1);
+      expect(Arr.some(seenEvents, Str.includes('"sink_delivery_failed"'))).toBe(true);
+      // Event ID was released on sink failure, so retrying the same eventId delivers the record.
+      failRecord = false;
+      yield* emitDiagnostic(input);
+      expect(recordAttempts).toBe(2);
+      expect(Arr.some(seenEvents, Str.includes('"diagnostic.attempt_unresolved"'))).toBe(true);
+    }).pipe(Effect.provide(cloudLoggingLayer)),
+  );
+}, 30000);
+
+test("WorkerCloudLoggingDiagnosticsLive activates from env and posts via metadata server token", () => {
+  const logId = workerDiagnosticLogId("kvitbit-prod");
+  const urls: string[] = [];
+  const fetchUrl = (input: string | URL | Request): string => {
+    if (Str.isString(input)) return input;
+    return input instanceof URL ? input.href : input.url;
+  };
+  const fakeFetch: typeof fetch = Object.assign(
+    (input: string | URL | Request) => {
+      const url = fetchUrl(input);
+      urls.push(url);
+      if (Str.includes("metadata.google.internal")(url)) {
+        return Promise.resolve(
+          new Response('{"access_token":"meta-token","expires_in":3600,"token_type":"Bearer"}', {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      return Promise.resolve(
+        new Response("{}", { status: 200, headers: { "content-type": "application/json" } }),
+      );
+    },
+    { preconnect: globalThis.fetch.preconnect },
+  );
+
+  const envLayer = WorkerCloudLoggingDiagnosticsLive.pipe(
+    Layer.provide(
+      ConfigProvider.layer(
+        ConfigProvider.fromEnv({
+          env: {
+            GOOGLE_CLOUD_PROJECT: "kvitbit-prod",
+            [WORKER_DIAGNOSTIC_LOG_ID_ENV]: logId,
+          },
+        }),
+      ),
+    ),
+    Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fakeFetch)),
+  );
+
+  return Effect.runPromise(
+    emitDiagnostic({
+      eventKind: "attempt_unresolved",
+      eventId: "env-wiring-1:attempt_unresolved",
+      attemptId: "env-wiring-1",
+      requestId: "req-env-1",
+      provider: "other",
+      channel: "web",
+      operation: "imports.execute",
+      parserVersion: "1",
+      observationSource: "reconciliation",
+      phase: "unresolved",
+    }).pipe(
+      Effect.provide(envLayer),
+      Effect.andThen(
+        Effect.sync(() => {
+          expect(Arr.some(urls, Str.includes("metadata.google.internal"))).toBe(true);
+          expect(
+            Arr.filter(urls, (url) => url === "https://logging.googleapis.com/v2/entries:write"),
+          ).toHaveLength(2);
+        }),
+      ),
+    ),
   );
 }, 30000);
 

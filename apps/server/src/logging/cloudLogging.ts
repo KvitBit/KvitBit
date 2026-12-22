@@ -23,6 +23,7 @@ import {
   type DiagnosticSignal,
   DiagnosticSignalSink,
   DiagnosticSink,
+  DiagnosticSinkError,
   diagnosticRecordLogPayload,
   diagnosticSignalLogPayload,
   emitSignalToLog,
@@ -77,20 +78,24 @@ export const makeCloudLoggingDiagnosticLayers = ({
     Effect.gen(function* () {
       const services = yield* Effect.context<CloudLoggingServices>();
 
-      const forward = (payload: StructuredDiagnosticLogPayload) =>
+      const sendPayload = (
+        payload: StructuredDiagnosticLogPayload,
+      ): Effect.Effect<void, DiagnosticSinkError> =>
         writeEntries(buildCloudLoggingWriteRequest({ projectId, logId, payload })).pipe(
-          Effect.timeoutOption(writeTimeout),
-          Effect.flatMap(
-            Option.match({
-              onNone: () =>
-                Effect.logError("Worker Cloud Logging diagnostic write timed out", { logId }),
-              onSome: () => Effect.void,
-            }),
-          ),
           Effect.catch((error) =>
             Effect.logError("Worker Cloud Logging diagnostic write failed", {
               logId,
               reason: error._tag,
+            }).pipe(Effect.andThen(Effect.fail(DiagnosticSinkError.make({ reason: error._tag })))),
+          ),
+          Effect.timeoutOption(writeTimeout),
+          Effect.flatMap(
+            Option.match({
+              onNone: () =>
+                Effect.logError("Worker Cloud Logging diagnostic write timed out", { logId }).pipe(
+                  Effect.andThen(Effect.fail(DiagnosticSinkError.make({ reason: "timeout" }))),
+                ),
+              onSome: () => Effect.void,
             }),
           ),
           Effect.provide(services),
@@ -101,7 +106,7 @@ export const makeCloudLoggingDiagnosticLayers = ({
           emit: Effect.fnUntraced(function* (record: SerializedDiagnosticRecord) {
             yield* emitToStructuredLog(record);
             const correlation = yield* RequestLogContext;
-            yield* forward(diagnosticRecordLogPayload({ record, correlation }));
+            yield* sendPayload(diagnosticRecordLogPayload({ record, correlation }));
           }),
         },
       });
@@ -109,7 +114,14 @@ export const makeCloudLoggingDiagnosticLayers = ({
       const signalSink = {
         emit: Effect.fnUntraced(function* (signal: DiagnosticSignal) {
           yield* emitSignalToLog(signal);
-          yield* forward(diagnosticSignalLogPayload(signal));
+          yield* sendPayload(diagnosticSignalLogPayload(signal)).pipe(
+            Effect.catch((error) =>
+              Effect.logDebug("Worker Cloud Logging signal delivery failed", {
+                logId,
+                reason: error.reason,
+              }),
+            ),
+          );
         }),
       };
 
