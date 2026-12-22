@@ -245,8 +245,8 @@ test("a found company opens the saved contact in the editor with typed values ke
   expect(button("Cancel")).toBeNull();
 });
 
-test("a remounted device reminder rechecks access, opens the editor and clears after discard", async () => {
-  const { EditReminders } = await import("../shared/edit-reminders");
+test("the Sync screen's Review rechecks access, opens the editor and clears after discard", async () => {
+  const { SyncScreen } = await import("../sync/sync-screen");
   const { CaptureApi } = await import("../expenses/expenses-probe");
   const clients: MountedApi = {};
   await renderScreen(<CaptureApi clients={clients} />);
@@ -264,11 +264,10 @@ test("a remounted device reminder rechecks access, opens the editor and clears a
   );
   expect(response._tag).toBe("Ok");
   await api.session((session) => session.sync(workspace.id));
-  await renderScreen(<EditReminders workspace={workspace} />);
+  await renderScreen(<SyncScreen />);
   await waitFor(() => button("Discard") !== null, "pending reminder");
   expect(container().textContent).not.toContain("777");
-  const open = () =>
-    act(async () => reactEventHandler(container().querySelector("button"), "onClick")());
+  const open = () => act(async () => reactEventHandler(button("Review"), "onClick")());
   offline = true;
   await open();
   await waitFor(() => failedReads > 0, "offline reminder check");

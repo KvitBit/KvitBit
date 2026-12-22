@@ -38,7 +38,6 @@ import { href } from "../../app/routing";
 import type { Markup } from "../../ui/html";
 import {
   type BankAccountOption,
-  type BankMovementViewRec,
   bmCopy,
   buildAllocationInputs,
   Message,
@@ -517,9 +516,10 @@ const submitAllocation = (
   };
 };
 
-const updatedDetailModel = (model: Model, movement: BankMovementViewRec): Model => ({
+// The reply is already confirmed into LocalStore (ADR-0018 write-through): its Cache notice
+// reloads the detail, so a settled action only resets the action state here.
+const settledActionModel = (model: Model): Model => ({
   ...model,
-  detail: { _tag: "Loaded", seq: Remote.seqOf(model.detail) + 1, data: movement },
   staged: [],
   allocateKey: newIdempotencyKey("bm-alloc"),
   allocating: false,
@@ -632,8 +632,8 @@ const stagingHandlers = (model: Model, ctx: PageContext, wsId: WorkspaceId | und
       model: { ...model, allocationError: null, staged: Arr.remove(model.staged, index) },
     }),
     ClickedAllocate: () => submitAllocation(model, ctx, wsId),
-    AllocatedMovement: ({ movement }) => ({
-      model: updatedDetailModel(model, movement),
+    AllocatedMovement: () => ({
+      model: settledActionModel(model),
       outMessage: Intent_.toast(
         translator(ctx.locale).t("bankMovements.detail.allocatedToast"),
         "info",
@@ -698,8 +698,8 @@ const detailActionHandlers = (model: Model, ctx: PageContext, wsId: WorkspaceId 
         commands: [cmdReopen(wsId, BankMovementId.make(movement.id), movement.revision)],
       };
     },
-    UpdatedMovement: ({ movement, kind }) => ({
-      model: updatedDetailModel(model, movement),
+    UpdatedMovement: ({ kind }) => ({
+      model: settledActionModel(model),
       outMessage: Intent_.toast(toastForUpdateKind(ctx, kind), "info"),
     }),
     FailedMovementAction: ({ failure }) => ({

@@ -79,7 +79,9 @@ test("only pulls show the spinner, including a retry with stale data", async () 
     );
     await settle();
     await act(sync);
-    expect(Remote.isBusy(current()?.state ?? Remote.idle)).toBe(true);
+    // Change-triggered revalidation is quiet (ADR 0018): the row stays Ready while it re-reads.
+    expect(current()?.state._tag).toBe("Ready");
+    expect(Remote.isBusy(current()?.state ?? Remote.idle)).toBe(false);
     await settle();
     expect(Arr.some(frames, (frame) => frame.refreshing)).toBe(false);
 

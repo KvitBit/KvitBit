@@ -17,6 +17,7 @@ import * as Str from "effect/String";
 
 import { CachePlanner, type CacheState, emptyCache } from "./cache";
 import {
+  type CachePlan,
   KeyValue,
   type KeyValueService,
   type LocalClockService,
@@ -89,12 +90,38 @@ const readDatabase = (origin: Origin, name: string) =>
     Effect.map((all) => all.get(name) ?? emptyDatabase),
   );
 
-/** Runs the caller's outbox function; a throw aborts the write, as an IDB transaction would. */
-const runOutboxUpdate = <A>(f: OutboxUpdate<A>, db: MemoryDatabase) =>
+/** Runs the caller's outbox and cache plan functions; a throw aborts the write, as IDB would. */
+const runSettleUpdate = <A>(
+  f: OutboxUpdate<A>,
+  cachePlan: ((result: A) => CachePlan | null) | undefined,
+  db: MemoryDatabase,
+) =>
   Effect.try({
-    try: () => f(db.outbox),
+    try: () => {
+      const [rows, result] = f(db.outbox);
+      return [rows, result, cachePlan?.(result) ?? null] as const;
+    },
     catch: () => StorageAborted.make({ reason: "outbox update threw" }),
   });
+
+const applySettleAtomic = <A>(
+  origin: Origin,
+  name: string,
+  f: OutboxUpdate<A>,
+  cachePlan?: (result: A) => CachePlan | null,
+): Effect.Effect<A, StorageError> =>
+  Effect.flatMap(readDatabase(origin, name), (db) =>
+    Effect.flatMap(runSettleUpdate(f, cachePlan, db), ([rows, result, plan]) =>
+      modifyDatabase(origin, name, (current) => [
+        result,
+        {
+          ...current,
+          outbox: rows,
+          cache: plan === null ? current.cache : CachePlanner.applyCachePlan(current.cache, plan),
+        },
+      ]),
+    ),
+  );
 
 const cacheReaders = (origin: Origin, name: string) => ({
   readRecord: (collection: Parameters<ScopeStorage["readRecord"]>[0], id: string) =>
@@ -125,12 +152,8 @@ const scopeStorage = (origin: Origin, name: string): ScopeStorage => ({
       { ...db, cache: CachePlanner.applyCachePlan(db.cache, plan) },
     ]),
   readOutbox: Effect.map(readDatabase(origin, name), (db) => db.outbox),
-  updateOutbox: (f) =>
-    Effect.flatMap(readDatabase(origin, name), (db) =>
-      Effect.flatMap(runOutboxUpdate(f, db), ([rows, result]) =>
-        modifyDatabase(origin, name, (current) => [result, { ...current, outbox: rows }]),
-      ),
-    ),
+  updateOutbox: (f) => applySettleAtomic(origin, name, f),
+  settle: (f, cachePlan) => applySettleAtomic(origin, name, f, cachePlan),
   wipeCache: modifyDatabase(origin, name, (db) => [undefined, { ...db, cache: emptyCache }]),
   readLostAt: Effect.map(readDatabase(origin, name), (db) => db.lostAt),
   updateLostAt: (f) =>

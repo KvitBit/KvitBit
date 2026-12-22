@@ -10,6 +10,7 @@ import {
   WorkspaceId,
 } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
+import type * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
@@ -17,7 +18,6 @@ import * as Schema from "effect/Schema";
 import { toUiError } from "../../api/errors";
 import { stringifyJson } from "../../json";
 import { emptyPlan } from "../cache";
-import type { ViewRead } from "../facade";
 import type { OnlineCall } from "../online";
 import { type ViewCodec as Codec, policyFor } from "../policy";
 import type { ScopeStorage } from "../ports";
@@ -163,37 +163,43 @@ const restore = Effect.fn("LocalEngine.restoreView")(
   (effect) => Effect.orElseSucceed(effect, () => null),
 );
 
-const recover = Effect.fn("LocalEngine.recoverView")(function* (
+const recover = Effect.fn("LocalEngine.recoverView")(function* <E>(
   engine: Engine,
   sent: Dispatch,
   at: Anchor | null,
   spec: NonNullable<ReturnType<typeof identify>>,
-  error: Effect.Error<ReturnType<ViewRead>>,
+  error: E,
 ) {
   const failure = toUiError(error);
   yield* engine.activation.withPermits(1)(Sync.invalidateAccess(engine, sent, failure));
-  if (at === null) return yield* error;
+  if (at === null) return yield* Effect.fail(error);
   if (failure._tag === "Forbidden" || failure._tag === "NotFound") yield* commit(engine, at, null);
-  if (failure._tag !== "Offline" && failure._tag !== "Timeout") return yield* error;
+  if (failure._tag !== "Offline" && failure._tag !== "Timeout") return yield* Effect.fail(error);
   const reply = yield* restore(engine, at, spec.key, spec.schema);
-  return reply ?? (yield* error);
+  return reply ?? (yield* Effect.fail(error));
 });
 
-export const readView = (engine: Engine): ViewRead =>
-  Effect.fn("LocalEngine.readView")(function* (call, remote) {
-    const spec = identify(call);
-    if (spec === null) return yield* remote;
-    const owner = yield* EngineContext.requestScope(engine, spec.workspaceId);
-    if (Option.isNone(owner)) return yield* remote;
-    const sent = yield* Sync.dispatch(engine, owner.value);
-    const at = yield* anchor(engine, sent, spec.workspaceId, spec.key);
-    // A mobile operation can contain multiple sequential reads inside a 20s deadline.
-    // Give each warmed request its own deadline so recovery can still read storage.
-    const response = at?.warm === true ? Effect.timeout(remote, "5 seconds") : remote;
-    return yield* response.pipe(
-      Effect.tap((value) =>
-        at === null ? Effect.void : save(engine, at, spec.key, spec.schema, value),
-      ),
-      Effect.catch((error) => recover(engine, sent, at, spec, error)),
-    );
-  });
+export const readView =
+  (engine: Engine) =>
+  <A, E>(
+    call: OnlineCall,
+    remote: Effect.Effect<A, E>,
+  ): Effect.Effect<unknown, E | Cause.TimeoutError> =>
+    Effect.gen(function* () {
+      const spec = identify(call);
+      if (spec === null) return yield* remote;
+      const owner = yield* EngineContext.requestScope(engine, spec.workspaceId);
+      if (Option.isNone(owner)) return yield* remote;
+      const sent = yield* Sync.dispatch(engine, owner.value);
+      const at = yield* anchor(engine, sent, spec.workspaceId, spec.key);
+      // A mobile operation can contain multiple sequential reads inside a 20s deadline.
+      // Give each warmed request its own deadline so recovery can still read storage.
+      const response: Effect.Effect<unknown, E | Cause.TimeoutError> =
+        at?.warm === true ? Effect.timeout(remote, "5 seconds") : remote;
+      return yield* response.pipe(
+        Effect.tap((value) =>
+          at === null ? Effect.void : save(engine, at, spec.key, spec.schema, value),
+        ),
+        Effect.catch((error) => recover(engine, sent, at, spec, error)),
+      );
+    });

@@ -233,8 +233,18 @@ export const mobile = {
   "mobile.sync.backfillInterrupted":
     "Načítání offline dat bylo přerušeno. Starší záznamy nemusí být dostupné.",
   "mobile.sync.backfillQuota": "Offline data nejsou úplná, protože v zařízení došlo místo.",
+  "mobile.sync.empty": "Všechny změny jsou synchronizované.",
+  "mobile.sync.needsAttention": "Změna vyžaduje vaši pozornost.",
   "mobile.sync.reconciliationWarning":
     "Tato změna se už mohla uložit. Než ji provedete znovu, zkontrolujte původní výsledek.",
+  "mobile.sync.review": "Zkontrolovat",
+  "mobile.sync.signOutUnsynced": {
+    one: "{count} změna ještě není synchronizovaná. Odhlášením ji z tohoto zařízení smažete.",
+    few: "{count} změny ještě nejsou synchronizované. Odhlášením je z tohoto zařízení smažete.",
+    many: "{count} změny ještě není synchronizováno. Odhlášením je z tohoto zařízení smažete.",
+    other: "{count} změn ještě není synchronizováno. Odhlášením je z tohoto zařízení smažete.",
+  },
+  "mobile.sync.title": "Synchronizace",
   "mobile.templates.applyChanges": "Použít změny",
   "mobile.templates.createDraft": "Vytvořit koncept",
   "mobile.templates.documentIssued": "Doklad vystaven",

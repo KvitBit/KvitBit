@@ -4,7 +4,10 @@ import {
   aggregateKey,
   type Intent,
   type LocalStoreService,
+  type OverlaidRecord,
+  overlayRecords,
   type RecordRef,
+  recordIdOf,
 } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -35,41 +38,117 @@ function pendingRecords({
 }) {
   const groups = new Map<string, PendingRecord>();
   for (const row of rows) {
-    const matches =
-      collection === "expenses"
-        ? row.kind === "expenses.record" || row.kind === "expenses.edit"
-        : row.kind === "priceList.create" || row.kind === "priceList.update";
-    if (!matches) continue;
+    if (!matchesCollection(row, collection)) continue;
     groups.set(row.aggregate, { head: groups.get(row.aggregate)?.head ?? row, latest: row });
   }
   return Arr.fromIterable(groups.values());
 }
 
+const matchesCollection = (row: Intent, collection: PendingCollection): boolean =>
+  collection === "expenses"
+    ? row.kind === "expenses.record" || row.kind === "expenses.edit"
+    : row.kind === "priceList.create" || row.kind === "priceList.update";
+
+export interface PendingRecordsState {
+  readonly ready: boolean;
+  /** Chained intents per aggregate, oldest blocker first. */
+  readonly records: ReadonlyArray<PendingRecord>;
+  /** The collection's raw intents, for the identity-stable row overlay. */
+  readonly intents: ReadonlyArray<Intent>;
+  /** Intents inside this tab's interactive wait: their rows show "sending", not "deferred". */
+  readonly awaited: ReadonlySet<string>;
+}
+
+const NOT_READY: PendingRecordsState = {
+  ready: false,
+  records: [],
+  intents: [],
+  awaited: new Set(),
+};
+
+/** The workspace outbox read, shared by editors that must see queued intents. */
+export const workspaceOutbox = ({
+  store,
+  workspaceId,
+}: {
+  readonly store: LocalStoreService;
+  readonly workspaceId: WorkspaceId;
+}) => store.outbox({ _tag: "Workspace", workspaceId });
+
+/**
+ * The shared overlay read (ADR-0018 L2): the one place list screens read the raw outbox. It
+ * re-reads only on changes to its own collection and stays quiet when nothing changed.
+ */
 export function usePendingRecords({
   workspaceId,
   collection,
 }: {
   readonly workspaceId: WorkspaceId;
   readonly collection: PendingCollection;
-}) {
+}): PendingRecordsState {
   const api = useApi();
   const remote = useScopedStoreRemote({
     workspaceId,
     collections: [collection],
     call: useCallback(
       (store: LocalStoreService) =>
-        Effect.map(store.outbox({ _tag: "Workspace", workspaceId }), (rows) => ({
-          api,
-          workspaceId,
-          records: pendingRecords({ rows, collection }),
-        })),
+        Effect.all([workspaceOutbox({ store, workspaceId }), store.awaited], {
+          concurrency: 1,
+        }).pipe(
+          Effect.map(([outbox, inWait]) => {
+            const intents = Arr.filter(outbox, (intent) => matchesCollection(intent, collection));
+            return {
+              api,
+              workspaceId,
+              records: pendingRecords({ rows: intents, collection }),
+              intents,
+              awaited: inWait,
+            };
+          }),
+        ),
       [api, workspaceId, collection],
     ),
   });
   const state = remote.state;
   if (state._tag !== "Ready" || state.value.workspaceId !== workspaceId || state.value.api !== api)
-    return { ready: false, records: [] };
-  return { ready: true, records: state.value.records };
+    return NOT_READY;
+  const { records, intents, awaited } = state.value;
+  return { ready: true, records, intents, awaited };
+}
+
+/** One list row: a confirmed record, a pending create, or a confirmed record with pending edits. */
+export interface OverlaidRow<R> extends OverlaidRecord<R> {
+  readonly pendingRecord: PendingRecord | null;
+}
+
+const pendingRecordKey = (record: PendingRecord): string =>
+  recordIdOf(record.head) ?? record.head.id;
+
+// An edit whose record this list does not show (filtered out, another page) adds no row.
+const isShownRow = <R>(row: OverlaidRow<R>): boolean =>
+  row.record !== null || (row.pendingRecord !== null && row.pendingRecord.head.target === null);
+
+/**
+ * Identity-stable rows (ADR-0018 L2): an edit decorates its confirmed row in place, and a create
+ * is a row keyed by its permanent UUIDv7 id from the first render through confirmation.
+ */
+export function overlayRows<R extends { readonly id: string }>({
+  records,
+  pending,
+}: {
+  readonly records: ReadonlyArray<R>;
+  readonly pending: PendingRecordsState;
+}): ReadonlyArray<OverlaidRow<R>> {
+  const byRecord = new Map(
+    Arr.map(pending.records, (record) => [pendingRecordKey(record), record]),
+  );
+  return Arr.filter(
+    Arr.map(
+      overlayRecords({ records, pending: pending.intents, awaited: pending.awaited }),
+      (row) => ({ ...row, pendingRecord: byRecord.get(row.id) ?? null }),
+    ),
+    isShownRow,
+  );
 }
 
 // The editor retains a synchronously rejected draft. Leave conflicts and all
@@ -145,8 +224,7 @@ export const resolveEditorTarget = Effect.fn("Editor.resolveTarget")(function* (
 ) {
   const intentId = target.queuedIntentId;
   if (intentId === undefined) return target;
-  const scope = { _tag: "Workspace", workspaceId } as const;
-  const rows = yield* store.outbox(scope);
+  const rows = yield* workspaceOutbox({ store, workspaceId });
   if (Arr.some(rows, (row) => row.id === intentId)) return target;
   if (Predicate.isString(target.id)) {
     const aggregate = recordAggregate(collection, target.id);
@@ -214,7 +292,7 @@ const readDrainedConfirmation = Effect.fnUntraced(function* (
   id: string,
   intentId: string,
 ) {
-  const rows = yield* store.outbox({ _tag: "Workspace", workspaceId });
+  const rows = yield* workspaceOutbox({ store, workspaceId });
   if (Arr.some(rows, (row) => row.id === intentId)) return null;
   return yield* readCachedConfirmation(store, workspaceId, collection, id);
 });

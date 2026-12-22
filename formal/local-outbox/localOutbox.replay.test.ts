@@ -201,6 +201,7 @@ const gatedPersistence = (base: LocalPersistenceService, io: Io): LocalPersisten
       (storage): ScopeStorage => ({
         ...storage,
         updateOutbox: (f) => Effect.andThen(gate(io), storage.updateOutbox(f)),
+        settle: (f, cachePlan) => Effect.andThen(gate(io), storage.settle(f, cachePlan)),
       }),
     ),
 });

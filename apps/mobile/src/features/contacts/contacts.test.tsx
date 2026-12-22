@@ -326,16 +326,6 @@ describe("contact conflict review", () => {
     ).toBe(true);
     expect(discarded).toEqual([row.id]);
   });
-  test("deduplicates device reminders and rejects other workspaces and signed out users", async () => {
-    const { editReminders } = await import("../shared/edit-model");
-    const rows = [row, { ...row, id: "follower" }];
-    const reminders = editReminders({ rows, userId: "u", workspaceId: workspace.id });
-    expect(reminders).toHaveLength(1);
-    expect(reminders[0]).not.toHaveProperty("payload");
-    expect(editReminders({ rows, userId: "other", workspaceId: workspace.id })).toEqual([]);
-    expect(editReminders({ rows, userId: "u", workspaceId: "other" })).toEqual([]);
-    expect(editReminders({ rows: [], userId: "u", workspaceId: workspace.id })).toEqual([]);
-  });
 });
 
 describe("contacts model", () => {

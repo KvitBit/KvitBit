@@ -40,6 +40,7 @@ import {
   pendingCreates,
   pendingEdits,
   pendingFor,
+  pendingIntents,
   pendingLabels,
 } from "../../app/pending";
 import * as Remote from "../../app/remote";
@@ -433,8 +434,7 @@ const loadPendingDraftsCommand = (
   storeCommand(
     Message,
     "LoadPendingDrafts",
-    LocalStore.pipe(
-      Effect.flatMap((store) => store.outbox({ _tag: "Workspace", workspaceId })),
+    pendingIntents({ _tag: "Workspace", workspaceId }).pipe(
       Effect.map((rows) => Message.LoadedPendingDrafts({ seq, items: pendingDraftItems(rows) })),
       Effect.catch((error) =>
         Effect.succeed(Message.FailedPendingDrafts({ seq, failure: failureOf(error) })),

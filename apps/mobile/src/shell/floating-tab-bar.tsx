@@ -27,6 +27,7 @@ import {
   createMenuActions,
   DOCK_GAP,
   DOCK_HEIGHT,
+  type DockBadgeCount,
   type DockGeometry,
 } from "./floating-tab-bar-model";
 import { TabBarIcon, TabBarIndicator, TabBarLabel } from "./tab-bar-item";
@@ -52,7 +53,8 @@ export interface DockTab {
   readonly route: string;
   readonly label: string;
   readonly icon: IconComponent;
-  readonly badge?: { readonly count: number; readonly blocked: boolean } | undefined;
+  /** Without a `label` the count means the capture queue. */
+  readonly badge?: DockBadgeCount | undefined;
 }
 
 const CREATE_ICON: Readonly<Record<CreateActionId, IconComponent>> = {
@@ -239,7 +241,7 @@ function DockItem({
       accessibilityLabel={
         badge === undefined
           ? tab.label
-          : `${tab.label}, ${t("shell.captureQueue", { count: badge.count })}`
+          : `${tab.label}, ${badge.label === undefined ? t("shell.captureQueue", { count: badge.count }) : `${badge.label} ${badge.count}`}`
       }
       onPress={onPress}
       className="min-w-0 flex-1 items-center justify-center"

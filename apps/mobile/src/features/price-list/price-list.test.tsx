@@ -23,9 +23,14 @@ import { ApiContext } from "../../runtime/api-runtime";
 import { SessionProvider } from "../../session/session-provider";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
+import {
+  layoutSignature,
+  scenarioSyncState,
+  TRANSPORT_SCENARIOS,
+} from "../../testing/layout-signature";
 import { recordedOverlay } from "../../testing/recorded-overlay";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
-import { PendingRecordRow } from "../shared/pending-records";
+import { reactEventHandler } from "../documents/react-event.test-utils";
 import { reconnectNetwork } from "../shared/reconnect.test-utils";
 import {
   buildPriceListInput,
@@ -46,6 +51,7 @@ const { TestProviders } = await import("../../testing/providers");
 const { backButtonsAt } = await import("../../testing/back-buttons");
 const { PriceListContent, PriceListScreen } = await import("./price-list-screen");
 const { PriceListProbe } = await import("./price-list.test-probe");
+const { SyncScreen } = await import("../sync/sync-screen");
 
 import type { usePriceList } from "./use-price-list";
 
@@ -181,7 +187,8 @@ describe("PriceListContent", () => {
         includeArchived={false}
         onChangeIncludeArchived={() => undefined}
         itemsRemote={RemoteOps.ready([sampleItem])}
-        visibleItems={[sampleItem]}
+        rows={[{ id: sampleItem.id, item: sampleItem, sync: "synced", pendingForm: null }]}
+        onContinuePending={() => undefined}
         onRetry={() => undefined}
         editor={null}
         onStartCreate={() => undefined}
@@ -212,6 +219,70 @@ describe("PriceListContent", () => {
     expect(archived[0]?.id).toBe(PriceListItemId.make("01937c7a-0000-7000-8000-8f761e425cb5"));
   });
 
+  test("a pending edit decorates its row in place at every network latency", () => {
+    const edit = {
+      id: "01937c7a-0000-7000-8000-8f761e425cc0",
+      kind: "priceList.update",
+      scope: { _tag: "Workspace", workspaceId: workspace.id, userId: "u" },
+      aggregate: `priceList:${sampleItem.id}`,
+      target: { _tag: "Server", id: sampleItem.id },
+      requestKey: "k",
+      expectedRevision: 2,
+      payload: null,
+      attempts: 0,
+      firstSentAt: null,
+      createdAt: 0,
+      seq: 1,
+      state: { _tag: "Queued" },
+    } as const;
+    const signatures = Arr.map(TRANSPORT_SCENARIOS, (scenario) => {
+      const sync = scenarioSyncState({ intent: edit, scenario });
+      const tree = hostTree(
+        <PriceListContent
+          workspace={workspace}
+          searchText=""
+          onChangeSearchText={() => undefined}
+          includeArchived={false}
+          onChangeIncludeArchived={() => undefined}
+          itemsRemote={RemoteOps.ready([sampleItem])}
+          rows={[
+            {
+              id: sampleItem.id,
+              item: sampleItem,
+              sync,
+              pendingForm: scenario.state === null ? null : priceListFormFromItem(sampleItem),
+            },
+          ]}
+          onContinuePending={() => undefined}
+          onRetry={() => undefined}
+          editor={null}
+          onStartCreate={() => undefined}
+          onStartEdit={() => undefined}
+          onArchive={() => undefined}
+          onClearFilters={() => undefined}
+        />,
+        within,
+      );
+      return {
+        label: scenario.label,
+        sync,
+        layout: layoutSignature({
+          node: tree,
+          isSlot: (id) => Str.startsWith("price-list-sync-")(id),
+        }),
+      };
+    });
+    expect(Arr.map(signatures, ({ label, sync }) => [label, sync])).toEqual([
+      ["idle", "synced"],
+      ["offline", "deferred"],
+      ["50ms", "sending"],
+      ["700ms", "sending"],
+      ["3s", "sending"],
+      [">10s", "deferred"],
+    ]);
+    for (const { layout } of signatures) expect(layout).toBe(signatures[0]?.layout ?? "");
+  });
+
   test("renders inline editor with stale revision reload and saves", () => {
     let reloaded = 0;
     const noop = () => undefined;
@@ -223,7 +294,8 @@ describe("PriceListContent", () => {
         includeArchived={false}
         onChangeIncludeArchived={noop}
         itemsRemote={RemoteOps.ready([sampleItem])}
-        visibleItems={[sampleItem]}
+        rows={[{ id: sampleItem.id, item: sampleItem, sync: "synced", pendingForm: null }]}
+        onContinuePending={() => undefined}
         onRetry={noop}
         editor={{
           form: priceListFormFromItem(sampleItem),
@@ -283,7 +355,8 @@ describe("PriceListContent", () => {
         includeArchived={false}
         onChangeIncludeArchived={noop}
         itemsRemote={RemoteOps.ready([sampleItem])}
-        visibleItems={[sampleItem]}
+        rows={[{ id: sampleItem.id, item: sampleItem, sync: "synced", pendingForm: null }]}
+        onContinuePending={() => undefined}
         onRetry={noop}
         editor={{
           form: emptyPriceListForm(),
@@ -333,7 +406,8 @@ describe("PriceListContent", () => {
         includeArchived={false}
         onChangeIncludeArchived={() => undefined}
         itemsRemote={RemoteOps.ready([])}
-        visibleItems={[]}
+        rows={[]}
+        onContinuePending={() => undefined}
         onRetry={() => undefined}
         editor={null}
         onStartCreate={() => undefined}
@@ -581,28 +655,44 @@ describe("usePriceList autosave", () => {
       });
       expect(restored.latest.target).toEqual({ _tag: "Pending", intentId: initial.head.id });
       const overlay = recordedOverlay();
-      const tree = hostTree(
-        <PendingRecordRow record={restored} title="Edited locally" />,
-        (node) => (
-          <TestProviders overlay={overlay}>
-            <ApiContext.Provider value={api}>{node}</ApiContext.Provider>
-          </TestProviders>
-        ),
+      await root.render(
+        <TestProviders overlay={overlay}>
+          <ApiContext.Provider value={api}>
+            <WorkspaceProvider
+              workspace={workspace}
+              workspaces={[workspace]}
+              reload={() => undefined}
+            >
+              <PriceListProbe
+                api={api}
+                workspaceId={workspace.id}
+                sink={(value) => {
+                  hook = value;
+                }}
+              />
+              <SyncScreen />
+            </WorkspaceProvider>
+          </ApiContext.Provider>
+        </TestProviders>,
       );
-      const discard = Arr.findFirst(
-        findAll<{ onPress: () => Promise<void> }>(tree, "Pressable"),
-        (button) => allText(button) === "Discard",
-      );
-      if (Option.isNone(discard)) throw new Error("Missing discard action");
-      overlay.answer = false;
-      await act(async () => {
-        await discard.value.props.onPress();
+      const discardButton = () =>
+        Option.getOrNull(
+          Arr.findFirst(
+            root.container().querySelectorAll("*"),
+            (node) => node.getAttribute("testID") === `sync-discard-${restored.head.id}`,
+          ),
+        );
+      await waitForRender({
+        check: () => discardButton() !== null,
+        attempts: 100,
+        label: "Sync screen row for the restored create",
       });
+      const pressDiscard = () => act(async () => reactEventHandler(discardButton(), "onPress")());
+      overlay.answer = false;
+      await pressDiscard();
       expect(current().pending[0]?.head.id).toBe(initial.head.id);
       overlay.answer = true;
-      await act(async () => {
-        await discard.value.props.onPress();
-      });
+      await pressDiscard();
       await waitForRender({
         check: () => current().pending[0]?.head.state._tag === "Stale",
         label: "discarded create leaves its follow-up for review",

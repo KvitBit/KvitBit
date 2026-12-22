@@ -395,6 +395,7 @@ const withFailure = (tab: Tab, failure: "wipe" | "outbox"): Tab => {
         ...storage,
         wipeCache: failure === "wipe" ? unavailable : storage.wipeCache,
         updateOutbox: failure === "outbox" ? () => unavailable : storage.updateOutbox,
+        settle: failure === "outbox" ? () => unavailable : storage.settle,
       }),
     );
   const engine = { ...tab.engine, persistence: { ...persistence, open } };
@@ -991,6 +992,14 @@ for (const status of [401, 404]) {
                 yield* Deferred.await(release);
               }
               return yield* storage.updateOutbox(update);
+            }),
+          settle: (update, cachePlan) =>
+            Effect.gen(function* () {
+              if (server.sent.length === 1) {
+                yield* Deferred.succeed(started, undefined);
+                yield* Deferred.await(release);
+              }
+              return yield* storage.settle(update, cachePlan);
             }),
         };
         const engine = {

@@ -6,6 +6,7 @@
  */
 
 import { NotFound } from "@kvitbit/domain/contract";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
@@ -17,7 +18,7 @@ import { UiError } from "../../api/errors";
 import { baseKey, editBase } from "../editBase";
 import { type NewIntent, OutboxReducer } from "../outbox";
 import type { ScopeStorage, SendResult } from "../ports";
-import type { Intent, IntentKind, StorageScope } from "../schema";
+import type { CachedCollection, Intent, IntentKind, StorageScope } from "../schema";
 import {
   aggregateKey,
   INTENT_SPECS,
@@ -239,7 +240,6 @@ const enqueueIntent = <K extends IntentKind>(
         return admission;
       }),
     );
-    if (admitted._tag === "Queued") yield* publish(engine, { _tag: "Outbox", scope });
     return admitted;
   });
 
@@ -265,23 +265,103 @@ const answer = <K extends IntentKind>(
   return Effect.succeed({ _tag: "Queued", intent: settled });
 };
 
-/**
- * The intent's drain result: from this drain, or from one that ran it first (a reconnect). The
- * drain runs in the engine's scope; the timeout ends only the wait, never a send in flight.
- */
-const drainFor = Effect.fn("LocalEngine.drainFor")(function* (
+const addAwaited = (engine: Engine, intentId: string) =>
+  Ref.update(engine.awaited, (current) => {
+    const next = new Map(current);
+    next.set(intentId, (current.get(intentId) ?? 0) + 1);
+    return next;
+  });
+
+const releaseAwaited = (
   engine: Engine,
   scope: StorageScope,
   intentId: string,
-) {
-  const drain = yield* Effect.forkIn(
-    Drainer.drainScope(engine, scope, { wait: true }),
-    engine.fibers,
+  collections: ReadonlyArray<CachedCollection>,
+) =>
+  Ref.modify(engine.awaited, (current): readonly [boolean, ReadonlyMap<string, number>] => {
+    const count = current.get(intentId);
+    if (count === undefined) return [false, current];
+    const next = new Map(current);
+    if (count > 1) {
+      next.set(intentId, count - 1);
+      return [false, next];
+    }
+    next.delete(intentId);
+    return [true, next];
+  }).pipe(
+    Effect.flatMap((removed) =>
+      Effect.when(
+        EngineContext.announce(engine, { _tag: "Outbox", scope, collections }),
+        Effect.succeed(removed),
+      ),
+    ),
   );
-  yield* Fiber.join(drain).pipe(Effect.timeoutOption(INTERACTIVE_WAIT));
-  const settled = yield* Ref.get(engine.settled);
-  return settled.get(intentId) ?? null;
+
+const waitForDrain = Effect.fn("LocalEngine.waitDrain")(
+  function* (
+    engine: Engine,
+    scope: StorageScope,
+    intentId: string,
+    _collections: ReadonlyArray<CachedCollection>,
+    _done: Deferred.Deferred<Drained | null>,
+  ) {
+    const drain = yield* Effect.forkIn(
+      Drainer.drainScope(engine, scope, { wait: true }),
+      engine.fibers,
+    );
+    yield* Fiber.join(drain).pipe(Effect.timeoutOption(INTERACTIVE_WAIT));
+    const settled = yield* Ref.get(engine.settled);
+    return settled.get(intentId) ?? null;
+  },
+  (effect, engine, scope, intentId, collections, done) =>
+    effect.pipe(
+      Effect.ensuring(releaseAwaited(engine, scope, intentId, collections)),
+      Effect.flatMap((result) => Deferred.succeed(done, result)),
+      Effect.onInterrupt(() => Deferred.succeed(done, null)),
+      Effect.asVoid,
+    ),
+);
+
+const publishAndForkWait = Effect.fn("LocalEngine.publishAndForkWait")(function* (
+  engine: Engine,
+  scope: StorageScope,
+  intentId: string,
+  collections: ReadonlyArray<CachedCollection>,
+) {
+  yield* addAwaited(engine, intentId);
+  yield* publish(engine, { _tag: "Outbox", scope, collections });
+  const done = yield* Deferred.make<Drained | null>();
+  const wait = waitForDrain(engine, scope, intentId, collections, done);
+  const fiber = yield* Effect.forkIn(wait, engine.fibers, { startImmediately: true });
+  // If `engine.fibers` was already closed, `forkIn` returns an already-interrupted fiber
+  // without running `wait` or its ensuring finalizer; clean up here instead of hanging.
+  if (fiber.pollUnsafe() !== undefined && !(yield* Deferred.isDone(done))) {
+    yield* releaseAwaited(engine, scope, intentId, collections);
+    return Option.none<Deferred.Deferred<Drained | null>>();
+  }
+  return Option.some(done);
 });
+
+/**
+ * Publishes the queued intent, marks it awaited, and forks its drain + bounded `INTERACTIVE_WAIT`
+ * in `engine.fibers` atomically with respect to caller interruption, so interrupting the caller
+ * between `addAwaited` and the fork can never leak the lease or skip starting the drain.
+ */
+const publishAndDrain = (
+  engine: Engine,
+  scope: StorageScope,
+  intentId: string,
+  collections: ReadonlyArray<CachedCollection>,
+): Effect.Effect<Drained | null> =>
+  Effect.uninterruptibleMask((restore) =>
+    Effect.flatMap(
+      publishAndForkWait(engine, scope, intentId, collections),
+      Option.match({
+        onNone: () => Effect.succeed<Drained | null>(null),
+        onSome: (done) => restore(Deferred.await(done)),
+      }),
+    ),
+  );
 
 const queued = <K extends IntentKind>(
   engine: Engine,
@@ -304,8 +384,15 @@ const queued = <K extends IntentKind>(
       return { _tag: "Rejected", intent: null, error: UiError.pendingSync };
     }
     const intent = admitted.intent;
-    if (!(yield* engine.coordination.online)) return { _tag: "Queued", intent };
-    const drained = yield* drainFor(engine, scope, intent.id);
+    const collection = INTENT_SPECS[kind].collection;
+    const collections: ReadonlyArray<CachedCollection> = collection === null ? [] : [collection];
+    const online = yield* engine.coordination.online;
+    const paused = (yield* Ref.get(engine.session)).paused;
+    if (!(online && !paused)) {
+      yield* publish(engine, { _tag: "Outbox", scope, collections });
+      return { _tag: "Queued", intent };
+    }
+    const drained = yield* publishAndDrain(engine, scope, intent.id, collections);
     return yield* answer(kind, intent, drained);
   });
 

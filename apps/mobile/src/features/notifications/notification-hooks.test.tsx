@@ -24,7 +24,17 @@ import { SignedInTestSession, TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
 import { NotificationsContext, type NotificationsState } from "./notifications-context";
 
-installExpoRouterStandIn();
+const navigated: Array<string> = [];
+installExpoRouterStandIn({
+  router: {
+    navigate: (target: string) => {
+      navigated.push(target);
+    },
+    push: (target: string) => {
+      navigated.push(target);
+    },
+  },
+});
 
 const { InboxProbe, PreferencesProbe, PushDevicesProbe, SystemNoticesProbe, UnreadPollProbe } =
   await import("../../testing/notification-probes");
@@ -248,7 +258,10 @@ describe("notification hooks against a stub API", () => {
     const [first] = current().page.items;
     if (first === undefined) throw new Error("no first item");
     current().open(first);
-    await waitForRender({ check: () => current().page.items.length === 2, attempts: 50 });
+    await waitForRender({
+      check: () => current().page.items.length === 2 && refreshed === 1,
+      attempts: 50,
+    });
     expect(refreshed).toBe(1);
 
     current().setTab("all");
@@ -329,6 +342,15 @@ describe("notification hooks against a stub API", () => {
         attempts: 100,
       });
       expect(current().page.items[0]?.unread).toBe(false);
+      current().loadMore();
+      await waitForRender({
+        label: "second page appended",
+        check: () => current().page.items.length === 3,
+        attempts: 100,
+      });
+      const listReads = () =>
+        Arr.filter(requests, (line) => Str.endsWith("/notifications")(line)).length;
+      const readsBeforeDiscard = listReads();
       const rows = await api.store((store) => store.outbox({ _tag: "Account" }));
       if (rows._tag === "Err") throw new Error(rows.error._tag);
       expect(Arr.map(rows.value, (row) => [row.kind, row.payload])).toEqual([
@@ -342,10 +364,115 @@ describe("notification hooks against a stub API", () => {
         check: () => current().page.items[0]?.unread === true,
         attempts: 100,
       });
+      // Leaving the outbox restores the row in place: no page-1 reload drops the loaded page.
+      expect(current().page.items.length).toBe(3);
+      expect(listReads()).toBe(readsBeforeDiscard);
     } finally {
       unavailableRead = null;
       await root.render(null);
       await api.dispose();
+    }
+  });
+
+  test("opening an unread notification online does not flash Waiting to sync, Discard, or restore the read row", async () => {
+    const readStarted = Promise.withResolvers<void>();
+    const releaseRead = Promise.withResolvers<void>();
+    let readDone = false;
+    let listCalls = 0;
+    const delayedServer = Bun.serve({
+      port: 0,
+      async fetch(req) {
+        const path = new URL(req.url).pathname;
+        if (Str.endsWith("/read")(path)) {
+          readStarted.resolve();
+          await releaseRead.promise;
+          readDone = true;
+          return new Response(null, { status: 204 });
+        }
+        if (Str.endsWith("/notifications")(path)) {
+          listCalls += 1;
+          return Response.json({ items: readDone ? [] : [view(1)], nextCursor: null });
+        }
+        return Response.json({ _tag: "NotFound", entity: "Route" }, { status: 404 });
+      },
+    });
+    const api = makeSessionApiRunner({
+      origin: delayedServer.url.origin,
+      credentials: sessionCookie,
+      acceptLanguage: () => "en",
+      userId: "inbox-no-flash",
+    });
+    const overlay = recordedOverlay();
+    let refreshed = 0;
+    const itemCounts: Array<number> = [];
+    const seenPendingText: Array<string> = [];
+    const state: NotificationsState = {
+      signedIn: true,
+      unread: 1,
+      refreshUnread: () => refreshed++,
+      dismissed: new Set(),
+      dismiss: () => undefined,
+    };
+    const observer = new MutationObserver(() => {
+      const content = root.container().textContent ?? "";
+      if (Str.includes("Waiting to sync")(content) || Str.includes("Discard")(content)) {
+        seenPendingText.push(content);
+      }
+    });
+    observer.observe(root.container(), { childList: true, subtree: true, characterData: true });
+    try {
+      await root.render(
+        <TestProviders overlay={overlay}>
+          <ApiContext.Provider value={api}>
+            <NotificationsContext.Provider value={state}>
+              <InboxProbe
+                workspaces={[WORKSPACE]}
+                sink={(v) => {
+                  seen.inbox = v;
+                  itemCounts.push(v.page.items.length);
+                }}
+              />
+            </NotificationsContext.Provider>
+          </ApiContext.Provider>
+        </TestProviders>,
+      );
+      const current = () => rendered("inbox");
+      await waitForRender({ check: () => current().page.items.length === 1, attempts: 100 });
+      const [first] = current().page.items;
+      if (first === undefined) throw new Error("Missing notification");
+      itemCounts.length = 0;
+      seenPendingText.length = 0;
+      navigated.length = 0;
+
+      current().open(first);
+      await readStarted.promise;
+      await waitForRender({
+        label: "optimistic removal and immediate navigation before read confirms",
+        check: () => current().page.items.length === 0 && navigated.length === 1,
+        attempts: 100,
+      });
+      expect(refreshed).toBe(0);
+      await Effect.runPromise(Effect.sleep("40 millis"));
+      releaseRead.resolve();
+      await waitForRender({
+        label: "online markRead confirmed",
+        check: () => refreshed === 1 && current().page.items.length === 0,
+        attempts: 100,
+      });
+      await Effect.runPromise(Effect.sleep("40 millis"));
+
+      expect(seenPendingText).toEqual([]);
+      expect(listCalls).toBe(1);
+      // Once removed from the unread tab, the row must never jump back to length 1.
+      const firstZero = itemCounts.indexOf(0);
+      expect(firstZero).toBeGreaterThanOrEqual(0);
+      expect(itemCounts.slice(firstZero)).not.toContain(1);
+    } finally {
+      observer.disconnect();
+      releaseRead.resolve();
+      await root.render(null);
+      await api.dispose();
+      delayedServer.stop(true);
     }
   });
 
