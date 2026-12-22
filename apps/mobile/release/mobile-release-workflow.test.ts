@@ -42,6 +42,8 @@ const runtimeInput = /^\$\{\{ inputs\.runtime_version \}\}$/;
 const shellInterpolation = /\$\{\{\s*(?:inputs\.|needs\.prepare\.outputs\.)/;
 const falsyTernary = /&&\s*(?:0|false|''|"")\s*\|\|/;
 const targetJsApiVersionOutput = /target_js_api_version=[1-9]\d*\n/;
+const stateBucketVar = /^\$\{\{ vars\.ALCHEMY_STATE_BUCKET \}\}$/;
+const ledgerReaderAccountVar = /^\$\{\{ vars\.GCP_RELEASE_LEDGER_READER_SERVICE_ACCOUNT \}\}$/;
 
 const { fileSystem, path } = Effect.runSync(
   Effect.all({ fileSystem: FileSystem.FileSystem, path: Path.Path }, { concurrency: 1 }).pipe(
@@ -56,7 +58,9 @@ test("every workload-identity release job can request a GitHub OIDC token and se
     ),
   );
   expect(Arr.map(authenticated, ([name]) => name)).toEqual([
+    "select-source",
     "plan-auto",
+    "build-apk",
     "publish-apk",
     "publish-ota",
     "rollback",
@@ -69,6 +73,36 @@ test("every workload-identity release job can request a GitHub OIDC token and se
       ),
     ).toBe(true);
   }
+});
+
+test("every mobile-production-source.sh call runs after GCP auth with the GCS release ledger bucket", () => {
+  const checked: string[] = [];
+  for (const [name, job] of Rec.toEntries(workflow.jobs)) {
+    const steps = job.steps ?? [];
+    const authIndex = Arr.findFirstIndex(steps, (step) =>
+      Str.startsWith("google-github-actions/auth@")(step.uses ?? ""),
+    ).pipe(Option.getOrElse(() => -1));
+    const gcloudIndex = Arr.findFirstIndex(steps, (step) =>
+      Str.startsWith("google-github-actions/setup-gcloud@")(step.uses ?? ""),
+    ).pipe(Option.getOrElse(() => -1));
+    for (const [index, step] of steps.entries()) {
+      if (!Str.includes("scripts/release/mobile-production-source.sh")(step.run ?? "")) continue;
+      checked.push(`${name}#${index}`);
+      expect(job.permissions?.["id-token"]).toBe("write");
+      expect(authIndex).toBeGreaterThanOrEqual(0);
+      expect(gcloudIndex).toBeGreaterThan(authIndex);
+      expect(index).toBeGreaterThan(gcloudIndex);
+      expect(step.env?.["KVITBIT_ALCHEMY_STATE_BUCKET"]).toMatch(stateBucketVar);
+    }
+  }
+  expect(checked.length).toBe(8);
+
+  const selectSteps = Rec.get(workflow.jobs, "select-source").pipe(Option.getOrThrow).steps ?? [];
+  const selectAuth = Arr.findFirst(selectSteps, (step) =>
+    Str.startsWith("google-github-actions/auth@")(step.uses ?? ""),
+  ).pipe(Option.getOrThrow);
+  expect(selectAuth.with?.["service_account"]).toMatch(ledgerReaderAccountVar);
+  expect(selectAuth.if).toContain("github.ref == 'refs/heads/main'");
 });
 
 test("only the APK build step receives the Android signing keystore", () => {

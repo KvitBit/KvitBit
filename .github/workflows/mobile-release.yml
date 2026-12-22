@@ -131,7 +131,7 @@ jobs:
       queue: max
     permissions:
       contents: read
-      deployments: read
+      id-token: write
     outputs:
       source-sha: ${{ steps.source.outputs.source-sha }}
       before-sha: ${{ steps.source.outputs.before-sha }}
@@ -143,10 +143,29 @@ jobs:
           fetch-depth: ${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && '0' || '1' }}
           persist-credentials: false
 
+      - name: Authenticate to Google Cloud as the release ledger reader
+        if: >-
+          github.ref == 'refs/heads/main' &&
+          (github.event_name == 'push' || (inputs.action == 'auto' && !inputs.dry_run)) &&
+          vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' &&
+          vars.GCP_RELEASE_LEDGER_READER_SERVICE_ACCOUNT != ''
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_RELEASE_LEDGER_READER_SERVICE_ACCOUNT }}
+
+      - name: Set up gcloud
+        if: >-
+          github.ref == 'refs/heads/main' &&
+          (github.event_name == 'push' || (inputs.action == 'auto' && !inputs.dry_run)) &&
+          vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' &&
+          vars.GCP_RELEASE_LEDGER_READER_SERVICE_ACCOUNT != ''
+        uses: google-github-actions/setup-gcloud@v3
+
       - name: Select a production-compatible source
         id: source
         env:
-          GH_TOKEN: ${{ github.token }}
+          KVITBIT_ALCHEMY_STATE_BUCKET: ${{ vars.ALCHEMY_STATE_BUCKET }}
           MOBILE_RELEASE_CHANNEL: ${{ inputs.deployed_sha == '' && inputs.channel || 'production' }}
           MOBILE_RELEASE_PLATFORM: ${{ inputs.deployed_sha == '' && inputs.platform || 'android' }}
           MOBILE_RELEASE_RUNTIME: ${{ inputs.deployed_sha == '' && inputs.runtime_version || '' }}
@@ -387,7 +406,6 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-      deployments: read
       id-token: write
     environment: mobile-ota
     outputs:
@@ -411,11 +429,22 @@ jobs:
           fetch-depth: ${{ needs.prepare.outputs.automatic == 'true' && '0' || '1' }}
           persist-credentials: false
 
+      - name: Authenticate to Google Cloud
+        if: vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_RELEASE_SERVICE_ACCOUNT }}
+
+      - name: Set up gcloud
+        if: vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
+        uses: google-github-actions/setup-gcloud@v3
+
       # Rerunning failed jobs can reuse a prepare result from before a rollback.
       - name: Confirm production still supports the selected commit
         if: needs.prepare.outputs.automatic == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
+          KVITBIT_ALCHEMY_STATE_BUCKET: ${{ vars.ALCHEMY_STATE_BUCKET }}
         run: bash scripts/release/mobile-production-source.sh --verify
 
       - uses: oven-sh/setup-bun@v2
@@ -434,17 +463,6 @@ jobs:
             ${{ runner.os }}-bun-
 
       - run: bun install --frozen-lockfile
-
-      - name: Authenticate to Google Cloud
-        if: vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
-        uses: google-github-actions/auth@v3
-        with:
-          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_RELEASE_SERVICE_ACCOUNT }}
-
-      - name: Set up gcloud
-        if: vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
-        uses: google-github-actions/setup-gcloud@v3
 
       - name: Resolve auto-release mode (APK + OTA vs OTA-only)
         id: plan
@@ -486,7 +504,7 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
-      deployments: read
+      id-token: write
     # The Android release signing keystore lives only in the mobile-release environment.
     environment: mobile-release
     outputs:
@@ -510,11 +528,22 @@ jobs:
           fetch-depth: ${{ needs.prepare.outputs.automatic == 'true' && '0' || '1' }}
           persist-credentials: false
 
+      - name: Authenticate to Google Cloud
+        if: needs.prepare.outputs.automatic == 'true' && vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_RELEASE_SERVICE_ACCOUNT }}
+
+      - name: Set up gcloud
+        if: needs.prepare.outputs.automatic == 'true' && vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
+        uses: google-github-actions/setup-gcloud@v3
+
       # Rerunning failed jobs can reuse a prepare result from before a rollback.
       - name: Confirm production still supports the selected commit
         if: needs.prepare.outputs.automatic == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
+          KVITBIT_ALCHEMY_STATE_BUCKET: ${{ vars.ALCHEMY_STATE_BUCKET }}
         run: bash scripts/release/mobile-production-source.sh --verify
 
       - uses: oven-sh/setup-bun@v2
@@ -624,7 +653,6 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-      deployments: write
       id-token: write
     environment: mobile-release
     env:
@@ -640,10 +668,21 @@ jobs:
           fetch-depth: ${{ needs.prepare.outputs.automatic == 'true' && '0' || '1' }}
           persist-credentials: false
 
+      - name: Authenticate to Google Cloud
+        if: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' }}
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_RELEASE_SERVICE_ACCOUNT }}
+
+      - name: Set up gcloud
+        if: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' }}
+        uses: google-github-actions/setup-gcloud@v3
+
       - name: Confirm production still supports the selected commit
         if: needs.prepare.outputs.automatic == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
+          KVITBIT_ALCHEMY_STATE_BUCKET: ${{ vars.ALCHEMY_STATE_BUCKET }}
         run: bash scripts/release/mobile-production-source.sh --verify
 
       - uses: actions/download-artifact@v4
@@ -657,21 +696,10 @@ jobs:
 
       - run: bun install --frozen-lockfile
 
-      - name: Authenticate to Google Cloud
-        if: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' }}
-        uses: google-github-actions/auth@v3
-        with:
-          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_RELEASE_SERVICE_ACCOUNT }}
-
-      - name: Set up gcloud
-        if: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' }}
-        uses: google-github-actions/setup-gcloud@v3
-
       - name: Reserve the selected source before publication
         if: needs.prepare.outputs.automatic == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
+          KVITBIT_ALCHEMY_STATE_BUCKET: ${{ vars.ALCHEMY_STATE_BUCKET }}
         run: bash scripts/release/mobile-production-source.sh --reserve
 
       - name: Publish signed APK, release.json, and runtime.json
@@ -715,7 +743,6 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
-      deployments: write
       id-token: write
     # Never uses mobile-release (which holds the Android signing keystore).
     environment: mobile-ota
@@ -739,11 +766,22 @@ jobs:
           fetch-depth: ${{ needs.prepare.outputs.automatic == 'true' && '0' || '1' }}
           persist-credentials: false
 
+      - name: Authenticate to Google Cloud
+        if: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' }}
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_RELEASE_SERVICE_ACCOUNT }}
+
+      - name: Set up gcloud
+        if: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' }}
+        uses: google-github-actions/setup-gcloud@v3
+
       # Rerunning failed jobs can reuse a prepare result from before a rollback.
       - name: Confirm production still supports the selected commit
         if: needs.prepare.outputs.automatic == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
+          KVITBIT_ALCHEMY_STATE_BUCKET: ${{ vars.ALCHEMY_STATE_BUCKET }}
         run: bash scripts/release/mobile-production-source.sh --verify
 
       - uses: oven-sh/setup-bun@v2
@@ -763,21 +801,10 @@ jobs:
 
       - run: bun install --frozen-lockfile
 
-      - name: Authenticate to Google Cloud
-        if: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' }}
-        uses: google-github-actions/auth@v3
-        with:
-          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_RELEASE_SERVICE_ACCOUNT }}
-
-      - name: Set up gcloud
-        if: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' }}
-        uses: google-github-actions/setup-gcloud@v3
-
       - name: Reserve the selected source before publication
         if: needs.prepare.outputs.automatic == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
+          KVITBIT_ALCHEMY_STATE_BUCKET: ${{ vars.ALCHEMY_STATE_BUCKET }}
         run: bash scripts/release/mobile-production-source.sh --reserve
 
       - name: Publish Expo Updates OTA bundle
@@ -823,7 +850,7 @@ jobs:
       - name: Record automatic mobile publication
         if: needs.prepare.outputs.automatic == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
+          KVITBIT_ALCHEMY_STATE_BUCKET: ${{ vars.ALCHEMY_STATE_BUCKET }}
         run: bash scripts/release/mobile-production-source.sh --record
 
   rollback:
