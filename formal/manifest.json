@@ -1322,7 +1322,7 @@
       "tier": 1,
       "kind": "tlc",
       "turboSlug": "outbox-alerts",
-      "syncCommit": "b12dfea60",
+      "syncCommit": "d81323c1e",
       "spec": "formal/outbox/AlertFanout.tla",
       "config": "formal/outbox/AlertFanout.cfg",
       "mutants": [
@@ -1428,7 +1428,7 @@
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
-          "sha256": "9b65c38993a36d4355c251fb06fc6f9adc864b95fa9f1776fb01bc703e8f6dd2"
+          "sha256": "8fe6dc55e2418e208070dffc6358654e7adc95fdccfb413852d850a3309ad1d7"
         },
         {
           "path": "formal/outbox/AlertFanout.tla",
@@ -1509,7 +1509,7 @@
       "tier": 1,
       "kind": "tlc",
       "turboSlug": "outbox-alerts-quiet",
-      "syncCommit": "b12dfea60",
+      "syncCommit": "d81323c1e",
       "spec": "formal/outbox/AlertFanout.tla",
       "config": "formal/outbox/AlertFanout_quiet.cfg",
       "mutants": [
@@ -1565,7 +1565,7 @@
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
-          "sha256": "9b65c38993a36d4355c251fb06fc6f9adc864b95fa9f1776fb01bc703e8f6dd2"
+          "sha256": "8fe6dc55e2418e208070dffc6358654e7adc95fdccfb413852d850a3309ad1d7"
         },
         {
           "path": "formal/outbox/AlertFanout.tla",
@@ -1627,7 +1627,7 @@
       "kind": "replay",
       "turboSlug": "outbox-alerts",
       "turboInputs": ["packages/core/src/**", "packages/domain/src/**"],
-      "syncCommit": "b12dfea60",
+      "syncCommit": "d81323c1e",
       "replay": ["formal/outbox/alerts.replay.test.ts"],
       "timeoutSeconds": 120,
       "coveredFiles": [
@@ -1661,7 +1661,7 @@
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
-          "sha256": "9b65c38993a36d4355c251fb06fc6f9adc864b95fa9f1776fb01bc703e8f6dd2"
+          "sha256": "8fe6dc55e2418e208070dffc6358654e7adc95fdccfb413852d850a3309ad1d7"
         },
         {
           "path": "formal/outbox/alerts.replay.test.ts",
@@ -4304,7 +4304,7 @@
       "skill": "verify-deploy-config",
       "tier": 1,
       "kind": "exhaustive",
-      "syncCommit": "b12dfea60",
+      "syncCommit": "d81323c1e",
       "command": "bun test --cwd apps/server ./test/runtime/deploy-config.exhaustive.test.ts ./test/runtime/google-oauth-config.test.ts",
       "coveredFiles": [
         {
@@ -4329,7 +4329,7 @@
         },
         {
           "path": "apps/server/src/worker.ts",
-          "sha256": "91b090de8161d09c71ff285986b4debe45146ec0210e0ece2a447ff4bb524cdb"
+          "sha256": "e94749f84ea7d77f30fd5086a8754aaac6de2760524482defe17787bfe0d67e6"
         },
         {
           "path": "apps/server/src/wiring/config.ts",
@@ -4357,7 +4357,7 @@
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
-          "sha256": "9b65c38993a36d4355c251fb06fc6f9adc864b95fa9f1776fb01bc703e8f6dd2"
+          "sha256": "8fe6dc55e2418e208070dffc6358654e7adc95fdccfb413852d850a3309ad1d7"
         },
         {
           "path": "infra/alchemy/src/deploy-preflight.ts",
@@ -4373,7 +4373,7 @@
         },
         {
           "path": "infra/alchemy/src/env.ts",
-          "sha256": "a47c6db453ab9330fa7f7510890873becf2320f258c3dcb2ab303ee337600e18"
+          "sha256": "7e78cc71183a0cba65e928394979b6eab2b015533679d341f486094810bfade9"
         },
         {
           "path": "infra/alchemy/src/bootstrap.ts",
@@ -4381,7 +4381,7 @@
         },
         {
           "path": "packages/config-contract/src/index.ts",
-          "sha256": "95e7a1958f06ce2c031e62106470cbf0a0180f176b43920f8948b151ca505f1a"
+          "sha256": "0ecef6bd52510507c3d2cdb25628fb7feba89bb4a6dd24fe44d03fc040580a11"
         },
         {
           "path": "packages/config-contract/src/modes.ts",
@@ -4413,7 +4413,7 @@
         },
         {
           "path": "infra/alchemy/src/resources/foundation.ts",
-          "sha256": "587f64fd830e78e6a4a815ddbaba2786e4779e2cbae3eb18462a31b1cf4f6a3a"
+          "sha256": "4850af289eb28dbc98a621ba7c6a71766d6eb5eaae1766fe87c3936cd381ef01"
         },
         {
           "path": ".github/workflows/deploy.yml",
@@ -4518,7 +4518,7 @@
       "tier": 1,
       "kind": "tlc",
       "turboSlug": "cli-auth-keyring",
-      "syncCommit": "b12dfea60",
+      "syncCommit": "d81323c1e",
       "spec": "formal/cli-auth/CliKeyring.tla",
       "config": "formal/cli-auth/CliKeyring.cfg",
       "wideConfig": "formal/cli-auth/CliKeyring_wide.cfg",
@@ -4563,7 +4563,7 @@
         },
         {
           "path": "packages/cli/src/settings.ts",
-          "sha256": "37d5477d83f7b7e00d59399ea0491751d8895207b09632c11f94cdad950eb0eb"
+          "sha256": "e0b36305e20d5fe92540f7304e5401b376a90ebe6c34ebbff9a1db93a9dc1de4"
         },
         {
           "path": "packages/cli/src/commands/login.ts",
@@ -4628,7 +4628,7 @@
       "kind": "replay",
       "turboSlug": "cli-auth-keyring",
       "turboInputs": ["packages/cli/src/**"],
-      "syncCommit": "b12dfea60",
+      "syncCommit": "d81323c1e",
       "replay": ["formal/cli-auth/cliKeyring.replay.test.ts"],
       "timeoutSeconds": 120,
       "coveredFiles": [
@@ -4638,7 +4638,7 @@
         },
         {
           "path": "packages/cli/src/settings.ts",
-          "sha256": "37d5477d83f7b7e00d59399ea0491751d8895207b09632c11f94cdad950eb0eb"
+          "sha256": "e0b36305e20d5fe92540f7304e5401b376a90ebe6c34ebbff9a1db93a9dc1de4"
         },
         {
           "path": "packages/cli/src/commands/login.ts",
@@ -4678,7 +4678,7 @@
       "tier": 1,
       "kind": "tlc",
       "turboSlug": "cli-auth",
-      "syncCommit": "b12dfea60",
+      "syncCommit": "d81323c1e",
       "spec": "formal/cli-auth/CliAuthSession.tla",
       "config": "formal/cli-auth/CliAuthSession.cfg",
       "wideConfig": "formal/cli-auth/CliAuthSession_wide.cfg",
@@ -4835,7 +4835,7 @@
         },
         {
           "path": "apps/server/src/auth/cliAuthService.ts",
-          "sha256": "cf9f76cb995c885a98c5d5d06907eebb480e628476e868da81998fd4b86cae32"
+          "sha256": "7786663588a6c0f79a8ced234c742e8b31823536caa99ad8f1d421d4a8f7faca"
         }
       ],
       "guardedSymbols": [
@@ -4886,7 +4886,7 @@
         "packages/db/src/**",
         "packages/domain/src/**"
       ],
-      "syncCommit": "b12dfea60",
+      "syncCommit": "d81323c1e",
       "replay": ["formal/cli-auth/cliAuthSession.replay.test.ts"],
       "timeoutSeconds": 120,
       "coveredFiles": [
@@ -4916,7 +4916,7 @@
         },
         {
           "path": "apps/server/src/auth/cliAuthService.ts",
-          "sha256": "cf9f76cb995c885a98c5d5d06907eebb480e628476e868da81998fd4b86cae32"
+          "sha256": "7786663588a6c0f79a8ced234c742e8b31823536caa99ad8f1d421d4a8f7faca"
         }
       ],
       "guardedSymbols": [

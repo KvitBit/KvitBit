@@ -126,6 +126,7 @@ When a change to the covered files is intended: re-read the changed code against
 
 ## Coverage record
 
+- Sync commit: `d81323c1e` (in sync: `apps/server/src/auth/cliAuthService.ts` and `packages/cli/src/settings.ts` import shared `schemaIssuePaths` from `@kvitbit/api-contract` without changing locks, expiry checks, key enable/reclaim transitions, or keyring save/drop ordering; `cli-auth.session`, `cli-auth.session-replay`, `cli-auth.keyring`, and `cli-auth.keyring-replay` rerun green).
 - Sync commit: `b12dfea60` (in sync: `apps/server/src/auth/cliAuthService.ts` and `packages/cli/src/{settings,commands/config}.ts` log error causes or sanitized decode field paths for `no-dropped-error-argument` without changing row locks, expiry checks, key enable/reclaim transitions, or the keyring save/drop sequence; `cli-auth.session`, `cli-auth.session-replay`, `cli-auth.keyring`, and `cli-auth.keyring-replay` rerun green).
 - Sync commit: `d8f312f54` (in sync: `cliAuth.ts`, `keyring.ts`, `login.ts`, and `cliKeyring.replay.test.ts` only renamed `*Shape` types to `*Service`/`*Values` and refactored nested ternaries; keyring and session models, mutants, and replays rerun green).
 - Sync commit: `33810b3e` (the F1, F2 and F4 fixes below, from `b9aac6ee` and `33810b3e`).
