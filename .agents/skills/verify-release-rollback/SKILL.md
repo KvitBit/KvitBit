@@ -98,6 +98,7 @@ Keep the model's action boundaries aligned with the release operations and revie
 
 ## Coverage record
 
+- Sync commit: `b12dfea60` (in sync: `orchestrator.ts`, `migrations.ts`, and `migration-contracts.ts` log or chain causes in error handlers for `no-dropped-error-argument` without changing ledger CAS claims, snapshot/migration ordering, rollback floor persistence, or recovery transitions; `release.model` base and mutants plus `release.replay` rerun green).
 - Sync commit: `2701de3e7` (updated: rollback refuses history the current graph cannot replay; the model adds `Legacy`, `RollbackTargetReplayable` and the `rollback-to-unreplayable` mutant, and the replay adds the `restorable` refusal, which `AlchemyPort` now requires. Base, wide and every mutant rerun green).
 
 The model checks the rollback floor through successful claims, aborted operations, partial migration failures, and crash recovery. The replay covers the runtime transitions at the provider boundaries; the TLC model checks eventual settlement within its stated fairness assumptions.
