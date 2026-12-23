@@ -16,18 +16,17 @@ import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as EffectString from "effect/String";
-import type { NumberingSeriesShape } from "../../../src/modules/numbering";
+import type { NumberingSeriesService } from "../../../src/modules/numbering";
 import {
   DEFAULT_PER_KIND,
   NumberingSeries,
   NumberingSeriesLive,
   NumberingSeriesRepo,
-  NumberingSeriesRepoMemory,
-  NumberingTestLayer,
 } from "../../../src/modules/numbering";
-import type { CoreStoreShape } from "../../../src/store/CoreStore";
+import type { CoreStoreService } from "../../../src/store/CoreStore";
 import { CoreStore, StoreUnavailable, UniqueViolation } from "../../../src/store/CoreStore";
 import { MemoryTables } from "../../../src/store/tables";
+import { NumberingSeriesRepoMemory, NumberingTestLayer } from "../../../src/testing";
 import { rng, SEEDS } from "../../engines/random";
 import { ensureDocumentRow, member, runTest, WORKSPACE_A, WORKSPACE_B } from "../../helpers";
 import { withoutStackTrace } from "../../helpers/run";
@@ -38,7 +37,7 @@ const doc = (n: number) =>
 
 /** Runs `body` with the service and a transaction runner on fresh in-memory ports. */
 const scenario = <A, E>(
-  body: (s: NumberingSeriesShape, tx: CoreStoreShape["transaction"]) => Effect.Effect<A, E>,
+  body: (s: NumberingSeriesService, tx: CoreStoreService["transaction"]) => Effect.Effect<A, E>,
   layer:
     | Layer.Layer<NumberingSeries, never, never>
     | typeof NumberingTestLayer = NumberingTestLayer,
@@ -52,7 +51,7 @@ const scenario = <A, E>(
       // number_reservations_document_fk: the document row exists before its number is reserved.
       const withRow = (workspaceId: WorkspaceId, documentId: DocumentId) =>
         Effect.provideService(ensureDocumentRow(workspaceId, documentId), MemoryTables, tables);
-      const s: NumberingSeriesShape = {
+      const s: NumberingSeriesService = {
         ...series,
         allocate: (input) =>
           Effect.andThen(withRow(input.workspaceId, input.documentId), series.allocate(input)),
@@ -98,9 +97,9 @@ const hookedLayer = (hooks: {
   );
 
 const create = (
-  s: NumberingSeriesShape,
+  s: NumberingSeriesService,
   pattern: string,
-  extra: Partial<Parameters<NumberingSeriesShape["configure"]>[1]> = {},
+  extra: Partial<Parameters<NumberingSeriesService["configure"]>[1]> = {},
 ) =>
   Effect.map(
     s.configure(WORKSPACE_A, { kind: "invoice", name: "Faktury", pattern, ...extra }, TODAY),
@@ -108,7 +107,7 @@ const create = (
   );
 
 const allocate = (
-  s: NumberingSeriesShape,
+  s: NumberingSeriesService,
   seriesId: NumberingSeriesId,
   n: number,
   issuedOn = TODAY,
@@ -718,7 +717,7 @@ describe("NumberingSeries typed error propagation", () => {
         const real = yield* NumberingSeries;
         const tx = store.transaction;
         const original = yield* tx(create(real, "A-YYYY-NNNN"));
-        const withStore = (overrides: Partial<CoreStoreShape>) =>
+        const withStore = (overrides: Partial<CoreStoreService>) =>
           NumberingSeries.pipe(
             Effect.provide(Layer.fresh(NumberingSeriesLive)),
             Effect.provideService(CoreStore, { ...store, ...overrides }),

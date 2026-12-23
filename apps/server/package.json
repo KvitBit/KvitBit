@@ -28,13 +28,20 @@
     "@electric-sql/pglite": "0.6.0",
     "@kvitbit/adapters": "workspace:*",
     "@kvitbit/api-contract": "workspace:*",
+    "@kvitbit/config-contract": "workspace:*",
     "@kvitbit/core": "workspace:*",
     "@kvitbit/db": "workspace:*",
     "@kvitbit/domain": "workspace:*",
+    "@kvitbit/theme": "workspace:*",
     "@kvitbit/ui-port": "workspace:*",
     "better-auth": "1.7.30",
     "drizzle-orm": "1.0.0-rc.5",
     "effect": "4.2.1",
     "posthog-node": "^6.8.4"
+  },
+  "devDependencies": {
+    "@kvitbit/alchemy": "workspace:*",
+    "@kvitbit/mobile": "workspace:*",
+    "@kvitbit/web": "workspace:*"
   }
 }

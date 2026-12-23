@@ -14,12 +14,12 @@ import type {
   DocumentStatus,
   IsoDate,
   NotFound,
-  ScheduleId,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Fn from "effect/Function";
 import * as Layer from "effect/Layer";
 import * as EffectRecord from "effect/Record";
 import * as EffectString from "effect/String";
@@ -90,16 +90,6 @@ export class DocumentsRepo extends Context.Service<
       id: DocumentId,
       expectedRevision: number,
     ) => Effect.Effect<void, NotFound | Conflict | StoreUnavailable>;
-    /**
-     * Recurring issuance link (board #450): sets `scheduleId`/`occurrence` inside the caller's
-     * transaction; a second document for the same occurrence is
-     * `UniqueViolation{documents_schedule_occurrence_unique}`. Bumps the revision.
-     */
-    readonly linkSchedule: (
-      workspaceId: WorkspaceId,
-      id: DocumentId,
-      link: { readonly scheduleId: ScheduleId; readonly occurrence: IsoDate },
-    ) => Effect.Effect<void, NotFound | UniqueViolation | StoreUnavailable>;
     /** One page of `search` in list order, plus whether more rows follow. */
     readonly search: (
       workspaceId: WorkspaceId,
@@ -139,14 +129,20 @@ export class DocumentsRepo extends Context.Service<
       workspaceId: WorkspaceId,
       bankAccountId: BankAccountId,
     ) => Effect.Effect<ReadonlyArray<DocumentRecord>, StoreUnavailable>;
+    /** Documents in the Workspace whose normalized variable symbol equals `normalizedVs`. */
+    readonly findByVariableSymbol: (
+      workspaceId: WorkspaceId,
+      normalizedVs: string,
+    ) => Effect.Effect<ReadonlyArray<DocumentRecord>, StoreUnavailable>;
   }
 >()("@kvitbit/core/modules/documents/repo/DocumentsRepo") {}
 
-/** `DocumentsRepo.reportable` range; `from` and `to` inclusive. */
+/** `DocumentsRepo.reportable` range; `from` and `to` inclusive when supplied. */
 export interface ReportableRange {
   readonly field: "issuedOn" | "taxPoint";
-  readonly from: IsoDate;
-  readonly to: IsoDate;
+  readonly from?: IsoDate | undefined;
+  readonly to?: IsoDate | undefined;
+  readonly ids?: ReadonlyArray<string> | undefined;
 }
 
 /** The tax point a report files a document under; null for a Proforma (not a tax document). */
@@ -201,23 +197,28 @@ const searchDocuments = (table: Collection<DocumentRecord>) =>
       }),
   );
 
+const matchesReportRange = (row: DocumentRecord, range: ReportableRange): boolean => {
+  if (range.ids !== undefined && !range.ids.includes(row.id)) return false;
+  const date = range.field === "issuedOn" ? row.issuedOn : reportTaxPoint(row);
+  return (
+    date !== null &&
+    (range.from === undefined || range.from <= date) &&
+    (range.to === undefined || date <= range.to)
+  );
+};
+
 const reportableDocuments = (table: Collection<DocumentRecord>) =>
   Effect.fn("DocumentsRepo.reportable")((workspaceId: WorkspaceId, range: ReportableRange) =>
-    range.field === "issuedOn"
-      ? table.list(workspaceId, {
-          whereIn: { status: ["issued", "cancelled"] },
-          range: { issuedOn: { gte: range.from, lte: range.to } },
-        })
-      : // SQL: coalesce(taxable_supply_on, issued_on) between from and to, kind <> 'proforma'.
-        Effect.map(
-          table.list(workspaceId, { whereIn: { status: ["issued", "cancelled"] } }),
-          (rows) =>
-            EffectArray.filter(rows, (row) => {
-              const point = reportTaxPoint(row);
-              return point !== null && range.from <= point && point <= range.to;
-            }),
-        ),
+    Effect.map(table.list(workspaceId, { whereIn: { status: ["issued", "cancelled"] } }), (rows) =>
+      EffectArray.filter(rows, (row) => matchesReportRange(row, range)),
+    ),
   );
+
+const NON_DIGITS_RE = /\D+/g;
+const LEADING_ZEROS_RE = /^0+/;
+
+const normalizeVsDigits = (raw: string): string =>
+  Fn.pipe(raw, EffectString.replace(NON_DIGITS_RE, ""), EffectString.replace(LEADING_ZEROS_RE, ""));
 
 /** In-memory `DocumentsRepo` on `MemoryTables` (tests). */
 export const DocumentsRepoMemory: Layer.Layer<DocumentsRepo, never, MemoryTables> =
@@ -238,15 +239,6 @@ export const DocumentsRepoMemory: Layer.Layer<DocumentsRepo, never, MemoryTables
         remove: Effect.fn("DocumentsRepo.remove")((workspaceId, id, expectedRevision) =>
           table.remove(workspaceId, id, expectedRevision),
         ),
-        linkSchedule: Effect.fn("DocumentsRepo.linkSchedule")((workspaceId, id, link) =>
-          Effect.flatMap(table.lock(workspaceId, id), (row) =>
-            table.update({ ...row, ...link }, row.revision).pipe(
-              // The row is locked: its revision cannot have moved.
-              Effect.catchTag("Conflict", (e) => Effect.die(e)),
-              Effect.asVoid,
-            ),
-          ),
-        ),
         search: searchDocuments(table),
         // ReportsSource reads ---------------------------------------------------------------
         reportable: reportableDocuments(table),
@@ -260,12 +252,18 @@ export const DocumentsRepoMemory: Layer.Layer<DocumentsRepo, never, MemoryTables
         draftsUsingBankAccount: Effect.fn("DocumentsRepo.draftsUsingBankAccount")(
           (workspaceId, bankAccountId) =>
             Effect.map(table.list(workspaceId, { where: { status: "draft" } }), (rows) =>
-              EffectArray.filter(
-                rows,
-                (row) =>
-                  row.given.bankAccount === bankAccountId ||
-                  row.issuer.bankAccount?.id === bankAccountId,
-              ),
+              EffectArray.filter(rows, (row) => row.given.bankAccount === bankAccountId),
+            ),
+        ),
+        findByVariableSymbol: Effect.fn("DocumentsRepo.findByVariableSymbol")(
+          (workspaceId, normalizedVs) =>
+            Effect.map(table.list(workspaceId, {}), (rows) =>
+              EffectArray.filter(rows, (row) => {
+                const raw = row.variableSymbol;
+                if (raw === null) return false;
+                const clean = normalizeVsDigits(raw);
+                return clean !== "" && clean === normalizedVs;
+              }),
             ),
         ),
       });

@@ -5,10 +5,14 @@
 import {
   CurrencyCode,
   PriceListItemId as PriceListItemIdSchema,
+  PriceListItemView as PriceListItemViewSchema,
   VatTreatment,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
 import * as Schema from "effect/Schema";
+
+export { PriceListItemViewSchema };
+export type PriceListItemViewData = PriceListItemViewSchema;
 
 const OptionalText = Schema.NullOr(Schema.String);
 const Name = Schema.Trimmed.pipe(Schema.check(Schema.isMinLength(1)));
@@ -34,15 +38,6 @@ export const PriceListItemRowSchema = Schema.Struct({
   updatedAt: Schema.String,
 });
 export type PriceListItemRow = typeof PriceListItemRowSchema.Type;
-
-/** The concrete `PriceListItemView`. */
-export const PriceListItemViewSchema = Schema.Struct({
-  id: PriceListItemIdSchema,
-  ...ItemFields,
-  archived: Schema.Boolean,
-  revision: Schema.Int,
-});
-export type PriceListItemViewData = typeof PriceListItemViewSchema.Type;
 
 export const toPriceListItemView = (row: PriceListItemRow): PriceListItemViewData => ({
   id: row.id,
@@ -93,4 +88,5 @@ export const PriceListItemSavePayload = Schema.Struct({
   fields: PriceListItemSaveFields,
   id: Schema.optional(PriceListItemIdSchema),
   expectedRevision: Schema.optional(Schema.Int),
+  create: Schema.optional(Schema.Literal(true)),
 });

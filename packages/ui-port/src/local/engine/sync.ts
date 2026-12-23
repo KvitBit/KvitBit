@@ -23,7 +23,7 @@ import { Tracking } from "./tracking";
 
 const { cacheStorage, publish, workspaceScope } = EngineContext;
 
-export const FEED_PAGE_LIMIT = 100;
+const FEED_PAGE_LIMIT = 100;
 /** Pages per sync run, so one sync never monopolises the connection. */
 const MAX_FEED_PAGES = 50;
 
@@ -148,8 +148,8 @@ const stillCurrent = Effect.fn("LocalEngine.stillCurrent")(function* (
     scope: { userId },
     started,
   } = sent;
-  const user = yield* Ref.get(engine.user);
-  if (!Option.contains(user, userId) || (yield* Ref.get(engine.paused))) return false;
+  const state = yield* Ref.get(engine.session);
+  if (state._tag !== "Active" || state.userId !== userId || state.paused) return false;
   if ((started?.userId ?? userId) !== userId) return false;
   const current = yield* Revoke.resumed(engine);
   if (
@@ -210,31 +210,54 @@ const refetch = Effect.fn("LocalEngine.refetch")(
     if (!isGettable(collection)) return;
     const cached = yield* storage.readRecord(collection, ref.id);
     if (Option.isNone(cached) || !cached.value.stale) return;
-    const checkpoint = yield* storage.readCheckpoint;
-
-    const readAt = checkpoint.pipe(
-      Option.map((c) => c.cursor),
-      Option.getOrNull,
+    const key = `${databaseName(scope)}/${collection}/get/${ref.id}`;
+    const claimed = yield* Ref.modify(engine.refreshing, (keys) =>
+      keys.has(key) ? [false, keys] : [true, new Set([...keys, key])],
     );
-    const reply = yield* request(
-      engine,
-      scope,
-      engine.remote.get(scope.workspaceId, collection, ref.id),
-    );
-    const now = yield* engine.clock.now;
-    const plan =
-      reply._tag === "Gone"
-        ? CachePlanner.planRemove(collection, ref.id)
-        : CachePlanner.readAt(
-            CachePlanner.planRecord(collection, ref.id, reply.revision, reply.body, now),
-            readAt,
-          );
-    yield* storage.commitCache(plan);
-    yield* publish(engine, { _tag: "Cache", scope, collections: [collection] });
+    if (!claimed) return;
+    const release = Ref.update(engine.refreshing, (keys) => {
+      const next = new Set(keys);
+      next.delete(key);
+      return next;
+    });
+    yield* Effect.gen(function* () {
+      const checkpoint = yield* storage.readCheckpoint;
+      const readAt = checkpoint.pipe(
+        Option.map((c) => c.cursor),
+        Option.getOrNull,
+      );
+      const reply = yield* request(
+        engine,
+        scope,
+        engine.remote.get(scope.workspaceId, collection, ref.id),
+      );
+      const now = yield* engine.clock.now;
+      const plan =
+        reply._tag === "Gone"
+          ? CachePlanner.planRemove(collection, ref.id)
+          : CachePlanner.readAt(
+              CachePlanner.planRecord(collection, ref.id, reply.revision, reply.body, now),
+              readAt,
+            );
+      yield* storage.commitCache(plan);
+    }).pipe(Effect.ensuring(release));
   },
   (effect) => Effect.ignore(effect),
 );
 
+const collectionsOf = (
+  changes: FeedPage["changes"],
+  op: "upsert" | "delete",
+): ReadonlyArray<CachedCollection> =>
+  Arr.dedupe(
+    Arr.map(
+      Arr.filter(changes, (change) => change.op === op),
+      (change) => change.collection,
+    ),
+  );
+
+// Deletions are complete at commit time and wake subscribers before any slow refetch;
+// upserts publish only after refetches commit so cached detail reads do not flash stale.
 const applyPage = Effect.fn("LocalEngine.applyPage")(function* (
   engine: Engine,
   scope: StorageScope & { readonly _tag: "Workspace" },
@@ -244,14 +267,20 @@ const applyPage = Effect.fn("LocalEngine.applyPage")(function* (
 ) {
   const now = yield* engine.clock.now;
   yield* storage.commitCache(CachePlanner.planChanges(page, after, now));
-  if (page.changes.length > 0) yield* EngineContext.report(engine, scope.workspaceId, "incomplete");
-  const collections = Arr.dedupe(Arr.map(page.changes, (change) => change.collection));
-  yield* publish(engine, { _tag: "Cache", scope, collections });
+  if (page.changes.length === 0) {
+    return yield* publish(engine, { _tag: "Cache", scope, collections: [] });
+  }
+  yield* EngineContext.report(engine, scope.workspaceId, "incomplete");
+  const deleted = collectionsOf(page.changes, "delete");
+  if (deleted.length > 0) yield* publish(engine, { _tag: "Cache", scope, collections: deleted });
+  const upserted = collectionsOf(page.changes, "upsert");
+  if (upserted.length === 0) return;
   const refs = CachePlanner.upsertedRefs(page);
+  // Ensuring publish wakes subscribers even if interruption cuts a refetch short.
   yield* Effect.forEach(refs, (ref) => refetch(engine, scope, storage, ref), {
     concurrency: 4,
     discard: true,
-  });
+  }).pipe(Effect.ensuring(publish(engine, { _tag: "Cache", scope, collections: upserted })));
 });
 
 const continueBackfill = Effect.fn("LocalEngine.continueBackfill")(function* (

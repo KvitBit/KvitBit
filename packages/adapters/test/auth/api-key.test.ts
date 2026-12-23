@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { defaultKeyHasher } from "@better-auth/api-key";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import {
@@ -48,9 +47,11 @@ describe("kvb_ API keys", () => {
     }
   });
 
-  test("the stored hash equals Better Auth's defaultKeyHasher", async () => {
+  test("the stored hash equals SHA-256 base64url of the raw token", async () => {
     const key = generateApiKey();
-    expect(key.hash).toBe(await defaultKeyHasher(key.token));
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key.token));
+    const expected = Buffer.from(digest).toString("base64url");
+    expect(key.hash).toBe(expected);
   });
 
   test("apiKeyMatches accepts the right token only", () => {

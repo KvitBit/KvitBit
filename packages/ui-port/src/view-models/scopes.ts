@@ -1,6 +1,6 @@
 /**
  * The shared scope picker of API Key creation (screen 21) and MCP OAuth consent (screen 05),
- * ui-port-contracts 8.21 and 8.5, over the ten `ScopeArea`s × {none, read, write}.
+ * ui-port-contracts 8.21 and 8.5, over the twelve `ScopeArea`s × {none, read, write}.
  *
  * Invariants: `<area>:write` implies `<area>:read`; nothing outside `grantable` is ever selected
  * (API Keys: the creator's role cap; consent: `offerableScopes` = expanded request ∩ role cap);
@@ -24,6 +24,7 @@ import {
   type Scope,
   type ScopeArea,
 } from "@kvitbit/api-contract";
+import { roleScopeCeiling as coreRoleScopeCeiling } from "@kvitbit/core/contract";
 import type { Role } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
@@ -56,14 +57,11 @@ const toggle = (state: ScopePickerState, scope: Scope): ScopePickerState => {
   if (Option.isNone(area)) return state;
   const selectedArea = area.value;
   const current = levelIn(toCustom(state), selectedArea);
-  const next: AreaLevel =
-    level === "write"
-      ? current === "write"
-        ? "read"
-        : "write"
-      : current === "none"
-        ? "read"
-        : "none";
+  const nextLevel = (): AreaLevel => {
+    if (level === "write") return current === "write" ? "read" : "write";
+    return current === "none" ? "read" : "none";
+  };
+  const next: AreaLevel = nextLevel();
   if (RANK[next] > RANK[maxLevel(state.grantable, selectedArea)]) return state;
   return ScopePicker.setArea(state, selectedArea, next);
 };
@@ -131,12 +129,11 @@ export const ScopePicker = {
 const scopeOf = (area: ScopeArea, level: "read" | "write"): Scope => `${area}:${level}`;
 
 /**
- * Scopes a role may put on an API Key or MCP grant (core R1d, http-mcp-contracts A2): owner,
- * admin and member any of the twenty (role ∩ scopes is still enforced per call by core R1);
- * accountant only the ten `<area>:read`. Who may create keys at all is `can(apiKey.manage)`.
+ * Scopes a role may put on an API Key or MCP grant (ADR-0017 / core R1d), backed by the shared
+ * Core `roleScopeCeiling` table: owner/admin all 24, member 21, accountant the 12 reads.
  */
 export const roleScopeCeiling = (role: Role): ReadonlySet<Scope> =>
-  new Set(role === "accountant" ? READ_SCOPES : ALL_SCOPES);
+  new Set(coreRoleScopeCeiling(role));
 
 const presetScopes = (preset: AccessPreset): ReadonlyArray<Scope> =>
   preset === "read" ? READ_SCOPES : ALL_SCOPES;
@@ -157,20 +154,17 @@ const cap = (scopes: Iterable<Scope>, grantable: ReadonlySet<Scope>): ReadonlySe
   return kept;
 };
 
-const levelIn = (scopes: ReadonlySet<Scope>, area: ScopeArea): AreaLevel =>
-  scopes.has(scopeOf(area, "write"))
-    ? "write"
-    : scopes.has(scopeOf(area, "read"))
-      ? "read"
-      : "none";
+const levelIn = (scopes: ReadonlySet<Scope>, area: ScopeArea): AreaLevel => {
+  if (scopes.has(scopeOf(area, "write"))) return "write";
+  if (scopes.has(scopeOf(area, "read"))) return "read";
+  return "none";
+};
 
 /** The highest level `grantable` allows for an area (write needs both scopes grantable). */
-const maxLevel = (grantable: ReadonlySet<Scope>, area: ScopeArea): AreaLevel =>
-  grantable.has(scopeOf(area, "read"))
-    ? grantable.has(scopeOf(area, "write"))
-      ? "write"
-      : "read"
-    : "none";
+const maxLevel = (grantable: ReadonlySet<Scope>, area: ScopeArea): AreaLevel => {
+  if (!grantable.has(scopeOf(area, "read"))) return "none";
+  return grantable.has(scopeOf(area, "write")) ? "write" : "read";
+};
 
 const RANK = { none: 0, read: 1, write: 2 } satisfies Record<AreaLevel, number>;
 

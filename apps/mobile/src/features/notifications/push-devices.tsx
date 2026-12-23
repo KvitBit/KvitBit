@@ -11,8 +11,8 @@ import { useI18n } from "../../i18n/i18n-provider";
 import { useRemote } from "../../runtime/api-runtime";
 import { Banner, Button, EmptyState, RemoteView, Section, Text } from "../../ui";
 import { Skeleton } from "../../ui/skeleton";
-import type { PushPermission } from "./native-push";
-import { usePushEnrollment } from "./push-enrollment-context";
+import type { PushPermission } from "../shared/native-push";
+import { usePushEnrollment } from "../shared/push-enrollment-context";
 import { type PushDevicesState, usePushDevices } from "./use-push-devices";
 
 const listDevices = (api: OnlineClient) => api.notifications.listPushDevices();
@@ -69,14 +69,7 @@ export function PushDevicesView(
 
 function PushDevicesSection(props: { readonly children: ReactNode }) {
   const { t } = useI18n();
-  return (
-    <Section title={t("account.pushDevices.title")}>
-      <Text variant="bodyMedium" color="onSurfaceVariant">
-        {t("account.pushDevices.intro")}
-      </Text>
-      {props.children}
-    </Section>
-  );
+  return <Section title={t("account.pushDevices.title")}>{props.children}</Section>;
 }
 
 function PushDevicesLoading() {

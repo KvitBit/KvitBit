@@ -13,9 +13,9 @@ import * as Option from "effect/Option";
 import * as EffectRecord from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import { pickWorkspace } from "./last-workspace";
 import type { Route } from "./page";
 import type { SessionState } from "./session";
+import { pickWorkspace } from "./viewer-preferences";
 
 export const NOT_FOUND: Route = { _tag: "Error", kind: "not_found" };
 
@@ -176,6 +176,11 @@ const webRoutes = UiRoute.union({
     params: resource,
     search: search("mode", "attachment", "job"),
   }),
+  BankMovements: UiRoute.make("/w/:ws/bank-movements", {
+    params: workspace,
+    search: search("status", "direction", "bankAccountId", "search"),
+  }),
+  BankMovement: UiRoute.make("/w/:ws/bank-movements/:id", { params: resource }),
   Contacts: UiRoute.make("/w/:ws/contacts", {
     params: workspace,
     search: search("text", "role", "archived"),
@@ -194,6 +199,7 @@ const webRoutes = UiRoute.union({
   }),
   Settings: UiRoute.make("/w/:ws/settings/:section", {
     params: { ...workspace, section: Schema.String },
+    search: search("serverId"),
   }),
   More: UiRoute.make("/w/:ws/more", { params: workspace }),
   UnknownPath: UiRoute.make("/*", { params: { "*": Schema.String } }),

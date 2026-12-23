@@ -67,6 +67,9 @@ send_document documents:write 2 O document.send
 send_reminder documents:write 2 O document.send
 create_final_invoice documents:write 2 D document.finalInvoice
 create_credit_note documents:write 2 D document.correct
+list_notifications notifications:read 1 RO notification.read
+mark_notification_read notifications:write 1 I notification.write
+mark_all_notifications_read notifications:write 1 I notification.write
 `;
 
 const MODES: Readonly<Record<string, string>> = {
@@ -99,8 +102,8 @@ const schemaProperties = ({ properties }: JsonSchema.JsonSchema) =>
   Predicate.isObject(properties) ? properties : {};
 
 describe("MCP tool catalog", () => {
-  test("matches the section 6.5 table: 29 tools in order with scope, mode, hints, actions", () => {
-    expect(spec).toHaveLength(29);
+  test("matches the section 6.5 and ADR-0016 table: 32 tools in order with scope, mode, hints, actions", () => {
+    expect(spec).toHaveLength(32);
     expect<unknown>(
       Arr.map(MCP_TOOLS, ({ name, scope, mode, annotations, actions }) => ({
         name,
@@ -332,29 +335,33 @@ describe("two-step preview and confirm schemas", () => {
 });
 
 describe("MCP resources", () => {
-  test("four static resources and five templates, as in section 6.7", () => {
+  test("eight static resources and five templates, with explicit subscribable flags", () => {
     expect(
       Arr.map(
         Arr.filter(MCP_RESOURCES, (r) => r.kind === "static"),
-        (r) => r.uri,
+        (r) => [r.uri, r.subscribable],
       ),
     ).toEqual([
-      "kvitbit://workspace",
-      "kvitbit://templates",
-      "kvitbit://price-list",
-      "kvitbit://guide",
+      ["kvitbit://notifications", true],
+      ["kvitbit://workspace", true],
+      ["kvitbit://templates", true],
+      ["kvitbit://price-list", true],
+      ["kvitbit://documents", true],
+      ["kvitbit://contacts", true],
+      ["kvitbit://expenses", true],
+      ["kvitbit://guide", false],
     ]);
     expect(
       Arr.map(
         Arr.filter(MCP_RESOURCES, (r) => r.kind === "template"),
-        (r) => r.uri,
+        (r) => [r.uri, r.subscribable],
       ),
     ).toEqual([
-      "kvitbit://documents/{documentId}",
-      "kvitbit://documents/{documentId}/pdf{?template,language}",
-      "kvitbit://contacts/{contactId}",
-      "kvitbit://expenses/{expenseId}",
-      "kvitbit://expenses/{expenseId}/attachments/{attachmentId}",
+      ["kvitbit://documents/{documentId}", true],
+      ["kvitbit://documents/{documentId}/pdf{?template,language}", false],
+      ["kvitbit://contacts/{contactId}", true],
+      ["kvitbit://expenses/{expenseId}", true],
+      ["kvitbit://expenses/{expenseId}/attachments/{attachmentId}", false],
     ]);
     for (const r of MCP_RESOURCES) {
       if (r.action === null) continue;
@@ -401,13 +408,19 @@ describe("upsert_contact argument forms", () => {
 describe("list_expenses arguments", () => {
   const decode = Fn.flow(Schema.decodeUnknownEffect(ListExpensesArgs), Effect.runSync);
 
-  test("are incomplete plus paging, the same fields as the HTTP list query", () => {
+  test("are incomplete, supplierContactId plus paging, the same fields as the HTTP list query", () => {
     const properties = ListExpensesArgs.pipe(toolJsonSchema, schemaProperties, Record.keys);
-    expect(Arr.sort(properties, Order.String)).toEqual(["cursor", "incomplete", "limit"]);
+    expect(Arr.sort(properties, Order.String)).toEqual([
+      "cursor",
+      "incomplete",
+      "limit",
+      "supplierContactId",
+    ]);
     expect(Arr.sort(Record.keys(ExpenseListQuery), Order.String)).toEqual([
       "cursor",
       "incomplete",
       "limit",
+      "supplierContactId",
     ]);
   });
 

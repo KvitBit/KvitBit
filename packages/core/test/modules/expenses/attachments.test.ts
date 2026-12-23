@@ -24,11 +24,10 @@ import {
   ExpensePayablesLive,
   ExpenseRecords,
   ExpenseRecordsLive,
-  ExpensesRepoMemory,
-  FakeExpenseSuppliers,
   makeExpensesLive,
 } from "../../../src/modules/expenses";
 import { CoreStore } from "../../../src/store/CoreStore";
+import { AlertsTestLayer, ExpensesRepoMemory, FakeExpenseSuppliers } from "../../../src/testing";
 import { MemoryBlobStorage, WORKSPACE_A, WORKSPACE_B } from "../../helpers";
 import { TestCaller } from "../../helpers/callerContext";
 import { withoutStackTrace } from "../../helpers/run";
@@ -61,7 +60,7 @@ const sha256 = async (text: string) =>
     "",
   );
 
-const collect = (stream: Stream.Stream<Uint8Array>) =>
+const collect = <E>(stream: Stream.Stream<Uint8Array, E>) =>
   stream.pipe(
     Stream.runCollect,
     Effect.map((chunks) =>
@@ -149,7 +148,9 @@ describe("attachments", () => {
       makeExpensesLive({ maxAttachmentBytes: 24 }),
       ExpensePayablesLive,
       ExpenseRecordsLive,
-    ).pipe(Layer.provideMerge(FakeExpenseSuppliers), Layer.provideMerge(ExpensesRepoMemory));
+    ).pipe(
+      Layer.provideMerge(Layer.mergeAll(FakeExpenseSuppliers, ExpensesRepoMemory, AlertsTestLayer)),
+    );
     const exit = await scenarioWithLayer(layer)(
       Effect.gen(function* () {
         const testCaller = yield* TestCaller;
@@ -408,7 +409,12 @@ describe("ExpensePayables (Payments seam)", () => {
     (v.before.gross?.amount ?? BigDecimal.fromBigInt(0n))
       .pipe(BigDecimal.format, expect)
       .toBe("121");
-    expect([v.partial, v.paid, v.over]).toEqual(["partially_paid", "paid", "overpaid"]);
+    expect([v.partial.settlement, v.paid.settlement, v.over.settlement]).toEqual([
+      "partially_paid",
+      "paid",
+      "overpaid",
+    ]);
+    expect([v.partial.revision, v.paid.revision, v.over.revision]).toEqual([2, 3, 4]);
     expect(v.payment.settlement).toBe("overpaid");
     expect(v.payment.payments).toBe(3);
     expect(v.revision).toBe(4);
@@ -425,7 +431,12 @@ describe("ExpensePayables (Payments seam)", () => {
         const s = yield* Expenses;
         const remove = yield* Effect.exit(s.remove(testCaller, id, 2));
         const currency = yield* Effect.exit(
-          s.edit(testCaller, id, { currency: "EUR", taxableSupplyOn: "2026-11-22" }, 2),
+          s.edit(
+            testCaller,
+            id,
+            { currency: CurrencyCode.make("EUR"), taxableSupplyOn: IsoDate.make("2026-11-22") },
+            2,
+          ),
         );
         const incomplete = yield* Effect.exit(s.edit(testCaller, id, { status: "incomplete" }, 2));
         // Removing the last Payment unblocks removal.
@@ -494,14 +505,14 @@ describe("ExpenseRecords (Reports seam)", () => {
         const nov = expenseId(result); // issued 11-20, tax point 11-19
         const result2 = yield* record({
           ...czkInput,
-          issuedOn: "2026-12-01",
+          issuedOn: IsoDate.make("2026-12-01"),
           taxableSupplyOn: null,
         });
         const dec = expenseId(result2);
         const result3 = yield* record(czkInput);
         const gone = expenseId(result3);
         yield* s.remove(testCaller, gone, 1);
-        yield* record({ status: "incomplete", issuedOn: "2026-11-20" });
+        yield* record({ status: "incomplete", issuedOn: IsoDate.make("2026-11-20") });
         yield* record({ ...czkInput, supplier: { manual: { name: "B supplier" } } }).pipe(
           asCaller(ownerB),
         );

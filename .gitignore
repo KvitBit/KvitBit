@@ -16,3 +16,4 @@ e2e/.auth/
 apps/web/test-results/
 mutants.out/
 mutants.out.old/
+.mutants-cache/

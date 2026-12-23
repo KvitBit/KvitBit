@@ -1,8 +1,11 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
   ContactId,
+  type ContactView,
   CurrencyCode,
+  DocumentId,
   ExpenseId,
+  type ExpenseView,
   IsoDate,
   type RegistryResult,
   ReportView,
@@ -23,10 +26,10 @@ import * as Order from "effect/Order";
 import * as Str from "effect/String";
 import type { ReactElement } from "react";
 import { View } from "react-native";
-import { makeApiRunner } from "../../runtime/api-client-runtime";
+import { makeApiRunner, makeSessionApiRunner } from "../../runtime/api-client-runtime";
 import { ApiProvider } from "../../runtime/api-provider-view";
 import { SessionProvider } from "../../session/session-provider";
-import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestWindowDimensions } from "../../testing/window-dimensions";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import { decodeExpenseDetail } from "../expenses/model";
@@ -51,7 +54,7 @@ import {
   validateContactForm,
 } from "./model";
 
-mock.module("expo-router", () => expoRouterStandIn());
+installExpoRouterStandIn();
 
 const { allText, findAll, hostTree } = await import("../../testing/element-tree");
 const { TestProviders } = await import("../../testing/providers");
@@ -116,67 +119,77 @@ const within = (node: ReactElement) => <TestProviders>{node}</TestProviders>;
 
 const expenseId = (n: number) =>
   ExpenseId.make(`01937c7a-0000-7000-8000-${Str.padStart(12, "0")(String(n))}`);
-const linkedExpense = (id: ExpenseId, supplierDocumentNumber: string) => ({
+const linkedExpense = (id: ExpenseId, supplierDocumentNumber: string): ExpenseView => ({
   id,
   revision: 1,
-  status: "complete" as const,
-  supplier: { contactId: sampleContact.id, name: "Old supplier name" },
+  status: "complete",
+  supplier: { contactId: sampleContact.id, name: "Old supplier name", ico: null, dic: null },
   supplierDocumentNumber,
-  issuedOn: "2026-11-26",
-  total: "200",
-  currency: "CZK",
+  variableSymbol: null,
+  issuedOn: IsoDate.make("2026-11-26"),
+  taxableSupplyOn: IsoDate.make("2026-11-26"),
+  dueOn: IsoDate.make("2026-12-10"),
+  currency: CurrencyCode.make("CZK"),
+  total: BigDecimal.fromStringUnsafe("200"),
+  vat: [],
+  totals: null,
+  selfAssessed: [],
+  fx: null,
+  totalCzk: BigDecimal.fromStringUnsafe("200"),
+  deductibility: "full",
+  deductibleVat: null,
+  deductibleVatCzk: null,
+  category: null,
+  tags: [],
+  note: null,
+  attachments: [],
+  payment: { settlement: "unpaid", paid: null, payments: 0 },
+  createdAt: "2026-11-26T00:00:00Z",
+  updatedAt: "2026-11-26T00:00:00Z",
 });
 
 describe("supplier expense history", () => {
-  test("follows the expense cursor, matches the linked ID and preserves list order", async () => {
-    const ids = Array.from({ length: 7 }, (_, index) => expenseId(index + 10));
+  test("queries by supplierContactId without N+1 detail reads and preserves list order", async () => {
     const first = expenseId(10);
     const last = expenseId(16);
-    const removed = expenseId(15);
     const queries: string[] = [];
-    const reads: string[] = [];
-    let active = 0;
-    let peak = 0;
-    let failLast = false;
+    const detailReads: string[] = [];
+    let failSecondPage = false;
     const server = Bun.serve({
       port: 0,
-      fetch: async (request) => {
+      fetch: (request) => {
         const url = new URL(request.url);
         if (Str.endsWith("/expenses")(url.pathname)) {
           queries.push(url.search);
           const second = url.searchParams.has("cursor");
+          if (second && failSecondPage) {
+            return Response.json({ _tag: "Unavailable", dependency: "database" }, { status: 503 });
+          }
+          const summary = (id: ExpenseId, supplierDocumentNumber: string) => ({
+            id,
+            revision: 1,
+            status: "complete",
+            supplierContactId: sampleContact.id,
+            supplierName: sampleContact.name,
+            supplierDocumentNumber,
+            variableSymbol: null,
+            issuedOn: "2026-11-26",
+            total: "200",
+            currency: "CZK",
+            settlement: "unpaid",
+            category: null,
+            tags: [],
+            attachments: 0,
+          });
           return Response.json({
-            items: Arr.map(second ? [first, last] : ids.slice(0, -1), (listedId) => ({
-              id: listedId,
-              revision: 1,
-              status: "complete",
-              supplierName: sampleContact.name,
-            })),
+            items: second
+              ? [summary(first, "FIRST"), summary(last, "LATER")]
+              : [summary(first, "FIRST")],
             nextCursor: second ? null : "expense-next",
           });
         }
-        const id = ExpenseId.make(Str.split("/")(url.pathname).at(-1) ?? "");
-        reads.push(id);
-        peak = Math.max(peak, ++active);
-        await Bun.sleep(id === first ? 30 : 5);
-        active -= 1;
-        if (id === removed)
-          return Response.json({ _tag: "NotFound", entity: "Expense", id }, { status: 404 });
-        if (id === last && failLast) {
-          return Response.json({ _tag: "Unavailable", dependency: "database" }, { status: 503 });
-        }
-        const record = linkedExpense(id, id === first ? "FIRST" : "LATER");
-        return Response.json(
-          id === first || id === last
-            ? record
-            : {
-                ...record,
-                supplier: {
-                  contactId: id === expenseId(11) ? workspace.id : null,
-                  name: sampleContact.name,
-                },
-              },
-        );
+        detailReads.push(url.pathname);
+        return Response.json({ _tag: "NotFound", entity: "Expense", id: first }, { status: 404 });
       },
     });
     const runner = makeApiRunner(server.url.origin, sessionCookie, () => "en");
@@ -198,16 +211,17 @@ describe("supplier expense history", () => {
         "expense-next",
       ]);
       expect(
-        Arr.map(queries, (query) => Arr.sort(new URLSearchParams(query).keys(), Order.String)),
-      ).toEqual([["limit"], ["cursor", "limit"]]);
+        Arr.map(queries, (query) => new URLSearchParams(query).get("supplierContactId")),
+      ).toEqual([sampleContact.id, sampleContact.id]);
       expect(
-        new Set(Arr.map(queries, (query) => new URLSearchParams(query).get("limit"))).size,
-      ).toBe(1);
-      expect(Arr.sort(reads, Order.String)).toEqual(Arr.sort(ids, Order.String));
-      expect(peak).toBeGreaterThan(1);
-      expect(peak).toBeLessThanOrEqual(4);
+        Arr.map(queries, (query) => Arr.sort(new URLSearchParams(query).keys(), Order.String)),
+      ).toEqual([
+        ["limit", "supplierContactId"],
+        ["cursor", "limit", "supplierContactId"],
+      ]);
+      expect(detailReads).toEqual([]);
 
-      failLast = true;
+      failSecondPage = true;
       const failed = await Effect.runPromiseExit(load);
       expect(Exit.isFailure(failed) && fromCause(failed.cause)._tag).toBe("Unavailable");
     } finally {
@@ -312,16 +326,6 @@ describe("contact conflict review", () => {
     ).toBe(true);
     expect(discarded).toEqual([row.id]);
   });
-  test("deduplicates device reminders and rejects other workspaces and signed out users", async () => {
-    const { editReminders } = await import("../shared/edit-model");
-    const rows = [row, { ...row, id: "follower" }];
-    const reminders = editReminders({ rows, userId: "u", workspaceId: workspace.id });
-    expect(reminders).toHaveLength(1);
-    expect(reminders[0]).not.toHaveProperty("payload");
-    expect(editReminders({ rows, userId: "other", workspaceId: workspace.id })).toEqual([]);
-    expect(editReminders({ rows, userId: "u", workspaceId: "other" })).toEqual([]);
-    expect(editReminders({ rows: [], userId: "u", workspaceId: workspace.id })).toEqual([]);
-  });
 });
 
 describe("contacts model", () => {
@@ -362,22 +366,37 @@ describe("contacts model", () => {
   });
 
   test("duplicate resolution checks the exact active IČO past partial matches and the edited row", async () => {
-    const match = { ...sampleContact, id: ContactId.make("01937c7a-0000-7000-8000-0717103dff71") };
+    const baseView: ContactView = {
+      id: sampleContact.id,
+      roles: sampleContact.roles,
+      name: sampleContact.name,
+      ico: sampleContact.ico,
+      dic: sampleContact.dic,
+      legalForm: sampleContact.legalForm,
+      address: sampleContact.address,
+      billingEmails: sampleContact.billingEmails,
+      phone: sampleContact.phone,
+      note: sampleContact.note,
+      defaults: sampleContact.defaults,
+      registryFetchedAt: sampleContact.registryFetchedAt,
+      archived: sampleContact.archived,
+      revision: sampleContact.revision,
+    };
+    const match: ContactView = {
+      ...baseView,
+      id: ContactId.make("01937c7a-0000-7000-8000-0717103dff71"),
+    };
     const cursors: Array<string | null> = [];
     const found = await Effect.runPromise(
       findActiveContactByIco({
-        ico: sampleContact.ico ?? "",
-        excludedId: sampleContact.id,
+        ico: baseView.ico ?? "",
+        excludedId: baseView.id,
         loadPage: (cursor) => {
           cursors.push(cursor);
           return Effect.succeed({
             items:
               cursor === null
-                ? [
-                    { ...sampleContact },
-                    { ...match, ico: "127074358" },
-                    { ...match, archived: true },
-                  ]
+                ? [{ ...baseView }, { ...match, ico: "127074358" }, { ...match, archived: true }]
                 : [match],
             nextCursor: cursor === null ? "another-page" : null,
           });
@@ -407,7 +426,13 @@ describe("contacts model", () => {
         return Response.json(sampleContact);
       },
     });
-    const api = makeApiRunner(server.url.origin, sessionCookie, () => "en");
+    const api = makeSessionApiRunner({
+      origin: server.url.origin,
+      credentials: sessionCookie,
+      acceptLanguage: () => "en",
+      userId: "contacts-test-user",
+      ephemeral: true,
+    });
     try {
       const saved = await api.store((store) =>
         applyRegistryPreview({
@@ -440,18 +465,42 @@ describe("contacts model", () => {
   });
 
   test("contact balance totals every matching receivable and counts only overdue rows", () => {
-    const row = (id: string, amount: string, daysOverdue: number) => ({
-      id: "01937c7a-0000-7000-8000-000000000092",
+    const czk = CurrencyCode.make("CZK");
+    const row = (id: ContactId, amount: string, daysOverdue: number) => ({
+      id: DocumentId.make("01937c7a-0000-7000-8000-000000000092"),
+      kind: "invoice" as const,
+      number: "2026-0001",
       contact: { id, name: sampleContact.name },
-      outstandingCzk: { amount, currency: "CZK" },
+      currency: czk,
+      dueOn: IsoDate.make("2026-10-01"),
+      outstanding: { amount: BigDecimal.fromStringUnsafe(amount), currency: czk },
+      outstandingCzk: { amount: BigDecimal.fromStringUnsafe(amount), currency: czk },
       daysOverdue,
     });
+    const otherContactId = ContactId.make("01937c7a-0000-7000-8000-000000000093");
     const report = decodeReportView(
       ReportView.make({
         report: "receivables",
+        period: { from: IsoDate.make("2026-11-01"), to: IsoDate.make("2026-11-26") },
+        asOf: IsoDate.make("2026-11-26"),
+        total: { amount: BigDecimal.fromStringUnsafe("100104.55"), currency: czk },
+        overdue: {
+          total: { amount: BigDecimal.fromStringUnsafe("100004.45"), currency: czk },
+          count: 2,
+        },
         buckets: [
-          { documents: [row(sampleContact.id, "100.1", 0)] },
-          { documents: [row(sampleContact.id, "5.45", 92), row("cnt_other", "99999", 50)] },
+          {
+            bucket: "not_due",
+            count: 1,
+            total: { amount: BigDecimal.fromStringUnsafe("100.1"), currency: czk },
+            documents: [row(sampleContact.id, "100.1", 0)],
+          },
+          {
+            bucket: "over_90",
+            count: 2,
+            total: { amount: BigDecimal.fromStringUnsafe("100004.45"), currency: czk },
+            documents: [row(sampleContact.id, "5.45", 92), row(otherContactId, "99999", 50)],
+          },
         ],
       }),
       "receivables",

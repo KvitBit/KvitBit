@@ -17,7 +17,6 @@ import type {
 } from "@kvitbit/domain/contract";
 import {
   ExportId as ExportIdSchema,
-  IsoDate,
   NotFound as NotFoundError,
   UserId as UserIdSchema,
   WorkspaceId as WorkspaceIdSchema,
@@ -33,7 +32,7 @@ import type * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import type * as Stream from "effect/Stream";
-import type { CoreStoreShape, StoreUnavailable, UniqueViolation } from "../../store/CoreStore";
+import type { CoreStoreService, StoreUnavailable, UniqueViolation } from "../../store/CoreStore";
 import { CoreStore } from "../../store/CoreStore";
 import { defineCollection, MemoryTables } from "../../store/tables";
 import { Alerts } from "../notifications/emit";
@@ -208,8 +207,6 @@ export interface ExportFile {
   readonly bytes: Stream.Stream<Uint8Array>;
 }
 
-const ALL_TIME = { from: IsoDate.make("0000-01-01"), to: IsoDate.make("9999-12-31") };
-
 /**
  * Archive paths of `reportingTables`. They are reporting views (issued and cancelled documents,
  * live payments, complete Expenses), NOT the tables: the canonical full-table CSVs of 7.2
@@ -222,7 +219,7 @@ export const REPORTING_FILES = {
   expenses: "reports/complete-expenses.csv",
 } as const;
 
-export interface ExportJobsShape {
+export interface ExportJobsService {
   /**
    * Part of activity "build": CSVs of the reporting rows ReportsSource can read (documents,
    * payments, Expenses), sorted by id, streamed row by row. Reads only. NOT the full table dump
@@ -248,7 +245,7 @@ export interface ExportJobsShape {
   readonly purgeExpired: Effect.Effect<number, StoreUnavailable | BlobUnavailable>;
 }
 
-export class ExportJobs extends Context.Service<ExportJobs, ExportJobsShape>()(
+export class ExportJobs extends Context.Service<ExportJobs, ExportJobsService>()(
   "@kvitbit/core/modules/reports/exports/ExportJobs",
 ) {}
 
@@ -264,7 +261,7 @@ const csv = (name: string, table: CsvTable, locale: Locale): ExportFile => ({
 });
 
 const purgeExpired = Effect.fnUntraced(function* (
-  store: CoreStoreShape,
+  store: CoreStoreService,
   repo: Context.Service.Shape<typeof ExportsRepo>,
   blobs: Context.Service.Shape<typeof BlobStorage>,
 ) {
@@ -321,15 +318,9 @@ export const ExportJobsLive: Layer.Layer<
       reportingTables: Effect.fn("ExportJobs.reportingTables")((workspaceId, locale) =>
         store.transaction(
           Effect.gen(function* () {
-            const documents = yield* source.documents(workspaceId, {
-              ...ALL_TIME,
-              field: "issuedOn",
-            });
-            const payments = yield* source.payments(workspaceId, ALL_TIME);
-            const expenses = yield* source.expenses(workspaceId, {
-              ...ALL_TIME,
-              field: "issuedOn",
-            });
+            const documents = yield* source.documents(workspaceId, { field: "issuedOn" });
+            const payments = yield* source.payments(workspaceId, {});
+            const expenses = yield* source.expenses(workspaceId, { field: "issuedOn" });
             return [
               csv(REPORTING_FILES.documents, documentsTable(documents), locale),
               csv(REPORTING_FILES.payments, paymentsTable(payments), locale),

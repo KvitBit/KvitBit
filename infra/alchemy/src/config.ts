@@ -1,4 +1,9 @@
 import { isIPv4 } from "node:net";
+import {
+  DATABASE_ROLE_ENV_VARS,
+  definedEnvRecord,
+  mergeEnvSources,
+} from "@kvitbit/config-contract";
 import * as Arr from "effect/Array";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
@@ -10,29 +15,32 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
-import * as EffectRecord from "effect/Record";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import {
   type BlobDriver,
   type BotProtectionMode,
+  type DeployStack,
   type EmailMode,
   FORBIDDEN_OPT_OUT_ENV_VARS,
   findForbiddenOptOutFlag,
   isAlchemyProdPushMode,
+  isAlchemyProdWebhookMode,
   isBlobDriver,
   isBotProtectionMode,
   isEmailMode,
-  isForbiddenOptOutPrefixKey,
   isProdBotProtectionMode,
   isProdEmailMode,
   isPushMode,
   isValidDomain,
   isValidEmailFrom,
+  isWebhookMode,
   type PushMode,
   parseCsvDomainList,
   parseOptionalBoolean,
   validateOriginUrl,
+  type WebhookMode,
 } from "./deploy-preflight";
 
 const trailingDotPattern = /\.$/;
@@ -67,10 +75,29 @@ export type EdgeProvider = "gcp" | "cloudflare";
 export const edgeOriginSecretBinding = (stage: KvitbitStage): KvitbitSecretBinding =>
   externalServerSecret("KVITBIT_EDGE_ORIGIN_SECRET", `kvitbit-${stage}-edge-origin-secret`);
 
+export const bankMailWebhookSecretId = (stage: KvitbitStage): string =>
+  `kvitbit-${stage}-bank-mail-webhook-secret`;
+
+/** Pre-provisioned HMAC-SHA256 secret shared by Cloud Run server and the mail-forwarder VM. */
+export const bankMailWebhookSecretBinding = (stage: KvitbitStage): KvitbitSecretBinding =>
+  externalServerSecret("KVITBIT_BANK_MAIL_WEBHOOK_SECRET", bankMailWebhookSecretId(stage));
+
 /** Pre-provisioned AES-256-GCM key for push device tokens; both server and runner decrypt/encrypt. */
 export const pushTokenEncryptionKeySecretBinding = (stage: KvitbitStage): KvitbitSecretBinding => ({
   environmentVariable: "KVITBIT_PUSH_TOKEN_ENCRYPTION_KEY",
   secretId: `kvitbit-${stage}-push-token-encryption-key`,
+  managedExternally: true,
+  version: "latest",
+  required: true,
+  consumers: ["server", "runner"],
+});
+
+/** Pre-provisioned AES-256-GCM key for webhook signing secrets; both server and runner encrypt/decrypt. */
+export const webhookSecretEncryptionKeySecretBinding = (
+  stage: KvitbitStage,
+): KvitbitSecretBinding => ({
+  environmentVariable: "KVITBIT_WEBHOOK_SECRET_ENCRYPTION_KEY",
+  secretId: `kvitbit-${stage}-webhook-secret-encryption-key`,
   managedExternally: true,
   version: "latest",
   required: true,
@@ -107,12 +134,8 @@ export interface KvitbitMailConfig {
 
 export interface KvitbitStackConfig {
   readonly stage: KvitbitStage;
-  readonly bootstrapFoundation: boolean;
-  readonly bootstrapFeedbackSecret?: boolean | undefined;
-  readonly bootstrapAltchaSecret?: boolean | undefined;
-  readonly bootstrapResendSecret?: boolean | undefined;
-  readonly bootstrapTurboCacheSecret?: boolean | undefined;
-  readonly bootstrapMobileSigningKeySecret?: boolean | undefined;
+  /** Target stack (`"foundation"` vs `"workload"`, defaults to `"workload"`). */
+  readonly stack?: DeployStack | undefined;
   readonly projectId: string;
   readonly projectNumber: string;
   readonly region: string;
@@ -140,6 +163,7 @@ export interface KvitbitStackConfig {
   readonly botProtectionMode?: BotProtectionMode | undefined;
   readonly pushMode?: PushMode | undefined;
   readonly fcmProjectId?: string | undefined;
+  readonly webhookMode?: WebhookMode | undefined;
   readonly alertEmail?: string | undefined;
   readonly posthogKey?: string | undefined;
   readonly posthogHost?: string | undefined;
@@ -149,6 +173,8 @@ export interface KvitbitStackConfig {
   readonly webmcpOriginTrialTokens?: string | undefined;
   readonly feedbackGitHubRepo: string | undefined;
   readonly feedbackOwnerEmails: string | undefined;
+  /** Optional inbound bank-mail domain (ADR-0015); requires `KVITBIT_BANK_MAIL_WEBHOOK_SECRET` on server. */
+  readonly bankMailDomain?: string | undefined;
   /** Active `SecretBox` kid; required when the `KVITBIT_SECRETS_KEYS` binding is enabled. */
   readonly secretsActiveKid?: string | undefined;
   readonly secrets: ReadonlyArray<KvitbitSecretBinding>;
@@ -227,6 +253,7 @@ interface SecretBindingOptions {
   readonly enableAltchaHmacKey?: boolean;
   readonly enableTurboCache?: boolean;
   readonly enableSecretsKeys?: boolean;
+  readonly enableBankMailWebhookSecret?: boolean;
   readonly enableGitHubOAuth?: boolean;
   readonly enableGitLabOAuth?: boolean;
   readonly enableChatGptOAuth?: boolean;
@@ -270,6 +297,89 @@ const optionalOAuthSecretBindings = (
   return bindings;
 };
 
+const optionalSecretBindings = (
+  prefix: string,
+  stage: KvitbitStage,
+  options?: SecretBindingOptions,
+): ReadonlyArray<KvitbitSecretBinding> => {
+  const specs: ReadonlyArray<readonly [boolean | undefined, KvitbitSecretBinding]> = [
+    [
+      options?.enableResend,
+      {
+        environmentVariable: "RESEND_API_KEY",
+        secretId: `${prefix}-resend-api-key`,
+        version: "latest",
+        required: true,
+        consumers: ["server", "runner"],
+      },
+    ],
+    [
+      options?.enableSmtp,
+      {
+        environmentVariable: "KVITBIT_SMTP_URL",
+        secretId: `${prefix}-smtp-url`,
+        version: "latest",
+        required: true,
+        consumers: ["server", "runner"],
+      },
+    ],
+    [
+      options?.enableMobileSigningKey,
+      {
+        environmentVariable: "KVITBIT_MOBILE_UPDATES_SIGNING_KEY",
+        secretId: `${prefix}-mobile-updates-signing-key`,
+        version: "latest",
+        required: false,
+        consumers: ["server"],
+      },
+    ],
+    [
+      options?.enableFeedbackGitHubToken,
+      {
+        environmentVariable: "KVITBIT_FEEDBACK_GITHUB_TOKEN",
+        secretId: `${prefix}-feedback-github-token`,
+        version: "latest",
+        required: false,
+        consumers: ["server"],
+      },
+    ],
+    [
+      options?.enableAltchaHmacKey,
+      {
+        environmentVariable: "ALTCHA_HMAC_KEY",
+        secretId: `${prefix}-altcha-hmac-key`,
+        version: "latest",
+        required: true,
+        consumers: ["server"],
+      },
+    ],
+    [
+      options?.enableSecretsKeys,
+      {
+        environmentVariable: "KVITBIT_SECRETS_KEYS",
+        secretId: `${prefix}-secrets-keys`,
+        version: "latest",
+        required: false,
+        consumers: ["server", "runner"],
+      },
+    ],
+    [options?.enableBankMailWebhookSecret, bankMailWebhookSecretBinding(stage)],
+    [
+      options?.enableTurboCache,
+      {
+        environmentVariable: "TURBO_TOKEN",
+        secretId: `${prefix}-turbo-cache-token`,
+        version: "latest",
+        required: false,
+        consumers: ["turbo-cache"],
+      },
+    ],
+  ];
+  return Arr.filterMap(specs, ([enabled, binding]) =>
+    enabled === true ? Result.succeed(binding) : Result.failVoid,
+  );
+};
+
 const defaultSecretBindingsImpl = (
   stage: KvitbitStage,
   options?: SecretBindingOptions,
@@ -277,18 +387,25 @@ const defaultSecretBindingsImpl = (
   const prefix = `kvitbit-${stage}`;
   const bindings: Array<KvitbitSecretBinding> = [
     {
-      environmentVariable: "DATABASE_URL",
+      environmentVariable: DATABASE_ROLE_ENV_VARS.APP_POOL,
       secretId: `${prefix}-database-url`,
       version: "latest",
       required: true,
-      consumers: ["server", "runner"],
+      consumers: ["server"],
     },
     {
-      environmentVariable: "DATABASE_URL_UNPOOLED",
+      environmentVariable: DATABASE_ROLE_ENV_VARS.APP_DIRECT_LISTEN,
       secretId: `${prefix}-runner-database-url-unpooled`,
       version: "latest",
       required: true,
-      consumers: ["runner", "server"],
+      consumers: ["server"],
+    },
+    {
+      environmentVariable: DATABASE_ROLE_ENV_VARS.RUNNER_DIRECT,
+      secretId: `${prefix}-runner-database-url-unpooled`,
+      version: "latest",
+      required: true,
+      consumers: ["runner"],
     },
     {
       environmentVariable: "BETTER_AUTH_SECRET",
@@ -306,77 +423,10 @@ const defaultSecretBindingsImpl = (
     );
   }
 
-  bindings.push(...optionalOAuthSecretBindings(prefix, options));
-
-  if (options?.enableResend ?? false) {
-    bindings.push({
-      environmentVariable: "RESEND_API_KEY",
-      secretId: `${prefix}-resend-api-key`,
-      version: "latest",
-      required: true,
-      consumers: ["server", "runner"],
-    });
-  }
-
-  if (options?.enableSmtp ?? false) {
-    bindings.push({
-      environmentVariable: "KVITBIT_SMTP_URL",
-      secretId: `${prefix}-smtp-url`,
-      version: "latest",
-      required: true,
-      consumers: ["server", "runner"],
-    });
-  }
-
-  if (options?.enableMobileSigningKey ?? false) {
-    bindings.push({
-      environmentVariable: "KVITBIT_MOBILE_UPDATES_SIGNING_KEY",
-      secretId: `${prefix}-mobile-updates-signing-key`,
-      version: "latest",
-      required: false,
-      consumers: ["server"],
-    });
-  }
-
-  if (options?.enableFeedbackGitHubToken ?? false) {
-    bindings.push({
-      environmentVariable: "KVITBIT_FEEDBACK_GITHUB_TOKEN",
-      secretId: `${prefix}-feedback-github-token`,
-      version: "latest",
-      required: false,
-      consumers: ["server"],
-    });
-  }
-
-  if (options?.enableAltchaHmacKey ?? false) {
-    bindings.push({
-      environmentVariable: "ALTCHA_HMAC_KEY",
-      secretId: `${prefix}-altcha-hmac-key`,
-      version: "latest",
-      required: true,
-      consumers: ["server"],
-    });
-  }
-
-  if (options?.enableSecretsKeys ?? false) {
-    bindings.push({
-      environmentVariable: "KVITBIT_SECRETS_KEYS",
-      secretId: `${prefix}-secrets-keys`,
-      version: "latest",
-      required: false,
-      consumers: ["server", "runner"],
-    });
-  }
-
-  if (options?.enableTurboCache ?? false) {
-    bindings.push({
-      environmentVariable: "TURBO_TOKEN",
-      secretId: `${prefix}-turbo-cache-token`,
-      version: "latest",
-      required: false,
-      consumers: ["turbo-cache"],
-    });
-  }
+  bindings.push(
+    ...optionalOAuthSecretBindings(prefix, options),
+    ...optionalSecretBindings(prefix, stage, options),
+  );
 
   return bindings;
 };
@@ -453,7 +503,16 @@ const normalizeValidatedConfig = (config: KvitbitStackConfig): KvitbitStackConfi
       ? undefined
       : Str.replace(posthogHostPattern, "")(config.posthogHost)) ??
     (config.posthogKey === undefined ? undefined : DEFAULT_POSTHOG_HOST);
-  return posthogHost === config.posthogHost ? config : { ...config, posthogHost };
+  const bankMailDomain =
+    config.bankMailDomain === undefined
+      ? undefined
+      : Str.toLowerCase(Str.trim(config.bankMailDomain));
+  if (posthogHost === config.posthogHost && bankMailDomain === config.bankMailDomain) {
+    return config;
+  }
+  return bankMailDomain === undefined
+    ? { ...config, posthogHost }
+    : { ...config, posthogHost, bankMailDomain };
 };
 
 export type StackConfigValidationResult =
@@ -481,16 +540,15 @@ const failStack = (field: string, reason: string): StackConfigFailure => ({
 });
 
 const validateStack = (config: KvitbitStackConfig): StackConfigFailure | undefined => {
-  const targets = Arr.filter(targetedBootstraps, ({ flag }) => Boolean(config[flag]));
+  const isFoundation = config.stack === "foundation";
   const blobDriver = config.blobDriver ?? "gcs";
-  // Report the first invalid field before checking bootstrap or workload requirements.
+  // Report the first invalid field before checking stack-specific requirements.
   const invalid =
     validateProject(config) ??
-    validateBootstrapSelection(config, targets) ??
-    validateWorkloadSizing(config) ??
+    validateWorkloadSizing(config, isFoundation) ??
     validateServerRevisions(config) ??
     validateObservability(config) ??
-    validateDnsZones(config) ??
+    validateDnsZones(config, isFoundation) ??
     validateEdgeDomains(config.edge) ??
     validateMail(config) ??
     validateTurboCache(config) ??
@@ -498,16 +556,16 @@ const validateStack = (config: KvitbitStackConfig): StackConfigFailure | undefin
     validateEmailMode(config) ??
     validateBotProtectionMode(config) ??
     validatePushMode(config) ??
-    validateSecretsKeyring(config);
+    validateWebhookMode(config) ??
+    validateSecretsKeyring(config) ??
+    validateBankMail(config);
   if (invalid !== undefined) return invalid;
-
-  const target = targets[0];
-  if (target !== undefined) return validateTargetedBootstrap(config, target);
-  if (config.bootstrapFoundation) return undefined;
+  if (isFoundation) return undefined;
 
   return (
     validateCloudflareEdge(config) ??
     validatePushSecrets(config) ??
+    validateWebhookSecrets(config) ??
     validateWorkloadSecrets(config) ??
     validateWorkloadStorageAndOrigin(config, blobDriver) ??
     validateRuntime(config)
@@ -531,63 +589,11 @@ const validateProject = (config: KvitbitStackConfig): StackConfigFailure | undef
   return undefined;
 };
 
-const targetedBootstraps = [
-  {
-    flag: "bootstrapFeedbackSecret",
-    enable: "KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET",
-    binding: "KVITBIT_FEEDBACK_GITHUB_TOKEN",
-    consumers: undefined,
-  },
-  {
-    flag: "bootstrapAltchaSecret",
-    enable: "KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET",
-    binding: "ALTCHA_HMAC_KEY",
-    consumers: ["server"],
-  },
-  {
-    flag: "bootstrapResendSecret",
-    enable: "KVITBIT_ENABLE_RESEND_SECRET",
-    binding: "RESEND_API_KEY",
-    consumers: undefined,
-  },
-  {
-    flag: "bootstrapTurboCacheSecret",
-    enable: "KVITBIT_ENABLE_TURBO_CACHE",
-    binding: "TURBO_TOKEN",
-    consumers: undefined,
-  },
-  {
-    flag: "bootstrapMobileSigningKeySecret",
-    enable: "KVITBIT_ENABLE_MOBILE_SIGNING_KEY_SECRET",
-    binding: "KVITBIT_MOBILE_UPDATES_SIGNING_KEY",
-    consumers: ["server"],
-  },
-] as const;
-
-const validateBootstrapSelection = (
+const validateWorkloadSizing = (
   config: KvitbitStackConfig,
-  targets: ReadonlyArray<(typeof targetedBootstraps)[number]>,
+  isFoundation: boolean,
 ): StackConfigFailure | undefined => {
-  const active = targets.length + Number(Boolean(config.bootstrapFoundation));
-  if (active > 1) {
-    return failStack(
-      targets.at(-1)?.flag ?? "bootstrapFeedbackSecret",
-      "cannot combine bootstrapFoundation, bootstrapFeedbackSecret, bootstrapAltchaSecret, bootstrapResendSecret, bootstrapTurboCacheSecret, and bootstrapMobileSigningKeySecret",
-    );
-  }
-  return undefined;
-};
-
-const validateTargetedBootstrap = (
-  config: KvitbitStackConfig,
-  target: (typeof targetedBootstraps)[number],
-): StackConfigFailure | undefined =>
-  hasSecret(config, target.binding, target.consumers)
-    ? undefined
-    : failStack(target.enable, `${target.flag} requires the ${target.binding} secret binding`);
-
-const validateWorkloadSizing = (config: KvitbitStackConfig): StackConfigFailure | undefined => {
-  if (!(config.bootstrapFoundation || DIGEST_PATTERN.test(config.imageDigest))) {
+  if (!(isFoundation || DIGEST_PATTERN.test(config.imageDigest))) {
     return failStack(
       "imageDigest",
       `must be an immutable sha256 digest (got '${config.imageDigest}')`,
@@ -657,12 +663,15 @@ const validateObservability = (config: KvitbitStackConfig): StackConfigFailure |
   return undefined;
 };
 
-const validateDnsZones = (config: KvitbitStackConfig): StackConfigFailure | undefined => {
+const validateDnsZones = (
+  config: KvitbitStackConfig,
+  isFoundation: boolean,
+): StackConfigFailure | undefined => {
   for (const domain of config.dnsZones) {
     if (!isValidDomain(domain)) {
       return failStack("KVITBIT_DNS_ZONES", `invalid domain '${domain}'`);
     }
-    if (config.edge !== undefined && !config.bootstrapFoundation && `www.${domain}`.length > 253) {
+    if (config.edge !== undefined && !isFoundation && `www.${domain}`.length > 253) {
       return failStack("KVITBIT_DNS_ZONES", `'www.${domain}' exceeds the DNS name length limit`);
     }
   }
@@ -787,6 +796,34 @@ const validateSecretsKeyring = (config: KvitbitStackConfig): StackConfigFailure 
         "KVITBIT_SECRETS_ACTIVE_KID must be set when the KVITBIT_SECRETS_KEYS secret is enabled",
       )
     : undefined;
+
+const validateBankMail = (config: KvitbitStackConfig): StackConfigFailure | undefined => {
+  const hasDomain = config.bankMailDomain !== undefined;
+  const hasWebhookSecret = hasSecret(config, "KVITBIT_BANK_MAIL_WEBHOOK_SECRET");
+  if (!(hasDomain || hasWebhookSecret)) return undefined;
+  if (!hasDomain) {
+    return failStack(
+      "bankMailDomain",
+      "KVITBIT_BANK_MAIL_DOMAIN must be set when KVITBIT_BANK_MAIL_WEBHOOK_SECRET is enabled",
+    );
+  }
+  if (!isValidDomain(config.bankMailDomain)) {
+    return failStack("KVITBIT_BANK_MAIL_DOMAIN", `invalid domain '${config.bankMailDomain}'`);
+  }
+  if (!hasSecret(config, "KVITBIT_BANK_MAIL_WEBHOOK_SECRET", ["server"])) {
+    return failStack(
+      "secrets",
+      "KVITBIT_BANK_MAIL_DOMAIN requires the KVITBIT_BANK_MAIL_WEBHOOK_SECRET secret binding for server",
+    );
+  }
+  if (hasSecret(config, "KVITBIT_BANK_MAIL_WEBHOOK_SECRET", ["runner"])) {
+    return failStack(
+      "secrets",
+      "KVITBIT_BANK_MAIL_WEBHOOK_SECRET must not be exposed to runner workloads",
+    );
+  }
+  return undefined;
+};
 
 const validateMail = (config: KvitbitStackConfig): StackConfigFailure | undefined => {
   const { mail } = config;
@@ -917,6 +954,31 @@ const validatePushSecrets = (config: KvitbitStackConfig): StackConfigFailure | u
   return undefined;
 };
 
+const validateWebhookMode = (config: KvitbitStackConfig): StackConfigFailure | undefined => {
+  if (config.webhookMode === undefined) return undefined;
+  if (!isWebhookMode(config.webhookMode)) {
+    return failStack("webhookMode", `invalid webhook mode '${String(config.webhookMode)}'`);
+  }
+  if (config.stage === "prod" && !isAlchemyProdWebhookMode(config.webhookMode)) {
+    return failStack(
+      "webhookMode",
+      `non-production webhook mode '${config.webhookMode}' is forbidden when stage='prod'`,
+    );
+  }
+  return undefined;
+};
+
+const validateWebhookSecrets = (config: KvitbitStackConfig): StackConfigFailure | undefined => {
+  if (config.webhookMode !== "http") return undefined;
+  if (!hasSecret(config, "KVITBIT_WEBHOOK_SECRET_ENCRYPTION_KEY", ["server", "runner"])) {
+    return failStack(
+      "secrets",
+      "webhookMode='http' requires KVITBIT_WEBHOOK_SECRET_ENCRYPTION_KEY secret binding for server and runner",
+    );
+  }
+  return undefined;
+};
+
 const validateCloudflareEdge = (config: KvitbitStackConfig): StackConfigFailure | undefined => {
   if (config.edge?.provider !== "cloudflare") return undefined;
   const origin = validateOriginUrl(config.appOrigin, { requireHttpsNonLocalhost: true });
@@ -930,21 +992,30 @@ const validateCloudflareEdge = (config: KvitbitStackConfig): StackConfigFailure 
 };
 
 const validateWorkloadSecrets = (config: KvitbitStackConfig): StackConfigFailure | undefined => {
-  if (!hasSecret(config, "DATABASE_URL_UNPOOLED", ["server"])) {
+  const hasServerDirect =
+    hasSecret(config, DATABASE_ROLE_ENV_VARS.APP_DIRECT_LISTEN, ["server"]) ||
+    hasSecret(config, "DATABASE_URL_UNPOOLED", ["server"]);
+  if (!hasServerDirect) {
     return failStack("secrets", "server workload requires a direct runtime secret for LISTEN");
   }
-  if (!hasSecret(config, "DATABASE_URL", ["server"])) {
-    return failStack("secrets", "server workload requires DATABASE_URL secret binding");
-  }
-  if (
-    !(
-      hasSecret(config, "DATABASE_URL", ["runner"]) ||
-      hasSecret(config, "DATABASE_URL_UNPOOLED", ["runner"])
-    )
-  ) {
+  const hasServerPool =
+    hasSecret(config, DATABASE_ROLE_ENV_VARS.APP_POOL, ["server"]) ||
+    hasSecret(config, "DATABASE_URL", ["server"]);
+  if (!hasServerPool) {
     return failStack(
       "secrets",
-      "runner workload requires DATABASE_URL or DATABASE_URL_UNPOOLED secret binding",
+      `server workload requires ${DATABASE_ROLE_ENV_VARS.APP_POOL} (or DATABASE_URL) secret binding`,
+    );
+  }
+  const hasRunnerDb =
+    hasSecret(config, DATABASE_ROLE_ENV_VARS.RUNNER_DIRECT, ["runner"]) ||
+    hasSecret(config, "DATABASE_URL_UNPOOLED", ["runner"]) ||
+    hasSecret(config, DATABASE_ROLE_ENV_VARS.APP_POOL, ["runner"]) ||
+    hasSecret(config, "DATABASE_URL", ["runner"]);
+  if (!hasRunnerDb) {
+    return failStack(
+      "secrets",
+      `runner workload requires ${DATABASE_ROLE_ENV_VARS.RUNNER_DIRECT} (or DATABASE_URL_UNPOOLED) secret binding`,
     );
   }
   if (!hasSecret(config, "BETTER_AUTH_SECRET", ["server", "runner"])) {
@@ -1162,50 +1233,6 @@ export class StackEnv extends Context.Service<
   Readonly<Record<string, string | undefined>>
 >()("@kvitbit/alchemy/config/StackEnv") {}
 
-const mergeStackEnvSourcesImpl = (
-  primary: Readonly<Record<string, string | undefined>>,
-  fallback: Readonly<Record<string, string | undefined>>,
-): Record<string, string | undefined> => {
-  const merged: Record<string, string | undefined> = {};
-  const keys = new Set([...EffectRecord.keys(primary), ...EffectRecord.keys(fallback)]);
-  for (const key of keys) {
-    const primaryValue = primary[key];
-    const fallbackValue = fallback[key];
-    if (primaryValue !== undefined && primaryValue !== "") {
-      merged[key] = primaryValue;
-    } else if (fallbackValue !== undefined && fallbackValue !== "") {
-      merged[key] = fallbackValue;
-    } else if (primaryValue !== undefined) {
-      merged[key] = primaryValue;
-    } else if (fallbackValue !== undefined) {
-      merged[key] = fallbackValue;
-    }
-  }
-  return merged;
-};
-
-const mergeStackEnvSources: {
-  (
-    fallback: Readonly<Record<string, string | undefined>>,
-  ): (primary: Readonly<Record<string, string | undefined>>) => Record<string, string | undefined>;
-  (
-    primary: Readonly<Record<string, string | undefined>>,
-    fallback: Readonly<Record<string, string | undefined>>,
-  ): Record<string, string | undefined>;
-} = Fn.dual(2, mergeStackEnvSourcesImpl);
-
-const definedEnvRecord = (
-  env: Readonly<Record<string, string | undefined>>,
-): Record<string, string> => {
-  const out: Record<string, string> = {};
-  for (const [key, value] of EffectRecord.toEntries(env)) {
-    if (value !== undefined) {
-      out[key] = value;
-    }
-  }
-  return out;
-};
-
 const DOT_ENV_LINE =
   /(?:^|^)\s*(?:export\s+)?([\w.-]+)(?:\s*=\s*?|:\s+?)(\s*'(?:\\'|[^'])*'|\s*"(?:\\"|[^"])*"|\s*`(?:\\`|[^`])*`|[^#\r\n]+)?\s*(?:#.*)?(?:$|$)/gm;
 
@@ -1268,8 +1295,8 @@ export const readAlchemyRawEnv = Effect.fn("Alchemy.readRawEnv")(function* ({
   const contents = yield* fs.readFileString(absolute);
   const fileValues = parseDotEnvRaw(contents);
   return envFile === undefined
-    ? mergeStackEnvSources(env, fileValues)
-    : mergeStackEnvSources(fileValues, env);
+    ? mergeEnvSources(env, fileValues)
+    : mergeEnvSources(fileValues, env);
 });
 
 export const makeStackEnvLayer = (
@@ -1284,7 +1311,7 @@ const composeStackEnvLayersImpl = (
   primary: Readonly<Record<string, string | undefined>>,
   fallback: Readonly<Record<string, string | undefined>>,
 ): Layer.Layer<StackEnv> => {
-  const merged = mergeStackEnvSources(primary, fallback);
+  const merged = mergeEnvSources(primary, fallback);
   return ConfigProvider.fromEnv({ env: definedEnvRecord(merged) }).pipe(
     ConfigProvider.layer,
     Layer.merge(Layer.succeed(StackEnv, merged)),
@@ -1301,136 +1328,20 @@ export const composeStackEnvLayers: {
   ): Layer.Layer<StackEnv>;
 } = Fn.dual(2, composeStackEnvLayersImpl);
 
-const MAX_ARRAY_DIRECT_SCAN = 4096;
-
-const FORBIDDEN_PROVIDER_PROBE_PATHS: ReadonlyArray<ReadonlyArray<string>> = [
-  [],
-  ["KVITBIT", "DISABLE"],
-  ["KVITBIT", "PREVIEW"],
-  ["KVITBIT", "PREVIEW", "DISABLE"],
-  ["KVITBIT", "ALLOW", "LOCAL"],
-  ["KVITBIT", "ALLOW", "LOCAL", "BLOBS"],
-];
-
-type ProviderPath = ReadonlyArray<string | number>;
-type ProviderEntry = readonly [string, string];
-
-const collectKvitbitProviderSubtree = (
-  provider: ConfigProvider.ConfigProvider,
-  path: ProviderPath,
-  visited: Set<string>,
-): Effect.Effect<Array<ProviderEntry>, Config.ConfigError> =>
-  Effect.gen(function* () {
-    const pathKey = Arr.join(Arr.map(path, String), "\0");
-    if (visited.has(pathKey)) return [];
-    visited.add(pathKey);
-
-    const node = yield* loadProviderNode(provider, path);
-    if (node === undefined) return [];
-
-    const entries = providerValueEntry(path, node.value);
-    if (node._tag === "Record") {
-      return [...entries, ...(yield* collectProviderRecord(provider, path, visited, node.keys))];
-    }
-    if (node._tag === "Array") {
-      entries.push(...(yield* collectProviderArray(provider, path, visited, node.length)));
-    }
-    return entries;
-  });
-
-const loadProviderNode = (provider: ConfigProvider.ConfigProvider, path: ProviderPath) =>
-  provider.load(path).pipe(Effect.mapError((error) => new Config.ConfigError(error)));
-
-const providerEnvName = (path: ProviderPath) => Arr.join(Arr.map(path, String), "_");
-
-const providerValueEntry = (path: ProviderPath, value: string | undefined): Array<ProviderEntry> =>
-  value === undefined || path.length === 0 ? [] : [[providerEnvName(path), value]];
-
-const collectProviderRecord = Effect.fn("Alchemy.collectProviderRecord")(function* (
-  provider: ConfigProvider.ConfigProvider,
-  path: ProviderPath,
-  visited: Set<string>,
-  keys: Iterable<string>,
+const loadStackConfigForTarget = Effect.fn("Alchemy.loadStackConfigForTarget")(function* (
+  defaultStack: DeployStack,
 ) {
-  const entries: Array<ProviderEntry> = [];
-  for (const key of keys) {
-    if (path.length === 0 && key !== "KVITBIT" && !Str.startsWith("KVITBIT_")(key)) {
-      continue;
-    }
-    const child = [...path, key];
-    const nested = yield* collectKvitbitProviderSubtree(provider, child, visited);
-    entries.push(...nested);
-    if (nested.length === 0) {
-      entries.push(...(yield* collectUnresolvedOptOut(provider, child)));
-    }
-  }
-  return entries;
-});
-
-const collectUnresolvedOptOut = Effect.fn("Alchemy.collectUnresolvedOptOut")(function* (
-  provider: ConfigProvider.ConfigProvider,
-  path: ProviderPath,
-): Effect.fn.Return<Array<ProviderEntry>, Config.ConfigError> {
-  const name = providerEnvName(path);
-  if (isForbiddenOptOutPrefixKey(name)) return [[name, ""]];
-  if (
-    name === "KVITBIT_ALLOW_LOCAL_BLOBS" &&
-    (yield* loadProviderNode(provider, path)) === undefined
-  ) {
-    return [[name, ""]];
-  }
-  return [];
-});
-
-const collectProviderArray = Effect.fn("Alchemy.collectProviderArray")(function* (
-  provider: ConfigProvider.ConfigProvider,
-  path: ProviderPath,
-  visited: Set<string>,
-  length: number,
-) {
-  const entries: Array<ProviderEntry> = [];
-  const limit = Math.min(length, MAX_ARRAY_DIRECT_SCAN);
-  for (let index = 0; index < limit; index++) {
-    const nested = yield* collectKvitbitProviderSubtree(provider, [...path, index], visited);
-    entries.push(...nested);
-  }
-  if (length > 0 && entries.length === 0) {
-    const lastName = providerEnvName([...path, length - 1]);
-    if (isForbiddenOptOutPrefixKey(lastName)) entries.push([lastName, ""]);
-  }
-  return entries;
-});
-
-const collectKvitbitProviderEnv = (
-  provider: ConfigProvider.ConfigProvider,
-): Effect.Effect<Array<readonly [string, string]>, Config.ConfigError> =>
-  Effect.gen(function* () {
-    const visited = new Set<string>();
-    const entries: Array<readonly [string, string]> = [];
-    for (const rootPath of FORBIDDEN_PROVIDER_PROBE_PATHS) {
-      const found = yield* collectKvitbitProviderSubtree(provider, rootPath, visited);
-      entries.push(...found);
-    }
-    return entries;
-  });
-
-export const loadStackConfig: Effect.Effect<
-  KvitbitStackConfig,
-  Config.ConfigError | InvalidStackConfig
-> = Effect.gen(function* () {
   const stage = yield* loadDeployStage();
   yield* rejectProviderOptOuts();
   yield* checkStackEnvironment(stage);
 
-  const bootstrap = yield* loadBootstrapFlags();
+  const stack = yield* loadDeployStack(defaultStack);
+  const isFoundation = stack === "foundation";
   const project = yield* loadProjectConfig();
-  const sizing = yield* loadWorkloadSizing(bootstrap.bootstrapFoundation);
+  const sizing = yield* loadWorkloadSizing(isFoundation);
   const runtime = yield* loadRuntimeModes();
   const integrations = yield* loadIntegrationConfig();
-  const network = yield* loadPublicNetwork(
-    stage,
-    bootstrap.bootstrapFoundation || Arr.some(targetedBootstraps, ({ flag }) => bootstrap[flag]),
-  );
+  const network = yield* loadPublicNetwork(stage, isFoundation);
   const secrets = yield* loadSecretOptions();
   const buckets = yield* loadStorageBuckets(project.projectId, stage);
   const turboCache = yield* loadTurboCache(secrets.enableTurboCache, project.projectId, stage);
@@ -1438,7 +1349,7 @@ export const loadStackConfig: Effect.Effect<
 
   return yield* validateStackConfig({
     stage,
-    ...bootstrap,
+    stack,
     ...project,
     artifactRepositoryId: KVITBIT_PROD_DEFAULTS.artifactRepositoryId,
     imageName: KVITBIT_PROD_DEFAULTS.imageName,
@@ -1461,6 +1372,7 @@ export const loadStackConfig: Effect.Effect<
     botProtectionMode: runtime.botProtectionMode,
     pushMode: runtime.pushMode,
     fcmProjectId: runtime.fcmProjectId,
+    webhookMode: runtime.webhookMode,
     alertEmail: integrations.alertEmail,
     posthogKey: integrations.posthogKey,
     posthogHost: integrations.posthogHost,
@@ -1470,11 +1382,13 @@ export const loadStackConfig: Effect.Effect<
     webmcpOriginTrialTokens: integrations.webmcpOriginTrialTokens,
     feedbackGitHubRepo: integrations.feedbackGitHubRepo,
     feedbackOwnerEmails: integrations.feedbackOwnerEmails,
+    bankMailDomain: integrations.bankMailDomain,
     secretsActiveKid: integrations.secretsActiveKid,
     secrets: [
       ...defaultSecretBindings(stage, secrets),
       ...network.originSecretBindings,
       ...(runtime.pushMode === "fcm" ? [pushTokenEncryptionKeySecretBinding(stage)] : []),
+      ...(runtime.webhookMode === "http" ? [webhookSecretEncryptionKeySecretBinding(stage)] : []),
     ],
     dnsZones: network.dnsZones,
     edge: network.edge,
@@ -1482,6 +1396,16 @@ export const loadStackConfig: Effect.Effect<
     ...turboCache,
   });
 });
+
+export const loadStackConfig: Effect.Effect<
+  KvitbitStackConfig,
+  Config.ConfigError | InvalidStackConfig
+> = loadStackConfigForTarget("workload");
+
+export const loadFoundationStackConfig: Effect.Effect<
+  KvitbitStackConfig,
+  Config.ConfigError | InvalidStackConfig
+> = loadStackConfigForTarget("foundation");
 
 const loadDeployStage = Effect.fn("Alchemy.loadDeployStage")(function* () {
   const stageRaw = yield* Config.String("KVITBIT_STAGE").pipe(
@@ -1498,18 +1422,16 @@ const loadDeployStage = Effect.fn("Alchemy.loadDeployStage")(function* () {
 
 const rejectProviderOptOuts = Effect.fn("Alchemy.rejectProviderOptOuts")(function* () {
   const rawEnv = yield* Effect.serviceOption(StackEnv);
-  const provider = yield* ConfigProvider.ConfigProvider;
-  const kvitbitEntries = yield* collectKvitbitProviderEnv(provider);
-  const providerMap: Record<string, string | undefined> = EffectRecord.fromEntries(kvitbitEntries);
+  const directMap: Record<string, string | undefined> = {};
   for (const forbidden of FORBIDDEN_OPT_OUT_ENV_VARS) {
     const direct = yield* optionalNonEmptyString(forbidden);
     if (direct !== undefined) {
-      providerMap[forbidden] = direct;
+      directMap[forbidden] = direct;
     }
   }
   const combinedForbiddenEnv = Option.isSome(rawEnv)
-    ? mergeStackEnvSources(providerMap, rawEnv.value)
-    : providerMap;
+    ? mergeEnvSources(directMap, rawEnv.value)
+    : directMap;
   const forbiddenFlag = findForbiddenOptOutFlag(combinedForbiddenEnv);
   if (forbiddenFlag !== undefined) {
     return yield* InvalidStackConfig.make({
@@ -1532,30 +1454,16 @@ const checkStackEnvironment = Effect.fn("Alchemy.checkStackEnvironment")(functio
   }
 });
 
-const loadBootstrapFlags = Effect.fn("Alchemy.loadBootstrapFlags")(function* () {
-  const bootstrapFoundation = yield* optionalBoolean("KVITBIT_BOOTSTRAP_FOUNDATION", false);
-  const bootstrapFeedbackSecret = yield* optionalBoolean(
-    "KVITBIT_BOOTSTRAP_FEEDBACK_SECRET",
-    false,
-  );
-  const bootstrapAltchaSecret = yield* optionalBoolean("KVITBIT_BOOTSTRAP_ALTCHA_SECRET", false);
-  const bootstrapResendSecret = yield* optionalBoolean("KVITBIT_BOOTSTRAP_RESEND_SECRET", false);
-  const bootstrapTurboCacheSecret = yield* optionalBoolean(
-    "KVITBIT_BOOTSTRAP_TURBO_CACHE_SECRET",
-    false,
-  );
-  const bootstrapMobileSigningKeySecret = yield* optionalBoolean(
-    "KVITBIT_BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET",
-    false,
-  );
-  return {
-    bootstrapFoundation,
-    bootstrapFeedbackSecret,
-    bootstrapAltchaSecret,
-    bootstrapResendSecret,
-    bootstrapTurboCacheSecret,
-    bootstrapMobileSigningKeySecret,
-  };
+const loadDeployStack = Effect.fn("Alchemy.loadDeployStack")(function* (defaultStack: DeployStack) {
+  const raw = yield* optionalNonEmptyString("KVITBIT_DEPLOY_STACK");
+  if (raw === undefined) return defaultStack;
+  if (raw !== "foundation" && raw !== "workload") {
+    return yield* InvalidStackConfig.make({
+      field: "KVITBIT_DEPLOY_STACK",
+      reason: `expected 'foundation' or 'workload', got '${raw}'`,
+    });
+  }
+  return raw;
 });
 
 const loadProjectConfig = Effect.fn("Alchemy.loadProjectConfig")(function* () {
@@ -1598,47 +1506,45 @@ const loadWorkloadSizing = Effect.fn("Alchemy.loadWorkloadSizing")(function* (
   return { imageDigest, runnerCount, runnerMachineType, serverMinInstances, serverMaxInstances };
 });
 
+const loadOptionalMode = <T extends string>(
+  name: string,
+  isValid: (value: string) => value is T,
+): Effect.Effect<T | undefined, Config.ConfigError | InvalidStackConfig> =>
+  Effect.gen(function* () {
+    const raw = yield* optionalNonEmptyString(name);
+    if (raw === undefined) return undefined;
+    if (!isValid(raw)) {
+      return yield* InvalidStackConfig.make({
+        field: name,
+        reason: `unsupported ${name} '${raw}'`,
+      });
+    }
+    return raw;
+  });
+
 const loadRuntimeModes = Effect.fn("Alchemy.loadRuntimeModes")(function* () {
   const appOrigin = yield* optionalNonEmptyString("KVITBIT_APP_ORIGIN");
   const emailFrom = yield* optionalNonEmptyString("KVITBIT_EMAIL_FROM");
-
-  const emailModeRaw = yield* optionalNonEmptyString("KVITBIT_EMAIL_MODE");
-  if (emailModeRaw !== undefined && !isEmailMode(emailModeRaw)) {
-    return yield* InvalidStackConfig.make({
-      field: "KVITBIT_EMAIL_MODE",
-      reason: `unsupported KVITBIT_EMAIL_MODE '${emailModeRaw}'`,
-    });
-  }
-  const emailMode: EmailMode | undefined = emailModeRaw;
-
-  const blobDriverRaw = yield* optionalNonEmptyString("KVITBIT_BLOB_DRIVER");
-  if (blobDriverRaw !== undefined && !isBlobDriver(blobDriverRaw)) {
-    return yield* InvalidStackConfig.make({
-      field: "KVITBIT_BLOB_DRIVER",
-      reason: `unsupported KVITBIT_BLOB_DRIVER '${blobDriverRaw}'`,
-    });
-  }
-  const blobDriver: BlobDriver = blobDriverRaw ?? "gcs";
-
-  const botProtectionModeRaw = yield* optionalNonEmptyString("KVITBIT_BOT_PROTECTION_MODE");
-  if (botProtectionModeRaw !== undefined && !isBotProtectionMode(botProtectionModeRaw)) {
-    return yield* InvalidStackConfig.make({
-      field: "KVITBIT_BOT_PROTECTION_MODE",
-      reason: `unsupported KVITBIT_BOT_PROTECTION_MODE '${botProtectionModeRaw}'`,
-    });
-  }
-  const botProtectionMode: BotProtectionMode | undefined = botProtectionModeRaw;
-
-  const pushModeRaw = yield* optionalNonEmptyString("KVITBIT_PUSH_MODE");
-  if (pushModeRaw !== undefined && !isPushMode(pushModeRaw)) {
-    return yield* InvalidStackConfig.make({
-      field: "KVITBIT_PUSH_MODE",
-      reason: `unsupported KVITBIT_PUSH_MODE '${pushModeRaw}'`,
-    });
-  }
-  const pushMode: PushMode | undefined = pushModeRaw;
+  const emailMode = yield* loadOptionalMode("KVITBIT_EMAIL_MODE", isEmailMode);
+  const blobDriver: BlobDriver =
+    (yield* loadOptionalMode("KVITBIT_BLOB_DRIVER", isBlobDriver)) ?? "gcs";
+  const botProtectionMode = yield* loadOptionalMode(
+    "KVITBIT_BOT_PROTECTION_MODE",
+    isBotProtectionMode,
+  );
+  const pushMode = yield* loadOptionalMode("KVITBIT_PUSH_MODE", isPushMode);
   const fcmProjectId = yield* optionalNonEmptyString("KVITBIT_FCM_PROJECT_ID");
-  return { appOrigin, emailFrom, emailMode, blobDriver, botProtectionMode, pushMode, fcmProjectId };
+  const webhookMode = yield* loadOptionalMode("KVITBIT_WEBHOOK_MODE", isWebhookMode);
+  return {
+    appOrigin,
+    emailFrom,
+    emailMode,
+    blobDriver,
+    botProtectionMode,
+    pushMode,
+    fcmProjectId,
+    webhookMode,
+  };
 });
 
 const loadIntegrationConfig = Effect.fn("Alchemy.loadIntegrationConfig")(function* () {
@@ -1656,8 +1562,12 @@ const loadIntegrationConfig = Effect.fn("Alchemy.loadIntegrationConfig")(functio
     KVITBIT_PROD_DEFAULTS.shareKeyVersion,
   );
   const secretsActiveKid = yield* optionalNonEmptyString("KVITBIT_SECRETS_ACTIVE_KID");
+  const bankMailDomainRaw = yield* optionalNonEmptyString("KVITBIT_BANK_MAIL_DOMAIN");
+  const bankMailDomain =
+    bankMailDomainRaw === undefined ? undefined : Str.toLowerCase(bankMailDomainRaw);
   return {
     secretsActiveKid,
+    bankMailDomain,
     alertEmail,
     posthogKey,
     posthogHost,
@@ -1742,11 +1652,16 @@ const loadSecretOptions = Effect.fn("Alchemy.loadSecretOptions")(function* () {
   );
   const enableTurboCache = yield* optionalBoolean("KVITBIT_ENABLE_TURBO_CACHE", false);
   const enableSecretsKeys = yield* optionalBoolean("KVITBIT_ENABLE_SECRETS_KEYS_SECRET", false);
+  const enableBankMailWebhookSecret = yield* optionalBoolean(
+    "KVITBIT_ENABLE_BANK_MAIL_WEBHOOK_SECRET",
+    false,
+  );
   const enableGitHubOAuth = yield* optionalBoolean("KVITBIT_ENABLE_GITHUB_OAUTH_SECRETS", false);
   const enableGitLabOAuth = yield* optionalBoolean("KVITBIT_ENABLE_GITLAB_OAUTH_SECRETS", false);
   const enableChatGptOAuth = yield* optionalBoolean("KVITBIT_ENABLE_CHATGPT_OAUTH_SECRETS", false);
   return {
     enableSecretsKeys,
+    enableBankMailWebhookSecret,
     enableResend,
     enableSmtp,
     enableMobileSigningKey,

@@ -26,11 +26,13 @@ import type * as Layer from "effect/Layer";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as EffectString from "effect/String";
-import { DocumentsModule } from "../../../src/index";
 import type { ContactForDocument, IssuerForDocument } from "../../../src/modules/documents";
-import { DocumentFixtures, DocumentsTestLayer } from "../../../src/modules/documents";
-import type { InMemoryPortsLive } from "../../../src/testing";
-import { member, runTest, WORKSPACE_A, WORKSPACE_B } from "../../helpers";
+import { DocumentFixtures } from "../../../src/modules/documents/fakes";
+import { DocumentViewData } from "../../../src/modules/documents/view";
+import { DocumentsTestLayer } from "../../../src/testing/documentsLayers";
+import type { InMemoryPortsLive } from "../../../src/testing/inMemoryPorts";
+import { member, WORKSPACE_A, WORKSPACE_B } from "../../helpers/callers";
+import { runTest } from "../../helpers/runTest";
 
 export const dec = (s: string) => BigDecimal.fromStringUnsafe(s);
 /** Normalized decimal string, for assertions. */
@@ -41,9 +43,7 @@ export const present = <A>(value: A | null | undefined): A => {
   return value;
 };
 
-const { DocumentViewData } = DocumentsModule;
-
-export const concreteView = (view: DocumentView): typeof DocumentViewData.Type => {
+export const concreteView = (view: DocumentView): DocumentViewData => {
   Schema.asserts(DocumentViewData, view);
   return view;
 };

@@ -6,7 +6,7 @@ import {
   type WorkspaceView,
 } from "@kvitbit/domain/contract";
 import type { Remote, UiError } from "@kvitbit/ui-port/api";
-import type { LocalStoreShape } from "@kvitbit/ui-port/local";
+import type { LocalStoreService } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Str from "effect/String";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -27,13 +27,13 @@ import {
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { AutosaveStatus } from "../shared/autosave-status";
+import { PAYMENT_METHODS } from "../shared/domain-choices";
 import { canEditWorkspaceSettings } from "./permissions";
 import { type FormErrorState, fieldErrorText, noFormError } from "./settings-feedback";
 import { type PaymentRounding, parseWorkspaceView } from "./workspace-data";
 import { WorkspaceSettingsFeedback } from "./workspace-settings-feedback";
 import { useWorkspaceSettingsAutosave } from "./workspace-settings-save";
 
-const PAYMENT_METHODS: ReadonlyArray<PaymentMethod> = ["bank_transfer", "cash", "card", "other"];
 const ROUNDINGS: ReadonlyArray<PaymentRounding> = ["none", "whole_unit"];
 
 interface DocumentDefaultsDraft {
@@ -113,7 +113,7 @@ function DocumentDefaultsFields({
   readonly errorState: FormErrorState;
 }) {
   const i18n = useI18n();
-  const { t, local } = i18n;
+  const { t } = i18n;
   const updateChoice = (patch: Partial<DocumentDefaultsDraft>) => {
     if (editable) updateDraft(patch);
   };
@@ -139,14 +139,7 @@ function DocumentDefaultsFields({
           keyboardType="number-pad"
           error={
             !validDueDays
-              ? local({
-                  cs: "Zadejte počet dnů (0–365).",
-                  en: "Enter a number of days (0–365).",
-                  pl: "Podaj liczbę dni (0–365).",
-                  sk: "Zadajte počet dní (0–365).",
-                  uk: "Введіть кількість днів (0–365).",
-                  vi: "Nhập số ngày (0–365).",
-                })
+              ? t("mobile.settings.enterANumberOfDays")
               : fieldErrorText(errorState, ["defaults", "dueDays"], i18n)
           }
           onChangeText={(dueDays) => updateDraft({ dueDays })}
@@ -161,47 +154,16 @@ function DocumentDefaultsFields({
           onChange={(paymentMethod) => updateChoice({ paymentMethod })}
         />
         <SegmentedChoice<PaymentRounding>
-          label={local({
-            cs: "Zaokrouhlení celkové částky",
-            en: "Total rounding",
-            pl: "Zaokrąglenie kwoty całkowitej",
-            sk: "Zaokrúhlenie celkovej sumy",
-            uk: "Округлення загальної суми",
-            vi: "Làm tròn tổng tiền",
-          })}
+          label={t("mobile.settings.totalRounding")}
           value={draft.paymentRounding}
           choices={Arr.map(ROUNDINGS, (r) => ({
             value: r,
-            label:
-              r === "none"
-                ? local({
-                    cs: "Bez zaokrouhlení",
-                    en: "No rounding",
-                    pl: "Bez zaokrąglenia",
-                    sk: "Bez zaokrúhlenia",
-                    uk: "Без округлення",
-                    vi: "Không làm tròn",
-                  })
-                : local({
-                    cs: "Na celé jednotky",
-                    en: "Whole units",
-                    pl: "Do pełnych jednostek",
-                    sk: "Na celé jednotky",
-                    uk: "До цілих одиниць",
-                    vi: "Làm tròn đến đơn vị",
-                  }),
+            label: r === "none" ? t("mobile.settings.noRounding") : t("mobile.settings.wholeUnits"),
           }))}
           onChange={(paymentRounding) => updateChoice({ paymentRounding })}
         />
         <SwitchRow
-          label={local({
-            cs: "Automaticky odesílat daňový doklad k platbě",
-            en: "Auto-send payment tax document",
-            pl: "Automatycznie wysyłaj fakturę zaliczkową",
-            sk: "Automaticky odosielať daňový doklad k prijatej platbe",
-            uk: "Автоматично надсилати податковий документ до отриманого платежу",
-            vi: "Tự động gửi chứng từ thuế cho khoản thanh toán",
-          })}
+          label={t("mobile.settings.autoSendPaymentTaxDocument")}
           value={draft.ptdAutoSend}
           disabled={!editable}
           onChange={(ptdAutoSend) => updateDraft({ ptdAutoSend })}
@@ -228,7 +190,7 @@ export function DocumentDefaultsSection() {
   const editable = canEditWorkspaceSettings(workspace.role, workspace.closed);
   const remote = useScopedStoreRemote({
     call: useCallback(
-      (store: LocalStoreShape) =>
+      (store: LocalStoreService) =>
         store.lookup({ kind: "workspace", workspaceId: workspace.id, policy: "networkFirst" }),
       [workspace.id],
     ),

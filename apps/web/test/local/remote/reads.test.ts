@@ -35,6 +35,12 @@ describe("LocalRemote.list", () => {
     const item = {
       id: "0193a000-0000-7000-8000-000000000301",
       name: "Design",
+      description: null,
+      unit: null,
+      unitPrice: "100",
+      currency: "CZK",
+      vat: null,
+      archived: false,
       revision: 2,
     };
     const remote = withRemote(() => json(200)([item]));

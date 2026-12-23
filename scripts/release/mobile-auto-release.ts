@@ -146,6 +146,7 @@ const DIRECT_RUNTIME_PREFIXES = [
   "packages/api-contract/src/",
   "packages/brand/src/",
   "packages/domain/src/",
+  "packages/local-adapters/src/",
   "packages/ui-port/src/",
 ] as const;
 
@@ -163,6 +164,7 @@ const DIRECT_RUNTIME_EXACT_FILES = new Set<string>([
   "packages/api-contract/package.json",
   "packages/brand/package.json",
   "packages/domain/package.json",
+  "packages/local-adapters/package.json",
   "packages/ui-port/package.json",
 ]);
 

@@ -17,18 +17,17 @@ import * as Str from "effect/String";
 
 import { CachePlanner, type CacheState, emptyCache } from "./cache";
 import {
+  type CachePlan,
   KeyValue,
-  type KeyValueShape,
-  LocalClock,
-  type LocalClockShape,
+  type KeyValueService,
+  type LocalClockService,
   LocalCoordination,
-  type LocalCoordinationShape,
+  type LocalCoordinationService,
   LocalPersistence,
-  type LocalPersistenceShape,
+  type LocalPersistenceService,
   type LockOutcome,
   type OutboxUpdate,
   type PersistenceEvent,
-  type RecordConfirmations,
   type ScopeStorage,
   StorageAborted,
   type StorageError,
@@ -38,10 +37,9 @@ import {
 import { databaseName, type Intent, type StorageScope, scopeFromDatabase } from "./schema";
 
 /** One database: its cache, its outbox and its lost-session stamp. */
-export interface MemoryDatabase {
+interface MemoryDatabase {
   readonly cache: CacheState;
   readonly outbox: ReadonlyArray<Intent>;
-  readonly confirmations?: RecordConfirmations;
   readonly lostAt: Option.Option<number>;
 }
 
@@ -92,41 +90,70 @@ const readDatabase = (origin: Origin, name: string) =>
     Effect.map((all) => all.get(name) ?? emptyDatabase),
   );
 
-/** Runs the caller's outbox function; a throw aborts the write, as an IDB transaction would. */
-const runOutboxUpdate = <A>(f: OutboxUpdate<A>, db: MemoryDatabase) =>
+/** Runs the caller's outbox and cache plan functions; a throw aborts the write, as IDB would. */
+const runSettleUpdate = <A>(
+  f: OutboxUpdate<A>,
+  cachePlan: ((result: A) => CachePlan | null) | undefined,
+  db: MemoryDatabase,
+) =>
   Effect.try({
-    try: () => f(db.outbox, db.confirmations ?? []),
+    try: () => {
+      const [rows, result] = f(db.outbox);
+      return [rows, result, cachePlan?.(result) ?? null] as const;
+    },
     catch: () => StorageAborted.make({ reason: "outbox update threw" }),
   });
 
-const scopeStorage = (origin: Origin, name: string): ScopeStorage => ({
-  readRecord: (collection, id) =>
+const applySettleAtomic = <A>(
+  origin: Origin,
+  name: string,
+  f: OutboxUpdate<A>,
+  cachePlan?: (result: A) => CachePlan | null,
+): Effect.Effect<A, StorageError> =>
+  Effect.flatMap(readDatabase(origin, name), (db) =>
+    Effect.flatMap(runSettleUpdate(f, cachePlan, db), ([rows, result, plan]) =>
+      modifyDatabase(origin, name, (current) => [
+        result,
+        {
+          ...current,
+          outbox: rows,
+          cache: plan === null ? current.cache : CachePlanner.applyCachePlan(current.cache, plan),
+        },
+      ]),
+    ),
+  );
+
+const cacheReaders = (origin: Origin, name: string) => ({
+  readRecord: (collection: Parameters<ScopeStorage["readRecord"]>[0], id: string) =>
     Effect.map(readDatabase(origin, name), (db) =>
       Option.fromNullishOr(db.cache.records.get(CachePlanner.recordKey(collection, id))),
     ),
-  readList: (collection, key) =>
+  readList: (collection: Parameters<ScopeStorage["readList"]>[0], key: string) =>
     Effect.map(readDatabase(origin, name), (db) =>
       Option.fromNullishOr(db.cache.lists.get(CachePlanner.recordKey(collection, key))),
     ),
-  readCoverage: (key) =>
-    Effect.map(readDatabase(origin, name), (db) => CachePlanner.coverage(db.cache, key)),
+  readLookup: (id: string) =>
+    Effect.map(readDatabase(origin, name), (db) => Option.fromNullishOr(db.cache.lookups.get(id))),
+  readProgress: (collection: Parameters<ScopeStorage["readProgress"]>[0]) =>
+    Effect.map(readDatabase(origin, name), (db) =>
+      Option.fromNullishOr(db.cache.progress.get(collection)),
+    ),
+  readView: (key: string) =>
+    Effect.map(readDatabase(origin, name), (db) => Option.fromNullishOr(db.cache.views.get(key))),
+  readCoverage: Effect.map(readDatabase(origin, name), (db) => CachePlanner.coverage(db.cache)),
   readCheckpoint: Effect.map(readDatabase(origin, name), (db) => db.cache.checkpoint),
+});
+
+const scopeStorage = (origin: Origin, name: string): ScopeStorage => ({
+  ...cacheReaders(origin, name),
   commitCache: (plan) =>
     modifyDatabase(origin, name, (db) => [
       undefined,
       { ...db, cache: CachePlanner.applyCachePlan(db.cache, plan) },
     ]),
   readOutbox: Effect.map(readDatabase(origin, name), (db) => db.outbox),
-  readConfirmations: Effect.map(readDatabase(origin, name), (db) => db.confirmations ?? []),
-  updateOutbox: (f) =>
-    Effect.flatMap(readDatabase(origin, name), (db) =>
-      Effect.flatMap(runOutboxUpdate(f, db), ([rows, result, confirmations]) =>
-        modifyDatabase(origin, name, (current) => [
-          result,
-          { ...current, outbox: rows, confirmations: confirmations ?? current.confirmations ?? [] },
-        ]),
-      ),
-    ),
+  updateOutbox: (f) => applySettleAtomic(origin, name, f),
+  settle: (f, cachePlan) => applySettleAtomic(origin, name, f, cachePlan),
   wipeCache: modifyDatabase(origin, name, (db) => [undefined, { ...db, cache: emptyCache }]),
   readLostAt: Effect.map(readDatabase(origin, name), (db) => db.lostAt),
   updateLostAt: (f) =>
@@ -136,7 +163,7 @@ const scopeStorage = (origin: Origin, name: string): ScopeStorage => ({
     }),
 });
 
-const persistence = (origin: Origin): LocalPersistenceShape => ({
+const persistence = (origin: Origin): LocalPersistenceService => ({
   open: (scope: StorageScope): Effect.Effect<ScopeStorage, StorageError> =>
     origin.available.pipe(
       Ref.get,
@@ -178,7 +205,7 @@ const busyOr = <A>(held: Option.Option<A>): LockOutcome<A> =>
   Option.match(held, { onNone: (): LockOutcome<A> => ({ _tag: "Busy" }), onSome: acquired });
 
 const withLock =
-  (origin: Origin, locksAvailable: boolean): LocalCoordinationShape["withLock"] =>
+  (origin: Origin, locksAvailable: boolean): LocalCoordinationService["withLock"] =>
   <A, E, R>(
     database: string,
     options: { readonly wait: boolean },
@@ -204,10 +231,10 @@ const coordination = (origin: Origin, tabId: number, locksAvailable: boolean) =>
     ),
     online: Ref.get(origin.online),
     reconnects: Stream.fromPubSub(origin.reconnects),
-  }) satisfies LocalCoordinationShape;
+  }) satisfies LocalCoordinationService;
 
 const keyValue = (origin: Origin) =>
-  Effect.map(Ref.make<ReadonlyMap<string, string>>(new Map()), (session): KeyValueShape => {
+  Effect.map(Ref.make<ReadonlyMap<string, string>>(new Map()), (session): KeyValueService => {
     const store = (area: "local" | "session") => (area === "local" ? origin.localStorage : session);
     return {
       localPresence: (key) =>
@@ -231,7 +258,7 @@ const keyValue = (origin: Origin) =>
   });
 
 /** A clock tests move by hand, and ids `00000000-…-<n>` in creation order. */
-export interface TestClock extends LocalClockShape {
+export interface TestClock extends LocalClockService {
   readonly advance: (millis: number) => Effect.Effect<void>;
 }
 
@@ -266,7 +293,6 @@ const tab = Effect.fn("LocalMemory.tab")(function* (
   );
 });
 
-/** A clock layer and its handle, shared by every tab of a test. */
-const clockLayer = (testClock: TestClock) => Layer.succeed(LocalClock, testClock);
+export { clock };
 
-export const LocalMemory = { makeOrigin, tab, clock, clockLayer } as const;
+export const LocalMemory = { makeOrigin, tab } as const;

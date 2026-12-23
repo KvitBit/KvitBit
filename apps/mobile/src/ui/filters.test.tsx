@@ -1,7 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
-import { Funnel } from "lucide-react-native";
+import Funnel from "lucide-react-native/icons/funnel";
 import type { ReactElement } from "react";
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import { allText, find, findAll, hostTree } from "../testing/element-tree";
@@ -155,7 +155,18 @@ describe("filter kit", () => {
     );
     const modal = find<{ visible: boolean; animationType: string }>(tree, "Modal");
     expect(modal?.props.visible).toBe(true);
-    expect(modal?.props.animationType).toBe("slide");
+    expect(modal?.props.animationType).toBe("none");
+    const animatedViews = findAll<{
+      testID?: string;
+      style?: {
+        opacity?: unknown;
+        transform?: ReadonlyArray<{ readonly translateY?: unknown; readonly scale?: unknown }>;
+      };
+    }>(tree, "Animated.View");
+    const sheetSurface = Option.getOrUndefined(
+      Arr.findFirst(animatedViews, (node) => node.props.testID === "modal-surface"),
+    );
+    expect(sheetSurface?.props.style?.transform?.[0]).toHaveProperty("translateY");
     const title = find<{ accessibilityRole: string }>(tree, "Text");
     expect(title?.props.accessibilityRole).toBe("header");
     expect(allText(tree)).toContain("Filters");
@@ -184,7 +195,21 @@ describe("filter kit", () => {
     );
     const centredModal = find<{ visible: boolean; animationType: string }>(centred, "Modal");
     expect(centredModal?.props.visible).toBe(false);
-    expect(centredModal?.props.animationType).toBe("fade");
+    expect(centredModal?.props.animationType).toBe("none");
+    const centredSurface = Option.getOrUndefined(
+      Arr.findFirst(
+        findAll<{
+          testID?: string;
+          style?: {
+            opacity?: unknown;
+            transform?: ReadonlyArray<{ readonly translateY?: unknown; readonly scale?: unknown }>;
+          };
+        }>(centred, "Animated.View"),
+        (node) => node.props.testID === "modal-surface",
+      ),
+    );
+    expect(centredSurface?.props.style?.opacity).toBeDefined();
+    expect(centredSurface?.props.style?.transform?.[1]).toHaveProperty("scale");
   });
 
   test("FilterSheet draws edge to edge and keeps both placements inside the safe area", () => {

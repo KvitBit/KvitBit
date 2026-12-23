@@ -23,6 +23,7 @@ interface NavigationOptions {
 const STACK_TAB_ROOTS: ReadonlySet<Route["_tag"]> = new Set([
   "Documents",
   "Expenses",
+  "BankMovements",
   "Contacts",
   "Templates",
 ]);
@@ -75,3 +76,7 @@ export const openWorkspaceSettings = ({ ws }: { readonly ws: WorkspaceSlug }): v
 /** Expo Router search params can be arrays; ui-port wants the first value. */
 export const param = (value: string | ReadonlyArray<string> | undefined): string | undefined =>
   Predicate.isString(value) ? value : value?.[0];
+
+/** The dedicated Sync screen (ADR-0018 L3); a hidden workspace tab like Settings. */
+export const openWorkspaceSync = ({ ws }: { readonly ws: WorkspaceSlug }): void =>
+  router.navigate({ pathname: "/w/[ws]/sync", params: { ws } });

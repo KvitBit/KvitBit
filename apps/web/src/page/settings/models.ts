@@ -9,7 +9,6 @@ import {
   EmailTexts,
   Hex,
   ImageRef,
-  ISO_CURRENCY_CODES,
   IsoDate,
   Locale,
   PaymentMethod,
@@ -19,8 +18,9 @@ import {
   WorkspaceId,
   WorkspaceSlug,
 } from "@kvitbit/domain";
-import * as Arr from "effect/Array";
+import { Numbering } from "@kvitbit/domain/engines";
 import * as Fn from "effect/Function";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 
@@ -125,7 +125,6 @@ export const SessionItem = Schema.Struct({
 });
 export type SessionItem = typeof SessionItem.Type;
 
-export const CURRENCY_OPTIONS: ReadonlyArray<CurrencyCode> = ISO_CURRENCY_CODES;
 export const DOCUMENT_KINDS: ReadonlyArray<DocumentKind> = [
   "invoice",
   "proforma",
@@ -165,34 +164,9 @@ export interface NumberingPreview {
 }
 
 /**
- * Pure live preview of a document numbering pattern (`YYYY`, `YY`, `MM`, `N…`), matching
- * @kvitbit/core's numbering grammar (word of only Y/M/N is tokens; other words are literals).
+ * Pure live preview of a document numbering pattern (`YYYY`, `YY`, `MM`, `N…`), delegated to
+ * `@kvitbit/domain/engines`'s `Numbering.preview`.
  */
-const alphaRuns = /([A-Za-z]+)/;
-const numberingRun = /^[YMN]+$/;
-const numberingTokens = /(YYYY|YY|MM|N+)/;
-const counterToken = /N+/;
-
-const formatNumberingSample = (
-  trimmed: string,
-  counter: number,
-  dateTokens: Readonly<Record<"YYYY" | "YY" | "MM", string>>,
-): string =>
-  Arr.join(
-    Arr.map(Str.split(trimmed, alphaRuns), (word, index) => {
-      if (index % 2 === 0 || !numberingRun.test(word)) return word;
-      return Arr.join(
-        Arr.map(Str.split(word, numberingTokens), (token, tokenIndex) => {
-          if (tokenIndex % 2 === 0) return token;
-          if (token === "YYYY" || token === "YY" || token === "MM") return dateTokens[token];
-          return Str.padStart(token.length, "0")(String(counter));
-        }),
-        "",
-      );
-    }),
-    "",
-  );
-
 export const previewNumberingPattern: {
   (nextCounter: number, refYear?: number, refMonth?: number): (pattern: string) => NumberingPreview;
   (pattern: string, nextCounter: number, refYear?: number, refMonth?: number): NumberingPreview;
@@ -200,20 +174,15 @@ export const previewNumberingPattern: {
   (args) => Schema.is(Schema.String)(args[0]),
   (pattern: string, nextCounter: number, refYear = 2026, refMonth = 11): NumberingPreview => {
     const trimmed = Str.trim(pattern);
-    if (trimmed === "" || !counterToken.test(trimmed)) {
-      return { samples: [], valid: false, tooLong: false };
-    }
-    const yy = Str.slice(-2)(String(refYear));
-    const yyyy = String(refYear);
-    const mm = Str.padStart(2, "0")(String(refMonth));
     const start = Math.max(1, Math.floor(nextCounter));
-
-    const dateTokens = { YYYY: yyyy, YY: yy, MM: mm };
-    const formatOne = (counter: number): string =>
-      formatNumberingSample(trimmed, counter, dateTokens);
-
-    const samples = [formatOne(start), formatOne(start + 1), formatOne(start + 2)];
-    const tooLong = Arr.some(samples, (s) => s.length > 20);
-    return { samples, valid: !tooLong, tooLong };
+    const date = IsoDate.make(
+      `${Str.padStart(4, "0")(String(refYear))}-${Str.padStart(2, "0")(String(refMonth))}-01`,
+    );
+    const previewed = Numbering.preview(trimmed, start, date, 3);
+    if (Result.isSuccess(previewed)) {
+      return { samples: previewed.success, valid: true, tooLong: false };
+    }
+    const reason = previewed.failure.issues[0]?.params?.["reason"];
+    return { samples: [], valid: false, tooLong: reason === "too_long" };
   },
 );

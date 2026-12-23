@@ -1,16 +1,19 @@
 import { describe, expect, expectTypeOf, test } from "bun:test";
 import { Api } from "@kvitbit/api-contract";
 import { SYNC_COLLECTIONS, WORKSPACE_LOOKUPS } from "@kvitbit/domain/contract";
+import { GETS, LISTS, SENDERS } from "@kvitbit/local-adapters/remote";
 import {
   COLLECTION_SCHEMAS,
   type ContractClient,
   GETTABLE_COLLECTIONS,
+  type GettableCollection,
   INTENT_KINDS,
   INTENT_SPECS,
   LOCAL_POLICY,
   LOOKUP_SCHEMAS,
   type LocalPolicy,
   type OnlineClient,
+  type OnlineOperation,
   policyFor,
 } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
@@ -18,11 +21,9 @@ import * as Effect from "effect/Effect";
 import * as Order from "effect/Order";
 import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
+import * as Result from "effect/Result";
+import * as SchemaAST from "effect/SchemaAST";
 import * as Str from "effect/String";
-import * as Mobile from "../../../mobile/src/local/remote/reads";
-import { SENDERS as mobileSenders } from "../../../mobile/src/local/remote/send";
-import * as Web from "../../src/local/remote/reads";
-import { SENDERS as webSenders } from "../../src/local/remote/send";
 import { json, withRemote } from "../local/remote/harness";
 
 const names = <T extends object>(record: T) =>
@@ -42,20 +43,16 @@ const coverage = () => {
     for (const [endpoint, op] of Rec.toEntries<string, Endpoint>(definition.endpoints)) {
       const decision = policyFor({ group, endpoint });
       if (decision === undefined) throw new Error(`Unclassified ${group}.${endpoint}`);
-      const target =
-        "collection" in decision
-          ? decision.collection
-          : "lookup" in decision
-            ? decision.lookup
-            : "intent" in decision
-              ? decision.intent
-              : "";
+      let target = "";
+      if ("collection" in decision) target = decision.collection;
+      else if ("lookup" in decision) target = decision.lookup;
+      else if ("intent" in decision) target = decision.intent;
       const reason =
         "authority" in decision
           ? `${decision.authority === "server" ? "server" : `migration #${decision.issue}`} — ${decision.reason}`
           : "store";
       rows.push(
-        `${group}.${endpoint} | ${op.method} | ${Str.trim(`${decision.kind} ${target}`)} | ${reason}`,
+        `${group}.${endpoint} | ${op.method} | ${Str.trim(`${decision.kind} ${target}`)} | ${reason}${confirmsLabel(decision)}`,
       );
     }
   }
@@ -63,6 +60,13 @@ const coverage = () => {
 };
 
 type Decision = NonNullable<ReturnType<typeof policyFor>>;
+
+/** ADR-0018 write-through: which gettable collection (and reply fields) an endpoint confirms. */
+function confirmsLabel(d: Decision): string {
+  if (!("confirms" in d) || d.confirms === undefined) return "";
+  const path = d.confirms.path === undefined ? "" : `.{${Arr.join(d.confirms.path, ",")}}`;
+  return ` | confirms ${d.confirms.collection}${path}`;
+}
 const localOperation = (d: Decision): string | undefined => {
   if ("collection" in d) {
     const owner = d.collection === "priceListItems" ? "priceList" : d.collection;
@@ -99,6 +103,7 @@ type Endpoint = Pick<typeof Api.groups.contacts.endpoints.get, "payload" | "succ
 const readPosts = new Set([
   "themes.resolve",
   "imports.inspect",
+  "imports.status",
   "documents.preview",
   "documents.previewSend",
   "documents.previewCorrection",
@@ -106,6 +111,7 @@ const readPosts = new Set([
   "reports.taxExportPreview",
   "reports.taxExport",
   "branding.previewPdf",
+  "templates.previewUse",
 ]);
 
 const compatible = (key: string, op: Endpoint, kind: Decision["kind"]) => {
@@ -131,6 +137,8 @@ const compatible = (key: string, op: Endpoint, kind: Decision["kind"]) => {
     );
   if (kind === "paymentRemoval" || key === "payments.remove")
     return kind === "paymentRemoval" && key === "payments.remove";
+  if (kind === "bankMovementAllocate" || key === "bankMovements.allocate")
+    return kind === "bankMovementAllocate" && key === "bankMovements.allocate";
   return ["write", "queue", "scheduled", "issued"].includes(kind);
 };
 
@@ -192,11 +200,9 @@ describe("ADR-0014 operation coverage", () => {
     expect(gets).toEqual([...GETTABLE_COLLECTIONS].sort(Order.String));
     expect(intents).toEqual([...INTENT_KINDS].sort(Order.String));
     expect(intents).toEqual(names(INTENT_SPECS));
-    for (const adapter of [Web, Mobile]) {
-      expect(names(adapter.LISTS)).toEqual(lists);
-      expect(names(adapter.GETS)).toEqual(gets);
-    }
-    for (const senders of [webSenders, mobileSenders]) expect(names(senders)).toEqual(intents);
+    expect(names(LISTS)).toEqual(lists);
+    expect(names(GETS)).toEqual(gets);
+    expect(names(SENDERS)).toEqual(intents);
   });
   test("the facade exposes exactly the approved operations", async () => {
     const client = await withRemote(() => json(500)({})).run((r) =>
@@ -233,7 +239,162 @@ describe("ADR-0014 operation coverage", () => {
         contacts: { endpoints: { ...Api.groups.contacts.endpoints, newOperation: {} } },
       }),
     ).not.toEqual(policyNames);
-    const { "contacts.create": _missing, ...partial } = mobileSenders;
+    const { "contacts.create": _missing, ...partial } = SENDERS;
     expect(names(partial)).not.toEqual(bindings().intents);
+  });
+});
+
+// --- ADR-0018 write-through confirmations ------------------------------------------------------
+
+const signatureNames = (ast: SchemaAST.Objects): string =>
+  Arr.join(Arr.map(ast.propertySignatures, (p) => String(p.name)).sort(Order.String), ",");
+
+// Annotated contract views are rebuilt schemas, so compare property names, not identity.
+const VIEW_SIGNATURES: ReadonlyMap<string, GettableCollection> = new Map(
+  Arr.flatMap(GETTABLE_COLLECTIONS, (collection) => {
+    const ast = COLLECTION_SCHEMAS[collection].record.ast;
+    return SchemaAST.isObjects(ast) ? [[signatureNames(ast), collection] as const] : [];
+  }),
+);
+
+interface FoundView {
+  readonly collection: GettableCollection;
+  /** Top-level reply field holding the view; `null` for a direct view. */
+  readonly field: string | null;
+}
+
+/**
+ * Gettable record views anywhere in a reply schema. `ancestors` is per branch: a shared, mutated
+ * set would skip a sibling field reusing the same schema (`CancelResult.document`/`creditNote`).
+ */
+const findViews = (
+  ast: SchemaAST.AST,
+  field: string | null,
+  ancestors: ReadonlySet<SchemaAST.AST>,
+): ReadonlyArray<FoundView> => {
+  if (ancestors.has(ast)) return [];
+  const within = new Set([...ancestors, ast]);
+  if (SchemaAST.isSuspend(ast)) return findViews(ast.thunk(), field, within);
+  if (SchemaAST.isUnion(ast)) return Arr.flatMap(ast.types, (t) => findViews(t, field, within));
+  if (SchemaAST.isArrays(ast))
+    return Arr.flatMap([...ast.elements, ...ast.rest], (t) => findViews(t, field, within));
+  if (!SchemaAST.isObjects(ast)) return [];
+  const collection = VIEW_SIGNATURES.get(signatureNames(ast));
+  if (collection !== undefined) return [{ collection, field }];
+  return Arr.flatMap(ast.propertySignatures, (p) =>
+    findViews(p.type, field ?? String(p.name), within),
+  );
+};
+
+const viewsLabel = (views: ReadonlyArray<FoundView>): string | null => {
+  if (views.length === 0) return null;
+  const collections = Arr.dedupe(Arr.map(views, (v) => v.collection)).sort(Order.String);
+  const fields = Arr.dedupe(Arr.filterMap(views, (v) => Result.fromNullishOr(v.field, () => null)));
+  return `${Arr.join(collections, "+")}${fields.length === 0 ? "" : `.{${Arr.join(fields.sort(Order.String), ",")}}`}`;
+};
+
+const declaredLabel = (d: Decision): string | null => {
+  if (!("confirms" in d) || d.confirms === undefined) return null;
+  const fields = d.confirms.path === undefined ? [] : [...d.confirms.path].sort(Order.String);
+  return `${d.confirms.collection}${fields.length === 0 ? "" : `.{${Arr.join(fields, ",")}}`}`;
+};
+
+const WRITE_LIKE: ReadonlySet<Decision["kind"]> = new Set([
+  "write",
+  "issued",
+  "bankMovementAllocate",
+]);
+
+/** `key → [views found in the reply schema, confirms declared]` for every online mutation. */
+const confirmations = () => {
+  const rows: Array<readonly [string, string | null, string | null]> = [];
+  for (const [group, definition] of Rec.toEntries(Api.groups)) {
+    for (const [endpoint, op] of Rec.toEntries<string, Endpoint>(definition.endpoints)) {
+      const d = policyFor({ group, endpoint });
+      if (d === undefined || !("authority" in d)) continue;
+      const views = Arr.flatMap(Arr.fromIterable(op.success), (schema) =>
+        findViews(schema.ast, null, new Set()),
+      );
+      if (WRITE_LIKE.has(d.kind) || views.length > 0 || declaredLabel(d) !== null)
+        rows.push([`${group}.${endpoint}`, viewsLabel(views), declaredLabel(d)] as const);
+    }
+  }
+  return rows;
+};
+
+describe("ADR-0018 write-through confirmations", () => {
+  test("every write-like online endpoint returning a gettable view declares exactly that confirmation", () => {
+    const rows = confirmations();
+    const writeLike = Arr.filter(rows, ([key]) => {
+      const [group = "", endpoint = ""] = Str.split(key, ".");
+      const d = policyFor({ group, endpoint });
+      return d !== undefined && WRITE_LIKE.has(d.kind);
+    });
+    expect(Arr.filter(writeLike, ([, found, declared]) => found !== declared)).toEqual([]);
+    // Spot checks that the walk sees nested, optional and array views.
+    expect(rows).toContainEqual([
+      "documents.cancel",
+      "documents.{creditNote,document}",
+      "documents.{creditNote,document}",
+    ]);
+    expect(rows).toContainEqual(["payments.record", "documents.{issued}", "documents.{issued}"]);
+    expect(rows).toContainEqual([
+      "addressBooks.refresh",
+      "contacts.{contact}",
+      "contacts.{contact}",
+    ]);
+  });
+
+  test("read-kind endpoints, including POST previews, never confirm", () => {
+    const reads = Arr.filter(confirmations(), ([key]) => {
+      const [group = "", endpoint = ""] = Str.split(key, ".");
+      return policyFor({ group, endpoint })?.kind === "read";
+    });
+    expect(Arr.filter(reads, ([, , declared]) => declared !== null)).toEqual([]);
+    // Previews return DocumentView and must stay outside the confirmed store (ADR-0014).
+    expect(Arr.map(reads, ([key]) => key)).toEqual(
+      expect.arrayContaining([
+        "documents.preview",
+        "documents.previewCorrection",
+        "documents.previewFinalInvoice",
+      ]),
+    );
+    type ReadOp = Extract<OnlineOperation, { readonly kind: "read" }>;
+    expectTypeOf<ReadOp["confirms"]>().toEqualTypeOf<undefined>();
+    expectTypeOf<typeof LOCAL_POLICY.documents.issueDraft.confirms>().not.toExtend<
+      ReadOp["confirms"]
+    >();
+    expectTypeOf<typeof LOCAL_POLICY.documents.preview>().not.toHaveProperty("confirms");
+    expectTypeOf<typeof LOCAL_POLICY.documents.previewCorrection>().not.toHaveProperty("confirms");
+    expectTypeOf<typeof LOCAL_POLICY.documents.previewFinalInvoice>().not.toHaveProperty(
+      "confirms",
+    );
+  });
+
+  test("the reply walk inspects sibling fields that reuse one schema", () => {
+    const record = COLLECTION_SCHEMAS.documents.record.ast;
+    if (!SchemaAST.isObjects(record)) throw new Error("documents view is not an object");
+    const pair = new SchemaAST.Objects(
+      [
+        new SchemaAST.PropertySignature("first", record),
+        new SchemaAST.PropertySignature("second", record),
+      ],
+      [],
+    );
+    expect(viewsLabel(findViews(pair, null, new Set()))).toBe("documents.{first,second}");
+  });
+
+  test("confirmations and intent surfaces are reviewed", () => {
+    expect(
+      Arr.join(
+        Arr.map(
+          Arr.filter(confirmations(), ([, found, declared]) => found !== null || declared !== null),
+          ([key, found, declared]) =>
+            `${key} | reply ${found ?? "-"} | confirms ${declared ?? "-"}`,
+        ),
+        "\n",
+      ),
+    ).toMatchSnapshot();
+    expect(Rec.map(INTENT_SPECS, (spec) => spec.surface)).toMatchSnapshot();
   });
 });

@@ -8,8 +8,10 @@ import {
   type DigestMode,
   Invalid,
   NotFound,
-  NotificationChannel,
+  type NotificationChannel,
   NotificationId,
+  PersonalChannel,
+  topicDefaultEnabled,
   type Unavailable,
   type UserId,
   type WorkspaceId,
@@ -56,6 +58,8 @@ export interface InboxListInput {
   readonly unreadOnly: boolean;
   readonly limit: number;
   readonly cursor: string | null;
+  /** Optional single-Workspace scope (e.g. MCP grant isolation, ADR-0016). */
+  readonly workspaceId?: WorkspaceId | undefined;
 }
 
 export interface InboxPage {
@@ -69,9 +73,9 @@ export interface UnreadCount {
   readonly tag: string;
 }
 
-export interface PreferenceView {
+interface PreferenceView {
   readonly topic: AlertTopic;
-  readonly channel: NotificationChannel;
+  readonly channel: PersonalChannel;
   readonly enabled: boolean;
   /** `true` when the topic's in-app row is shown whatever the setting (cannot be disabled). */
   readonly mandatory: boolean;
@@ -108,16 +112,23 @@ export class Inbox extends Context.Service<
       user: InboxUser,
       input: InboxListInput,
     ) => Effect.Effect<InboxPage, Invalid | Fail>;
-    readonly unreadCount: (user: InboxUser) => Effect.Effect<UnreadCount, Fail>;
+    readonly unreadCount: (
+      user: InboxUser,
+      workspaceId?: WorkspaceId,
+    ) => Effect.Effect<UnreadCount, Fail>;
     readonly markRead: (
       user: InboxUser,
       id: NotificationId,
+      workspaceId?: WorkspaceId,
     ) => Effect.Effect<void, NotFound | Fail>;
-    readonly markAllRead: (user: InboxUser) => Effect.Effect<number, Fail>;
+    readonly markAllRead: (
+      user: InboxUser,
+      workspaceId?: WorkspaceId,
+    ) => Effect.Effect<number, Fail>;
     readonly preferences: (user: InboxUser) => Effect.Effect<PreferencesView, Fail>;
     /**
-     * Rejects with `Invalid`: turning off a mandatory in-app topic, the `webhook` channel
-     * (Workspace-level only), a zone `Intl` does not know, a malformed `HH:MM`.
+     * Rejects with `Invalid`: turning off a mandatory in-app topic, a zone `Intl` does not know,
+     * or a malformed `HH:MM`.
      */
     readonly setPreferences: (
       user: InboxUser,
@@ -126,14 +137,12 @@ export class Inbox extends Context.Service<
   }
 >()("@kvitbit/core/modules/notifications/inbox") {}
 
-export const INBOX_MAX_LIMIT = 100;
+const INBOX_MAX_LIMIT = 100;
 
 const TOPICS: ReadonlyArray<AlertTopic> = AlertTopic.literals;
-/** Personal channels; `webhook` follows the Workspace, not a recipient (ADR-0011). */
-export const PERSONAL_CHANNELS: ReadonlyArray<NotificationChannel> = EffectArray.filter(
-  NotificationChannel.literals,
-  (c) => c !== "webhook",
-);
+/** Personal channels: in-app, email, push, and personal webhooks (ADR-0016). */
+export const PERSONAL_CHANNELS: ReadonlyArray<PersonalChannel> = PersonalChannel.literals;
+const isPersonalChannel = Schema.is(PersonalChannel);
 
 export const isMandatory = ({
   topic,
@@ -174,6 +183,7 @@ const views = (stored: ReadonlyArray<NotificationPreference>): ReadonlyArray<Pre
       const { enabled, digestMode } = resolvePreference({
         mandatory,
         channel,
+        defaultEnabled: topicDefaultEnabled(topic),
         override: undefined,
         user,
       });
@@ -210,11 +220,20 @@ const pageOf = (rows: ReadonlyArray<NotificationRecord>, limit: number): InboxPa
   return { items, nextCursor: more && Option.isSome(last) ? encodeCursor(last.value) : null };
 };
 
+const scopeWorkspaces = (
+  live: ReadonlyArray<WorkspaceId>,
+  workspaceId: WorkspaceId | undefined,
+): ReadonlyArray<WorkspaceId> => {
+  if (workspaceId === undefined) return live;
+  return live.includes(workspaceId) ? [workspaceId] : [];
+};
+
 const listOp = ({ repo, liveWorkspaces }: Deps) =>
   Effect.fn("Inbox.list")(function* (user: InboxUser, input: InboxListInput) {
     if (!validLimit(input.limit)) return yield* malformed(["limit"]);
     const after = yield* decodeCursor(input.cursor);
-    const workspaceIds = yield* liveWorkspaces(user.userId);
+    const live = yield* liveWorkspaces(user.userId);
+    const workspaceIds = scopeWorkspaces(live, input.workspaceId);
     const rows = yield* repo.listInbox({
       userId: user.userId,
       workspaceIds,
@@ -226,8 +245,9 @@ const listOp = ({ repo, liveWorkspaces }: Deps) =>
   }, orUnavailable);
 
 const unreadCountOp = ({ repo, liveWorkspaces }: Deps) =>
-  Effect.fn("Inbox.unreadCount")(function* (user: InboxUser) {
-    const workspaceIds = yield* liveWorkspaces(user.userId);
+  Effect.fn("Inbox.unreadCount")(function* (user: InboxUser, workspaceId?: WorkspaceId) {
+    const live = yield* liveWorkspaces(user.userId);
+    const workspaceIds = scopeWorkspaces(live, workspaceId);
     const summary = yield* repo.unreadSummary(user.userId, workspaceIds);
     const scope = EffectArray.join(EffectArray.sort(workspaceIds, Str.Order), ",");
     return { count: summary.count, tag: `${summary.count}~${summary.newest ?? ""}~${scope}` };
@@ -237,23 +257,32 @@ const visibleTo = (
   row: Option.Option<NotificationRecord>,
   workspaceIds: ReadonlyArray<WorkspaceId>,
 ): row is Option.Some<NotificationRecord> =>
-  Option.isSome(row) && workspaceIds.includes(row.value.workspaceId);
+  Option.isSome(row) &&
+  row.value.inAppVisible &&
+  row.value.archivedAt === null &&
+  workspaceIds.includes(row.value.workspaceId);
 
 const now = Effect.map(DateTime.now, DateTime.formatIso);
 
 const markReadOp = ({ store, repo, liveWorkspaces }: Deps) =>
-  Effect.fn("Inbox.markRead")(function* (user: InboxUser, id: NotificationId) {
-    const workspaceIds = yield* liveWorkspaces(user.userId);
+  Effect.fn("Inbox.markRead")(function* (
+    user: InboxUser,
+    id: NotificationId,
+    workspaceId?: WorkspaceId,
+  ) {
+    const live = yield* liveWorkspaces(user.userId);
+    const workspaceIds = scopeWorkspaces(live, workspaceId);
     const row = yield* repo.findOwnNotification(user.userId, id);
-    if (!visibleTo(row, workspaceIds)) return yield* NotFound.make({ entity: "Workspace", id });
+    if (!visibleTo(row, workspaceIds)) return yield* NotFound.make({ entity: "Notification", id });
     if (row.value.readAt !== null) return;
     const at = yield* now;
     yield* store.transaction(repo.markRead({ userId: user.userId, workspaceIds, id, at }));
   }, orUnavailable);
 
 const markAllReadOp = ({ store, repo, liveWorkspaces }: Deps) =>
-  Effect.fn("Inbox.markAllRead")(function* (user: InboxUser) {
-    const workspaceIds = yield* liveWorkspaces(user.userId);
+  Effect.fn("Inbox.markAllRead")(function* (user: InboxUser, workspaceId?: WorkspaceId) {
+    const live = yield* liveWorkspaces(user.userId);
+    const workspaceIds = scopeWorkspaces(live, workspaceId);
     const at = yield* now;
     return yield* store.transaction(
       repo.markRead({ userId: user.userId, workspaceIds, id: null, at }),
@@ -276,7 +305,6 @@ export const refusedChange = (
   changes: ReadonlyArray<PreferenceChange>,
 ): readonly [number, "channel" | "enabled"] | null => {
   for (const [i, c] of changes.entries()) {
-    if (c.channel === "webhook") return [i, "channel"];
     if (!c.enabled && isMandatory({ topic: c.topic, channel: c.channel })) return [i, "enabled"];
   }
   return null;
@@ -300,19 +328,33 @@ const patchIssue = (patch: PreferencesPatch): ReadonlyArray<string | number> | n
   return refused === null ? timingIssue(patch) : ["preferences", ...refused];
 };
 
-const previousMode = (stored: ReadonlyArray<NotificationPreference>, c: PreferenceChange) =>
+const previousMode = (stored: ReadonlyArray<NotificationPreference>, c: PersonalChange) =>
   Option.getOrUndefined(
     EffectArray.findFirst(stored, (p) => p.topic === c.topic && p.channel === c.channel),
   )?.digestMode;
+
+interface PersonalChange {
+  readonly topic: AlertTopic;
+  readonly channel: PersonalChannel;
+  readonly enabled: boolean;
+  readonly digestMode?: DigestMode | undefined;
+}
+
+const toPersonalChanges = (
+  changes: ReadonlyArray<PreferenceChange>,
+): ReadonlyArray<PersonalChange> =>
+  EffectArray.filterMap(changes, (c) =>
+    isPersonalChannel(c.channel) ? Result.succeed({ ...c, channel: c.channel }) : Result.failVoid,
+  );
 
 const setPreferencesOp = (deps: Deps) =>
   Effect.fn("Inbox.setPreferences")(function* (user: InboxUser, patch: PreferencesPatch) {
     const { store, repo, settings } = deps;
     const issue = patchIssue(patch);
     if (issue !== null) return yield* malformed(issue);
-    const changes = patch.preferences ?? [];
+    const changes = toPersonalChanges(patch.preferences ?? []);
     const stored = yield* repo.preferencesOfUser(user.userId);
-    const save = (c: PreferenceChange) =>
+    const save = (c: PersonalChange) =>
       repo.setPreference({
         userId: user.userId,
         topic: c.topic,

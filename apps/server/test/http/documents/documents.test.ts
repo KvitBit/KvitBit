@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { DocumentFixtures } from "@kvitbit/core/testing";
 import {
-  ContactId,
+  type ContactId,
   Contacts,
   CurrencyCode,
   DocumentId,
@@ -120,7 +120,7 @@ beforeEach(async () => {
       }),
     ),
   );
-  contactId = Schema.decodeUnknownEffect(ContactId)(contact["id"]).pipe(Effect.runSync);
+  contactId = contact.id;
 });
 
 afterEach(async () => {

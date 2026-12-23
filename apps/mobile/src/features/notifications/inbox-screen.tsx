@@ -1,14 +1,12 @@
 import type { WorkspaceSummary } from "@kvitbit/domain/contract";
+import { formatInstantDate } from "@kvitbit/ui-port/format";
 import type { OnlineClient } from "@kvitbit/ui-port/local";
 import { type InboxTab, inboxEmptyText, type NotificationItem } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
-import * as Str from "effect/String";
 import { useCallback } from "react";
-import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { useRemote } from "../../runtime/api-runtime";
-import { useSession } from "../../session/session-provider";
 import {
   Badge,
   Banner,
@@ -19,34 +17,17 @@ import {
   Screen,
   SegmentedChoice,
 } from "../../ui";
-import { EditReminders } from "../shared/edit-reminders";
-import { PendingWrites } from "../shared/pending-writes";
 import { workspaceName } from "./model";
 import { type Inbox, useInbox } from "./use-inbox";
 
 const listMine = (api: OnlineClient) => api.myWorkspaces.listMine();
 
+// Pending and failed writes live on the workspace Sync screen (ADR-0018 L3), never in-flow here.
 export function InboxScreen() {
-  const { state } = useSession();
   const workspaces = useRemote(listMine);
   const all = workspaces.state._tag === "Ready" ? workspaces.state.value : [];
   const inbox = useInbox(all);
-  return (
-    <InboxView
-      inbox={inbox}
-      workspaces={all}
-      reminders={
-        state.status === "signed-in"
-          ? Arr.map(all, (workspace) => (
-              <View key={state.user.id + workspace.id}>
-                <EditReminders workspace={workspace} />
-                <PendingWrites inbox workspaceId={workspace.id} />
-              </View>
-            ))
-          : null
-      }
-    />
-  );
+  return <InboxView inbox={inbox} workspaces={all} />;
 }
 
 function InboxRow(props: {
@@ -54,7 +35,7 @@ function InboxRow(props: {
   readonly workspaces: ReadonlyArray<WorkspaceSummary>;
   readonly onOpen: (item: NotificationItem) => void;
 }) {
-  const { t, text } = useI18n();
+  const { locale, t, text } = useI18n();
   const { item } = props;
   const ws = Option.getOrElse(workspaceName({ item, workspaces: props.workspaces }), () =>
     t("notifications.unknownWorkspace"),
@@ -63,7 +44,7 @@ function InboxRow(props: {
     <ListRow
       title={text(item.title)}
       subtitle={`${text(item.body)}\n${ws}`}
-      trailing={Str.slice(0, 10)(item.createdAt)}
+      trailing={formatInstantDate({ locale, instant: item.createdAt })}
       badge={item.unread ? <Badge tone="info" label={t("notifications.tab.unread")} /> : undefined}
       onPress={() => props.onOpen(item)}
       chevron
@@ -101,8 +82,7 @@ function InboxBody(props: {
   );
 }
 
-export function InboxView(props: {
-  readonly reminders?: import("react").ReactNode;
+function InboxView(props: {
   readonly inbox: Inbox;
   readonly workspaces: ReadonlyArray<WorkspaceSummary>;
 }) {
@@ -140,8 +120,6 @@ export function InboxView(props: {
           action={{ label: t("common.action.retry"), onPress: inbox.reload }}
         />
       )}
-      <PendingWrites />
-      {props.reminders}
       <InboxBody inbox={inbox} workspaces={props.workspaces} />
     </Screen>
   );

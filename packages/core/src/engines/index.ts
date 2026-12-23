@@ -1,16 +1,18 @@
 /**
- * Pure engines (`@kvitbit/core/engines`, core-ports section 5): VatMath, Fx, Numbering,
- * StatutoryText, Schedules (+ reminder date math) and Prague calendar helpers. No services, no
- * I/O; browser safe. PaymentQr is not implemented in this package yet.
+ * Pure engines (`@kvitbit/core/engines`, core-ports section 5): thin re-exports over
+ * `@kvitbit/domain/engines` so existing core imports stay intact. No services, no I/O; browser safe.
  */
-export * from "./calendar";
-export type { FxRate } from "./fx";
+
+export {
+  addDays,
+  addMonths,
+  pragueDate,
+  pragueStartOfDay,
+} from "./calendar";
 export { Fx } from "./fx";
-export type { NumberPattern, PatternError, PatternToken } from "./numbering";
-export { MAX_NUMBER_LENGTH, Numbering } from "./numbering";
-export type { ReminderStep } from "./schedules";
+export type { NumberPattern } from "./numbering";
+export { Numbering } from "./numbering";
 export { Reminders, ScheduleRule, Schedules } from "./schedules";
-export type { StatutoryCodeValue, StatutoryNote } from "./statutory";
-export { STATUTORY_CODES, StatutoryText } from "./statutory";
-export type { VatBreakdown, VatBucket, VatInput, VatInputLine } from "./vat";
-export { TREATMENTS, VAT_RATE_TABLE, VatMath } from "./vat";
+export { StatutoryText } from "./statutory";
+export type { VatBreakdown, VatInput, VatInputLine } from "./vat";
+export { TREATMENTS, VatMath } from "./vat";

@@ -236,6 +236,84 @@ kvitbit expenses delete <id> --if-match <revision>
 | `--idempotency-key <key>` | create | Retry key (8-128 letters, digits, - or _); a repeat with the same key does not create twice |
 | `--if-match <revision>` | update, delete | Revision the record must still be at (its `revision` field); the write fails if it changed |
 
+### kvitbit webhooks
+
+Manage workspace webhooks, signing secret rotation and deliveries.
+
+```text
+kvitbit webhooks list
+kvitbit webhooks create [--name <text>] [--url <https-url>] [--topics <topic,...>] [--input <json|@file>]
+kvitbit webhooks update <id> [--name <text>] [--url <https-url>] [--topics <topic,...>] [--enabled true|false] [--input <json|@file>]
+kvitbit webhooks delete <id>
+kvitbit webhooks test <id>
+kvitbit webhooks rotate-secret <id> [--grace-seconds <seconds>]
+kvitbit webhooks expire-previous <id>
+kvitbit webhooks deliveries <id> [--cursor <cursor>] [--limit <n>]
+kvitbit webhooks redeliver <id> <delivery-id>
+```
+
+| Command | Does |
+| --- | --- |
+| `kvitbit webhooks list` | List workspace webhooks. |
+| `kvitbit webhooks create` | Create a workspace webhook. |
+| `kvitbit webhooks update` | Update a workspace webhook. |
+| `kvitbit webhooks delete` | Delete a workspace webhook. |
+| `kvitbit webhooks test` | Send a signed test event to a workspace webhook. |
+| `kvitbit webhooks rotate-secret` | Rotate a workspace webhook signing secret with an optional grace window. |
+| `kvitbit webhooks expire-previous` | Immediately expire a workspace webhook's previous signing secret. |
+| `kvitbit webhooks deliveries` | List workspace webhook deliveries (last 30 days). |
+| `kvitbit webhooks redeliver` | Redeliver a recorded workspace webhook delivery. |
+
+| Option | Used by | Meaning |
+| --- | --- | --- |
+| `--name <text>` | create, update | Webhook name |
+| `--url <https-url>` | create, update | HTTPS destination URL |
+| `--topics <topic,...>` | create | Comma-separated alert topics to subscribe to |
+| `--input <json\|@file>` | create, update | Request body as JSON, or @path to read it from a file |
+| `<id>` | update, delete, test, rotate-secret, expire-previous, deliveries, redeliver | Webhook id |
+| `--topics <topic,...>` | update | Comma-separated alert topics |
+| `--enabled true\|false` | update | Enable or disable deliveries |
+| `--grace-seconds <seconds>` | rotate-secret | Grace period in seconds for the previous secret (0 to 604800, default 86400) |
+| `--cursor <cursor>` | deliveries | Continue from the cursor printed by the previous page |
+| `--limit <n>` | deliveries | Results per page, 1 to 100 |
+| `<delivery-id>` | redeliver | Delivery id |
+
+### kvitbit bank-movements
+
+Inspect and reconcile Bank Movements received via Bank Mail Feeds.
+
+```text
+kvitbit bank-movements list [--status unmatched|partially_matched|matched|ignored] [--direction in|out] [--bank-account <uuid>] [--search <text>] [--cursor <cursor>] [--limit <n>]
+kvitbit bank-movements get <id>
+kvitbit bank-movements allocate <id> --input <json|@file> --if-match <revision> [--idempotency-key <key>]
+kvitbit bank-movements ignore <id> [--reason <text>] --if-match <revision>
+kvitbit bank-movements ignore-remainder <id> [--reason <text>] --if-match <revision>
+kvitbit bank-movements reopen <id> --if-match <revision>
+```
+
+| Command | Does |
+| --- | --- |
+| `kvitbit bank-movements list` | List Bank Movements. |
+| `kvitbit bank-movements get` | Show a Bank Movement with allocations and candidates. |
+| `kvitbit bank-movements allocate` | Allocate a Bank Movement to targets from JSON. |
+| `kvitbit bank-movements ignore` | Ignore an unallocated Bank Movement. |
+| `kvitbit bank-movements ignore-remainder` | Ignore the remaining unallocated amount of a partially matched movement. |
+| `kvitbit bank-movements reopen` | Reopen an ignored or remainder-closed Bank Movement. |
+
+| Option | Used by | Meaning |
+| --- | --- | --- |
+| `--status unmatched\|partially_matched\|matched\|ignored` | list | Filter by matching status |
+| `--direction in\|out` | list | Filter by movement direction |
+| `--bank-account <uuid>` | list | Filter by bank account id |
+| `--search <text>` | list | Search variable symbol, counterparty, or message |
+| `--cursor <cursor>` | list | Continue from the cursor printed by the previous page |
+| `--limit <n>` | list | Results per page, 1 to 100 |
+| `<id>` | get, allocate, ignore, ignore-remainder, reopen | Bank movement id |
+| `--input <json\|@file>` | allocate | Request body as JSON, or @path to read it from a file |
+| `--if-match <revision>` | allocate, ignore, ignore-remainder, reopen | Revision the record must still be at (its `revision` field); the write fails if it changed |
+| `--idempotency-key <key>` | allocate | Retry key (8-128 letters, digits, - or _); a repeat with the same key does not create twice |
+| `--reason <text>` | ignore, ignore-remainder | Optional ignore reason |
+
 ## Writes
 
 ### Request bodies
@@ -246,11 +324,11 @@ kvitbit expenses delete <id> --if-match <revision>
 
 ### Revisions
 
-Updates, deletes, and issuing a draft need `--if-match <revision>` with the record's current `revision`, which the matching `get` command prints. If someone changed the record since you read it, the write fails with exit code `4`, the message gives the new revision when the server reports it, and nothing is overwritten. These commands take it: `kvitbit contacts update`, `kvitbit documents issue`, `kvitbit expenses update`, `kvitbit expenses delete`.
+Updates, deletes, and issuing a draft need `--if-match <revision>` with the record's current `revision`, which the matching `get` command prints. If someone changed the record since you read it, the write fails with exit code `4`, the message gives the new revision when the server reports it, and nothing is overwritten. These commands take it: `kvitbit contacts update`, `kvitbit documents issue`, `kvitbit expenses update`, `kvitbit expenses delete`, `kvitbit bank-movements allocate`, `kvitbit bank-movements ignore`, `kvitbit bank-movements ignore-remainder`, `kvitbit bank-movements reopen`.
 
 ### Retries
 
-A create or issue that ends with exit code `5` may still have reached the server, and running it again can create a second record. These commands take `--idempotency-key <key>`: `kvitbit contacts create`, `kvitbit documents create`, `kvitbit documents issue`, `kvitbit expenses create`.
+A create or issue that ends with exit code `5` may still have reached the server, and running it again can create a second record. These commands take `--idempotency-key <key>`: `kvitbit contacts create`, `kvitbit documents create`, `kvitbit documents issue`, `kvitbit expenses create`, `kvitbit bank-movements allocate`.
 
 Pass a value you choose (8 to 128 letters, digits, `-` or `_`; a UUID works) and repeat the same command with the same key within 24 hours. The server answers the retry with the first result instead of creating again. The same key with a different body fails with a conflict.
 

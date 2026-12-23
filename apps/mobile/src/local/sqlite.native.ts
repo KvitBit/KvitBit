@@ -1,13 +1,12 @@
 import * as SqliteClient from "@effect/sql-sqlite-react-native/SqliteClient";
-import type { LocalCoordinationShape } from "@kvitbit/ui-port/local";
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import type { LocalCoordinationService } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as Reactivity from "effect/reactivity/Reactivity";
 import { openCapture } from "../platform/capture/capture-sqlite";
 import { collectReceiptFiles, validReceiptRef } from "../platform/capture/receipt-files";
 import { sqliteLocks } from "../platform/sqlite-lock.native";
-import { legacySource } from "./legacy-fence";
-import { upgradePersistence } from "./sqlite-import";
+import type { NativeDatabase } from "./native-database-slot";
+import { sqlitePersistence } from "./sqlite-persistence";
 import { storageFailure } from "./sqlite-store";
 
 export const openNativeDatabase = Effect.fn("SQLite.open")(function* () {
@@ -20,24 +19,20 @@ export const openNativeDatabase = Effect.fn("SQLite.open")(function* () {
   );
   if (!sqliteLocks.locksAvailable)
     return yield* storageFailure(new Error("Native locks unavailable"));
-  const persistence = yield* upgradePersistence(
-    sql,
-    legacySource,
-    sqliteLocks,
-    SqliteClient.withAsyncQuery,
-  );
-  yield* openCapture(sql, {
-    source: AsyncStorage,
+  const persistence = yield* sqlitePersistence(sql, SqliteClient.withAsyncQuery);
+  const capture = yield* openCapture(sql, {
     locks: sqliteLocks,
     valid: validReceiptRef,
     collect: collectReceiptFiles,
     run: SqliteClient.withAsyncQuery,
   });
-  return {
+  const opened: NativeDatabase = {
     persistence,
-    coordinate: (base: LocalCoordinationShape): LocalCoordinationShape => ({
+    capture,
+    coordinate: (base: LocalCoordinationService): LocalCoordinationService => ({
       ...base,
       ...sqliteLocks,
     }),
   };
+  return opened;
 });

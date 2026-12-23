@@ -12,6 +12,7 @@ import type { ServiceAccountProps } from "@alchemy.run/gcp/IAM";
 import * as IAM from "@alchemy.run/gcp/IAM";
 import type { BucketProps } from "@alchemy.run/gcp/Storage";
 import * as Storage from "@alchemy.run/gcp/Storage";
+import { BANK_MAIL_INGEST_PATH } from "@kvitbit/config-contract";
 import * as Output from "alchemy/Output";
 import { protect } from "alchemy/RemovalPolicy";
 import * as Arr from "effect/Array";
@@ -21,7 +22,13 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type { KvitbitMailConfig, KvitbitStackConfig } from "../config";
-import { resourceNames, secretResourceName, serviceAccountEmail, stackLabels } from "../config";
+import {
+  bankMailWebhookSecretId,
+  resourceNames,
+  secretResourceName,
+  serviceAccountEmail,
+  stackLabels,
+} from "../config";
 import { COS_STABLE_IMAGE } from "./network";
 import { afterResources } from "./provider-inputs";
 
@@ -53,6 +60,7 @@ export const MAIL_FORWARDER_BUN_IMAGE_REF = `oven/bun@${MAIL_FORWARDER_BUN_IMAGE
 
 const MAIL_FORWARDER_INTERNAL_PORT = 2525;
 const MAIL_FORWARDER_HEALTH_PORT = 8081;
+const trailingSlashPattern = /\/+$/;
 
 export interface MailForwarderRuntimeConfig {
   readonly version: 1;
@@ -67,28 +75,45 @@ export interface MailForwarderRuntimeConfig {
   readonly smtpPort: number;
   readonly healthPort: number;
   readonly resendSecretId: string | undefined;
+  readonly bankMailDomain?: string | undefined;
+  readonly bankMailWebhookUrl?: string | undefined;
+  readonly bankMailWebhookSecretName?: string | undefined;
 }
 
 const buildMailForwarderConfigImpl = (
   config: KvitbitStackConfig,
   mail: KvitbitMailConfig,
-): MailForwarderRuntimeConfig => ({
-  version: 1,
-  projectId: config.projectId,
-  mxHost: mail.mxHost,
-  domain: mail.domain,
-  forwardTo: mail.forwardTo,
-  forwardFrom: mail.forwardFrom,
-  aliases: mail.aliases,
-  archiveBucket: mail.archiveBucket,
-  relayMode: mail.relayMode,
-  smtpPort: MAIL_FORWARDER_INTERNAL_PORT,
-  healthPort: MAIL_FORWARDER_HEALTH_PORT,
-  resendSecretId:
-    mail.relayMode === "resend" ? `${resourceNames(config).prefix}-resend-api-key` : undefined,
-});
+): MailForwarderRuntimeConfig => {
+  const bankMail =
+    config.bankMailDomain !== undefined && config.appOrigin !== undefined
+      ? {
+          bankMailDomain: config.bankMailDomain,
+          bankMailWebhookUrl: `${Str.replace(trailingSlashPattern, "")(config.appOrigin)}${BANK_MAIL_INGEST_PATH}`,
+          bankMailWebhookSecretName: secretResourceName({
+            projectId: config.projectId,
+            secretId: bankMailWebhookSecretId(config.stage),
+          }),
+        }
+      : {};
+  return {
+    version: 1,
+    projectId: config.projectId,
+    mxHost: mail.mxHost,
+    domain: mail.domain,
+    forwardTo: mail.forwardTo,
+    forwardFrom: mail.forwardFrom,
+    aliases: mail.aliases,
+    archiveBucket: mail.archiveBucket,
+    relayMode: mail.relayMode,
+    smtpPort: MAIL_FORWARDER_INTERNAL_PORT,
+    healthPort: MAIL_FORWARDER_HEALTH_PORT,
+    resendSecretId:
+      mail.relayMode === "resend" ? `${resourceNames(config).prefix}-resend-api-key` : undefined,
+    ...bankMail,
+  };
+};
 
-const buildMailForwarderConfig: {
+export const buildMailForwarderConfig: {
   (mail: KvitbitMailConfig): (config: KvitbitStackConfig) => MailForwarderRuntimeConfig;
   (config: KvitbitStackConfig, mail: KvitbitMailConfig): MailForwarderRuntimeConfig;
 } = Fn.dual(2, buildMailForwarderConfigImpl);
@@ -106,7 +131,7 @@ export const bundleMailForwarderScript: Effect.Effect<
   MailBundleError
 > = Effect.gen(function* () {
   if (cachedBundle !== undefined) return cachedBundle;
-  const entrypoint = fileURLToPath(new URL("../mail-forwarder/server.ts", import.meta.url));
+  const entrypoint = fileURLToPath(import.meta.resolve("@kvitbit/mail-forwarder/server"));
   const buildResult = yield* Effect.tryPromise({
     try: () =>
       Bun.build({
@@ -241,8 +266,9 @@ const mailFirewallProps: {
  * Container-Optimized OS startup + reconcile script for the Kvitbit inbound mail forwarder.
  *
  * Security & operational invariants:
- * - Zero secrets in VM metadata: `RESEND_API_KEY` is fetched from Secret Manager only in
- *   `resend` mode and written atomically to tmpfs (`/run/kvitbit-mail/mail.env`, mode 0600).
+ * - Zero secrets in VM metadata: `RESEND_API_KEY` (in `resend` mode) and
+ *   `KVITBIT_BANK_MAIL_WEBHOOK_SECRET` (when bank-mail feed is enabled) are fetched from Secret
+ *   Manager and written atomically to tmpfs (`/run/kvitbit-mail/mail.env`, mode 0600).
  * - Host iptables redirects external TCP 25 -> local TCP 2525 while preserving real sender
  *   source IPs; the container runs unprivileged (`--user 1000:1000 --cap-drop=ALL --read-only
  *   --security-opt=no-new-privileges:true`).
@@ -421,6 +447,9 @@ parse_mail_config() {
     /^  "smtpPort":/ { printf "smtpPort\\t%s\\n", json_scalar($0); next }
     /^  "healthPort":/ { printf "healthPort\\t%s\\n", json_scalar($0); next }
     /^  "resendSecretId":/ { printf "resendSecretId\\t%s\\n", json_str($0); next }
+    /^  "bankMailDomain":[[:space:]]*"/ { printf "bankMailDomain\\t%s\\n", json_str($0); next }
+    /^  "bankMailWebhookUrl":[[:space:]]*"/ { printf "bankMailWebhookUrl\\t%s\\n", json_str($0); next }
+    /^  "bankMailWebhookSecretName":[[:space:]]*"/ { printf "bankMailWebhookSecretName\\t%s\\n", json_str($0); next }
   '
 }
 
@@ -455,6 +484,9 @@ ALIASES=""
 SMTP_PORT="2525"
 HEALTH_PORT="8081"
 RESEND_SECRET_ID=""
+BANK_MAIL_DOMAIN=""
+BANK_MAIL_WEBHOOK_URL=""
+BANK_MAIL_WEBHOOK_SECRET_NAME=""
 
 while IFS=$'\\t' read -r k v; do
   case "$k" in
@@ -469,6 +501,9 @@ while IFS=$'\\t' read -r k v; do
     smtpPort) SMTP_PORT="$v" ;;
     healthPort) HEALTH_PORT="$v" ;;
     resendSecretId) RESEND_SECRET_ID="$v" ;;
+    bankMailDomain) BANK_MAIL_DOMAIN="$v" ;;
+    bankMailWebhookUrl) BANK_MAIL_WEBHOOK_URL="$v" ;;
+    bankMailWebhookSecretName) BANK_MAIL_WEBHOOK_SECRET_NAME="$v" ;;
   esac
 done <<EOF_CFG
 $PARSED
@@ -516,23 +551,57 @@ umask 0177
   printf 'KVITBIT_MAIL_TLS_KEY_PATH=/app/tls/key.pem\\n'
 } > "$ENV_TMP"
 
+ACCESS_TOKEN=""
+ensure_access_token() {
+  if [ -n "$ACCESS_TOKEN" ]; then
+    return 0
+  fi
+  local token_json
+  token_json="$(retry_with_backoff 8 fetch_metadata "instance/service-accounts/default/token")"
+  ACCESS_TOKEN="$(printf '%s' "$token_json" | sed -n 's/.*"access_token":"\\([^"]*\\)".*/\\1/p')"
+  [ -n "$ACCESS_TOKEN" ] || { echo "Failed to resolve GCE access token" >&2; exit 1; }
+}
+
+fetch_secret_value() {
+  local secret_ref="$1"
+  local label="$2"
+  local secret_url secret_body secret_b64
+  if [[ "$secret_ref" == projects/*/secrets/* ]]; then
+    secret_url="https://secretmanager.googleapis.com/v1/\${secret_ref}/versions/latest:access"
+  else
+    secret_url="https://secretmanager.googleapis.com/v1/projects/\${PROJECT_ID}/secrets/\${secret_ref}/versions/latest:access"
+  fi
+  fetch_secret_once() {
+    curl -fsS --connect-timeout 5 --max-time 15 -H "Authorization: Bearer $ACCESS_TOKEN" "$secret_url"
+  }
+  secret_body="$(retry_with_backoff 6 fetch_secret_once)"
+  secret_b64="$(printf '%s' "$secret_body" | tr -d '\\n' | sed -n 's/.*"data":[[:space:]]*"\\([^"]*\\)".*/\\1/p')"
+  [ -n "$secret_b64" ] || { echo "Empty \${label} secret payload" >&2; exit 1; }
+  printf '%s' "$secret_b64" | base64 -d
+}
+
 if [ "$RELAY_MODE" = "resend" ]; then
   if [ -z "$RESEND_SECRET_ID" ]; then
     echo "relayMode=resend requires resendSecretId" >&2
     exit 1
   fi
-  TOKEN_JSON="$(retry_with_backoff 8 fetch_metadata "instance/service-accounts/default/token")"
-  ACCESS_TOKEN="$(printf '%s' "$TOKEN_JSON" | sed -n 's/.*"access_token":"\\([^"]*\\)".*/\\1/p')"
-  [ -n "$ACCESS_TOKEN" ] || { echo "Failed to resolve GCE access token" >&2; exit 1; }
-  SECRET_URL="https://secretmanager.googleapis.com/v1/projects/\${PROJECT_ID}/secrets/\${RESEND_SECRET_ID}/versions/latest:access"
-  fetch_secret_once() {
-    curl -fsS --connect-timeout 5 --max-time 15 -H "Authorization: Bearer $ACCESS_TOKEN" "$SECRET_URL"
-  }
-  SECRET_BODY="$(retry_with_backoff 6 fetch_secret_once)"
-  SECRET_B64="$(printf '%s' "$SECRET_BODY" | tr -d '\\n' | sed -n 's/.*"data":[[:space:]]*"\\([^"]*\\)".*/\\1/p')"
-  [ -n "$SECRET_B64" ] || { echo "Empty Resend API key secret payload" >&2; exit 1; }
-  RESEND_KEY="$(printf '%s' "$SECRET_B64" | base64 -d)"
+  ensure_access_token
+  RESEND_KEY="$(fetch_secret_value "$RESEND_SECRET_ID" "Resend API key")"
   printf 'RESEND_API_KEY=%s\\n' "$RESEND_KEY" >> "$ENV_TMP"
+fi
+
+if [ -n "$BANK_MAIL_DOMAIN" ] || [ -n "$BANK_MAIL_WEBHOOK_URL" ] || [ -n "$BANK_MAIL_WEBHOOK_SECRET_NAME" ]; then
+  if [ -z "$BANK_MAIL_DOMAIN" ] || [ -z "$BANK_MAIL_WEBHOOK_URL" ] || [ -z "$BANK_MAIL_WEBHOOK_SECRET_NAME" ]; then
+    echo "Bank mail config requires bankMailDomain, bankMailWebhookUrl, and bankMailWebhookSecretName together" >&2
+    exit 1
+  fi
+  ensure_access_token
+  BANK_MAIL_WEBHOOK_SECRET="$(fetch_secret_value "$BANK_MAIL_WEBHOOK_SECRET_NAME" "bank mail webhook")"
+  {
+    printf 'KVITBIT_BANK_MAIL_DOMAIN=%s\\n' "$BANK_MAIL_DOMAIN"
+    printf 'KVITBIT_BANK_MAIL_WEBHOOK_URL=%s\\n' "$BANK_MAIL_WEBHOOK_URL"
+    printf 'KVITBIT_BANK_MAIL_WEBHOOK_SECRET=%s\\n' "$BANK_MAIL_WEBHOOK_SECRET"
+  } >> "$ENV_TMP"
 fi
 
 {
@@ -705,12 +774,54 @@ const declaredString = (resource: string, field: string) =>
       : Effect.succeed(value),
   );
 
+const declareMailSecretAccessors = Effect.fn("KvitbitStack.declareMailSecretAccessors")(function* (
+  config: KvitbitStackConfig,
+  mail: KvitbitMailConfig,
+  mailSaEmail: Output.Output<string>,
+  deps: {
+    readonly resendSecretName: Output.Output<string> | undefined;
+    readonly bankMailWebhookSecretName?: Output.Output<string> | undefined;
+  },
+) {
+  const members: Array<Output.Output<string>> = [];
+  if (mail.relayMode === "resend") {
+    const resendSecretAccessor = yield* IAM.Member("MailIngressResendSecretAccessor", {
+      kind: "secretmanager.secret",
+      name:
+        deps.resendSecretName ??
+        secretResourceName({
+          projectId: config.projectId,
+          secretId: `${resourceNames(config).prefix}-resend-api-key`,
+        }),
+      role: "roles/secretmanager.secretAccessor",
+      member: Output.interpolate`serviceAccount:${mailSaEmail}`,
+    });
+    members.push(resendSecretAccessor.member);
+  }
+  if (config.bankMailDomain !== undefined && config.appOrigin !== undefined) {
+    const bankMailSecretAccessor = yield* IAM.Member("MailIngressBankMailWebhookSecretAccessor", {
+      kind: "secretmanager.secret",
+      name:
+        deps.bankMailWebhookSecretName ??
+        secretResourceName({
+          projectId: config.projectId,
+          secretId: bankMailWebhookSecretId(config.stage),
+        }),
+      role: "roles/secretmanager.secretAccessor",
+      member: Output.interpolate`serviceAccount:${mailSaEmail}`,
+    });
+    members.push(bankMailSecretAccessor.member);
+  }
+  return members;
+});
+
 export const declareMailForwarder = Effect.fn("KvitbitStack.declareMailForwarder")(function* (
   config: KvitbitStackConfig,
   mail: KvitbitMailConfig,
   deps: {
     readonly networkSelfLink: Output.Output<string | undefined>;
     readonly resendSecretName: Output.Output<string> | undefined;
+    readonly bankMailWebhookSecretName?: Output.Output<string> | undefined;
   },
 ) {
   const bundle = yield* bundleMailForwarderScript;
@@ -730,20 +841,7 @@ export const declareMailForwarder = Effect.fn("KvitbitStack.declareMailForwarder
     member: Output.interpolate`serviceAccount:${mailSa.email}`,
   });
 
-  const resendSecretAccessor =
-    mail.relayMode === "resend"
-      ? yield* IAM.Member("MailIngressResendSecretAccessor", {
-          kind: "secretmanager.secret",
-          name:
-            deps.resendSecretName ??
-            secretResourceName({
-              projectId: config.projectId,
-              secretId: `${resourceNames(config).prefix}-resend-api-key`,
-            }),
-          role: "roles/secretmanager.secretAccessor",
-          member: Output.interpolate`serviceAccount:${mailSa.email}`,
-        })
-      : undefined;
+  const secretAccessorMembers = yield* declareMailSecretAccessors(config, mail, mailSa.email, deps);
 
   const subnetwork = yield* Compute.Subnetwork("KvitbitMailSubnet", {
     ...mailSubnetworkProps(config, mail, ""),
@@ -763,7 +861,7 @@ export const declareMailForwarder = Effect.fn("KvitbitStack.declareMailForwarder
     subnetworkLink,
     firewall.firewallName,
     archiveWriter.member,
-    ...(resendSecretAccessor !== undefined ? [resendSecretAccessor.member] : []),
+    ...secretAccessorMembers,
   ])(mailSa.email);
 
   const baseInstance = mailInstanceProps(config, mail, {

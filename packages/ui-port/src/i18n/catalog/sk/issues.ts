@@ -21,6 +21,31 @@ export const issues = {
   "issue.attachment.too_large": "Súbor je príliš veľký.",
   "issue.attachment.type_rejected": "Tento typ súboru nie je podporovaný.",
   "issue.schedule.cadence_invalid": "Interval opakovania nie je platný.",
+  "issue.schedule.issue_as_invalid":
+    "Pravidelný rozvrh môže vystavovať len faktúry alebo zálohové faktúry.",
+  "issue.schedule.auto_send_invalid": "Vyberte platnú voľbu automatického odosielania.",
+  "issue.schedule.template_name_required": "Zadajte názov šablóny.",
+  "issue.tax_profile.birth_date_or_number_required": "Zadajte dátum narodenia alebo rodné číslo.",
+  "issue.tax_profile.birth_date_in_future": "Dátum narodenia nemôže byť v budúcnosti.",
+  "issue.tax_profile.child_id_duplicate": "Každé dieťa musí mať jedinečný identifikátor.",
+  "issue.tax_profile.child_unknown": "Toto dieťa nie je uvedené v daňovom profile.",
+  "issue.tax_profile.child_order_months_exceed":
+    "Súčet mesiacov pre toto poradie dieťaťa nesmie prekročiť 12 v roku.",
+  "issue.tax_profile.ztpp_months_exceed_months":
+    "Mesiace ZTP/P nesmú prekročiť celkový počet uplatnených mesiacov.",
+  "issue.tax_profile.spouse_required":
+    "Pred uplatnením mesiacov na manžela/manželku vyplňte jeho údaje.",
+  "issue.tax_profile.disability_required":
+    "Pred uplatnením mesiacov invalidity vyberte stupeň invalidity.",
+  "issue.address_book.in_use":
+    "Tento adresár je stále aktívny alebo naň odkazujú synchronizované kontakty.",
+  "issue.address_book.not_remote": "Tento kontakt nie je prepojený so vzdialeným adresárom.",
+  "issue.address_book.url_refused": "URL adresára bola z bezpečnostných dôvodov odmietnutá.",
+  "issue.contact.particulars_read_only":
+    "Údaje synchronizované zo vzdialeného adresára tu nemožno upravovať.",
+  "issue.report.period_invalid": "Vyberte platné obdobie pre prehľad.",
+  "issue.report.export_invalid": "Parametre exportu nie sú platné.",
+  "issue.expense.vat_invalid": "Údaje DPH pri náklade nie sú platné.",
   "issue.schedule.missed_occurrences": "Plán bol pozastavený, pretože viacero termínov neprebehlo.",
   "issue.schedule.contact_email_required":
     "Doplňte kontaktu fakturačný e-mail, skôr ako budete pravidelné doklady odosielať automaticky.",
@@ -40,6 +65,24 @@ export const issues = {
   "issue.theme.low_contrast": "Niektoré farby v tomto motíve majú nízky kontrast.",
   "issue.reminder.document_settled": "Doklad je už uhradený, upomienka nebola odoslaná.",
   "issue.expense.incomplete": "Pri náklade chýbajú povinné údaje.",
+  "issue.expense.variable_symbol_invalid": "Variabilný symbol musí mať 1 až 10 číslic.",
+  "issue.bank_movement.currency_mismatch":
+    "Mena priradenia sa musí zhodovať s menou bankového pohybu.",
+  "issue.bank_movement.direction_mismatch":
+    "Prichádzajúce pohyby možno priradiť k dokladom, odchádzajúce k nákladom.",
+  "issue.bank_movement.amount_exceeds_remaining":
+    "Priradená suma prekračuje zostávajúcu nespárovanú sumu.",
+  "issue.bank_movement.allocations_required": "Pridajte aspoň jeden cieľ priradenia.",
+  "issue.bank_movement.duplicate_target": "Každý doklad alebo náklad možno uviesť najviac raz.",
+  "issue.bank_movement.cannot_ignore_allocated":
+    "Pohyb s naviazanými platbami nemožno ignorovať. Ignorujte zvyšok alebo najprv odstráňte platby.",
+  "issue.bank_movement.no_remainder": "Tento pohyb nemá žiadny zostávajúci nespárovaný zvyšok.",
+  "issue.bank_movement.cannot_reopen":
+    "Znova otvoriť možno iba ignorovaný pohyb alebo pohyb s ignorovaným zvyškom.",
+  "issue.bank_mail_feed.not_configured": "E-mailový príjem platieb nie je na serveri nastavený.",
+  "issue.bank_mail_feed.bank_account_archived":
+    "Archivovaný bankový účet nemôže používať e-mailový príjem platieb.",
+  "issue.bank_mail_feed.allowed_sender_invalid": "Zadajte platnú e-mailovú adresu alebo doménu.",
   "issue.export.not_ready": "Export sa ešte pripravuje.",
   "issue.page.cursor_mismatch": "Zoznam sa zmenil. Načítajte ho znova od začiatku.",
   "issue.request.malformed": "Požiadavke sa nepodarilo porozumieť.",

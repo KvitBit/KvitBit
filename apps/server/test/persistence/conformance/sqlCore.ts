@@ -8,10 +8,14 @@ import { type AddressBookProbeJobs, CoreModulesLive, type NotificationTimers } f
 import {
   AddressBookProbeJobsMemory,
   AlertJobsMemory,
+  ApiKeyGeneratorFake,
+  BankMailTokensFake,
   BrandingPreviewFake,
   CaptureEmailSender,
   CaptureInvitationDelivery,
   DeliveryJobsMemory,
+  DisabledPushSender,
+  DisabledWebhookSender,
   DocumentRendererFake,
   FakeCompanyRegistry,
   FakeExportWorkflow,
@@ -22,10 +26,13 @@ import {
   InvitationTokensFake,
   MemoryBlobStorage,
   NotificationTimersMemory,
+  PushTokenCipherTest,
   RecurringWakeupsMemory,
   SecretBoxTest,
   ShareLinkKeysTest,
   type TestCoreOptions,
+  WebhookSecretCipherTest,
+  WebhookSecretGeneratorTest,
 } from "@kvitbit/core/testing";
 import * as Effect from "effect/Effect";
 import type * as Exit from "effect/Exit";
@@ -62,8 +69,10 @@ export const SqlTestCore = (options: SqlTestCoreOptions = {}) => {
     Layer.provideMerge(database),
   );
   const fakes = Layer.mergeAll(
+    ApiKeyGeneratorFake,
     CaptureInvitationDelivery.layer,
     InvitationTokensFake,
+    BankMailTokensFake(),
     BrandingPreviewFake,
     DocumentRendererFake,
     FakeReportPdfRenderer.layer,
@@ -76,6 +85,11 @@ export const SqlTestCore = (options: SqlTestCoreOptions = {}) => {
     ShareLinkKeysTest,
     FakeRemoteBookLayer,
     SecretBoxTest,
+    DisabledPushSender,
+    PushTokenCipherTest,
+    DisabledWebhookSender,
+    WebhookSecretCipherTest,
+    WebhookSecretGeneratorTest,
     // Later layers win: live wake starters replace the recording twins when given.
     wakes,
   );

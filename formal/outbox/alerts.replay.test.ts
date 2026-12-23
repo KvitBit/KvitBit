@@ -21,18 +21,18 @@ import * as Exit from "effect/Exit";
 import * as Order from "effect/Order";
 import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
-import {
-  Alerts,
-  StartedAlertJobs,
-  StartedNotificationTimers,
-} from "../../packages/core/src/modules/notifications";
+import { Alerts } from "../../packages/core/src/modules/notifications";
 import { PushDevicesRepo } from "../../packages/core/src/modules/notifications/devices-repo";
 import { NotificationsRepo } from "../../packages/core/src/modules/notifications/repo";
 import { NotificationSettingsRepo } from "../../packages/core/src/modules/notifications/settings-repo";
 import * as steps from "../../packages/core/src/modules/notifications/steps";
 import { UserDirectoryFake } from "../../packages/core/src/modules/workspaces/ports";
 import { CoreStore } from "../../packages/core/src/store/CoreStore";
-import { CaptureEmailSender } from "../../packages/core/src/testing/ports";
+import {
+  CaptureEmailSender,
+  StartedAlertJobs,
+  StartedNotificationTimers,
+} from "../../packages/core/src/testing/index";
 import {
   CapturePush,
   type PushServices,
@@ -406,7 +406,7 @@ describe("AlertFanout replay", () => {
         yield* devices.revoke(DEVICE, "2026-11-23T09:30:00.000Z");
         const statuses = yield* claimStarted;
         const { rows } = yield* rowsOf(job.workspaceId, job.id);
-        const push = EffectArray.filter(rows, (r) => r.channel === "push");
+        const push = EffectArray.filter(rows, (r) => r.target._tag === "PushDevice");
         expect(EffectArray.map(push, (r) => [r.status, r.lastError])).toEqual([
           ["skipped", "device_revoked"],
         ]);
@@ -430,7 +430,7 @@ describe("AlertFanout replay", () => {
         yield* CapturePush.failNext("invalid");
         yield* drain;
         const { rows } = yield* rowsOf(job.workspaceId, job.id);
-        const push = EffectArray.filter(rows, (r) => r.channel === "push");
+        const push = EffectArray.filter(rows, (r) => r.target._tag === "PushDevice");
         const row = push[0];
         if (row === undefined) return yield* Effect.die("no push row");
         expect([row.status, row.lastError]).toEqual(["failed", "token_invalid"]);

@@ -19,7 +19,7 @@ export const Toast = Schema.Struct({
 });
 export type Toast = typeof Toast.Type;
 
-export const InboxTab = Schema.Literals(["unread", "all"]);
+const InboxTab = Schema.Literals(["unread", "all"]);
 
 /** Bell, inbox and System Notice state of a signed-in session (ADR-0009 phase 1). */
 export const NotificationsState = Schema.Struct({
@@ -43,7 +43,7 @@ export const SyncScope = Schema.Union([
 ]);
 export type SyncScope = typeof SyncScope.Type;
 
-export const IntentStateTag = Schema.Literals([
+const IntentStateTag = Schema.Literals([
   "Queued",
   "InFlight",
   "Backoff",
@@ -65,12 +65,15 @@ export const SyncIntent = Schema.Struct({
 });
 export type SyncIntent = typeof SyncIntent.Type;
 
-export const SyncStatus = Schema.Struct({
+const SyncStatus = Schema.Struct({
   mode: Schema.Literals(["queueing", "readThrough", "readOnly"]),
   backfill: Schema.optionalKey(
     Schema.Literals(["incomplete", "interrupted", "quota", "denied", "complete"]),
   ),
+  /** Every durable intent: guards sign-out (ADR-0014 invariant 5), never drives the badge. */
   unsynced: Schema.Int,
+  /** Non-attention, non-`ack` intents outside this tab's interactive send (ADR-0018). */
+  deferred: Schema.Int,
   attention: Schema.Int,
   updatePending: Schema.Boolean,
   /** A 401 or a lost session paused syncing until the user signs in again. */

@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { PaymentsModule, ReportsModule } from "@kvitbit/core";
+import { exportBlobKey } from "@kvitbit/core";
 import { ExportJobs as RuntimeExportJobs } from "@kvitbit/core/runtime";
 import {
-  ContactId,
   Contacts,
   CurrencyCode,
   type DocumentId,
@@ -66,7 +65,7 @@ beforeEach(async () => {
         address: { city: "Brno", country: "CZ" },
         roles: ["customer"],
       });
-      const contactId = yield* Schema.decodeUnknownEffect(ContactId)(contact["id"]);
+      const contactId = contact.id;
       const invoice = yield* documents.issue(member, {
         input: {
           kind: "invoice",
@@ -101,9 +100,7 @@ describe("reports group", () => {
         }),
       ),
     );
-    const paymentView = await Effect.runPromise(
-      Schema.decodeUnknownEffect(PaymentsModule.PaymentViewData)(payment.payment),
-    );
+    const paymentView = payment.payment;
     const dash = await h.fetch(`${wsBase}/reports/dashboard?from=2026-11-01&to=2026-11-30`, {
       headers: as.mobile(owner),
     });
@@ -158,7 +155,15 @@ describe("reports group", () => {
       report: "revenue",
       period,
       groupBy: "month",
-      rows: [{ key: "2026-11", label: null, original: null, ...revenueTotals }],
+      rows: [
+        {
+          key: "2026-11",
+          group: { _tag: "Month", month: "2026-11" },
+          label: null,
+          original: null,
+          ...revenueTotals,
+        },
+      ],
       totals: revenueTotals,
     });
 
@@ -297,7 +302,7 @@ describe("reports group", () => {
       Effect.gen(function* () {
         const blobs = yield* BlobStorage;
         const jobs = yield* RuntimeExportJobs;
-        const key = ReportsModule.exportBlobKey(member.workspaceId, job.id);
+        const key = exportBlobKey(member.workspaceId, job.id);
         yield* blobs.put(key, Stream.make(zipBytes), {
           contentType: "application/zip",
           maxBytes: 1024 * 1024,
@@ -370,16 +375,9 @@ describe("reports group", () => {
         Effect.runSync,
       );
       expect(view.summary).toBeArray();
+      if (view.form !== "DPHDP3") throw new Error(`Expected DPHDP3, got ${view.form}`);
       expect(view.dphdp3Rows).toEqual([]);
       expect(view.dphdp3Purchases).toEqual([]);
-      const legacy = await h.fetch(
-        `${wsBase}/tax-exports/DPHDP3/preview?year=2026&month=11&office=451`,
-        { headers: as.mobile(owner) },
-      );
-      expect(legacy.status).toBe(200);
-      const legacyView = await legacy.json();
-      expect(legacyView).not.toHaveProperty("dphdp3Rows");
-      expect(legacyView).not.toHaveProperty("dphdp3Purchases");
       expect(view.warnings).toContainEqual({ code: "missing_taxpayer_dic", severity: "error" });
     });
 
@@ -401,6 +399,7 @@ describe("reports group", () => {
         await res.json(),
       );
       expect(view.blocked).toBe(false);
+      if (view.form !== "DPHDP3") throw new Error(`Expected DPHDP3, got ${view.form}`);
       expect(view.dphdp3Rows).toMatchObject([
         { row: 1, column: "base", valueCzk: "-100" },
         { row: 1, column: "tax", valueCzk: "-21" },
@@ -420,7 +419,7 @@ describe("reports group", () => {
       const res = await taxExport("DPHDP3", { year: 2026, month: 11, office: "451" });
       expect(res.status).toBe(422);
       expect(await issueCode(res)).toMatchObject({
-        code: "request.malformed",
+        code: "report.export_invalid",
         params: { reason: "tax_export_blocked" },
       });
       expect(analytics.capture.mock.calls).toEqual([]);
@@ -467,7 +466,7 @@ describe("reports group", () => {
         office: "451",
       });
       expect(both.status).toBe(422);
-      expect(await issueCode(both)).toMatchObject({ code: "request.malformed" });
+      expect(await issueCode(both)).toMatchObject({ code: "report.export_invalid" });
 
       const monthly = await taxExport("DPFDP7/preview", { year: 2025, month: 1, office: "451" });
       expect(monthly.status).toBe(422);
@@ -483,7 +482,7 @@ describe("reports group", () => {
       });
       expect(mismatch.status).toBe(422);
       expect(await issueCode(mismatch)).toMatchObject({
-        code: "request.malformed",
+        code: "report.export_invalid",
         params: { reason: "office_mismatch" },
       });
 
@@ -530,63 +529,23 @@ describe("reports group", () => {
       });
       expect(unused.status).toBe(422);
       expect(await issueCode(unused)).toMatchObject({
-        code: "request.malformed",
+        code: "report.export_invalid",
         params: { reason: "not_applicable" },
       });
     });
 
-    test("the deprecated GET aliases serve the same export from a query string", async () => {
-      expect(await setTaxpayerDic()).toBe(200);
+    test("retired GET tax-export aliases return 405 Method Not Allowed", async () => {
       const get = (path: string) =>
         h.fetch(`${wsBase}/tax-exports/${path}`, { headers: as.mobile(owner) });
       const query = "year=2026&quarter=3&office=452&workplace=2103";
-      const preview = await get(`DPHKH1/preview?${query}`);
-      expect(preview.status).toBe(200);
-      expect(preview.headers.get("deprecation")).toStartWith("@");
-      const posted = await taxExport("DPHKH1/preview", {
-        year: 2026,
-        quarter: 3,
-        office: "452",
-        workplace: "2103",
-      });
-      expect(posted.headers.get("deprecation")).toBeNull();
-      const legacyView = Schema.decodeUnknownEffect(Schema.JsonObject)(await preview.json()).pipe(
-        Effect.runSync,
-      );
-      expect(legacyView).not.toHaveProperty("dphkh1A2");
-      expect(await posted.json()).toEqual({ ...legacyView, dphkh1A2: [] });
-
-      const file = await get(`DPHKH1?${query}`);
-      expect(file.status).toBe(200);
-      expect(file.headers.get("content-type")).toBe("application/xml; charset=utf-8");
-      expect(file.headers.get("deprecation")).toStartWith("@");
-      expect(await file.text()).toStartWith("<?xml");
-
-      const bad = await get("DPHDP3/preview?year=2026&month=11&quarter=4&office=451");
-      expect(bad.status).toBe(422);
-
-      // Corrective filings carry earlier files and dates only in the POST body.
-      const shv = "year=2026&month=11&office=451&filingType=N";
-      const [shvPreview, shvFile] = await Promise.all([
-        get(`DPHSHV/preview?${shv}`),
-        get(`DPHSHV?${shv}`),
+      const [preview, file] = await Promise.all([
+        get(`DPHKH1/preview?${query}`),
+        get(`DPHKH1?${query}`),
       ]);
-      expect([shvPreview.status, shvFile.status]).toEqual([422, 422]);
-      const issue = {
-        code: "request.malformed",
-        params: { reason: "corrective_filing_requires_post" },
-      };
-      expect(await Promise.all([issueCode(shvPreview), issueCode(shvFile)])).toMatchObject([
-        issue,
-        issue,
-      ]);
-
-      // A filing type the form lacks keeps the core's own rejection.
-      const unsupported = await get("DPHDP3/preview?year=2026&month=11&office=451&filingType=N");
-      expect(unsupported.status).toBe(422);
-      expect(await issueCode(unsupported)).not.toMatchObject({
-        params: { reason: "corrective_filing_requires_post" },
-      });
+      expect(preview.status).toBe(405);
+      expect(preview.headers.get("allow")).toBe("POST");
+      expect(file.status).toBe(405);
+      expect(file.headers.get("allow")).toBe("POST");
     });
   });
 });

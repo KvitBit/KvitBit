@@ -26,10 +26,12 @@ import {
   ListContactsArgs,
   ListDocumentsArgs,
   ListExpensesArgs,
+  ListNotificationsArgs,
   ListPaymentsArgs,
   ListPriceListItemsArgs,
   LockDocumentArgs,
   LookupAresArgs,
+  MarkNotificationReadArgs,
   MCP_EMBEDDED_PDF_MAX_BYTES,
   MCP_TOOLS,
   type McpToolName,
@@ -46,7 +48,7 @@ import {
   UpdateDraftArgs,
   UpsertContactArgs,
 } from "@kvitbit/api-contract";
-import { type CoreStore, can, makeRequestOutcome } from "@kvitbit/core";
+import { type CoreStore, can, Inbox, makeRequestOutcome } from "@kvitbit/core";
 import {
   Conflict,
   Contacts,
@@ -60,10 +62,10 @@ import {
   Payments,
   PriceList,
   Reports,
-  type RequestKey,
-  TemplateInput,
+  type RequestOptions,
   Templates,
   type TemplateView,
+  Unavailable,
   Workspaces,
 } from "@kvitbit/domain/contract";
 import { RequestOutcome } from "@kvitbit/domain/ports";
@@ -71,11 +73,11 @@ import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
-import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as SchemaIssue from "effect/SchemaIssue";
 import * as Stream from "effect/Stream";
+import type { CoreOperations } from "../operations";
 import type { AuthenticatedMcpCaller } from "./caller";
 import { McpConfig } from "./config";
 import {
@@ -84,11 +86,11 @@ import {
   McpConfirmations,
 } from "./confirmation";
 import { coreErrorToolResult, type McpToolCallResult } from "./errors";
-import { callHttpTool, type HttpToolRouter } from "./httpDispatch";
+import { callHttpTool } from "./httpDispatch";
 import { policyAdmits } from "./httpOperations";
 import { generatedHttpTools } from "./httpToolsCatalog";
 import { mintPdfDownloadLink } from "./pdfDownload";
-import { encodeToolOutput, jsonizeOpenValue, prepareDocumentView } from "./wire";
+import { encodeToolOutput } from "./wire";
 
 class ToolInvalidParams extends Schema.TaggedError<
   ToolInvalidParams,
@@ -162,6 +164,12 @@ const TOOL_DESCRIPTIONS: Readonly<Record<McpToolName, string>> = {
   create_credit_note:
     "Issue a Credit Note (full or partial correction) against an issued Invoice or Payment Tax Document." +
     TWO_STEP_NOTE,
+  list_notifications:
+    "List the authenticated member's Member Alerts strictly within the granted Workspace.",
+  mark_notification_read:
+    "Mark one Member Alert read for the authenticated member within the granted Workspace.",
+  mark_all_notifications_read:
+    "Mark all unread Member Alerts read for the authenticated member within the granted Workspace.",
 };
 
 /** Pre-computed JSON Schemas for every tool in `MCP_TOOLS`. */
@@ -260,20 +268,17 @@ const formatDecimal = (value: BigDecimal.BigDecimal): string =>
 const confirmedDocument = (tool: McpToolName, text: string, document: DocumentView) =>
   okResult(tool, text, {
     _tag: "Confirmed",
-    result: { document: prepareDocumentView(document) },
+    result: { document },
   });
 
 type ConfirmationSendSummaryType = typeof ConfirmationSendSummary.Type;
-
-const contactName = Schema.decodeUnknownOption(Schema.Struct({ name: Schema.String }));
-const missingBankAccount = Schema.is(Schema.Struct({ bankAccount: Schema.Null }));
 
 const documentSummaryOf = (
   doc: DocumentView,
   estimated?: boolean,
 ): ConfirmationDocumentSummary => ({
   kind: doc.kind,
-  contact: Option.match(contactName(doc.contact), { onNone: () => "", onSome: ({ name }) => name }),
+  contact: doc.contact.name,
   currency: doc.totals.gross.currency,
   total: formatDecimal(doc.totals.gross.amount),
   vat: Arr.map(doc.totals.buckets, (b) => ({
@@ -286,19 +291,17 @@ const documentSummaryOf = (
   ...(estimated === true ? { estimated: true } : undefined),
 });
 
-const documentWarnings = (doc: DocumentView): ReadonlyArray<string> => {
-  const { issuer } = doc;
-  return doc.paymentMethod === "bank_transfer" && missingBankAccount(issuer)
+const documentWarnings = (doc: DocumentView): ReadonlyArray<string> =>
+  doc.paymentMethod === "bank_transfer" && doc.issuer.bankAccount === null
     ? ["document.no_bank_account_for_currency"]
     : [];
-};
 
 const templatePreviewInput = Effect.fn("templatePreviewInput")(function* (
   template: TemplateView,
   patch: DocumentPatch | undefined,
 ) {
   const { number, refreshParties, fx, emailTexts, ...fields } = patch ?? {};
-  if (template["archived"] === true || number !== undefined || refreshParties !== undefined) {
+  if (template.archived || number !== undefined || refreshParties !== undefined) {
     return yield* Conflict.make({ reason: "illegal_transition" });
   }
   const {
@@ -306,9 +309,7 @@ const templatePreviewInput = Effect.fn("templatePreviewInput")(function* (
     fx: templateFx,
     emailTexts: templateEmailTexts,
     ...defaults
-  } = yield* Schema.decodeUnknownEffect(Schema.toType(TemplateInput))(template["input"]).pipe(
-    Effect.orDie,
-  );
+  } = template.input;
   const resolvedFx = fx === undefined ? templateFx : fx;
   const resolvedEmailTexts = emailTexts === undefined ? templateEmailTexts : emailTexts;
   const emailTextsField =
@@ -362,7 +363,7 @@ const requireActions = (
     }
   });
 
-const collectAllBytes = (stream: Stream.Stream<Uint8Array>): Effect.Effect<Uint8Array> =>
+const collectAllBytes = <E>(stream: Stream.Stream<Uint8Array, E>): Effect.Effect<Uint8Array, E> =>
   stream.pipe(
     Stream.runCollect,
     Effect.map((chunks) => {
@@ -388,9 +389,10 @@ export type McpToolServices =
   | PriceList
   | Templates
   | Reports
+  | Inbox
   | McpConfirmations
   | CoreStore
-  | HttpToolRouter;
+  | CoreOperations;
 
 const toolConfirmations = (
   auth: AuthenticatedMcpCaller,
@@ -409,7 +411,7 @@ const toolConfirmations = (
     confirm: <A, R>(
       token: ConfirmationToken | undefined,
       subject: ConfirmationSubject | undefined,
-      execute: (requestKey: RequestKey) => Effect.Effect<A, CoreError, R>,
+      execute: (options: RequestOptions) => Effect.Effect<A, CoreError, R>,
     ) =>
       token === undefined
         ? Effect.fail(confirmationRequiredError())
@@ -430,11 +432,8 @@ const getWorkspace = Effect.fnUntraced(function* ({ caller, normalizedInput }: T
   const series = yield* ws.listSeries(caller);
   return yield* okResult(
     "get_workspace",
-    `Workspace ${workspace["name"]} (${series.length} numbering series).`,
-    {
-      workspace: jsonizeOpenValue(workspace),
-      series: jsonizeOpenValue(series),
-    },
+    `Workspace ${workspace.name} (${series.length} numbering series).`,
+    { workspace, series },
   );
 });
 
@@ -442,10 +441,7 @@ const listDocuments = Effect.fnUntraced(function* ({ caller, normalizedInput }: 
   const args = yield* decodeArgs(ListDocumentsArgs, normalizedInput);
   const documents = yield* Documents;
   const page = yield* documents.list(caller, args);
-  return yield* okResult("list_documents", `Listed ${page.items.length} document(s).`, {
-    ...page,
-    items: Arr.map(page.items, jsonizeOpenValue),
-  });
+  return yield* okResult("list_documents", `Listed ${page.items.length} document(s).`, page);
 });
 
 const getDocument = Effect.fnUntraced(function* ({ caller, normalizedInput }: ToolRequest) {
@@ -455,7 +451,7 @@ const getDocument = Effect.fnUntraced(function* ({ caller, normalizedInput }: To
   return yield* okResult(
     "get_document",
     `Document ${document.number ?? document.id} (${document.kind}, ${document.status}).`,
-    { document: prepareDocumentView(document) },
+    { document },
   );
 });
 
@@ -464,9 +460,7 @@ const getDocumentHistory = Effect.fnUntraced(function* ({ caller, normalizedInpu
   const documents = yield* Documents;
   const items = yield* documents.history(caller, args.documentId);
   return yield* okResult("get_document_history", `Document history (${items.length} entries).`, {
-    items: Arr.map(items, (entry) =>
-      entry.changes === undefined ? entry : { ...entry, changes: jsonizeOpenValue(entry.changes) },
-    ),
+    items,
   });
 });
 
@@ -482,7 +476,9 @@ const getDocumentPdf = Effect.fnUntraced(function* ({
     ...(args.template !== undefined ? { template: args.template } : undefined),
     ...(args.language !== undefined ? { language: args.language } : undefined),
   });
-  const bytes = yield* collectAllBytes(download.bytes);
+  const bytes = yield* collectAllBytes(download.bytes).pipe(
+    Effect.catchTag("BlobUnavailable", () => Unavailable.make({ dependency: "blob_storage" })),
+  );
   const uri = documentPdfUri(args.documentId);
   const signedLink = yield* mintPdfDownloadLink(config, caller, grant, {
     documentId: args.documentId,
@@ -528,9 +524,7 @@ const listPayments = Effect.fnUntraced(function* ({ caller, normalizedInput }: T
   const args = yield* decodeArgs(ListPaymentsArgs, normalizedInput);
   const payments = yield* Payments;
   const items = yield* payments.listFor(caller, args.target);
-  return yield* okResult("list_payments", `Listed ${items.length} payment(s).`, {
-    items: Arr.map(items, jsonizeOpenValue),
-  });
+  return yield* okResult("list_payments", `Listed ${items.length} payment(s).`, { items });
 });
 
 const listInvoiceTemplates = Effect.fnUntraced(function* ({
@@ -541,7 +535,7 @@ const listInvoiceTemplates = Effect.fnUntraced(function* ({
   const templates = yield* Templates;
   const items = yield* templates.list(caller);
   return yield* okResult("list_invoice_templates", `Listed ${items.length} invoice template(s).`, {
-    items: Arr.map(items, jsonizeOpenValue),
+    items,
   });
 });
 
@@ -549,10 +543,7 @@ const listExpenses = Effect.fnUntraced(function* ({ caller, normalizedInput }: T
   const args = yield* decodeArgs(ListExpensesArgs, normalizedInput);
   const expenses = yield* Expenses;
   const page = yield* expenses.list(caller, args);
-  return yield* okResult("list_expenses", `Listed ${page.items.length} expense(s).`, {
-    ...page,
-    items: Arr.map(page.items, jsonizeOpenValue),
-  });
+  return yield* okResult("list_expenses", `Listed ${page.items.length} expense(s).`, page);
 });
 
 const getExpense = Effect.fnUntraced(function* ({ caller, normalizedInput }: ToolRequest) {
@@ -560,7 +551,7 @@ const getExpense = Effect.fnUntraced(function* ({ caller, normalizedInput }: Too
   const expenses = yield* Expenses;
   const expense = yield* expenses.get(caller, args.expenseId);
   return yield* okResult("get_expense", `Expense ${args.expenseId} (${expense.status}).`, {
-    expense: jsonizeOpenValue(expense),
+    expense,
   });
 });
 
@@ -573,10 +564,7 @@ const listContacts = Effect.fnUntraced(function* ({ caller, normalizedInput }: T
     ...(args.text === undefined ? undefined : { text: args.text }),
     ...(args.role === undefined ? undefined : { role: args.role }),
   });
-  return yield* okResult("list_contacts", `Listed ${page.items.length} contact(s).`, {
-    ...page,
-    items: Arr.map(page.items, jsonizeOpenValue),
-  });
+  return yield* okResult("list_contacts", `Listed ${page.items.length} contact(s).`, page);
 });
 
 const lookupAres = Effect.fnUntraced(function* ({ caller, normalizedInput }: ToolRequest) {
@@ -584,11 +572,7 @@ const lookupAres = Effect.fnUntraced(function* ({ caller, normalizedInput }: Too
   yield* requireActions(caller, ["contact.read"]);
   const ws = yield* Workspaces;
   const result = yield* ws.lookupCompany(caller, args.ico);
-  return yield* okResult(
-    "lookup_ares",
-    `ARES lookup for IČO ${args.ico} completed.`,
-    jsonizeOpenValue(result),
-  );
+  return yield* okResult("lookup_ares", `ARES lookup for IČO ${args.ico} completed.`, result);
 });
 
 const listPriceListItems = Effect.fnUntraced(function* ({ caller, normalizedInput }: ToolRequest) {
@@ -599,7 +583,7 @@ const listPriceListItems = Effect.fnUntraced(function* ({ caller, normalizedInpu
     ...(args.includeArchived === undefined ? undefined : { includeArchived: args.includeArchived }),
   });
   return yield* okResult("list_price_list_items", `Listed ${items.length} price list item(s).`, {
-    items: Arr.map(items, jsonizeOpenValue),
+    items,
   });
 });
 
@@ -630,7 +614,7 @@ const getReport = Effect.fnUntraced(function* ({ caller, normalizedInput }: Tool
     report,
     from: args.from,
     to: args.to,
-    data: jsonizeOpenValue(data),
+    data,
   });
 });
 
@@ -655,7 +639,7 @@ const createDraft = Effect.fnUntraced(function* ({ caller, normalizedInput, gran
   return yield* okResult(
     "create_draft",
     `Created draft ${document.id} (rev ${document.revision}).`,
-    { document: prepareDocumentView(document) },
+    { document },
   );
 });
 
@@ -671,7 +655,7 @@ const updateDraft = Effect.fnUntraced(function* ({ caller, normalizedInput }: To
   return yield* okResult(
     "update_draft",
     `Updated draft ${document.id} (rev ${document.revision}).`,
-    { document: prepareDocumentView(document) },
+    { document },
   );
 });
 
@@ -683,9 +667,22 @@ const editDocument = Effect.fnUntraced(function* ({ caller, normalizedInput }: T
   return yield* okResult(
     "edit_document",
     `Updated document ${document.id} (rev ${document.revision}).`,
-    { document: prepareDocumentView(document) },
+    { document },
   );
 });
+
+const contactSaveOptions = (
+  grantId: ToolRequest["grant"]["grantId"],
+  idempotencyKey: string | undefined,
+  isCreate: boolean,
+) => {
+  const requestKey =
+    idempotencyKey !== undefined ? mcpRequestKey(grantId, idempotencyKey) : undefined;
+  if (isCreate) {
+    return requestKey !== undefined ? { requestKey, create: true } : { create: true };
+  }
+  return requestKey !== undefined ? { requestKey } : undefined;
+};
 
 const upsertContact = Effect.fnUntraced(function* ({
   caller,
@@ -712,12 +709,10 @@ const upsertContact = Effect.fnUntraced(function* ({
               ? { id: args.contactId, expectedRevision: args.revision }
               : undefined),
           },
-          args.idempotencyKey !== undefined
-            ? { requestKey: mcpRequestKey(grant.grantId, args.idempotencyKey) }
-            : undefined,
+          contactSaveOptions(grant.grantId, args.idempotencyKey, args.contactId === undefined),
         );
   return yield* okResult("upsert_contact", `Saved contact (rev ${contact.revision}).`, {
-    contact: jsonizeOpenValue(contact),
+    contact,
   });
 });
 
@@ -738,7 +733,7 @@ const recordExpense = Effect.fnUntraced(function* ({
   return yield* okResult(
     "record_expense",
     `Recorded expense (${expense.status}, rev ${expense.revision}).`,
-    { expense: jsonizeOpenValue(expense) },
+    { expense },
   );
 });
 
@@ -757,11 +752,11 @@ const recordPayment = Effect.fnUntraced(function* ({
       ? { requestKey: mcpRequestKey(grant.grantId, idempotencyKey) }
       : undefined,
   );
-  return yield* okResult("record_payment", `Recorded payment (settlement: ${result.settlement}).`, {
-    ...result,
-    payment: jsonizeOpenValue(result.payment),
-    issued: Arr.map(result.issued, prepareDocumentView),
-  });
+  return yield* okResult(
+    "record_payment",
+    `Recorded payment (settlement: ${result.settlement}).`,
+    result,
+  );
 });
 
 const settleProforma = Effect.fnUntraced(function* ({
@@ -792,11 +787,7 @@ const settleProforma = Effect.fnUntraced(function* ({
   return yield* okResult(
     "settle_proforma",
     `Settled proforma ${proforma.number ?? proforma.id} (settlement: ${result.settlement}).`,
-    {
-      ...result,
-      payment: jsonizeOpenValue(result.payment),
-      issued: Arr.map(result.issued, prepareDocumentView),
-    },
+    result,
   );
 });
 
@@ -805,7 +796,7 @@ const lockDocument = Effect.fnUntraced(function* ({ caller, normalizedInput }: T
   const documents = yield* Documents;
   const document = yield* documents.lock(caller, args.documentId);
   return yield* okResult("lock_document", `Locked document ${document.number ?? document.id}.`, {
-    document: prepareDocumentView(document),
+    document,
   });
 });
 
@@ -821,12 +812,11 @@ const previewTemplateIssue = Effect.fnUntraced(function* (
   const previewDoc = yield* documents.preview(caller, input);
   const summary = documentSummaryOf(previewDoc);
   const minted = yield* mint(template.revision);
-  const templateName = template["name"];
   return yield* confirmationPreview({
     action: "create_from_template",
     token: minted.token,
     expiresAt: minted.expiresAt,
-    text: `Issue ${summary.kind} for ${summary.contact}, ${summary.total} ${summary.currency}, due ${summary.dueOn}, from template "${templateName}". The number will be assigned on confirm.`,
+    text: `Issue ${summary.kind} for ${summary.contact}, ${summary.total} ${summary.currency}, due ${summary.dueOn}, from template "${template.name}". The number will be assigned on confirm.`,
     document: summary,
     warnings: documentWarnings(previewDoc),
   });
@@ -852,7 +842,7 @@ const createFromTemplate = Effect.fnUntraced(function* (request: ToolRequest) {
         : undefined,
     );
     return yield* okResult("create_from_template", `Created draft ${document.id} from template.`, {
-      document: prepareDocumentView(document),
+      document,
     });
   }
 
@@ -864,7 +854,7 @@ const createFromTemplate = Effect.fnUntraced(function* (request: ToolRequest) {
   const document = yield* confirm(
     args.confirmationToken,
     { table: "templates", id: args.templateId },
-    (requestKey) =>
+    (requestOptions) =>
       templates.use(
         caller,
         args.templateId,
@@ -872,7 +862,7 @@ const createFromTemplate = Effect.fnUntraced(function* (request: ToolRequest) {
           as: "issued",
           ...(args.patch !== undefined ? { patch: args.patch } : undefined),
         },
-        { requestKey },
+        requestOptions,
       ),
   );
   return yield* confirmedDocument(
@@ -937,14 +927,14 @@ const issueDocument = Effect.fnUntraced(function* (request: ToolRequest) {
   const documents = yield* Documents;
   if (step === "preview") return yield* previewIssue(request, documents, args);
 
-  const document = yield* confirm(args.confirmationToken, undefined, (requestKey) =>
+  const document = yield* confirm(args.confirmationToken, undefined, (requestOptions) =>
     documents.issue(
       caller,
       "draft" in args.from
         ? { draft: args.from.draft, expectedRevision: args.from.revision }
         : { input: args.from.input },
       {
-        requestKey,
+        ...requestOptions,
         ...(args.send !== undefined ? { send: args.send } : undefined),
       },
     ),
@@ -1003,7 +993,7 @@ const sendDocument = Effect.fnUntraced(function* (request: ToolRequest) {
   const delivery = yield* confirm(
     args.confirmationToken,
     { table: "documents", id: args.documentId },
-    (requestKey) => documents.send(caller, args.documentId, sendOptions, { requestKey }),
+    (requestOptions) => documents.send(caller, args.documentId, sendOptions, requestOptions),
   );
   return yield* okResult("send_document", `Queued email delivery ${delivery.deliveryId}.`, {
     _tag: "Confirmed",
@@ -1030,7 +1020,7 @@ const sendReminder = Effect.fnUntraced(function* (request: ToolRequest) {
   const delivery = yield* confirm(
     args.confirmationToken,
     { table: "documents", id: args.documentId },
-    (requestKey) => documents.send(caller, args.documentId, sendOptions, { requestKey }),
+    (requestOptions) => documents.send(caller, args.documentId, sendOptions, requestOptions),
   );
   return yield* okResult("send_reminder", `Queued payment reminder ${delivery.deliveryId}.`, {
     _tag: "Confirmed",
@@ -1070,7 +1060,7 @@ const createFinalInvoice = Effect.fnUntraced(function* ({
   const document = yield* confirm(
     args.confirmationToken,
     { table: "documents", id: args.proformaId },
-    (requestKey) => documents.issueFinalInvoice(caller, args.proformaId, input, { requestKey }),
+    (requestOptions) => documents.issueFinalInvoice(caller, args.proformaId, input, requestOptions),
   );
   return yield* confirmedDocument(
     "create_final_invoice",
@@ -1115,12 +1105,75 @@ const createCreditNote = Effect.fnUntraced(function* ({
   const document = yield* confirm(
     args.confirmationToken,
     { table: "documents", id: args.documentId },
-    (requestKey) => documents.correct(caller, args.documentId, correctionInput, { requestKey }),
+    (requestOptions) => documents.correct(caller, args.documentId, correctionInput, requestOptions),
   );
   return yield* confirmedDocument(
     "create_credit_note",
     `Issued Credit Note ${document.number ?? document.id}.`,
     document,
+  );
+});
+
+const listNotifications = Effect.fnUntraced(function* ({ caller, normalizedInput }: ToolRequest) {
+  const args = yield* decodeArgs(ListNotificationsArgs, normalizedInput);
+  const inbox = yield* Inbox;
+  const page = yield* inbox.list(
+    { userId: caller.userId },
+    {
+      unreadOnly: args.unreadOnly ?? false,
+      limit: args.limit ?? 20,
+      cursor: args.cursor ?? null,
+      workspaceId: caller.workspaceId,
+    },
+  );
+  const structured = {
+    nextCursor: page.nextCursor,
+    items: Arr.map(page.items, (row) => ({
+      id: row.id,
+      workspaceId: row.workspaceId,
+      topic: row.topic,
+      severity: row.severity,
+      params: row.params,
+      resource:
+        row.resourceType === null || row.resourceId === null
+          ? null
+          : { type: row.resourceType, id: row.resourceId },
+      readAt: row.readAt,
+      createdAt: row.createdAt,
+    })),
+  };
+  return yield* okResult(
+    "list_notifications",
+    `Returned ${structured.items.length} notification(s).`,
+    structured,
+  );
+});
+
+const markNotificationRead = Effect.fnUntraced(function* ({
+  caller,
+  normalizedInput,
+}: ToolRequest) {
+  const args = yield* decodeArgs(MarkNotificationReadArgs, normalizedInput);
+  const inbox = yield* Inbox;
+  yield* inbox.markRead({ userId: caller.userId }, args.notificationId, caller.workspaceId);
+  return yield* okResult(
+    "mark_notification_read",
+    `Marked notification ${args.notificationId} as read.`,
+    { notificationId: args.notificationId, read: true },
+  );
+});
+
+const markAllNotificationsRead = Effect.fnUntraced(function* ({
+  caller,
+  normalizedInput,
+}: ToolRequest) {
+  yield* decodeArgs(NoArgs, normalizedInput);
+  const inbox = yield* Inbox;
+  const updated = yield* inbox.markAllRead({ userId: caller.userId }, caller.workspaceId);
+  return yield* okResult(
+    "mark_all_notifications_read",
+    `Marked ${updated} notification(s) as read.`,
+    { updated },
   );
 });
 
@@ -1162,6 +1215,9 @@ const TOOL_HANDLERS = {
   send_reminder: sendReminder,
   create_final_invoice: createFinalInvoice,
   create_credit_note: createCreditNote,
+  list_notifications: listNotifications,
+  mark_notification_read: markNotificationRead,
+  mark_all_notifications_read: markAllNotificationsRead,
 } satisfies Record<McpToolName, ToolHandler>;
 
 export const callTool = Effect.fn("callTool")(function* (

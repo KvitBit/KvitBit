@@ -1,11 +1,15 @@
 import type { InvitationView, MemberView, WorkspaceSummary } from "@kvitbit/domain/contract";
 import { idempotencyHeaders, inWorkspace } from "@kvitbit/ui-port/api";
+import { formatInstantDate } from "@kvitbit/ui-port/format";
 import { CachedCollection, type OnlineClient } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
 import { router } from "expo-router";
-import { MailPlus, RefreshCw, Trash2, UserMinus } from "lucide-react-native";
+import MailPlus from "lucide-react-native/icons/mail-plus";
+import RefreshCw from "lucide-react-native/icons/refresh-cw";
+import Trash2 from "lucide-react-native/icons/trash";
+import UserMinus from "lucide-react-native/icons/user-minus";
 import { useCallback, useMemo, useState } from "react";
 import { View } from "react-native";
 import { type I18n, useI18n } from "../../i18n/i18n-provider";
@@ -26,8 +30,8 @@ import {
   useOverlay,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
-import { requestOwner } from "../request-owner";
-import { forkFeatureEffect } from "../ui-effect";
+import { requestOwner } from "../shared/request-owner";
+import { forkFeatureEffect } from "../shared/ui-effect";
 import {
   canLeaveWorkspace,
   canManageInvitations,
@@ -507,6 +511,7 @@ function TeamInvitation(props: {
   readonly reload: () => void;
 }) {
   const { inv, actions, busy, reload } = props;
+  const { locale } = useI18n();
   const { t } = actions;
   const pending = inv.status === "pending";
   return (
@@ -516,7 +521,9 @@ function TeamInvitation(props: {
           <Text variant="titleSmall">{inv.email}</Text>
           <Text variant="meta" color="onSurfaceVariant">
             {t("settings.team.invitedBy", { name: inv.invitedBy.name })} ·{" "}
-            {t("settings.team.expiresOn", { date: Str.slice(0, 10)(inv.expiresAt) })}
+            {t("settings.team.expiresOn", {
+              date: formatInstantDate({ locale, instant: inv.expiresAt }),
+            })}
           </Text>
         </View>
         <Badge label={t(`enum.role.${inv.role}`)} tone="neutral" />

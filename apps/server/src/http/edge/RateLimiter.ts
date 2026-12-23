@@ -31,7 +31,7 @@ export type RateDecision =
       readonly resetSeconds: undefined;
     };
 
-export interface RateLimiterShape {
+export interface RateLimiterService {
   /**
    * Counts one request for `key` under `rule`. A store failure admits the request (logged):
    * remaining and reset are unknown until a counter is available.
@@ -39,7 +39,7 @@ export interface RateLimiterShape {
   readonly consume: (key: string, rule: RateRule) => Effect.Effect<RateDecision>;
 }
 
-export class RateLimiter extends Context.Service<RateLimiter, RateLimiterShape>()(
+export class RateLimiter extends Context.Service<RateLimiter, RateLimiterService>()(
   "@kvitbit/server/http/edge/RateLimiter",
 ) {}
 
@@ -101,10 +101,10 @@ export const RateLimiterMemory: Layer.Layer<RateLimiter> = Layer.sync(RateLimite
 });
 
 /**
- * Shared trailing sliding-window counters in `auth.rate_limit`: one admission row per accepted
- * request (`edge:<key>#<id>`), serialized per key with a transaction-scoped advisory lock.
- * Expired rows for the current key and a bounded batch of expired idle edge rows are pruned in
- * the same transaction; refused requests write nothing.
+ * Shared trailing sliding-window counters in `public.rate_limit_events` (`scope = 'edge'`):
+ * one admission row per accepted request (`<key>#<id>`), serialized per key with a
+ * transaction-scoped advisory lock. Expired rows for the current key and a bounded batch of
+ * expired idle edge rows are pruned in the same transaction; refused requests write nothing.
  */
 export const RateLimiterSql: Layer.Layer<RateLimiter, never, SqlClient.SqlClient> = Layer.effect(
   RateLimiter,
@@ -115,36 +115,46 @@ export const RateLimiterSql: Layer.Layer<RateLimiter, never, SqlClient.SqlClient
         sql
           .withTransaction(
             Effect.gen(function* () {
-              const bucketKey = `edge:${key}`;
-              const prefix = `${bucketKey}#`;
+              const lockKey = `edge:${key}`;
+              const prefix = `${key}#`;
               const windowMs = rule.windowSeconds * 1000;
-              yield* sql`select pg_advisory_xact_lock(hashtextextended(${bucketKey}, 0))`;
+              yield* sql`select pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
               // Read the clock after acquiring the lock so requests that waited observe
               // admissions that expired meanwhile.
               const now = yield* Clock.currentTimeMillis;
               const cutoff = now - windowMs;
               const idleCutoff = now - Math.max(windowMs, MAX_EDGE_WINDOW_MS);
               yield* sql`
-                delete from auth.rate_limit
-                where starts_with(key, ${prefix}) and last_request <= ${cutoff}`;
+                delete from rate_limit_events
+                where scope = 'edge'
+                  and starts_with(bucket, ${prefix})
+                  and window_start_ms <= ${cutoff}`;
               yield* sql`
-                delete from auth.rate_limit
-                where id in (
-                  select id from auth.rate_limit
-                  where starts_with(key, 'edge:') and last_request <= ${idleCutoff}
+                delete from rate_limit_events
+                where (scope, bucket) in (
+                  select scope, bucket from rate_limit_events
+                  where scope = 'edge' and window_start_ms <= ${idleCutoff}
                   limit ${IDLE_PRUNE_LIMIT}
                 )`;
-              const live = yield* sql<{ last_request: string | number }>`
-                select last_request from auth.rate_limit
-                where starts_with(key, ${prefix})
-                order by last_request asc`;
+              const live = yield* sql<{ window_start_ms: string | number }>`
+                select window_start_ms from rate_limit_events
+                where scope = 'edge'
+                  and starts_with(bucket, ${prefix})
+                order by window_start_ms asc`;
               if (live.length < rule.max) {
                 yield* sql`
-                  insert into auth.rate_limit (id, key, count, last_request)
-                  values (${generateId()}, ${`${prefix}${generateId()}`}, 1, ${now})`;
-                return admitted(rule, live.length + 1, Number(live[0]?.last_request ?? now), now);
+                  insert into rate_limit_events (scope, bucket, count, window_start_ms)
+                  values ('edge', ${`${prefix}${generateId()}`}, 1, ${now})`;
+                return admitted(
+                  rule,
+                  live.length + 1,
+                  Number(live[0]?.window_start_ms ?? now),
+                  now,
+                );
               }
-              const oldest = Number(live[Math.max(0, live.length - rule.max)]?.last_request ?? now);
+              const oldest = Number(
+                live[Math.max(0, live.length - rule.max)]?.window_start_ms ?? now,
+              );
               return denied(rule, oldest, now);
             }),
           )

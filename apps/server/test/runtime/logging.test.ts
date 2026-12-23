@@ -29,7 +29,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
 import { RequestIdsLive, withRequestLogging } from "../../src/http/edge/requestId";
 import { makeServerLogger, selectLogFormat } from "../../src/logging/logger";
-import { parseCloudTrace, RequestLogContext } from "../../src/logging/trace";
+import { makeRequestLogContext, parseCloudTrace, RequestLogContext } from "../../src/logging/trace";
 import { makeEmailSenderLayer, parseSmtpUrl } from "../../src/wiring/email";
 import { as, makeHarness, ORIGIN } from "../http/harness";
 import { makeMcpHarness } from "../mcp/harness";
@@ -48,12 +48,9 @@ const traceId = "105445aa7843bc8bf206b12000100000";
 const traceHeader = `${traceId}/74;o=0`;
 const requestId = "01900000-0000-7000-8000-000000000001";
 const headers = { "x-cloud-trace-context": traceHeader, "x-request-id": requestId };
-const correlation = {
-  "logging.googleapis.com/trace": `projects/example-project/traces/${traceId}`,
-  "logging.googleapis.com/spanId": "000000000000004a",
-  "logging.googleapis.com/trace_sampled": false,
-  requestId,
-};
+const trustedTracePattern = /^projects\/example-project\/traces\/[0-9a-f]{32}$/;
+const spanIdPattern = /^[0-9a-f]{16}$/;
+const randomUuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 const capture = (projectId?: string, format: "json" | "pretty" = "json") => {
   const lines: Array<string> = [];
@@ -181,10 +178,13 @@ describe("server logging", () => {
     const { lines, layer } = capture();
     Effect.runSync(
       Effect.log("request").pipe(
-        Effect.provideService(RequestLogContext, {
-          trace: parseCloudTrace(traceHeader),
-          requestId,
-        }),
+        Effect.provideService(
+          RequestLogContext,
+          makeRequestLogContext({
+            trace: parseCloudTrace(traceHeader),
+            requestId,
+          }),
+        ),
         Effect.andThen(
           Effect.log("annotation").pipe(Effect.annotateLogs({ requestId, result: "ok" })),
         ),
@@ -198,7 +198,7 @@ describe("server logging", () => {
     expect(second?.["annotations"]).not.toHaveProperty("requestId");
   });
 
-  test("keeps Node HTTP handler and response logs in the same request context", async () => {
+  test("keeps Node HTTP handler and response logs in the same trusted request context", async () => {
     const { lines, layer } = capture("example-project");
     const routes = Layer.merge(
       RequestIdsLive,
@@ -215,40 +215,66 @@ describe("server logging", () => {
       disableListenLog: true,
       middleware: (handle) => handle.pipe(HttpMiddleware.logger, withRequestLogging),
     }).pipe(Layer.provideMerge(NodeHttpServer.layer(createServer, { host: "127.0.0.1", port: 0 })));
-    await Effect.runPromise(
+    const observed = await Effect.runPromise(
       Effect.gen(function* () {
         const services = yield* server.pipe(Layer.merge(FetchHttpClient.layer), Layer.build);
-        yield* HttpServer.addressFormattedWith(
+        return yield* HttpServer.addressFormattedWith(
           Effect.fnUntraced(function* (address) {
-            yield* HttpClient.get(`${address}/s/private-share-token`, { headers });
+            const matched = yield* HttpClient.get(`${address}/s/private-share-token`, { headers });
             const unmatched = yield* HttpClient.get(
               `${address}/missing/private-without-known-route`,
               { headers },
             );
             expect(unmatched.status).toBe(404);
+            return {
+              matchedId: matched.headers["x-request-id"],
+              unmatchedId: unmatched.headers["x-request-id"],
+            };
           }),
         ).pipe(Effect.provideContext(services));
       }).pipe(Effect.scoped, Effect.provide(layer)),
     );
+    expect(observed.matchedId).toMatch(randomUuidPattern);
+    expect(observed.unmatchedId).toMatch(randomUuidPattern);
+    expect(observed.matchedId).not.toBe(requestId);
+    expect(observed.unmatchedId).not.toBe(requestId);
+    expect(observed.matchedId).not.toBe(observed.unmatchedId);
+
     const logs = entries(lines);
-    Arr.findFirst(logs, ({ message }) => message === "Ran handler")
-      .pipe(Option.getOrUndefined, expect)
-      .toMatchObject(correlation);
-    Arr.findFirst(logs, ({ message }) => message === "Sent HTTP response")
-      .pipe(Option.getOrUndefined, expect)
-      .toMatchObject({
-        ...correlation,
-        annotations: { "http.route": "/s/:token" },
-      });
+    const handlerLog = Option.getOrUndefined(
+      Arr.findFirst(logs, ({ message }) => message === "Ran handler"),
+    );
+    const responseLog = Option.getOrUndefined(
+      Arr.findFirst(
+        logs,
+        ({ message, requestId: id }) =>
+          message === "Sent HTTP response" && id === observed.matchedId,
+      ),
+    );
+    expect(handlerLog).toMatchObject({
+      requestId: observed.matchedId,
+      "logging.googleapis.com/trace": expect.stringMatching(trustedTracePattern),
+      "logging.googleapis.com/spanId": expect.stringMatching(spanIdPattern),
+    });
+    expect(responseLog).toMatchObject({
+      requestId: observed.matchedId,
+      "logging.googleapis.com/trace": handlerLog?.["logging.googleapis.com/trace"],
+      "logging.googleapis.com/spanId": handlerLog?.["logging.googleapis.com/spanId"],
+      annotations: { "http.route": "/s/:token" },
+    });
     expect(logs).toContainEqual(
       expect.objectContaining({
-        ...correlation,
+        requestId: observed.unmatchedId,
+        "logging.googleapis.com/trace": expect.stringMatching(trustedTracePattern),
         annotations: expect.objectContaining({ "http.route": "<unmatched>" }),
         cause: [{ type: "Fail", error: { type: "HttpServerError", reason: "RouteNotFound" } }],
       }),
     );
-    expect(Arr.join(lines, "")).not.toContain("private-share-token");
-    expect(Arr.join(lines, "")).not.toContain("private-without-known-route");
+    const raw = Arr.join(lines, "");
+    expect(raw).not.toContain(requestId);
+    expect(raw).not.toContain(traceId);
+    expect(raw).not.toContain("private-share-token");
+    expect(raw).not.toContain("private-without-known-route");
   });
 
   test("redacts raw and encoded secrets in both formats, including errors and nested metadata", () => {
@@ -328,12 +354,8 @@ describe("server logging", () => {
       expect(output).toContain("statistic");
       expect(output).toContain("smtp.example.test");
       expect(output).toContain("UniqueViolation");
-      const severity =
-        format === "json"
-          ? entries(lines)[0]?.["severity"]
-          : errorPattern.test(output)
-            ? "ERROR"
-            : undefined;
+      const prettySeverity = errorPattern.test(output) ? "ERROR" : undefined;
+      const severity = format === "json" ? entries(lines)[0]?.["severity"] : prettySeverity;
       expect(severity).toBe("ERROR");
     }
   });
@@ -456,20 +478,29 @@ describe("server logging", () => {
         body: encodeJson(body),
       });
     try {
-      expect((await post("/sign-up/email", { email, password, name: "Test Person" })).status).toBe(
-        200,
-      );
-      expect(
-        (await post("/request-password-reset", { email, redirectTo: "/reset-password" })).status,
-      ).toBe(200);
-      expect((await post("/sign-in/magic-link", { email, callbackURL: "/sign-in" })).status).toBe(
-        500,
-      );
+      const signUpRes = await post("/sign-up/email", { email, password, name: "Test Person" });
+      expect(signUpRes.status).toBe(200);
+      const resetRes = await post("/request-password-reset", {
+        email,
+        redirectTo: "/reset-password",
+      });
+      expect(resetRes.status).toBe(200);
+      const magicRes = await post("/sign-in/magic-link", { email, callbackURL: "/sign-in" });
+      expect(magicRes.status).toBe(500);
+
+      const responseIds = [
+        signUpRes.headers.get("x-request-id"),
+        resetRes.headers.get("x-request-id"),
+        magicRes.headers.get("x-request-id"),
+      ];
+      expect(new Set(responseIds).size).toBe(3);
 
       const logs = entries(lines);
       expect(logs).toMatchObject(
-        Arr.map(["verification", "password-reset", "magic-link"], (emailKind) => ({
-          ...correlation,
+        Arr.map(["verification", "password-reset", "magic-link"], (emailKind, index) => ({
+          requestId: responseIds[index],
+          "logging.googleapis.com/trace": expect.stringMatching(trustedTracePattern),
+          "logging.googleapis.com/spanId": expect.stringMatching(spanIdPattern),
           severity: "ERROR",
           annotations: {
             event: "EmailRejected",
@@ -478,7 +509,10 @@ describe("server logging", () => {
           },
         })),
       );
-      expect(Arr.join(lines, "")).not.toMatch(privateTokenResetPattern);
+      const raw = Arr.join(lines, "");
+      expect(raw).not.toContain(requestId);
+      expect(raw).not.toContain(traceId);
+      expect(raw).not.toMatch(privateTokenResetPattern);
       expect(consoleError).not.toHaveBeenCalled();
     } finally {
       consoleError.mockRestore();
@@ -519,9 +553,8 @@ describe("server logging", () => {
       });
     };
     try {
-      expect((await post("/sign-up/email", { email, password, name: "Test Person" })).status).toBe(
-        200,
-      );
+      const signUpRes = await post("/sign-up/email", { email, password, name: "Test Person" });
+      expect(signUpRes.status).toBe(200);
       await app.run(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
@@ -537,14 +570,24 @@ describe("server logging", () => {
         Option.getOrUndefined,
       );
       expect(cookie).toBeDefined();
-      expect(
-        (await post("/change-email", { newEmail: "private-new-email@example.test" }, cookie))
-          .status,
-      ).toBe(200);
+      const changeRes = await post(
+        "/change-email",
+        { newEmail: "private-new-email@example.test" },
+        cookie,
+      );
+      expect(changeRes.status).toBe(200);
+
+      const expectedIds = [
+        signUpRes.headers.get("x-request-id"),
+        changeRes.headers.get("x-request-id"),
+      ];
+      expect(new Set(expectedIds).size).toBe(2);
 
       expect(entries(lines)).toMatchObject(
-        Arr.map(["verification", "change-email"], (emailKind) => ({
-          ...correlation,
+        Arr.map(["verification", "change-email"], (emailKind, index) => ({
+          requestId: expectedIds[index],
+          "logging.googleapis.com/trace": expect.stringMatching(trustedTracePattern),
+          "logging.googleapis.com/spanId": expect.stringMatching(spanIdPattern),
           severity: "ERROR",
           message: "Email delivery rejected",
           annotations: {
@@ -554,7 +597,10 @@ describe("server logging", () => {
           },
         })),
       );
-      expect(Arr.join(lines, "")).not.toContain("private-");
+      const raw = Arr.join(lines, "");
+      expect(raw).not.toContain(requestId);
+      expect(raw).not.toContain(traceId);
+      expect(raw).not.toContain("private-");
     } finally {
       await app.dispose();
     }
@@ -564,10 +610,10 @@ describe("server logging", () => {
     const program = `
       import { Effect } from "effect";
       import { runServerMain } from "./src/logging/logger";
-      import { parseCloudTrace, RequestLogContext } from "./src/logging/trace";
-      runServerMain(Effect.logInfo("correlated").pipe(Effect.provideService(RequestLogContext, {
+      import { makeRequestLogContext, parseCloudTrace, RequestLogContext } from "./src/logging/trace";
+      runServerMain(Effect.logInfo("correlated").pipe(Effect.provideService(RequestLogContext, makeRequestLogContext({
         requestId: "${requestId}", trace: parseCloudTrace("${traceHeader}"),
-      })));
+      }))));
     `;
     const aliases = [
       ["GOOGLE_CLOUD_PROJECT", "google-cloud-project"],

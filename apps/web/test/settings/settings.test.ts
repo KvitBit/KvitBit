@@ -10,6 +10,7 @@ import {
   type ConnectedAppView,
   READ_SCOPES,
   SCOPE_AREAS,
+  Unauthorized,
 } from "@kvitbit/api-contract";
 import {
   BankAccountId,
@@ -22,6 +23,7 @@ import {
   UserId,
   WorkspaceId,
   WorkspaceSlug,
+  type WorkspaceView,
 } from "@kvitbit/domain";
 import { createSend, renderActions, type Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { I18n, ViewModels } from "@kvitbit/ui-port";
@@ -36,11 +38,7 @@ import { definePage } from "../../src/app/page";
 import * as Remote from "../../src/app/remote";
 import { demoRoutes } from "../../src/demo";
 import { match } from "../../src/demo/router";
-import {
-  czechAccountFromIban,
-  previewNumberingPattern,
-  type WorkspaceDetail,
-} from "../../src/page/settings/models";
+import { czechAccountFromIban, previewNumberingPattern } from "../../src/page/settings/models";
 import * as Settings from "../../src/page/settings/settings";
 import type { Markup } from "../../src/ui/html";
 import { SyncTabsScroll, UiSelect } from "../../src/ui/sdk";
@@ -82,7 +80,7 @@ const workspaceFixture = <A>(endpoint: string, schema: Schema.Decoder<A>) => {
   );
 };
 
-const sampleWorkspace: WorkspaceDetail = {
+const sampleWorkspace: WorkspaceView = {
   id: WorkspaceId.make(DEMO_WORKSPACE.id),
   slug: WorkspaceSlug.make(DEMO_WORKSPACE.slug),
   name: DEMO_WORKSPACE.name,
@@ -112,6 +110,7 @@ const sampleWorkspace: WorkspaceDetail = {
     defaultNote: "Děkujeme.",
     paymentRounding: "whole_unit",
     paymentTaxDocumentAutoSend: true,
+    preferredSeriesByKind: {},
   },
   reminderPolicy: {
     enabled: true,
@@ -131,12 +130,18 @@ const sampleWorkspace: WorkspaceDetail = {
 
 test("only team and notification settings watch the active workspace cache", () => {
   for (const section of ["team", "notifications"] as const) {
-    const ctx = ctxFor({ route: { _tag: "Settings", ws: WS, section } });
-    expect(Settings.subscriptions(ctx)).toHaveLength(2);
-    expect(Settings.subscriptions({ ...ctx, workspace: null })).toHaveLength(1);
+    const route: Settings.Route = { _tag: "Settings", ws: WS, section };
+    const ctx = ctxFor({ route });
+    expect(Settings.subscriptions(ctx)).toHaveLength(1);
+    expect(Settings.subscriptions({ ...ctx, workspace: null })).toHaveLength(0);
+    expect(Settings.onRouteChange(route)).toEqual({
+      key: section,
+      message: Settings.Message.OpenedSection({ section }),
+    });
   }
   const branding = ctxFor({ route: { _tag: "Settings", ws: WS, section: "branding" } });
-  expect(Settings.subscriptions(branding)).toHaveLength(1);
+  expect(Settings.subscriptions(branding)).toHaveLength(0);
+  expect(Settings.onRouteChange({ _tag: "More", ws: WS })).toBeNull();
 });
 
 describe("Settings page (Screens 18-21 & More hub)", () => {
@@ -443,7 +448,93 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     expect(reopened.model.bankAccounts).toMatchObject({
       data: [{ ...replacement, isDefault: true }],
     });
-    expect(reopened.commands).toEqual([]);
+    expect(reopened.commands).toMatchObject([{ args: { name: "Settings.LoadPending" } }]);
+  });
+
+  test("optimistically sets a bank account as default without toast and rolls back on failure", async () => {
+    const route = { _tag: "Settings", ws: WS, section: "bankAccounts" } as const;
+    const ctx = ctxFor({ route });
+    const czkA = {
+      id: BankAccountId.make("0190a0a0-0000-7000-8000-0000000000b1"),
+      name: "CZK A",
+      iban: "CZ6508000000192000145399",
+      bic: "GIBACZPX",
+      currency: CurrencyCode.make("CZK"),
+      isDefault: true,
+      revision: 1,
+    };
+    const czkB = {
+      ...czkA,
+      id: BankAccountId.make("0190a0a0-0000-7000-8000-0000000000b2"),
+      name: "CZK B",
+      iban: "CZ1208000000192000145300",
+      isDefault: false,
+    };
+    const eurA = {
+      ...czkA,
+      id: BankAccountId.make("0190a0a0-0000-7000-8000-0000000000b3"),
+      name: "EUR A",
+      iban: "CZ9808000000192000145301",
+      currency: CurrencyCode.make("EUR"),
+      isDefault: true,
+    };
+    const loaded = Settings.update(
+      Settings.init(route, ctx).model,
+      Settings.Message.GotBankAccounts({ seq: 1, items: [czkA, czkB, eurA] }),
+      ctx,
+    ).model;
+
+    // Clicking Make default flips CZK accounts immediately while leaving EUR untouched
+    const promoted = Settings.update(
+      loaded,
+      Settings.Message.ClickedMakeBankDefault({ id: czkB.id }),
+      ctx,
+    );
+    expect(
+      Arr.map(Remote.dataOf(promoted.model.bankAccounts) ?? [], (b) => ({
+        id: b.id,
+        isDefault: b.isDefault,
+      })),
+    ).toEqual([
+      { id: czkA.id, isDefault: false },
+      { id: czkB.id, isDefault: true },
+      { id: eurA.id, isDefault: true },
+    ]);
+
+    // Confirming adopts the server revision without emitting a Saved toast
+    const okWire = mockWire(() => Response.json({ ...czkB, isDefault: true, revision: 2 }));
+    try {
+      const okReply = await run(promoted.commands?.[0]);
+      expect(okReply).toMatchObject({ _tag: "SavedBank", silent: true });
+      const confirmed = Settings.update(promoted.model, okReply, ctx);
+      expect(confirmed.outMessage).toBeUndefined();
+      expect(
+        Arr.findFirst(Remote.dataOf(confirmed.model.bankAccounts) ?? [], (b) => b.id === czkB.id),
+      ).toEqual(Option.some({ ...czkB, isDefault: true, revision: 2 }));
+    } finally {
+      okWire.mockRestore();
+    }
+
+    // Failing rolls back isDefault to czkA and sets actionFailure
+    const failWire = mockWire(() => new Response("down", { status: 503 }));
+    try {
+      const failReply = await run(promoted.commands?.[0]);
+      expect(failReply._tag).toBe("FailedMakeBankDefault");
+      const rolledBack = Settings.update(promoted.model, failReply, ctx).model;
+      expect(rolledBack.actionFailure).not.toBeNull();
+      expect(
+        Arr.map(Remote.dataOf(rolledBack.bankAccounts) ?? [], (b) => ({
+          id: b.id,
+          isDefault: b.isDefault,
+        })),
+      ).toEqual([
+        { id: czkA.id, isDefault: true },
+        { id: czkB.id, isDefault: false },
+        { id: eurA.id, isDefault: true },
+      ]);
+    } finally {
+      failWire.mockRestore();
+    }
   });
 
   test("refreshes cached credentials after a member role changes", () => {
@@ -627,7 +718,7 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
       ctx,
     );
     const html = await renderText((send) => Settings.view(model, ctx, send));
-    const dates = Str.match(html, />2026-11-23</g).pipe(Option.getOrThrow);
+    const dates = Str.match(html, />23 Nov 2026</g).pipe(Option.getOrThrow);
     expect(dates).toHaveLength(2);
   });
 
@@ -831,7 +922,7 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
             selected: "branding",
           }),
         )
-        .fireElement(UiSelect, language, "valuechange", { value: "vi" })
+        .fireElement(UiSelect.binding, language, "valuechange", { value: "vi" })
         .expect(language)
         .toHaveAttribute("value", "vi");
     }).pipe(Effect.scoped, Effect.runPromise);
@@ -1265,7 +1356,7 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     expect(saved.commands?.length).toBe(1);
   });
 
-  test("toggles granular Read/Write scopes across all 10 ScopeAreas and reveals one-time kvb_ secret", async () => {
+  test("toggles granular Read/Write scopes across all 12 ScopeAreas and reveals one-time kvb_ secret", async () => {
     const route: Settings.Route = { _tag: "Settings", ws: WS, section: "apiKeys" };
     const ctx = ctxFor({ route, locale: "en" });
     let { model } = Settings.init(route, ctx);
@@ -1284,8 +1375,8 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     ).model;
     expect(model.apiKeysForm.selectedScopes.length).toBe(ALL_SCOPES.length);
 
-    // Toggle every one of the 10 ScopeAreas: unchecking read clears write too
-    expect(SCOPE_AREAS.length).toBe(10);
+    // Toggle every one of the 12 ScopeAreas: unchecking read clears write too
+    expect(SCOPE_AREAS.length).toBe(12);
     for (const area of SCOPE_AREAS) {
       model = Settings.update(
         model,
@@ -1305,11 +1396,13 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
       expect(model.apiKeysForm.selectedScopes).toContain(`${area}:write`);
     }
 
-    // Verify all 10 areas appear in the rendered scope matrix
+    // Verify all 12 areas appear in the rendered scope matrix
     const matrixHtml = await renderText((send) => Settings.view(model, ctx, send));
     expect(matrixHtml).toContain('data-slot="scope-matrix"');
     expect(matrixHtml).toContain("Documents");
     expect(matrixHtml).toContain("Share links");
+    expect(matrixHtml).toContain("Notifications");
+    expect(matrixHtml).toContain("Webhooks");
 
     // Verify accountant role ceiling caps write scopes
     const accountantCtx = {
@@ -1340,7 +1433,12 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     );
     expect(pending.commands).toHaveLength(1);
     expect(pending.model.apiKeys).toEqual({ _tag: "Loading", seq: 2 });
-    const existing = { ...createdKey, id: ApiKeyId.make("y7x4m2p8q1r7"), name: "Existing key" };
+    const existing: ApiKeyView = {
+      ...createdKey,
+      id: ApiKeyId.make("y7x4m2p8q1r7"),
+      name: "Existing key",
+      expiresAt: "2027-06-30T00:00:00Z",
+    };
     const stale = Settings.update(
       pending.model,
       Settings.Message.GotApiKeys({ seq: 1, items: [existing] }),
@@ -1362,6 +1460,8 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     expect(model.apiKeysForm.createdSecret).toBe(secret);
     const keysHtml = await renderText((send) => Settings.view(model, ctx, send));
     expect(keysHtml).toContain(secret);
+    expect(keysHtml).toContain('class="kb-num">30 Jun 2027<');
+    expect(keysHtml).not.toContain("2027-06-30");
     expect(keysHtml).toContain(`data-testid="api-key-revoke-${keyId}"`);
     expect(keysHtml).toContain(`data-testid="api-key-revoke-${existing.id}"`);
 
@@ -1390,6 +1490,8 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     const html = await renderText((send) => Settings.view(model, ctx, send));
     expect(html).toContain("Claude Desktop");
     expect(html).toContain("claude.ai");
+    expect(html).toContain('class="kb-num">24 Nov 2026<');
+    expect(html).not.toContain("2026-11-24");
     expect(html).toContain('data-testid="connected-app-revoke-grant-1"');
 
     model = Settings.update(
@@ -2024,5 +2126,21 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     const loadingTaxHtml = await renderText((send) => Settings.view(loadingTax, taxCtx, send));
     expect(loadingTaxHtml).not.toContain("kb-tax-regime-select");
     expect(loadingTaxHtml).not.toContain("kb-tax-effective");
+  });
+
+  test("renders sign-in re-auth action on Danger Zone banner when reauthentication_required occurs", async () => {
+    const route: Settings.Route = { _tag: "Settings", ws: WS, section: "dangerZone" };
+    const ctx = ctxFor({ route, locale: "en" });
+    const base = Settings.init(route, ctx).model;
+    const failed = Settings.update(
+      base,
+      Settings.Message.FailedAction({
+        failure: failureFromUnknown(Unauthorized.make({ reason: "reauthentication_required" })),
+      }),
+      ctx,
+    ).model;
+    const html = await renderText((send) => Settings.view(failed, ctx, send));
+    expect(html).toContain("For your security, please sign in again.");
+    expect(html).toContain(`href="/sign-in?returnTo=%2Fw%2F${WS}%2Fsettings%2Fdanger-zone"`);
   });
 });

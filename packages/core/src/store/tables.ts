@@ -37,7 +37,7 @@ export interface Row {
 
 /** Top-level fields usable in queries: scalar values only. */
 export type Scalar = string | number | boolean | null;
-export type ScalarKeys<A> = {
+type ScalarKeys<A> = {
   [K in keyof A & string]-?: A[K] extends Scalar | undefined ? K : never;
 }[keyof A & string];
 
@@ -59,7 +59,7 @@ export interface UniqueConstraint<A> {
  * entry for the entity when a transaction that wrote such a row commits. The SQL store does
  * the same with triggers declared in packages/db migrations.
  */
-export interface SyncSpec<A> {
+interface SyncSpec<A> {
   readonly collection: SyncCollection;
   /**
    * Child tables: the id of the entity the row belongs to, or `null` when the row belongs to
@@ -147,12 +147,6 @@ export interface Collection<A extends Row> {
     next: A,
     expectedRevision: number,
   ) => Effect.Effect<A, NotFound | Conflict | UniqueViolation | StoreUnavailable>;
-  /**
-   * Stores `next` at the stored row's revision: no compare-and-set, no bump. Only for
-   * bookkeeping that is not a user edit (a BYO refresh, health state), so it never fails a
-   * concurrent `expectedRevision` save. Lock the row first inside `transaction`.
-   */
-  readonly overwrite: (next: A) => Effect.Effect<A, NotFound | UniqueViolation | StoreUnavailable>;
   /** Hard delete with the same compare-and-set as `update`. */
   readonly remove: (
     workspaceId: WorkspaceId,

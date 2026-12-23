@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { AltchaBotProtection, BotProtection, InvalidBotProof } from "@kvitbit/adapters/altcha";
-import { generateApiKey, generateId } from "@kvitbit/adapters/auth";
+import {
+  FRESH_SESSION_MAX_AGE_SECONDS,
+  generateApiKey,
+  generateId,
+  isSessionFresh,
+} from "@kvitbit/adapters/auth";
 import { WorkspaceId } from "@kvitbit/domain/contract";
 import { EmailSender } from "@kvitbit/domain/ports";
 import * as Arr from "effect/Array";
@@ -265,7 +270,7 @@ describe("Auth layer (Better Auth, RFC 8414, PrincipalResolverLive, ALTCHA)", ()
       BotProtection,
       BotProtection.of({
         issue: () =>
-          Effect.succeed({
+          Effect.succeedSome({
             parameters: {
               algorithm: "PBKDF2/SHA-256",
               nonce: "n",
@@ -341,11 +346,10 @@ describe("Auth layer (Better Auth, RFC 8414, PrincipalResolverLive, ALTCHA)", ()
           insert into workspaces (id, name, slug)
           values (${ws.workspaceId}::uuid, 'Alfa', 'alfa')`;
         yield* sql`
-          insert into auth.apikey (id, name, start, prefix, key, reference_id, workspace_id, created_by, access, scopes)
+          insert into workspace_api_keys (id, workspace_id, created_by, name, prefix, key_hash, access, scopes)
           values (
-            ${issued.keyId}, 'CI Key', ${issued.start}, ${issued.prefix}, ${issued.hash},
-            ${owner.id}, ${ws.workspaceId}::uuid, ${owner.id}, 'custom'::access_mode,
-            ${["contacts:read", "contacts:write"]}::text[]
+            ${issued.keyId}, ${ws.workspaceId}::uuid, ${owner.id}, 'CI Key', ${issued.start}, ${issued.hash},
+            'custom'::access_mode, ${["contacts:read", "contacts:write"]}::text[]
           )`;
       }),
     );
@@ -371,7 +375,7 @@ describe("Auth layer (Better Auth, RFC 8414, PrincipalResolverLive, ALTCHA)", ()
       Effect.gen(function* () {
         yield* TestClock.setTime(TEST_NOW);
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`update auth.apikey set expires_at = ${DateTime.toDateUtc(DateTime.makeUnsafe(TEST_NOW - 1000))} where id = ${issued.keyId}`;
+        yield* sql`update workspace_api_keys set expires_at = ${DateTime.toDateUtc(DateTime.makeUnsafe(TEST_NOW - 1000))} where id = ${issued.keyId}`;
       }),
     );
     const expired = await harness.fetch(`/api/v1/workspaces/${ws.workspaceId}/contacts`, {
@@ -426,33 +430,41 @@ describe("Auth layer (Better Auth, RFC 8414, PrincipalResolverLive, ALTCHA)", ()
           insert into auth.oauth_client (id, client_id, name, redirect_uris)
           values (${generateId()}, ${clientId}, 'Claude Desktop', ${["http://127.0.0.1/cb"]}::text[])`;
         yield* sql`
-          insert into auth.oauth_consent (id, client_id, user_id, scopes, workspace_id, access, granted_scopes)
+          insert into auth.oauth_consent (id, client_id, user_id, reference_id, scopes, workspace_id, access, granted_scopes)
           values (
-            ${consentId}, ${clientId}, ${userId},
+            ${consentId}, ${clientId}, ${userId}, ${consentId},
             ${["kvitbit:write"]}::text[],
             ${workspaceId}::uuid, 'custom'::access_mode,
             ${["contacts:read", "documents:read", "documents:write"]}::text[]
           )`;
-        const now = yield* Clock.currentTimeMillis;
-        // Valid token requesting kvitbit:write -> intersected with consent.granted_scopes
         yield* sql`
-          insert into auth.oauth_access_token (id, token, client_id, user_id, consent_id, resources, scopes, expires_at)
+          insert into mcp_workspace_grants (id, workspace_id, user_id, client_id, access, scopes, wire_scopes)
           values (
-            ${generateId()}, ${tokenHash}, ${clientId}, ${userId}, ${consentId},
+            ${consentId}, ${workspaceId}::uuid, ${userId}, ${clientId},
+            'custom'::access_mode,
+            ${["contacts:read", "documents:read", "documents:write"]}::text[],
+            ${["kvitbit:write"]}::text[]
+          )`;
+        const now = yield* Clock.currentTimeMillis;
+        // Valid token requesting kvitbit:write -> intersected with grant.granted_scopes
+        yield* sql`
+          insert into auth.oauth_access_token (id, token, client_id, user_id, consent_id, reference_id, resources, scopes, expires_at)
+          values (
+            ${generateId()}, ${tokenHash}, ${clientId}, ${userId}, ${consentId}, ${consentId},
             ${[`${ORIGIN}/mcp`]}::text[], ${["kvitbit:write"]}::text[], ${DateTime.toDateUtc(DateTime.makeUnsafe(now + 3600_000))}
           )`;
         // Wrong audience token
         yield* sql`
-          insert into auth.oauth_access_token (id, token, client_id, user_id, consent_id, resources, scopes, expires_at)
+          insert into auth.oauth_access_token (id, token, client_id, user_id, consent_id, reference_id, resources, scopes, expires_at)
           values (
-            ${generateId()}, ${wrongAudienceHash}, ${clientId}, ${userId}, ${consentId},
+            ${generateId()}, ${wrongAudienceHash}, ${clientId}, ${userId}, ${consentId}, ${consentId},
             ${["https://other.example/mcp"]}::text[], ${["kvitbit:read"]}::text[], ${DateTime.toDateUtc(DateTime.makeUnsafe(now + 3600_000))}
           )`;
         // Expired token
         yield* sql`
-          insert into auth.oauth_access_token (id, token, client_id, user_id, consent_id, resources, scopes, expires_at)
+          insert into auth.oauth_access_token (id, token, client_id, user_id, consent_id, reference_id, resources, scopes, expires_at)
           values (
-            ${generateId()}, ${expiredHash}, ${clientId}, ${userId}, ${consentId},
+            ${generateId()}, ${expiredHash}, ${clientId}, ${userId}, ${consentId}, ${consentId},
             ${[`${ORIGIN}/mcp`]}::text[], ${["kvitbit:read"]}::text[], ${DateTime.toDateUtc(DateTime.makeUnsafe(now - 60_000))}
           )`;
       }),
@@ -493,5 +505,100 @@ describe("Auth layer (Better Auth, RFC 8414, PrincipalResolverLive, ALTCHA)", ()
       headers: { authorization: `Bearer ${rawToken}` },
     });
     expect(crossChannel.status).toBe(401);
+  });
+
+  test("active sessions list works on stale sessions while Better Auth mutations enforce unified 5-minute freshness", async () => {
+    harness = makeHarness({ principalResolver: "live", config: { googleOAuth } });
+    const app = harness;
+    const email = "session-freshness@example.cz";
+    const post = (path: string, body: Schema.Json, authentication?: Record<string, string>) => {
+      const headers = new Headers(authentication);
+      headers.set("content-type", "application/json");
+      headers.set("origin", ORIGIN);
+      return app.fetch(`/api/auth${path}`, { method: "POST", ...json(body), headers });
+    };
+
+    expect(
+      (await post("/sign-up/email", { name: "Fresh", email, password: fixturePassword })).status,
+    ).toBe(200);
+    await app.run(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`update auth.user set email_verified = true where email = ${email}`;
+      }),
+    );
+
+    const signedIn = await post("/sign-in/email", { email, password: fixturePassword });
+    expect(signedIn.status).toBe(200);
+    const bearer = signedIn.headers.get("set-auth-token");
+    expect(bearer).not.toBeNull();
+    const cookie = Arr.join(
+      Arr.map(signedIn.headers.getSetCookie(), (entry) => Str.split(entry, ";")[0]),
+      "; ",
+    );
+
+    // Fresh session (< 5 min): passkey registration options and session listing both succeed.
+    const freshPasskey = await app.fetch("/api/auth/passkey/generate-register-options", {
+      headers: { authorization: `Bearer ${bearer}` },
+    });
+    expect(freshPasskey.status).toBe(200);
+
+    // Age session past the unified 5-minute freshAge window (and insert one expired session).
+    await app.run(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`
+          update auth.session
+          set created_at = now() - interval '6 minutes'
+          where user_id = (select id from auth."user" where email = ${email})`;
+        yield* sql`
+          insert into auth.session (id, token, user_id, expires_at, created_at, updated_at)
+          select
+            ${generateId()}, 'expired-session-token', id,
+            now() - interval '1 hour', now() - interval '2 days', now() - interval '2 days'
+          from auth."user" where email = ${email}`;
+      }),
+    );
+
+    // GET /list-sessions succeeds on a stale active session (bearer and cookie) and omits expired rows.
+    const staleBearerList = await app.fetch("/api/auth/list-sessions", {
+      headers: { authorization: `Bearer ${bearer}` },
+    });
+    expect(staleBearerList.status).toBe(200);
+    const bearerRows = await staleBearerList.json();
+    expect(Arr.isArray(bearerRows)).toBe(true);
+    expect(bearerRows).toHaveLength(1);
+
+    const staleCookieList = await app.fetch("/api/auth/list-sessions", {
+      headers: { cookie },
+    });
+    expect(staleCookieList.status).toBe(200);
+    expect(await staleCookieList.json()).toHaveLength(1);
+
+    // Sensitive Better Auth actions still enforce the unified 5-minute freshAge window.
+    const stalePasskey = await app.fetch("/api/auth/passkey/generate-register-options", {
+      headers: { authorization: `Bearer ${bearer}` },
+    });
+    expect(stalePasskey.status).toBe(403);
+    expect(await stalePasskey.json()).toMatchObject({ code: "SESSION_NOT_FRESH" });
+
+    const staleUnlink = await post(
+      "/unlink-account",
+      { accountId: "non-existent" },
+      { authorization: `Bearer ${bearer}` },
+    );
+    expect(staleUnlink.status).toBe(403);
+    expect(await staleUnlink.json()).toMatchObject({ code: "SESSION_NOT_FRESH" });
+
+    const staleDelete = await post("/delete-user", {}, { authorization: `Bearer ${bearer}` });
+    expect(staleDelete.status).toBe(400);
+    expect(await staleDelete.json()).toMatchObject({ code: "SESSION_EXPIRED" });
+
+    expect(FRESH_SESSION_MAX_AGE_SECONDS).toBe(300);
+    expect(isSessionFresh({ authenticatedAtMs: 1000, nowMs: 1000 + 299_999 })).toBe(true);
+    expect(isSessionFresh({ authenticatedAtMs: 1000, nowMs: 1000 + 300_000 })).toBe(false);
+    expect(
+      isSessionFresh({ authenticatedAtMs: 1000, nowMs: 1000 + 999_999, freshAgeSeconds: 0 }),
+    ).toBe(true);
   });
 });

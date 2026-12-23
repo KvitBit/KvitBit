@@ -10,6 +10,10 @@
 import type { DocPageId } from "@kvitbit/api-contract";
 import {
   AttachmentId,
+  BankAccountId,
+  BankMovementDirection,
+  BankMovementId,
+  BankMovementStatus,
   ContactId,
   DocumentId,
   DocumentKind,
@@ -24,6 +28,7 @@ import {
 } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
+import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
@@ -49,20 +54,23 @@ export const DocumentListQuery = Schema.Struct({
 });
 export type DocumentListQuery = typeof DocumentListQuery.Type;
 
-export const ContactListQuery = Schema.Struct({
+const ContactListQuery = Schema.Struct({
   text: Schema.optionalKey(Schema.String),
   role: Schema.optionalKey(Schema.Literals(["customer", "supplier"])),
   archived: Schema.optionalKey(Schema.Boolean),
 });
 
-export type ContactListQuery = typeof ContactListQuery.Type;
-
-export const ExpenseListQuery = Schema.Struct({
+const ExpenseListQuery = Schema.Struct({
   text: Schema.optionalKey(Schema.String),
   incomplete: Schema.optionalKey(Schema.Boolean),
 });
 
-export type ExpenseListQuery = typeof ExpenseListQuery.Type;
+const BankMovementListQuery = Schema.Struct({
+  status: Schema.optionalKey(BankMovementStatus),
+  direction: Schema.optionalKey(BankMovementDirection),
+  bankAccountId: Schema.optionalKey(BankAccountId),
+  search: Schema.optionalKey(Schema.String),
+});
 
 export const ReportTab = ReportKind;
 export type ReportTab = typeof ReportTab.Type;
@@ -98,14 +106,14 @@ export type SettingsSection = typeof SettingsSection.Type;
 export const DocumentDialog = Schema.Literals(["issue", "payment", "send", "cancel", "correct"]);
 export type DocumentDialog = typeof DocumentDialog.Type;
 
-export const ContactRef = Schema.TaggedStruct("Contact", { id: ContactId });
-export const TemplateRef = Schema.TaggedStruct("Template", { id: TemplateId });
-export const DuplicateRef = Schema.TaggedStruct("Duplicate", { id: DocumentId });
+const ContactRef = Schema.TaggedStruct("Contact", { id: ContactId });
+const TemplateRef = Schema.TaggedStruct("Template", { id: TemplateId });
+const DuplicateRef = Schema.TaggedStruct("Duplicate", { id: DocumentId });
 const PendingRef = Schema.TaggedStruct("Pending", {
   id: Schema.String.pipe(Schema.check(Schema.isUUID(7))),
 });
-export const EditorSource = Schema.Union([ContactRef, TemplateRef, DuplicateRef, PendingRef]);
-export type EditorSource = typeof EditorSource.Type;
+const EditorSource = Schema.Union([ContactRef, TemplateRef, DuplicateRef, PendingRef]);
+type EditorSource = typeof EditorSource.Type;
 
 // --- Route ---------------------------------------------------------------------------------------
 
@@ -180,35 +188,51 @@ export const Route = Schema.Union([
     dialog: opt(DocumentDialog),
   }),
   Schema.TaggedStruct("Templates", { ws: WorkspaceSlug }),
+  Schema.TaggedStruct("TemplateNew", {
+    ws: WorkspaceSlug,
+    tab: Schema.Literals(["template", "schedule"]),
+    from: opt(DocumentId), // new template prefilled from this document
+  }),
   Schema.TaggedStruct("Template", {
     ws: WorkspaceSlug,
-    id: Schema.Union([TemplateId, Schema.Literal("new")]),
+    id: TemplateId,
     tab: Schema.Literals(["template", "schedule", "runs"]),
-    from: opt(DocumentId), // new template prefilled from this document
   }),
   Schema.TaggedStruct("Expenses", { ws: WorkspaceSlug, query: ExpenseListQuery }),
   Schema.TaggedStruct("ExpenseCapture", { ws: WorkspaceSlug }),
+  Schema.TaggedStruct("ExpenseNew", {
+    ws: WorkspaceSlug,
+    attachment: opt(AttachmentId),
+    job: opt(Schema.String),
+  }),
   Schema.TaggedStruct("Expense", {
     ws: WorkspaceSlug,
-    id: Schema.Union([ExpenseId, Schema.Literal("new")]),
+    id: ExpenseId,
     mode: Schema.Literals(["view", "edit"]),
     attachment: opt(AttachmentId),
     job: opt(Schema.String),
   }),
+  Schema.TaggedStruct("BankMovements", { ws: WorkspaceSlug, query: BankMovementListQuery }),
+  Schema.TaggedStruct("BankMovement", { ws: WorkspaceSlug, id: BankMovementId }),
   Schema.TaggedStruct("Contacts", { ws: WorkspaceSlug, query: ContactListQuery }),
+  Schema.TaggedStruct("ContactNew", { ws: WorkspaceSlug }),
   Schema.TaggedStruct("Contact", {
     ws: WorkspaceSlug,
-    id: Schema.Union([ContactId, Schema.Literal("new")]),
+    id: ContactId,
     mode: Schema.Literals(["view", "edit"]),
   }),
   Schema.TaggedStruct("PriceList", { ws: WorkspaceSlug, text: opt(Schema.String) }),
   Schema.TaggedStruct("Reports", { ws: WorkspaceSlug, report: ReportTab, period: Period }),
-  Schema.TaggedStruct("Settings", { ws: WorkspaceSlug, section: SettingsSection }),
+  Schema.TaggedStruct("Settings", {
+    ws: WorkspaceSlug,
+    section: SettingsSection,
+    serverId: opt(Schema.String),
+  }),
   Schema.TaggedStruct("More", { ws: WorkspaceSlug }), // mobile navigation bar tab; web redirects to Settings
 ]);
 export type Route = typeof Route.Type;
 export type RouteTag = Route["_tag"];
-export type RouteOf<T extends RouteTag> = Extract<Route, { readonly _tag: T }>;
+type RouteOf<T extends RouteTag> = Extract<Route, { readonly _tag: T }>;
 export type WorkspaceRoute = Extract<Route, { readonly ws: WorkspaceSlug }>;
 
 export type RouteBase = "/" | "/app/";
@@ -219,12 +243,13 @@ export type RouteBase = "/" | "/app/";
 const kebab = (value: string): string => {
   let segment = "";
   for (const character of value) {
-    segment +=
-      character >= "A" && character <= "Z"
-        ? `-${Str.toLowerCase(character)}`
-        : character === "_"
-          ? "-"
-          : character;
+    if (character >= "A" && character <= "Z") {
+      segment += `-${Str.toLowerCase(character)}`;
+    } else if (character === "_") {
+      segment += "-";
+    } else {
+      segment += character;
+    }
   }
   return segment;
 };
@@ -251,8 +276,93 @@ const withQuery = (path: string, query: Query): string => {
 const bool = (value: boolean | undefined): string | undefined =>
   value === undefined ? undefined : String(value);
 
+const workspacePathOf = (r: WorkspaceRoute): string => {
+  const w = `/w/${r.ws}`;
+  switch (r._tag) {
+    case "Dashboard":
+      return w;
+    case "Documents":
+      return withQuery(`${w}/documents`, [
+        ["text", r.query.text],
+        ["status", r.query.status],
+        ["kind", r.query.kind],
+        ["settlement", r.query.settlement],
+        ["overdue", bool(r.query.overdue)],
+        ["contact", r.query.contact],
+        ["from", r.query.from],
+        ["to", r.query.to],
+      ]);
+    case "DocumentNew":
+      return withQuery(`${w}/documents/new/${r.kind}`, sourceQuery(r.from));
+    case "DocumentEdit":
+      return `${w}/documents/${r.id}/edit`;
+    case "Document":
+      return withQuery(`${w}/documents/${r.id}`, [
+        ["tab", r.tab === "preview" ? undefined : r.tab],
+        ["dialog", r.dialog],
+      ]);
+    case "Templates":
+      return `${w}/templates`;
+    case "TemplateNew":
+      return withQuery(`${w}/templates/new`, [
+        ["tab", r.tab === "template" ? undefined : r.tab],
+        ["from", r.from],
+      ]);
+    case "Template":
+      return withQuery(`${w}/templates/${r.id}`, [
+        ["tab", r.tab === "template" ? undefined : r.tab],
+      ]);
+    case "Expenses":
+      return withQuery(`${w}/expenses`, [
+        ["text", r.query.text],
+        ["incomplete", bool(r.query.incomplete)],
+      ]);
+    case "ExpenseCapture":
+      return `${w}/expenses/capture`;
+    case "ExpenseNew":
+      return withQuery(`${w}/expenses/new`, [
+        ["attachment", r.attachment],
+        ["job", r.job],
+      ]);
+    case "Expense":
+      return withQuery(`${w}/expenses/${r.id}`, [
+        ["mode", r.mode === "view" ? undefined : r.mode],
+        ["attachment", r.attachment],
+        ["job", r.job],
+      ]);
+    case "BankMovements":
+      return withQuery(`${w}/bank-movements`, [
+        ["status", r.query.status],
+        ["direction", r.query.direction],
+        ["bankAccountId", r.query.bankAccountId],
+        ["search", r.query.search],
+      ]);
+    case "BankMovement":
+      return `${w}/bank-movements/${r.id}`;
+    case "Contacts":
+      return withQuery(`${w}/contacts`, [
+        ["text", r.query.text],
+        ["role", r.query.role],
+        ["archived", bool(r.query.archived)],
+      ]);
+    case "ContactNew":
+      return `${w}/contacts/new`;
+    case "Contact":
+      return withQuery(`${w}/contacts/${r.id}`, [["mode", r.mode === "view" ? undefined : r.mode]]);
+    case "PriceList":
+      return withQuery(`${w}/price-list`, [["text", r.text]]);
+    case "Reports":
+      return withQuery(`${w}/reports/${kebab(r.report)}`, [["period", r.period]]);
+    case "Settings":
+      return withQuery(`${w}/settings/${kebab(r.section)}`, [["serverId", r.serverId]]);
+    case "More":
+      return `${w}/more`;
+  }
+};
+
 /** Path below the base, starting with "/". */
 const pathOf = (r: Route): string => {
+  if ("ws" in r) return workspacePathOf(r);
   switch (r._tag) {
     case "Landing":
       return "/";
@@ -293,67 +403,6 @@ const pathOf = (r: Route): string => {
     case "Account":
       return `/account/${r.tab}`;
   }
-  const w = `/w/${r.ws}`;
-  switch (r._tag) {
-    case "Dashboard":
-      return w;
-    case "Documents":
-      return withQuery(`${w}/documents`, [
-        ["text", r.query.text],
-        ["status", r.query.status],
-        ["kind", r.query.kind],
-        ["settlement", r.query.settlement],
-        ["overdue", bool(r.query.overdue)],
-        ["contact", r.query.contact],
-        ["from", r.query.from],
-        ["to", r.query.to],
-      ]);
-    case "DocumentNew":
-      return withQuery(`${w}/documents/new/${r.kind}`, sourceQuery(r.from));
-    case "DocumentEdit":
-      return `${w}/documents/${r.id}/edit`;
-    case "Document":
-      return withQuery(`${w}/documents/${r.id}`, [
-        ["tab", r.tab === "preview" ? undefined : r.tab],
-        ["dialog", r.dialog],
-      ]);
-    case "Templates":
-      return `${w}/templates`;
-    case "Template":
-      return withQuery(`${w}/templates/${r.id}`, [
-        ["tab", r.tab === "template" ? undefined : r.tab],
-        ["from", r.from],
-      ]);
-    case "Expenses":
-      return withQuery(`${w}/expenses`, [
-        ["text", r.query.text],
-        ["incomplete", bool(r.query.incomplete)],
-      ]);
-    case "ExpenseCapture":
-      return `${w}/expenses/capture`;
-    case "Expense":
-      return withQuery(`${w}/expenses/${r.id}`, [
-        ["mode", r.mode === "view" ? undefined : r.mode],
-        ["attachment", r.attachment],
-        ["job", r.job],
-      ]);
-    case "Contacts":
-      return withQuery(`${w}/contacts`, [
-        ["text", r.query.text],
-        ["role", r.query.role],
-        ["archived", bool(r.query.archived)],
-      ]);
-    case "Contact":
-      return withQuery(`${w}/contacts/${r.id}`, [["mode", r.mode === "view" ? undefined : r.mode]]);
-    case "PriceList":
-      return withQuery(`${w}/price-list`, [["text", r.text]]);
-    case "Reports":
-      return withQuery(`${w}/reports/${kebab(r.report)}`, [["period", r.period]]);
-    case "Settings":
-      return `${w}/settings/${kebab(r.section)}`;
-    case "More":
-      return `${w}/more`;
-  }
 };
 
 const sourceKeys = {
@@ -389,8 +438,11 @@ const pick = (q: Map<string, string>, keys: ReadonlyArray<string>): Record<strin
   return out;
 };
 
-const parseBool = (value: string | undefined): boolean | string | undefined =>
-  value === "true" ? true : value === "false" ? false : value;
+const parseBool = (value: string | undefined): boolean | string | undefined => {
+  if (value === "true") return true;
+  if (value === "false") return false;
+  return value;
+};
 
 const parseIntParam = (value: string | undefined): number | string | undefined =>
   value !== undefined && INTEGER_PARAM.test(value) ? Number(value) : value;
@@ -516,6 +568,12 @@ const workspaceList = (ws: string, section: string, query: Map<string, string>):
           incomplete: parseBool(query.get("incomplete")),
         }),
       };
+    case "bank-movements":
+      return {
+        _tag: "BankMovements",
+        ws,
+        query: pick(query, ["status", "direction", "bankAccountId", "search"]),
+      };
     case "contacts":
       return {
         _tag: "Contacts",
@@ -544,15 +602,22 @@ const workspaceDetail = (
     case "account":
       return Schema.is(WorkspaceSlug)(ws) ? { _tag: "Account", tab: id } : undefined;
     case "templates":
-      return withDefined({
-        _tag: "Template",
-        ws,
-        id,
-        tab: query.get("tab") ?? "template",
-        from: id === "new" ? query.get("from") : undefined,
-      });
+      return id === "new"
+        ? withDefined({
+            _tag: "TemplateNew",
+            ws,
+            tab: query.get("tab") ?? "template",
+            from: query.get("from"),
+          })
+        : {
+            _tag: "Template",
+            ws,
+            id,
+            tab: query.get("tab") ?? "template",
+          };
     case "expenses":
       if (id === "capture") return { _tag: "ExpenseCapture", ws };
+      if (id === "new") return { _tag: "ExpenseNew", ws, ...pick(query, ["attachment", "job"]) };
       return {
         _tag: "Expense",
         ws,
@@ -560,17 +625,22 @@ const workspaceDetail = (
         mode: query.get("mode") ?? "view",
         ...pick(query, ["attachment", "job"]),
       };
+    case "bank-movements":
+      return { _tag: "BankMovement", ws, id };
     case "contacts":
-      return { _tag: "Contact", ws, id, mode: query.get("mode") ?? "view" };
+      return id === "new"
+        ? { _tag: "ContactNew", ws }
+        : { _tag: "Contact", ws, id, mode: query.get("mode") ?? "view" };
     case "reports":
       return { _tag: "Reports", ws, report: unkebab(id, REPORT_KINDS), ...pick(query, ["period"]) };
     case "settings":
       // Accept the reported camel-case deep link while generating canonical kebab-case URLs.
-      return {
+      return withDefined({
         _tag: "Settings",
         ws,
         section: id === "dangerZone" ? id : unkebab(id, SETTINGS_SECTIONS),
-      };
+        serverId: queryValue(query, "serverId"),
+      });
     default:
       return undefined;
   }
@@ -701,6 +771,109 @@ const fromDeepLink = (url: string): Option.Option<Route> => {
   return Option.filter(route, (r) => DEEP_LINK_TAGS.has(r._tag));
 };
 
+const ANALYTICS_TEMPLATES = {
+  Landing: () => "/",
+  DeveloperDocs: (r: RouteOf<"DeveloperDocs">) =>
+    r.page === "developers" ? "/developers" : `/docs/${r.page}`,
+  About: () => "/about",
+  SiteContact: () => "/contact",
+  Legal: (r: RouteOf<"Legal">) => `/legal/${r.page}`,
+  SignUp: () => "/sign-up",
+  SignIn: () => "/sign-in",
+  CheckEmail: () => "/check-email",
+  AuthLink: (r: RouteOf<"AuthLink">) => `/auth/${r.kind}/:token`,
+  ResetPassword: () => "/reset-password",
+  AndroidDownload: () => "/android",
+  Share: () => "/i/:token",
+  McpConsent: () => "/oauth/consent",
+  Invitation: () => "/invite/:token",
+  Error: (r: RouteOf<"Error">) => `/error/${kebab(r.kind)}`,
+  CliAuthorize: () => "/cli/authorize",
+  Onboarding: () => "/onboarding",
+  Account: (r: RouteOf<"Account">) => `/account/${r.tab}`,
+  Dashboard: () => "/w/:ws",
+  Documents: () => "/w/:ws/documents",
+  DocumentNew: (r: RouteOf<"DocumentNew">) => `/w/:ws/documents/new/${r.kind}`,
+  DocumentEdit: () => "/w/:ws/documents/:id/edit",
+  Document: () => "/w/:ws/documents/:id",
+  Templates: () => "/w/:ws/templates",
+  TemplateNew: () => "/w/:ws/templates/new",
+  Template: () => "/w/:ws/templates/:id",
+  Expenses: () => "/w/:ws/expenses",
+  ExpenseCapture: () => "/w/:ws/expenses/capture",
+  ExpenseNew: () => "/w/:ws/expenses/new",
+  Expense: () => "/w/:ws/expenses/:id",
+  BankMovements: () => "/w/:ws/bank-movements",
+  BankMovement: () => "/w/:ws/bank-movements/:id",
+  Contacts: () => "/w/:ws/contacts",
+  ContactNew: () => "/w/:ws/contacts/new",
+  Contact: () => "/w/:ws/contacts/:id",
+  PriceList: () => "/w/:ws/price-list",
+  Reports: (r: RouteOf<"Reports">) => `/w/:ws/reports/${kebab(r.report)}`,
+  Settings: (r: RouteOf<"Settings">) => `/w/:ws/settings/${kebab(r.section)}`,
+  More: () => "/w/:ws/more",
+} satisfies { readonly [K in RouteTag]: (route: RouteOf<K>) => string };
+
+/** Parameterized analytics path template, exhaustive over every Route variant and free of PII. */
+const analyticsTemplate = (route: Route): string => Match.valueTags(route, ANALYTICS_TEMPLATES);
+
+const ANALYTICS_TEMPLATE_SET: ReadonlySet<string> = new Set([
+  "/",
+  "/developers",
+  ...Arr.filterMap(Rec.values(DOC_PAGE_IDS), (page) =>
+    page === "developers" ? Result.failVoid : Result.succeed(`/docs/${page}`),
+  ),
+  "/about",
+  "/contact",
+  "/legal/terms",
+  "/legal/privacy",
+  "/sign-up",
+  "/sign-in",
+  "/check-email",
+  "/auth/verify/:token",
+  "/auth/magic/:token",
+  "/auth/reset/:token",
+  "/reset-password",
+  "/android",
+  "/i/:token",
+  "/oauth/consent",
+  "/invite/:token",
+  ...Arr.map(ERROR_KINDS, (kind) => `/error/${kebab(kind)}`),
+  "/cli/authorize",
+  "/onboarding",
+  "/account/profile",
+  "/account/appearance",
+  "/account/security",
+  "/account/sessions",
+  "/account/notifications",
+  "/account/danger",
+  "/w/:ws",
+  "/w/:ws/documents",
+  "/w/:ws/documents/new/invoice",
+  "/w/:ws/documents/new/proforma",
+  "/w/:ws/documents/:id/edit",
+  "/w/:ws/documents/:id",
+  "/w/:ws/templates",
+  "/w/:ws/templates/new",
+  "/w/:ws/templates/:id",
+  "/w/:ws/expenses",
+  "/w/:ws/expenses/capture",
+  "/w/:ws/expenses/new",
+  "/w/:ws/expenses/:id",
+  "/w/:ws/bank-movements",
+  "/w/:ws/bank-movements/:id",
+  "/w/:ws/contacts",
+  "/w/:ws/contacts/new",
+  "/w/:ws/contacts/:id",
+  "/w/:ws/price-list",
+  ...Arr.map(REPORT_KINDS, (report) => `/w/:ws/reports/${kebab(report)}`),
+  ...Arr.map(SETTINGS_SECTIONS, (section) => `/w/:ws/settings/${kebab(section)}`),
+  "/w/:ws/more",
+]);
+
+/** Whether `path` is already one of the canonical templates produced by `analyticsTemplate`. */
+const isAnalyticsTemplate = (path: string): boolean => ANALYTICS_TEMPLATE_SET.has(path);
+
 export const Routes = {
   /** "/w/acme/documents/0193…?tab=payments"; defaults (tab preview, mode view) are omitted. */
   toPath: (r: Route, base: RouteBase): string => {
@@ -714,14 +887,14 @@ export const Routes = {
    * Anything else opens the app without a target (None).
    */
   fromDeepLink,
-  requires: (r: Route): "public" | "account" | "workspace" =>
-    r._tag === "CliAuthorize" && r.token === undefined
-      ? "public"
-      : PUBLIC_TAGS.has(r._tag)
-        ? "public"
-        : "ws" in r
-          ? "workspace"
-          : "account",
+  analyticsTemplate,
+  isAnalyticsTemplate,
+  requires: (r: Route): "public" | "account" | "workspace" => {
+    if ((r._tag === "CliAuthorize" && r.token === undefined) || PUBLIC_TAGS.has(r._tag)) {
+      return "public";
+    }
+    return "ws" in r ? "workspace" : "account";
+  },
 };
 
 // --- Navigation ----------------------------------------------------------------------------------
@@ -731,6 +904,7 @@ export type NavSection =
   | "documents"
   | "templates"
   | "expenses"
+  | "bankMovements"
   | "contacts"
   | "priceList"
   | "reports"
@@ -748,13 +922,19 @@ const sectionOf = (r: Route): Option.Option<NavSection> => {
     case "Document":
       return Option.some("documents");
     case "Templates":
+    case "TemplateNew":
     case "Template":
       return Option.some("templates");
     case "Expenses":
     case "ExpenseCapture":
+    case "ExpenseNew":
     case "Expense":
       return Option.some("expenses");
+    case "BankMovements":
+    case "BankMovement":
+      return Option.some("bankMovements");
     case "Contacts":
+    case "ContactNew":
     case "Contact":
       return Option.some("contacts");
     case "PriceList":
@@ -776,6 +956,7 @@ export const WEB_NAV: ReadonlyArray<NavSection> = [
   "documents",
   "templates",
   "expenses",
+  "bankMovements",
   "contacts",
   "priceList",
   "reports",
@@ -820,6 +1001,8 @@ export const sectionRoute: {
         return Option.some({ _tag: "Templates", ws: slug });
       case "expenses":
         return Option.some({ _tag: "Expenses", ws: slug, query: {} });
+      case "bankMovements":
+        return Option.some({ _tag: "BankMovements", ws: slug, query: {} });
       case "contacts":
         return Option.some({ _tag: "Contacts", ws: slug, query: {} });
       case "priceList":

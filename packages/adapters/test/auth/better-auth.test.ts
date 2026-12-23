@@ -15,15 +15,16 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { type BotProtection, type BotScope, makeAltchaBotProtection } from "../../src/altcha";
 import {
-  API_KEY_PLUGIN_PATHS,
   AUTH_CLIENT_IP_HEADER,
   type AuthConfig,
   authOptions,
   CLIENT_METADATA_GUARD_MAX_BYTES,
   type EmailRateLimiter,
+  FRESH_SESSION_MAX_AGE_SECONDS,
   guardClientMetadataFetch,
   makeAuth,
   makeEmailRateLimiter,
+  OAUTH_CONSENT_DISABLED_PATHS,
 } from "../../src/auth";
 import { layerFromPglite, makeMigratedPglite } from "../../src/testing";
 
@@ -72,12 +73,13 @@ const cimdDocument = (clientId: string, extra: Schema.JsonObject = {}) => ({
   ...extra,
 });
 const cimdFetches: Array<string> = [];
+const requestUrlOf = (input: string | URL | Request): string => {
+  if (Schema.is(Schema.String)(input)) return input;
+  return input instanceof URL ? input.href : input.url;
+};
+
 const fetchClientMetadata = (input: string | URL | Request) => {
-  const url = Schema.is(Schema.String)(input)
-    ? input
-    : input instanceof URL
-      ? input.href
-      : input.url;
+  const url = requestUrlOf(input);
   cimdFetches.push(url);
   if (url === CIMD_CLIENT_ID) return Response.json(cimdDocument(CIMD_CLIENT_ID));
   if (url === CIMD_SLOW_CLIENT_ID) {
@@ -190,7 +192,7 @@ afterAll(async () => {
 });
 
 const proof = async (scope: BotScope = "sign_up") => {
-  const challenge = await Effect.runPromise(botProtection.issue(scope));
+  const challenge = Option.getOrThrow(await Effect.runPromise(botProtection.issue(scope)));
   const solution = await solveChallenge({ challenge, deriveKey });
   return Buffer.from(encodeJson({ challenge, solution })).toString("base64");
 };
@@ -219,13 +221,14 @@ describe("makeAuth configuration", () => {
       "magic-link",
       "passkey",
       "bearer",
-      "api-key",
       "oauth-provider",
       "cimd",
       "kvitbit-edge-hooks",
+      "kvitbit-active-sessions",
       "kvitbit-shared-device",
     ]);
     const options = authOptions(config());
+    expect(options.session.freshAge).toBe(FRESH_SESSION_MAX_AGE_SECONDS);
     expect(options.emailAndPassword.requireEmailVerification).toBe(true);
     expect(options.emailAndPassword.revokeSessionsOnPasswordReset).toBe(true);
     expect(options.advanced.cookiePrefix).toBe("kvitbit");
@@ -233,17 +236,26 @@ describe("makeAuth configuration", () => {
     expect(options.user.deleteUser.enabled).toBe(true);
     expect(OAUTH_SCOPES_SUPPORTED).toContain("kvitbit:read");
     expect(OAUTH_SCOPES_SUPPORTED).toContain("kvitbit:documents:write");
+    expect(OAUTH_SCOPES_SUPPORTED).toContain("kvitbit:notifications:read");
+    expect(OAUTH_SCOPES_SUPPORTED).toContain("kvitbit:webhooks:write");
     expect(OAUTH_SCOPES_SUPPORTED).toContain("offline_access");
-    expect(OAUTH_SCOPES_SUPPORTED).toHaveLength(2 + 20 + 1);
-    expect(API_KEY_PLUGIN_PATHS).toContain("/api-key/create");
-    expect(options.disabledPaths).toEqual([...API_KEY_PLUGIN_PATHS]);
+    expect(OAUTH_SCOPES_SUPPORTED).toHaveLength(2 + 24 + 1);
+    expect(OAUTH_CONSENT_DISABLED_PATHS).toEqual([
+      "/oauth2/get-consent",
+      "/oauth2/get-consents",
+      "/oauth2/update-consent",
+      "/oauth2/delete-consent",
+    ]);
+    expect(options.disabledPaths).toEqual([...OAUTH_CONSENT_DISABLED_PATHS]);
   });
 
-  test("the api-key plugin exposes no routes", async () => {
-    const response = await auth.handler(
-      new Request(`${BASE}/api/auth/api-key/list`, { headers: { origin: BASE } }),
-    );
-    expect(response.status).toBe(404);
+  test("stock api-key routes are absent and stock OAuth consent CRUD routes are disabled", async () => {
+    for (const path of ["/api-key/list", ...OAUTH_CONSENT_DISABLED_PATHS]) {
+      const response = await auth.handler(
+        new Request(`${BASE}/api/auth${path}`, { headers: { origin: BASE } }),
+      );
+      expect(response.status).toBe(404);
+    }
   });
 });
 

@@ -2,8 +2,8 @@ import { LOADER_GRID_HEIGHT, LOADER_GRID_WIDTH, MARK_GRID_SIZE } from "@kvitbit/
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
+import type { UpgradeRequired } from "../runtime/app-version";
 import { fromMobilePromise } from "../runtime/request-intent";
-import type { UpgradeRequired } from "./app-version";
 import {
   type OtaUpdateReloadSource,
   type OtaUpdateSource,
@@ -59,13 +59,13 @@ export interface LaunchUpdateSource extends OtaUpdateSource, OtaUpdateReloadSour
 }
 
 /** How long a cold start waits for the manifest check before opening the cached bundle. */
-export const launchCheckTimeoutMs = 5000;
+const launchCheckTimeoutMs = 5000;
 
 /**
  * How long a cold start waits for a confirmed update to finish downloading
  * before opening the cached bundle and letting the download finish in the background.
  */
-export const launchDownloadTimeoutMs = 15_000;
+const launchDownloadTimeoutMs = 15_000;
 
 /**
  * Whether this mount should run the cold-start OTA update check. Web is served

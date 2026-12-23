@@ -26,6 +26,29 @@ export const issues = {
   "issue.attachment.too_large": "Tệp quá lớn.",
   "issue.attachment.type_rejected": "Loại tệp này không được hỗ trợ.",
   "issue.schedule.cadence_invalid": "Chu kỳ lặp lại không hợp lệ.",
+  "issue.schedule.issue_as_invalid":
+    "Lịch định kỳ chỉ có thể phát hành hóa đơn hoặc hóa đơn tạm ứng.",
+  "issue.schedule.auto_send_invalid": "Chọn tùy chọn gửi tự động hợp lệ.",
+  "issue.schedule.template_name_required": "Nhập tên mẫu.",
+  "issue.tax_profile.birth_date_or_number_required": "Nhập ngày sinh hoặc mã số định danh cá nhân.",
+  "issue.tax_profile.birth_date_in_future": "Ngày sinh không thể ở trong tương lai.",
+  "issue.tax_profile.child_id_duplicate": "Mỗi người con phải có mã định danh duy nhất.",
+  "issue.tax_profile.child_unknown": "Người con này không có trong hồ sơ thuế.",
+  "issue.tax_profile.child_order_months_exceed":
+    "Tổng số tháng cho thứ tự con này không được vượt quá 12 trong năm.",
+  "issue.tax_profile.ztpp_months_exceed_months":
+    "Số tháng ZTP/P không được vượt quá tổng số tháng đã khai.",
+  "issue.tax_profile.spouse_required": "Thêm thông tin vợ/chồng trước khi khai số tháng giảm trừ.",
+  "issue.tax_profile.disability_required": "Chọn mức khuyết tật trước khi khai số tháng giảm trừ.",
+  "issue.address_book.in_use":
+    "Danh bạ này vẫn đang hoạt động hoặc được liên kết với danh bạ đồng bộ.",
+  "issue.address_book.not_remote": "Liên hệ này không được kết nối với danh bạ từ xa.",
+  "issue.address_book.url_refused": "URL danh bạ bị từ chối vì lý do bảo mật.",
+  "issue.contact.particulars_read_only":
+    "Không thể chỉnh sửa tại đây thông tin được đồng bộ từ danh bạ từ xa.",
+  "issue.report.period_invalid": "Chọn kỳ báo cáo hợp lệ.",
+  "issue.report.export_invalid": "Tham số xuất dữ liệu không hợp lệ.",
+  "issue.expense.vat_invalid": "Thông tin VAT của chi phí không hợp lệ.",
   "issue.schedule.missed_occurrences": "Lịch đã bị tạm dừng vì bỏ lỡ nhiều lần phát hành.",
   "issue.schedule.contact_email_required":
     "Thêm email nhận hóa đơn cho liên hệ trước khi tự động gửi email các chứng từ định kỳ.",
@@ -46,6 +69,25 @@ export const issues = {
   "issue.theme.low_contrast": "Một số màu trong giao diện này có độ tương phản thấp.",
   "issue.reminder.document_settled": "Chứng từ đã được tất toán nên không gửi nhắc thanh toán.",
   "issue.expense.incomplete": "Chi phí còn thiếu thông tin bắt buộc.",
+  "issue.expense.variable_symbol_invalid": "Mã đối chiếu (VS) phải gồm từ 1 đến 10 chữ số.",
+  "issue.bank_movement.currency_mismatch":
+    "Loại tiền phân bổ phải trùng với loại tiền của giao dịch ngân hàng.",
+  "issue.bank_movement.direction_mismatch":
+    "Giao dịch tiền vào được phân bổ cho chứng từ; giao dịch tiền ra được phân bổ cho chi phí.",
+  "issue.bank_movement.amount_exceeds_remaining":
+    "Số tiền phân bổ vượt quá số tiền chưa phân bổ còn lại.",
+  "issue.bank_movement.allocations_required": "Hãy thêm ít nhất một mục tiêu phân bổ.",
+  "issue.bank_movement.duplicate_target": "Mỗi chứng từ hoặc chi phí chỉ được chọn một lần.",
+  "issue.bank_movement.cannot_ignore_allocated":
+    "Không thể bỏ qua giao dịch đã gắn thanh toán. Hãy bỏ qua phần còn lại hoặc xóa thanh toán trước.",
+  "issue.bank_movement.no_remainder": "Giao dịch này không có phần chưa phân bổ để bỏ qua.",
+  "issue.bank_movement.cannot_reopen":
+    "Chỉ có thể mở lại giao dịch đã bỏ qua hoặc giao dịch đã đóng phần còn lại.",
+  "issue.bank_mail_feed.not_configured":
+    "Tính năng nhận email ngân hàng chưa được cấu hình trên máy chủ.",
+  "issue.bank_mail_feed.bank_account_archived":
+    "Tài khoản ngân hàng đã lưu trữ không thể dùng tính năng nhận email ngân hàng.",
+  "issue.bank_mail_feed.allowed_sender_invalid": "Nhập địa chỉ email hoặc tên miền hợp lệ.",
   "issue.export.not_ready": "Bản xuất vẫn đang được chuẩn bị.",
   "issue.page.cursor_mismatch": "Danh sách đã thay đổi. Hãy tải lại từ đầu.",
   "issue.request.malformed": "Không hiểu được yêu cầu.",

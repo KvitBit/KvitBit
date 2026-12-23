@@ -5,10 +5,10 @@ import { useState } from "react";
 import { type I18n, useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
 import { Banner, Button, Card, EmptyState, Screen, Text, TextField } from "../../ui";
-import { runFeatureEffect } from "../ui-effect";
-import type { AuthClient } from "./auth-port";
+import type { AuthClient } from "../shared/auth-port";
+import { runFeatureEffect } from "../shared/ui-effect";
+import { useAuthClient } from "../shared/use-auth-client";
 import { BotProofWidget } from "./bot-proof-widget";
-import { useAuthClient } from "./use-auth-client";
 import { type BotProofHandle, useBotProof } from "./use-bot-proof";
 
 const MIN_PASSWORD_LENGTH = 10;
@@ -215,80 +215,88 @@ export function ResetPasswordScreen(props: ResetPasswordScreenProps) {
     );
   }
 
+  let card = (
+    <Card>
+      <Text variant="bodyMedium" color="onSurfaceVariant">
+        {t("auth.resetPassword.requestBody")}
+      </Text>
+      <TextField
+        label={t("common.field.email")}
+        value={email}
+        onChangeText={setEmail}
+        error={fieldError}
+        keyboardType="email-address"
+        autoCapitalize="none"
+        disabled={busy}
+        testID="reset-password-email"
+      />
+      <BotProofWidget
+        state={bot.state}
+        visible={bot.visible}
+        onRetry={() => {
+          bot.restart();
+        }}
+      />
+      <Button
+        label={t("auth.resetPassword.send")}
+        onPress={() => {
+          handleRequest();
+        }}
+        busy={busy === true}
+        disabled={bot.state._tag === "Failed"}
+        testID="reset-password-send"
+      />
+    </Card>
+  );
+
+  if (hasToken) {
+    card = (
+      <Card>
+        <TextField
+          label={t("auth.resetPassword.newPassword")}
+          value={password}
+          onChangeText={setPassword}
+          supporting={t("auth.signUp.passwordHint")}
+          secureTextEntry
+          disabled={busy}
+          testID="reset-password-new"
+        />
+        <TextField
+          label={t("auth.resetPassword.confirmPassword")}
+          value={confirmPassword}
+          onChangeText={setConfirmPassword}
+          error={fieldError}
+          secureTextEntry
+          disabled={busy}
+          testID="reset-password-confirm"
+        />
+        <Button
+          label={t("auth.resetPassword.submit")}
+          onPress={() => {
+            handleReset();
+          }}
+          busy={busy}
+          testID="reset-password-submit"
+        />
+      </Card>
+    );
+  } else if (requested === true) {
+    card = (
+      <Card>
+        <Banner tone="info" text={t("auth.checkEmail.body", { email: Str.trim(email) })} />
+        <Button
+          kind="tonal"
+          label={t("common.action.signIn")}
+          onPress={() => navigate({ _tag: "SignIn" }, { replace: true })}
+        />
+      </Card>
+    );
+  }
+
   return (
     <Screen title={t("auth.resetPassword.title")} back>
       {errorBanner !== null && <Banner tone="error" text={errorBanner} />}
-      {hasToken ? (
-        <Card>
-          <TextField
-            label={t("auth.resetPassword.newPassword")}
-            value={password}
-            onChangeText={setPassword}
-            supporting={t("auth.signUp.passwordHint")}
-            secureTextEntry
-            disabled={busy}
-            testID="reset-password-new"
-          />
-          <TextField
-            label={t("auth.resetPassword.confirmPassword")}
-            value={confirmPassword}
-            onChangeText={setConfirmPassword}
-            error={fieldError}
-            secureTextEntry
-            disabled={busy}
-            testID="reset-password-confirm"
-          />
-          <Button
-            label={t("auth.resetPassword.submit")}
-            onPress={() => {
-              handleReset();
-            }}
-            busy={busy}
-            testID="reset-password-submit"
-          />
-        </Card>
-      ) : requested === true ? (
-        <Card>
-          <Banner tone="info" text={t("auth.checkEmail.body", { email: Str.trim(email) })} />
-          <Button
-            kind="tonal"
-            label={t("common.action.signIn")}
-            onPress={() => navigate({ _tag: "SignIn" }, { replace: true })}
-          />
-        </Card>
-      ) : (
-        <Card>
-          <Text variant="bodyMedium" color="onSurfaceVariant">
-            {t("auth.resetPassword.requestBody")}
-          </Text>
-          <TextField
-            label={t("common.field.email")}
-            value={email}
-            onChangeText={setEmail}
-            error={fieldError}
-            keyboardType="email-address"
-            autoCapitalize="none"
-            disabled={busy}
-            testID="reset-password-email"
-          />
-          <BotProofWidget
-            state={bot.state}
-            visible={bot.visible}
-            onRetry={() => {
-              bot.restart();
-            }}
-          />
-          <Button
-            label={t("auth.resetPassword.send")}
-            onPress={() => {
-              handleRequest();
-            }}
-            busy={busy === true}
-            disabled={bot.state._tag === "Failed"}
-            testID="reset-password-send"
-          />
-        </Card>
-      )}
+      {card}
     </Screen>
   );
 }

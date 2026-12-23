@@ -13,23 +13,13 @@ import {
   Workspaces,
   type WorkspaceView,
 } from "@kvitbit/domain/contract";
+import { resolveTheme } from "@kvitbit/theme";
 import * as Effect from "effect/Effect";
 import type * as Multipart from "effect/http/Multipart";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as Stream from "effect/Stream";
-import { downloadResponse, withRevision } from "../conventions";
+import { downloadResponse, withRevision, withRevisionTag } from "../conventions";
 import { multipartFailureKind } from "./records/multipart";
-import { resolveTheme } from "./workspace/themeResolver";
-
-/** Sentinel defect used to abort core's `Stream.runForEach` cleanly when a multipart part fails mid-stream. */
-class MultipartStreamDefect {
-  readonly _tag = "MultipartStreamDefect";
-  readonly error: Multipart.MultipartError;
-
-  constructor(error: Multipart.MultipartError) {
-    this.error = error;
-  }
-}
 
 const mapMultipartError = (
   error: Multipart.MultipartError,
@@ -49,12 +39,16 @@ export const toBrandingView = Effect.fnUntraced(function* (
   preResolved?: ResolvedTheme | null,
 ) {
   const b = view.branding;
-  const resolvedTheme =
-    preResolved !== undefined
-      ? preResolved
-      : b.theme === null
-        ? null
-        : yield* resolveTheme(b.theme).pipe(Effect.catchTag("Invalid", () => Effect.succeed(null)));
+  let resolvedTheme: ResolvedTheme | null;
+  if (preResolved !== undefined) {
+    resolvedTheme = preResolved;
+  } else if (b.theme === null) {
+    resolvedTheme = null;
+  } else {
+    resolvedTheme = yield* resolveTheme(b.theme).pipe(
+      Effect.catchTag("Invalid", () => Effect.succeed(null)),
+    );
+  }
   return {
     pdfTemplate: b.pdfTemplate,
     accentColor: b.accentColor,
@@ -73,18 +67,18 @@ const updateBrandingHandler = (workspaces: Workspaces["Service"]) =>
       withRevision(
         headers["if-match"],
         Effect.fnUntraced(function* (expectedRevision) {
-          const preResolved =
-            payload.theme === undefined
-              ? undefined
-              : payload.theme === null
-                ? null
-                : yield* resolveTheme(payload.theme);
+          let preResolved: ResolvedTheme | null | undefined;
+          if (payload.theme === undefined || payload.theme === null) {
+            preResolved = payload.theme;
+          } else {
+            preResolved = yield* resolveTheme(payload.theme);
+          }
           const view = yield* workspaces.updateSettings(
             caller,
             { branding: payload },
             expectedRevision,
           );
-          return yield* toBrandingView(view, preResolved);
+          return yield* Effect.flatMap(toBrandingView(view, preResolved), withRevisionTag);
         }),
       ),
     ),
@@ -106,18 +100,10 @@ const putImageHandler = (workspaces: Workspaces["Service"]) =>
               issues: [{ path: ["file"], code: "request.malformed" }],
             });
           }
-          const bytes = part.content.pipe(
-            Stream.catch((err) => Stream.die(new MultipartStreamDefect(err))),
-          );
-          uploaded = yield* workspaces
-            .setBrandingImage(caller, params.image, { contentType: part.contentType, bytes })
-            .pipe(
-              Effect.catchDefect((defect) =>
-                defect instanceof MultipartStreamDefect
-                  ? defect.error.pipe(mapMultipartError, Effect.fail)
-                  : Effect.die(defect),
-              ),
-            );
+          uploaded = yield* workspaces.setBrandingImage(caller, params.image, {
+            contentType: part.contentType,
+            bytes: part.content,
+          });
         }),
       ).pipe(
         Effect.catchTag("MultipartError", (error) => error.pipe(mapMultipartError, Effect.fail)),
@@ -139,7 +125,10 @@ export const BrandingGroupLive = HttpApiBuilder.group(
     return handlers
       .handle("getBranding", () =>
         Effect.flatMap(RequestCaller, (caller) =>
-          Effect.flatMap(workspaces.current(caller), (view) => toBrandingView(view)),
+          workspaces.current(caller).pipe(
+            Effect.flatMap((view) => toBrandingView(view)),
+            Effect.flatMap(withRevisionTag),
+          ),
         ),
       )
       .handle("updateBranding", updateBrandingHandler(workspaces))
@@ -156,12 +145,10 @@ export const BrandingGroupLive = HttpApiBuilder.group(
         Effect.fnUntraced(function* ({ params }) {
           const caller = yield* RequestCaller;
           const file = yield* workspaces.brandingImage(caller, params.image);
-          const view = yield* workspaces.current(caller);
-          const ref = view.branding[params.image];
           return downloadResponse({
-            etag: ref === null ? undefined : `"${ref.sha256}"`,
+            etag: file.sha256 === undefined ? undefined : `"${file.sha256}"`,
             cacheControl: "private, max-age=300",
-          })(ref === null ? file : { ...file, sizeBytes: ref.bytes });
+          })(file);
         }),
       )
       .handle("removeImage", ({ params }) =>

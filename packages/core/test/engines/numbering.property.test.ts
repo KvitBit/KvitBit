@@ -122,7 +122,10 @@ const oracleParse = (p: string): OracleResult => {
   if (month && !year) return { ok: false, reason: "month_without_year" };
   if (oracleRender(tokens, 2026, 1, 1).length > SPEC_MAX_LENGTH)
     return { ok: false, reason: "too_long" };
-  return { ok: true, tokens, reset: month ? "monthly" : year ? "yearly" : "never" };
+  let reset: "monthly" | "yearly" | "never" = "never";
+  if (month) reset = "monthly";
+  else if (year) reset = "yearly";
+  return { ok: true, tokens, reset };
 };
 
 /** The number as the grammar defines it; a counter is at least its run's width. */
@@ -153,8 +156,19 @@ const oracleRender = (
  * after it at fixed offsets from the end, so the counter is what is left in between.
  */
 const decode = (tokens: ReadonlyArray<PatternToken>, number: string) => {
-  const width = (t: PatternToken) =>
-    t._tag === "Year4" ? 4 : t._tag === "Literal" ? t.text.length : t._tag === "Counter" ? 0 : 2;
+  const width = (t: PatternToken) => {
+    switch (t._tag) {
+      case "Year4":
+        return 4;
+      case "Literal":
+        return t.text.length;
+      case "Counter":
+        return 0;
+      case "Year2":
+      case "Month":
+        return 2;
+    }
+  };
   const at = Option.getOrElse(
     EffectArray.findFirstIndex(tokens, (t) => t._tag === "Counter"),
     () => -1,
@@ -336,15 +350,12 @@ describe("Numbering patterns (property: seeded)", () => {
         const back = decode(pattern.tokens, n);
         if (back.counter !== c)
           throw new Error(`${source}: ${n} reads back counter ${back.counter}, not ${c}`);
-        const fields = EffectArray.flatMap(pattern.tokens, (t) =>
-          t._tag === "Year4"
-            ? [EffectString.padStart(4, "0")(String(y))]
-            : t._tag === "Year2"
-              ? [EffectString.padStart(2, "0")(String(y % 100))]
-              : t._tag === "Month"
-                ? [EffectString.padStart(2, "0")(String(m))]
-                : [],
-        );
+        const fields = EffectArray.flatMap(pattern.tokens, (t) => {
+          if (t._tag === "Year4") return [EffectString.padStart(4, "0")(String(y))];
+          if (t._tag === "Year2") return [EffectString.padStart(2, "0")(String(y % 100))];
+          if (t._tag === "Month") return [EffectString.padStart(2, "0")(String(m))];
+          return [];
+        });
         if (EffectArray.join(back.fields, "|") !== EffectArray.join(fields, "|"))
           throw new Error(`${source}: ${n} reads back date fields ${back.fields}, not ${fields}`);
         if (fitsLength(pattern, iso(y, m, d), c) !== n.length <= SPEC_MAX_LENGTH) {
@@ -366,22 +377,17 @@ describe("Numbering patterns (property: seeded)", () => {
         // A second date in the same period: same year (yearly), same month too (monthly).
         const b = {
           y: pattern.reset === "never" ? r.int(1900, 2199) : a.y,
-          m:
-            pattern.reset === "monthly"
-              ? a.m
-              : pattern.reset === "never"
-                ? r.int(1, 12)
-                : r.int(1, 12),
+          m: pattern.reset === "monthly" ? a.m : r.int(1, 12),
           d: r.int(1, 28),
         };
         const da = iso(a.y, a.m, a.d);
         const db = iso(b.y, b.m, b.d);
-        const key =
-          pattern.reset === "never"
-            ? "all"
-            : pattern.reset === "yearly"
-              ? EffectString.padStart(4, "0")(String(a.y))
-              : `${EffectString.padStart(4, "0")(String(a.y))}-${EffectString.padStart(2, "0")(String(a.m))}`;
+        let key: string;
+        if (pattern.reset === "never") key = "all";
+        else if (pattern.reset === "yearly") key = EffectString.padStart(4, "0")(String(a.y));
+        else {
+          key = `${EffectString.padStart(4, "0")(String(a.y))}-${EffectString.padStart(2, "0")(String(a.m))}`;
+        }
         expect([source, periodKey(pattern, da)]).toEqual([source, key]);
         expect([source, periodKey(pattern, db)]).toEqual([source, key]);
         const c1 = genCounter(r);

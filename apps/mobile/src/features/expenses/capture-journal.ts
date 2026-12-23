@@ -20,6 +20,7 @@ import {
   WorkspaceSlug,
 } from "@kvitbit/domain/contract";
 import * as Schema from "effect/Schema";
+import { PersistedSavedFileRef } from "../../platform/transfer/http";
 
 const UiError = Schema.Union([
   NotFound,
@@ -81,7 +82,7 @@ export type RejectedReceipt = typeof RejectedReceipt.Type;
 const CaptureFile = Schema.Struct({
   key: Schema.String,
   file: Schema.Struct({
-    ref: Schema.String,
+    ref: PersistedSavedFileRef,
     name: Schema.String,
     contentType: Schema.String,
     size: Schema.Finite,
@@ -127,14 +128,23 @@ const CaptureJob = Schema.Struct({
 });
 export type CaptureJob = typeof CaptureJob.Type;
 
-const decodeJobs = Schema.decodeEffect(Schema.fromJsonString(Schema.Array(CaptureJob)));
-const decodeRejections = Schema.decodeEffect(Schema.fromJsonString(Schema.Array(RejectedReceipt)));
+const CaptureJobJson = Schema.toCodecJson(CaptureJob);
+const RejectedReceiptJson = Schema.toCodecJson(RejectedReceipt);
+const CaptureJournalValue = Schema.Union([
+  Schema.String.pipe(Schema.NullOr, Schema.Array),
+  Schema.Array(CaptureJobJson),
+  Schema.Array(RejectedReceiptJson),
+]);
 
-// The journal compares serialized values, including the order of persisted properties.
-const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+const decodeJobs = Schema.decodeEffect(Schema.fromJsonString(Schema.Array(CaptureJobJson)));
+const decodeRejections = Schema.decodeEffect(
+  Schema.fromJsonString(Schema.Array(RejectedReceiptJson)),
+);
+
+const encodeJournalValue = Schema.encodeEffect(Schema.fromJsonString(CaptureJournalValue));
 
 // Row adapters store one job per row; this codec writes properties in schema order.
-const CaptureRow = Schema.fromJsonString(CaptureJob);
+const CaptureRow = Schema.fromJsonString(CaptureJobJson);
 const decodeRow = Schema.decodeEffect(CaptureRow);
 const encodeRow = Schema.encodeEffect(CaptureRow);
 
@@ -144,4 +154,4 @@ export const decodeCaptureJournal = (text: string) => decodeJobs(text);
 export const decodeRejectedReceipts = (text: string) => decodeRejections(text);
 export const encodeCaptureJournal = (
   value: readonly (string | null)[] | readonly CaptureJob[] | readonly RejectedReceipt[],
-) => encodeJson(value);
+) => encodeJournalValue(value);

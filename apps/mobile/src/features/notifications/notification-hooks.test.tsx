@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { NotificationPreferences } from "@kvitbit/api-contract";
 import {
   PushDeviceId,
@@ -19,12 +19,22 @@ import { makeSessionApiRunner } from "../../runtime/api-client-runtime";
 import { ApiProvider } from "../../runtime/api-provider-view";
 import { ApiContext } from "../../runtime/api-runtime";
 import { clientRoot, waitForRender } from "../../testing/client-root";
-import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
-import { TestProviders } from "../../testing/providers";
+import { installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { SignedInTestSession, TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
 import { NotificationsContext, type NotificationsState } from "./notifications-context";
 
-mock.module("expo-router", () => expoRouterStandIn());
+const navigated: Array<string> = [];
+installExpoRouterStandIn({
+  router: {
+    navigate: (target: string) => {
+      navigated.push(target);
+    },
+    push: (target: string) => {
+      navigated.push(target);
+    },
+  },
+});
 
 const { InboxProbe, PreferencesProbe, PushDevicesProbe, SystemNoticesProbe, UnreadPollProbe } =
   await import("../../testing/notification-probes");
@@ -104,6 +114,7 @@ const respond = (req: Request, path: string): Response => {
       notices: [
         {
           id: WS,
+          version: "0123456789abcdef",
           severity: "warning",
           dismissible: true,
           text: { cs: "Údržba", en: "Maintenance" },
@@ -145,9 +156,11 @@ describe("notification hooks against a stub API", () => {
     };
     return (
       <TestProviders>
-        <ApiProvider token="tok" origin={server.url.origin}>
-          <NotificationsContext.Provider value={state}>{node}</NotificationsContext.Provider>
-        </ApiProvider>
+        <SignedInTestSession origin={server.url.origin}>
+          <ApiProvider token="tok" origin={server.url.origin}>
+            <NotificationsContext.Provider value={state}>{node}</NotificationsContext.Provider>
+          </ApiProvider>
+        </SignedInTestSession>
       </TestProviders>
     );
   };
@@ -245,7 +258,10 @@ describe("notification hooks against a stub API", () => {
     const [first] = current().page.items;
     if (first === undefined) throw new Error("no first item");
     current().open(first);
-    await waitForRender({ check: () => current().page.items.length === 2, attempts: 50 });
+    await waitForRender({
+      check: () => current().page.items.length === 2 && refreshed === 1,
+      attempts: 50,
+    });
     expect(refreshed).toBe(1);
 
     current().setTab("all");
@@ -326,6 +342,15 @@ describe("notification hooks against a stub API", () => {
         attempts: 100,
       });
       expect(current().page.items[0]?.unread).toBe(false);
+      current().loadMore();
+      await waitForRender({
+        label: "second page appended",
+        check: () => current().page.items.length === 3,
+        attempts: 100,
+      });
+      const listReads = () =>
+        Arr.filter(requests, (line) => Str.endsWith("/notifications")(line)).length;
+      const readsBeforeDiscard = listReads();
       const rows = await api.store((store) => store.outbox({ _tag: "Account" }));
       if (rows._tag === "Err") throw new Error(rows.error._tag);
       expect(Arr.map(rows.value, (row) => [row.kind, row.payload])).toEqual([
@@ -339,10 +364,115 @@ describe("notification hooks against a stub API", () => {
         check: () => current().page.items[0]?.unread === true,
         attempts: 100,
       });
+      // Leaving the outbox restores the row in place: no page-1 reload drops the loaded page.
+      expect(current().page.items.length).toBe(3);
+      expect(listReads()).toBe(readsBeforeDiscard);
     } finally {
       unavailableRead = null;
       await root.render(null);
       await api.dispose();
+    }
+  });
+
+  test("opening an unread notification online does not flash Waiting to sync, Discard, or restore the read row", async () => {
+    const readStarted = Promise.withResolvers<void>();
+    const releaseRead = Promise.withResolvers<void>();
+    let readDone = false;
+    let listCalls = 0;
+    const delayedServer = Bun.serve({
+      port: 0,
+      async fetch(req) {
+        const path = new URL(req.url).pathname;
+        if (Str.endsWith("/read")(path)) {
+          readStarted.resolve();
+          await releaseRead.promise;
+          readDone = true;
+          return new Response(null, { status: 204 });
+        }
+        if (Str.endsWith("/notifications")(path)) {
+          listCalls += 1;
+          return Response.json({ items: readDone ? [] : [view(1)], nextCursor: null });
+        }
+        return Response.json({ _tag: "NotFound", entity: "Route" }, { status: 404 });
+      },
+    });
+    const api = makeSessionApiRunner({
+      origin: delayedServer.url.origin,
+      credentials: sessionCookie,
+      acceptLanguage: () => "en",
+      userId: "inbox-no-flash",
+    });
+    const overlay = recordedOverlay();
+    let refreshed = 0;
+    const itemCounts: Array<number> = [];
+    const seenPendingText: Array<string> = [];
+    const state: NotificationsState = {
+      signedIn: true,
+      unread: 1,
+      refreshUnread: () => refreshed++,
+      dismissed: new Set(),
+      dismiss: () => undefined,
+    };
+    const observer = new MutationObserver(() => {
+      const content = root.container().textContent ?? "";
+      if (Str.includes("Waiting to sync")(content) || Str.includes("Discard")(content)) {
+        seenPendingText.push(content);
+      }
+    });
+    observer.observe(root.container(), { childList: true, subtree: true, characterData: true });
+    try {
+      await root.render(
+        <TestProviders overlay={overlay}>
+          <ApiContext.Provider value={api}>
+            <NotificationsContext.Provider value={state}>
+              <InboxProbe
+                workspaces={[WORKSPACE]}
+                sink={(v) => {
+                  seen.inbox = v;
+                  itemCounts.push(v.page.items.length);
+                }}
+              />
+            </NotificationsContext.Provider>
+          </ApiContext.Provider>
+        </TestProviders>,
+      );
+      const current = () => rendered("inbox");
+      await waitForRender({ check: () => current().page.items.length === 1, attempts: 100 });
+      const [first] = current().page.items;
+      if (first === undefined) throw new Error("Missing notification");
+      itemCounts.length = 0;
+      seenPendingText.length = 0;
+      navigated.length = 0;
+
+      current().open(first);
+      await readStarted.promise;
+      await waitForRender({
+        label: "optimistic removal and immediate navigation before read confirms",
+        check: () => current().page.items.length === 0 && navigated.length === 1,
+        attempts: 100,
+      });
+      expect(refreshed).toBe(0);
+      await Effect.runPromise(Effect.sleep("40 millis"));
+      releaseRead.resolve();
+      await waitForRender({
+        label: "online markRead confirmed",
+        check: () => refreshed === 1 && current().page.items.length === 0,
+        attempts: 100,
+      });
+      await Effect.runPromise(Effect.sleep("40 millis"));
+
+      expect(seenPendingText).toEqual([]);
+      expect(listCalls).toBe(1);
+      // Once removed from the unread tab, the row must never jump back to length 1.
+      const firstZero = itemCounts.indexOf(0);
+      expect(firstZero).toBeGreaterThanOrEqual(0);
+      expect(itemCounts.slice(firstZero)).not.toContain(1);
+    } finally {
+      observer.disconnect();
+      releaseRead.resolve();
+      await root.render(null);
+      await api.dispose();
+      delayedServer.stop(true);
     }
   });
 
@@ -392,6 +522,67 @@ describe("notification hooks against a stub API", () => {
     await waitForRender({ check: () => current().error !== null, attempts: 50, label: "revert" });
     expect(emailEnabled()).toBe(false);
     current().toggle({ topic: "member.joined", channel: "email", enabled: false });
+  });
+
+  test("useNotificationPreferences keeps optimistic toggle when queued offline without setting an error", async () => {
+    const api = makeSessionApiRunner({
+      origin: server.url.origin,
+      credentials: sessionCookie,
+      acceptLanguage: () => "en",
+      userId: "prefs-offline-test",
+    });
+    let writesSettled = 0;
+    const trackedApi: typeof api = {
+      ...api,
+      store: async (call) => {
+        const result = await api.store(call);
+        writesSettled += 1;
+        return result;
+      },
+    };
+    const current = () => rendered("prefs");
+    const emailEnabled = () =>
+      Arr.findFirst(current().rows, (row) => row.topic === "member.joined").pipe(
+        Option.flatMap((row) => Arr.findFirst(row.cells, (cell) => cell.channel === "email")),
+        Option.map((cell) => cell.enabled),
+        Option.getOrUndefined,
+      );
+    const loaded = preferenceRows(
+      Schema.decodeUnknownEffect(NotificationPreferences)(preferences(true)).pipe(Effect.runSync),
+    );
+    try {
+      await root.render(
+        <TestProviders>
+          <ApiContext.Provider value={trackedApi}>
+            <PreferencesProbe
+              key="prefs-offline"
+              loaded={loaded}
+              sink={(v) => {
+                seen.prefs = v;
+              }}
+            />
+          </ApiContext.Provider>
+        </TestProviders>,
+      );
+      await waitForRender({ check: () => emailEnabled() === true, attempts: 50 });
+
+      unavailableRead = "/notification-preferences";
+      current().toggle({ topic: "member.joined", channel: "email", enabled: false });
+      await waitForRender({
+        check: () => emailEnabled() === false && writesSettled === 1,
+        attempts: 100,
+        label: "queued preference write settled",
+      });
+      const outbox = await api.store((store) => store.outbox({ _tag: "Account" }));
+      if (outbox._tag === "Err") throw new Error(outbox.error._tag);
+      expect(Arr.map(outbox.value, (row) => row.kind)).toContain("notifications.updatePreferences");
+      expect(emailEnabled()).toBe(false);
+      expect(current().error).toBeNull();
+    } finally {
+      unavailableRead = null;
+      await root.render(null);
+      await api.dispose();
+    }
   });
 
   test("usePushDevices sends a test push, reports the result and removes a device", async () => {

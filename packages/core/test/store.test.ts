@@ -20,7 +20,6 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as EffectString from "effect/String";
 import { CoreStore, UniqueViolation } from "../src/store/CoreStore";
-import { allocateNumber, reserveNumber } from "../src/store/numbering";
 import type { Collection } from "../src/store/tables";
 import { defineCollection, MemoryTables } from "../src/store/tables";
 import {
@@ -525,26 +524,42 @@ describe("in-memory CoreStore: numbering (S3)", () => {
   };
   const doc = (n: number) => DocumentId.make(`01900000-0000-7000-8000-0000000d000${n}`);
   const format = (n: number) => `2026-${EffectString.padStart(4, "0")(String(n))}`;
-  const allocate = (n: number) =>
-    Effect.andThen(
-      ensureDocumentRow(WORKSPACE_A, doc(n)),
-      allocateNumber({ ...key, kind: "invoice", documentId: doc(n), format }),
-    );
+  const allocate = (n: number, customFormat = format) =>
+    Effect.gen(function* () {
+      const store = yield* CoreStore;
+      const documentId = doc(n);
+      yield* ensureDocumentRow(WORKSPACE_A, documentId);
+      for (let sequence = yield* store.counters.lock(key); ; sequence++) {
+        const number = customFormat(sequence);
+        const reserved = yield* store.reservations.tryReserve({
+          workspaceId: key.workspaceId,
+          kind: "invoice",
+          number,
+          seriesId: key.seriesId,
+          documentId,
+        });
+        if (reserved) {
+          yield* store.counters.set(key, sequence + 1);
+          return { sequence, number };
+        }
+      }
+    });
   const reserve = (
     number: string,
     documentId: DocumentId,
     overrides: { readonly workspaceId?: WorkspaceId; readonly kind?: "invoice" | "proforma" } = {},
   ) =>
-    Effect.andThen(
-      ensureDocumentRow(overrides.workspaceId ?? WORKSPACE_A, documentId),
-      reserveNumber({
+    Effect.gen(function* () {
+      const store = yield* CoreStore;
+      yield* ensureDocumentRow(overrides.workspaceId ?? WORKSPACE_A, documentId);
+      return yield* store.reservations.tryReserve({
         workspaceId: overrides.workspaceId ?? WORKSPACE_A,
         kind: overrides.kind ?? "invoice",
         number,
         seriesId: null,
         documentId,
-      }),
-    );
+      });
+    });
 
   test("allocation is monotonic, skips reserved numbers and leaves no gap on rollback", async () => {
     const exit = await run(({ store }) =>
@@ -711,11 +726,11 @@ describe("in-memory CoreStore: council regressions", () => {
     expect(defect).toBe(true);
   });
 
-  test("allocateNumber skips long occupied runs but stops on a repeating format", async () => {
-    const doc = DocumentId.make("01900000-0000-7000-8000-0000000d0001");
+  test("counter and reservation skip long occupied runs", async () => {
+    const docId = DocumentId.make("01900000-0000-7000-8000-0000000d0001");
     const exit = await run(({ store }) =>
       Effect.gen(function* () {
-        yield* store.transaction(ensureDocumentRow(WORKSPACE_A, doc));
+        yield* store.transaction(ensureDocumentRow(WORKSPACE_A, docId));
         yield* store.transaction(
           Effect.forEach(
             Array.from({ length: 50 }, (_, i) => `N-${i + 1}`),
@@ -725,23 +740,33 @@ describe("in-memory CoreStore: council regressions", () => {
                 kind: "invoice",
                 number,
                 seriesId: null,
-                documentId: doc,
+                documentId: docId,
               }),
             { concurrency: 1 },
           ),
         );
         const allocated = yield* store.transaction(
-          allocateNumber({ ...key, kind: "invoice", documentId: doc, format: (n) => `N-${n}` }),
+          Effect.gen(function* () {
+            for (let sequence = yield* store.counters.lock(key); ; sequence++) {
+              const number = `N-${sequence}`;
+              const reserved = yield* store.reservations.tryReserve({
+                workspaceId: WORKSPACE_A,
+                kind: "invoice",
+                number,
+                seriesId: key.seriesId,
+                documentId: docId,
+              });
+              if (reserved) {
+                yield* store.counters.set(key, sequence + 1);
+                return { sequence, number };
+              }
+            }
+          }),
         );
-        const repeating = yield* Effect.exit(
-          store.transaction(
-            allocateNumber({ ...key, kind: "invoice", documentId: doc, format: () => "N-1" }),
-          ),
-        );
-        return { number: allocated.number, repeating: isDefect(repeating) };
+        return { number: allocated.number };
       }),
     );
-    expect(exit).toEqual(Exit.succeed({ number: "N-51", repeating: true }));
+    expect(exit).toEqual(Exit.succeed({ number: "N-51" }));
   });
 
   test("audit history returns detached copies and excludes rolled-back appends", async () => {
@@ -751,7 +776,7 @@ describe("in-memory CoreStore: council regressions", () => {
         const before = { a: 1 };
         const changes = [
           { path: "note", before, after: null },
-          { path: "newField", before: undefined, after: "set" },
+          { path: "newField", before: null, after: "set" },
         ];
         const entry = {
           id: AuditEntryId.make("01900000-0000-7000-8000-000000000001"),
@@ -791,7 +816,7 @@ describe("in-memory CoreStore: council regressions", () => {
       Exit.succeed([
         [
           { path: "note", before: { a: 1 }, after: null },
-          { path: "newField", before: undefined, after: "set" },
+          { path: "newField", before: null, after: "set" },
         ],
       ]),
     );

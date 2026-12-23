@@ -17,6 +17,15 @@ import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 import { as, type Harness, json, makeHarness, type TestUser } from "./harness";
 
+const NOTICE_VERSION_RE = /^[0-9a-f]{16}$/;
+const decodeNoticeVersions = Fn.flow(
+  Schema.decodeUnknownEffect(
+    Schema.Struct({
+      notices: Schema.Array(Schema.Struct({ id: Schema.String, version: Schema.String })),
+    }),
+  ),
+  Effect.runSync,
+);
 const decodePage = Fn.flow(Schema.decodeUnknownEffect(NotificationPage), Effect.runSync);
 const decodeWorkspacePreferences = Fn.flow(
   Schema.decodeUnknownEffect(WorkspaceNotificationPreferences),
@@ -56,6 +65,8 @@ const insert = (n: number, user: TestUser, workspace: string, createdAt: string)
             params: { topic: "member.joined" },
             resourceType: null,
             resourceId: null,
+            inAppVisible: true,
+            digestedAt: null,
             readAt: null,
             archivedAt: null,
             createdAt,
@@ -132,17 +143,22 @@ describe("notifications group", () => {
     expect(await (await get("/notifications/unread-count")).json()).toEqual({ count: 0 });
   });
 
-  test("preferences default on; mandatory in-app cannot be disabled", async () => {
+  test("operational preferences default on, business topics opt-in; mandatory in-app cannot be disabled", async () => {
     const initial = decodePreferences(
       await (await get("/account/notification-preferences")).json(),
     );
-    expect(Arr.every(initial.preferences, (p) => p.enabled)).toBe(true);
+    expect(
+      findPref(initial.preferences, (p) => p.topic === "member.joined" && p.channel === "email"),
+    ).toMatchObject({ enabled: true, mandatory: false });
+    expect(
+      findPref(initial.preferences, (p) => p.topic === "document.issued" && p.channel === "email"),
+    ).toMatchObject({ enabled: false, mandatory: false });
     expect(
       findPref(
         initial.preferences,
         (p) => p.topic === "document.delivery_failed" && p.channel === "in_app",
       ),
-    ).toMatchObject({ mandatory: true });
+    ).toMatchObject({ enabled: true, mandatory: true });
 
     const patchPrefs = (body: typeof NotificationPreferencesPatch.Encoded) =>
       h.fetch("/api/v1/account/notification-preferences", {
@@ -164,7 +180,7 @@ describe("notifications group", () => {
     ).toMatchObject({ enabled: false, mandatory: false });
   });
 
-  test("timing round-trips; unknown zone and webhook channel are 422; push stays instant", async () => {
+  test("timing round-trips; unknown zone is 422; webhook and push stay instant", async () => {
     const patch = (body: typeof NotificationPreferencesPatch.Encoded) =>
       h.fetch("/api/v1/account/notification-preferences", {
         ...json(body),
@@ -185,9 +201,11 @@ describe("notifications group", () => {
 
     expect((await patch({ timeZone: "Mars/Olympus_Mons" })).status).toBe(422);
     const webhook = await patch({
-      preferences: [{ topic: "member.joined", channel: "webhook", enabled: true }],
+      preferences: [
+        { topic: "member.joined", channel: "webhook", enabled: true, digestMode: "daily" },
+      ],
     });
-    expect(webhook.status).toBe(422);
+    expect(webhook.status).toBe(200);
 
     const digests = await patch({
       preferences: [
@@ -203,6 +221,7 @@ describe("notifications group", () => {
       findPref(saved, (p) => p.topic === "member.joined" && p.channel === channel);
     expect(of("email")).toMatchObject({ digestMode: "daily" });
     expect(of("push")).toMatchObject({ digestMode: "instant" });
+    expect(of("webhook")).toMatchObject({ enabled: true, digestMode: "instant" });
   });
 
   test("workspace overrides: override, inherit, mandatory in-app disable is 422", async () => {
@@ -238,7 +257,7 @@ describe("notifications group", () => {
     });
 
     const inherited = await patch({
-      preferences: [{ topic: "member.joined", channel: "email", enabled: false, inherit: true }],
+      preferences: [{ topic: "member.joined", channel: "email", inherit: true }],
     });
     expect(inherited.status).toBe(200);
     expect(findPref(await read(), isJoinedEmail)).toMatchObject({ inherited: true, enabled: true });
@@ -285,21 +304,41 @@ describe("notifications group", () => {
             ('00000000-0000-4000-8000-000000000004', 'info', 'Později', 'Later', now() + interval '1 hour', NULL, true)`;
       }),
     );
-    expect(await (await get("/system-notices")).json()).toEqual({
+    const first = await (await get("/system-notices")).json();
+    expect(first).toEqual({
       notices: [
         {
           id: "00000000-0000-4000-8000-000000000002",
+          version: expect.stringMatching(NOTICE_VERSION_RE),
           severity: "critical",
           dismissible: true,
           text: { cs: "Výpadek", en: "Outage" },
         },
         {
           id: "00000000-0000-4000-8000-000000000001",
+          version: expect.stringMatching(NOTICE_VERSION_RE),
           severity: "warning",
           dismissible: false,
           text: { cs: "Údržba", en: "Maintenance" },
         },
       ],
     });
+    // Deterministic across reads; editing body or severity rotates the version.
+    const second = await (await get("/system-notices")).json();
+    expect(second).toEqual(first);
+    await h.run(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`
+          UPDATE system_notices
+          SET body_en = 'Updated outage'
+          WHERE id = '00000000-0000-4000-8000-000000000002'`;
+      }),
+    );
+    const updated = await (await get("/system-notices")).json();
+    const beforeVersions = decodeNoticeVersions(first).notices;
+    const afterVersions = decodeNoticeVersions(updated).notices;
+    expect(afterVersions[0]?.version).not.toBe(beforeVersions[0]?.version);
+    expect(afterVersions[1]?.version).toBe(beforeVersions[1]?.version);
   });
 });

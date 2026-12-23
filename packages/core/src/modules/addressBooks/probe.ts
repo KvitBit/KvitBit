@@ -6,7 +6,7 @@
  * nothing. Every committed state with a `nextProbeAt` requests its exact-time wake after commit.
  */
 
-import type { ContactId, WorkspaceId } from "@kvitbit/domain/contract";
+import { AddressBookId, type ContactId, type WorkspaceId } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -50,7 +50,7 @@ export class AddressBookAnchors extends Context.Service<
   }
 >()("@kvitbit/core/modules/addressBooks/probe/AddressBookAnchors") {}
 
-export type ProbeOutcome =
+type ProbeOutcome =
   | { readonly _tag: "Applied"; readonly transition: Transition }
   /** The book is gone, or another run already processed this attempt. */
   | { readonly _tag: "Stale" };
@@ -77,9 +77,9 @@ const reach = Effect.fn("AddressBookProbe.reach")(function* (row: AddressBookHea
   if (Result.isSuccess(result)) return { _tag: "Success", source: "probe" } satisfies HealthEvent;
   const error = result.failure;
   switch (error._tag) {
-    case "RemoteUnavailable":
+    case "CarddavUnavailable":
       return failure(error.reason);
-    case "RemoteRefused":
+    case "CarddavRefused":
       return failure("refused");
     case "SecretBoxError":
       return failure("sealed_credentials");
@@ -123,9 +123,10 @@ const applySchedules = Effect.fn("AddressBookProbe.applySchedules")(function* (
 ) {
   if (intent === null) return 0;
   const contacts = yield* (yield* AddressBookAnchors).contactsOnBook(row.workspaceId, row.bookId);
+  const addressBookId = AddressBookId.make(row.bookId);
   return intent === "pause"
-    ? yield* pauseForContacts(row.workspaceId, contacts, ADDRESS_BOOK_DAMAGED)
-    : yield* resumeForContacts(row.workspaceId, contacts, ADDRESS_BOOK_DAMAGED);
+    ? yield* pauseForContacts(row.workspaceId, addressBookId, contacts, ADDRESS_BOOK_DAMAGED)
+    : yield* resumeForContacts(row.workspaceId, addressBookId, contacts, ADDRESS_BOOK_DAMAGED);
 });
 
 /** Writes one transition, its schedule intent and its alerts; call inside a transaction. */
@@ -243,6 +244,7 @@ export const dueProbes = Effect.fn("AddressBookProbe.dueProbes")(function* () {
  */
 export const markCardMissing = Effect.fn("AddressBookProbe.markCardMissing")(function* (
   workspaceId: WorkspaceId,
+  addressBookId: AddressBookId,
   contactId: ContactId,
 ) {
   const store = yield* CoreStore;
@@ -251,7 +253,12 @@ export const markCardMissing = Effect.fn("AddressBookProbe.markCardMissing")(fun
   return yield* store.transaction(
     Effect.gen(function* () {
       yield* repo.markMissing(workspaceId, contactId, at);
-      return yield* pauseForContacts(workspaceId, [contactId], ADDRESS_BOOK_CARD_MISSING);
+      return yield* pauseForContacts(
+        workspaceId,
+        addressBookId,
+        [contactId],
+        ADDRESS_BOOK_CARD_MISSING,
+      );
     }),
   );
 });
@@ -285,5 +292,5 @@ export const refreshEvent = (error: RemoteUnavailable | RemoteRefused | null): H
     : {
         _tag: "Failure",
         source: "refresh",
-        reason: error._tag === "RemoteRefused" ? "refused" : error.reason,
+        reason: error._tag === "CarddavRefused" ? "refused" : error.reason,
       };

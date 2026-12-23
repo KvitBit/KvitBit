@@ -17,7 +17,7 @@ import type {
   WorkspaceId,
 } from "@kvitbit/domain/contract";
 import { inWorkspace, type UiError } from "@kvitbit/ui-port/api";
-import type { LocalStoreShape } from "@kvitbit/ui-port/local";
+import type { LocalStoreService } from "@kvitbit/ui-port/local";
 import {
   contrastNameText,
   modeNameText,
@@ -29,10 +29,12 @@ import {
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
-import { Check, Trash2, Upload } from "lucide-react-native";
+import Check from "lucide-react-native/icons/check";
+import Trash2 from "lucide-react-native/icons/trash";
+import Upload from "lucide-react-native/icons/upload";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
-import type { LocalCopy } from "../../i18n/i18n-context";
+import type { I18n } from "../../i18n/i18n-context";
 import { useI18n } from "../../i18n/i18n-provider";
 import type { RemoteHandle, StoreRemoteHandle } from "../../runtime/api-runtime";
 import {
@@ -47,10 +49,10 @@ import { useAppTheme, useTheme } from "../../theme/theme-provider";
 import {
   Badge,
   Banner,
-  BrandingSkeleton,
   Button,
   Card,
   cn,
+  defaultPdfAccentColor,
   LocaleSelect,
   RemoteView,
   Section,
@@ -62,8 +64,8 @@ import {
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { AutosaveStatus } from "../shared/autosave-status";
+import { forkFeatureEffect } from "../shared/ui-effect";
 import { autosaveOutcomeFromError, useAutosave, whileCurrent } from "../shared/use-autosave";
-import { forkFeatureEffect } from "../ui-effect";
 import { BrandingImageThumb, BrandingPdfPreview } from "./branding-preview";
 import { canEditWorkspaceSettings } from "./permissions";
 import { pickBrandingImage, uploadBrandingImage } from "./platform-helpers";
@@ -80,6 +82,11 @@ const THEME_STYLES: ReadonlyArray<ThemeStyle> = ["elegant", "cozy"];
 const THEME_CONTRASTS: ReadonlyArray<ThemeContrast> = ["standard", "medium", "high"];
 
 const HEX_RE = /^#[0-9A-Fa-f]{6}$/;
+
+const pdfFooter = (value: string) => {
+  const trimmed = Str.trim(value);
+  return trimmed === "" ? null : trimmed;
+};
 
 const parseHex = (value: string): Hex | undefined =>
   HEX_RE.test(value) ? Hex.make(value) : undefined;
@@ -102,7 +109,7 @@ export function BrandingSection() {
   const editable = canEditWorkspaceSettings(workspace.role, workspace.closed);
   const remote = useScopedStoreRemote({
     call: useCallback(
-      (store: LocalStoreShape) =>
+      (store: LocalStoreService) =>
         store.lookup({ kind: "branding", workspaceId: workspace.id, policy: "networkFirst" }),
       [workspace.id],
     ),
@@ -117,11 +124,7 @@ export function BrandingSection() {
   return (
     <View className="gap-4">
       <PersonalAppearanceSection />
-      <RemoteView
-        state={remote.state}
-        onRetry={remote.reload}
-        loading={<BrandingSkeleton label={t("common.state.loading")} />}
-      >
+      <RemoteView state={remote.state} onRetry={remote.reload} loading={null}>
         {(branding) => (
           <View className="gap-4">
             {!editable && <Banner text={t("settings.readOnly")} tone="info" />}
@@ -197,7 +200,7 @@ function useSyncAccountPreferences() {
   const appTheme = useAppTheme();
   const prefsRemote = useStoreRemote(
     useCallback(
-      (store: LocalStoreShape) => store.lookup({ kind: "preferences", policy: "networkFirst" }),
+      (store: LocalStoreService) => store.lookup({ kind: "preferences", policy: "networkFirst" }),
       [],
     ),
   );
@@ -290,7 +293,7 @@ function applyLocalPreferencePatch(
 }
 
 function PersonalAppearanceSection() {
-  const { t, text, locale, local } = useI18n();
+  const { t, text, locale } = useI18n();
   const appTheme = useAppTheme();
   const { syncAccountPreferences, autosave, onReload } = useSyncAccountPreferences();
   return (
@@ -334,7 +337,7 @@ function PersonalAppearanceSection() {
           description={
             appTheme.dynamicAvailable
               ? t("account.appearance.dynamicColorHint")
-              : `${t("account.appearance.dynamicColorHint")} (${local({ cs: "na tomto zařízení nedostupné", en: "not available on this device", pl: "niedostępne na tym urządzeniu", sk: "na tomto zariadení nedostupné", uk: "недоступно на цьому пристрої", vi: "không khả dụng trên thiết bị này" })})`
+              : `${t("account.appearance.dynamicColorHint")} (${t("mobile.settings.notAvailableOnThisDevice")})`
           }
           value={appTheme.preference.dynamicColor}
           disabled={!appTheme.dynamicAvailable}
@@ -347,7 +350,7 @@ function PersonalAppearanceSection() {
           testID="branding-language"
           onChange={(nextLocale) => syncAccountPreferences({ locale: nextLocale })}
         />
-        <AutosaveStatus state={autosave.state} onRetry={autosave.retry} onReload={onReload} />
+        <AutosaveStatus quiet state={autosave.state} onRetry={autosave.retry} onReload={onReload} />
       </Card>
 
       <Card>
@@ -374,25 +377,25 @@ function useBrandingForm(
   setErrorState: (error: FormErrorState) => void,
 ) {
   const [pdfTemplate, setPdfTemplateState] = useState<PdfTemplate>("classic");
-  const [accentColor, setAccentColorState] = useState("#1F5FAF");
+  const [accentColor, setAccentColorState] = useState(defaultPdfAccentColor);
   const [footerText, setFooterTextState] = useState("");
   const [themeSource, setThemeSourceState] = useState<ThemeSource | null>(null);
   const [customSeed, setCustomSeed] = useState("");
   const [revision, setRevision] = useState<number>(1);
   const stateRef = useRef({ pdfTemplate, accentColor, footerText, themeSource, revision });
   stateRef.current = { pdfTemplate, accentColor, footerText, themeSource, revision };
-  const hydratedRef = useRef(false);
+  const [hydrated, setHydrated] = useState<boolean>(false);
   const reloadingFromRef = useRef<BrandingView | null>(null);
 
   useEffect(() => {
     if (
       remote.state._tag !== "Ready" ||
       remote.state.refreshing ||
-      hydratedRef.current ||
+      hydrated === true ||
       remote.state.value === reloadingFromRef.current
     )
       return;
-    hydratedRef.current = true;
+    setHydrated(true);
     reloadingFromRef.current = null;
     const b = remote.state.value;
     setPdfTemplateState(b.pdfTemplate);
@@ -402,7 +405,7 @@ function useBrandingForm(
     setCustomSeed(b.theme?._tag === "Seed" ? b.theme.seed : "");
     setRevision(b.revision);
     setErrorState(noFormError);
-  }, [remote.state, setErrorState]);
+  }, [hydrated, remote.state, setErrorState]);
 
   const autosave = useBrandingAutosave({
     workspaceId,
@@ -435,6 +438,7 @@ function useBrandingForm(
   };
 
   return {
+    hydrated,
     pdfTemplate,
     setPdfTemplate,
     accentColor,
@@ -448,7 +452,7 @@ function useBrandingForm(
     autosave,
     onReload: () => {
       reloadingFromRef.current = remote.state._tag === "Ready" ? remote.state.value : null;
-      hydratedRef.current = false;
+      setHydrated(false);
       remote.reloadWith((store) =>
         store.lookup({ kind: "branding", workspaceId, policy: "serverOnly" }),
       );
@@ -495,7 +499,7 @@ function useBrandingAutosave({
         const payload: BrandingPatch = {
           pdfTemplate: cur.pdfTemplate,
           accentColor: parseHex(Str.trim(cur.accentColor)),
-          footerText: Str.trim(cur.footerText) || null,
+          footerText: pdfFooter(cur.footerText),
           theme: cur.themeSource,
         };
         const result = yield* updateBranding(api, workspaceId, cur.revision, payload);
@@ -552,23 +556,9 @@ function updateBranding(
 }
 
 const brandingImageCopy = {
-  tooLarge: {
-    cs: "Obrázek je příliš velký (max. 2 MB).",
-    en: "Image is too large (max 2 MB).",
-    pl: "Obraz jest za duży (maks. 2 MB).",
-    sk: "Obrázok je príliš veľký (max. 2 MB).",
-    uk: "Зображення завелике (макс. 2 МБ).",
-    vi: "Hình ảnh quá lớn (tối đa 2 MB).",
-  },
-  pickerUnavailable: {
-    cs: "Výběr obrázku není dostupný.",
-    en: "Image picker is unavailable.",
-    pl: "Wybór obrazu jest niedostępny.",
-    sk: "Výber obrázka nie je dostupný.",
-    uk: "Вибір зображення недоступний.",
-    vi: "Không thể chọn hình ảnh.",
-  },
-} satisfies Readonly<Record<string, LocalCopy>>;
+  tooLarge: "mobile.settings.brandingImageTooLarge",
+  pickerUnavailable: "mobile.settings.brandingPickerUnavailable",
+} as const;
 
 function useBrandingImages(
   workspaceId: WorkspaceId,
@@ -578,7 +568,6 @@ function useBrandingImages(
 ) {
   const api = useApi();
   const i18n = useI18n();
-  const { t, local } = i18n;
   const overlay = useOverlay();
   const [uploadingImage, setUploadingImage] = useState<BrandingImage | null>(null);
   const handleUploadImage = Effect.fn("branding-section.handleUploadImage")(function* (
@@ -588,13 +577,7 @@ function useBrandingImages(
     const picked = yield* pickBrandingImage();
     if (picked._tag === "Cancelled") return;
     if (picked._tag === "Invalid") {
-      overlay.toast(
-        picked.reason === "size"
-          ? local(brandingImageCopy.tooLarge)
-          : picked.reason === "type"
-            ? t("settings.branding.uploadHint")
-            : local(brandingImageCopy.pickerUnavailable),
-      );
+      overlay.toast(invalidBrandingImageMessage(picked.reason, i18n));
       return;
     }
     setUploadingImage(kind);
@@ -607,12 +590,13 @@ function useBrandingImages(
       file: picked.file,
     });
     setUploadingImage(null);
-    if (result._tag === "Ok") {
-      reload();
-      overlay.toast(t("common.toast.saved"));
-    } else {
-      setErrorState(formErrorFrom(result.error, i18n));
-    }
+    applyImageMutationResult(result, {
+      reload,
+      setErrorState,
+      overlay,
+      i18n,
+      savedKey: "common.toast.saved",
+    });
   });
 
   const handleRemoveImage = Effect.fn("branding-section.handleRemoveImage")(function* (
@@ -627,15 +611,40 @@ function useBrandingImages(
       ),
     );
     setUploadingImage(null);
-    if (result._tag === "Ok") {
-      reload();
-      overlay.toast(t("common.toast.deleted"));
-    } else {
-      setErrorState(formErrorFrom(result.error, i18n));
-    }
+    applyImageMutationResult(result, {
+      reload,
+      setErrorState,
+      overlay,
+      i18n,
+      savedKey: "common.toast.deleted",
+    });
   });
 
   return { uploadingImage, handleUploadImage, handleRemoveImage };
+}
+
+function applyImageMutationResult(
+  result: { readonly _tag: "Ok" } | { readonly _tag: "Err"; readonly error: UiError },
+  deps: {
+    readonly reload: () => void;
+    readonly setErrorState: (error: FormErrorState) => void;
+    readonly overlay: ReturnType<typeof useOverlay>;
+    readonly i18n: I18n;
+    readonly savedKey: "common.toast.saved" | "common.toast.deleted";
+  },
+) {
+  if (result._tag === "Ok") {
+    deps.reload();
+    deps.overlay.toast(deps.i18n.t(deps.savedKey));
+    return;
+  }
+  deps.setErrorState(formErrorFrom(result.error, deps.i18n));
+}
+
+function invalidBrandingImageMessage(reason: "type" | "size" | "unavailable", { t }: I18n): string {
+  if (reason === "size") return t(brandingImageCopy.tooLarge);
+  if (reason === "type") return t("settings.branding.uploadHint");
+  return t(brandingImageCopy.pickerUnavailable);
 }
 
 interface BrandingFormProps {
@@ -703,7 +712,7 @@ function BrandingForm({
   readonly errorState: FormErrorState;
 }) {
   const i18n = useI18n();
-  const { t, local } = i18n;
+  const { t } = i18n;
   const {
     pdfTemplate,
     setPdfTemplate,
@@ -715,6 +724,7 @@ function BrandingForm({
     onReload,
   } = form;
   const trimmedAccent = Str.trim(accentColor);
+  const previewAccent = trimmedAccent === "" ? branding.accentColor : trimmedAccent;
   const invalidAccent = trimmedAccent !== "" && !HEX_RE.test(trimmedAccent);
   return (
     <>
@@ -753,14 +763,7 @@ function BrandingForm({
             autoCapitalize="characters"
             error={
               invalidAccent
-                ? local({
-                    cs: "Zadejte hex barvu (#RRGGBB).",
-                    en: "Enter a hex color (#RRGGBB).",
-                    pl: "Podaj kolor w formacie hex (#RRGGBB).",
-                    sk: "Zadajte farbu v hex formáte (#RRGGBB).",
-                    uk: "Введіть колір у форматі hex (#RRGGBB).",
-                    vi: "Nhập màu dạng hex (#RRGGBB).",
-                  })
+                ? t("mobile.settings.enterAHexColorRrggbb")
                 : fieldErrorText(errorState, ["accentColor"], i18n)
             }
             onChangeText={setAccentColor}
@@ -779,10 +782,19 @@ function BrandingForm({
       </Section>
 
       {editable && (
-        <AutosaveStatus state={autosave.state} onRetry={autosave.retry} onReload={onReload} />
+        <AutosaveStatus quiet state={autosave.state} onRetry={autosave.retry} onReload={onReload} />
       )}
 
-      <BrandingPdfPreview workspaceId={workspaceId} branding={branding} />
+      {editable && (
+        <BrandingPdfPreview
+          key={workspaceId}
+          workspaceId={workspaceId}
+          pdfTemplate={pdfTemplate}
+          accentColor={form.hydrated === true && !invalidAccent ? previewAccent : null}
+          footerText={form.hydrated === true ? pdfFooter(footerText) : branding.footerText}
+          images={`${branding.logo?.sha256}:${branding.stamp?.sha256}`}
+        />
+      )}
     </>
   );
 }
@@ -865,7 +877,7 @@ function BrandingImageRow({
             kind="tonal"
             icon={Upload}
             label={t("common.action.upload")}
-            busy={busy}
+            disabled={busy}
             onPress={() => forkFeatureEffect(handleUploadImage(kind))}
           />
           {image !== null && (
@@ -873,7 +885,7 @@ function BrandingImageRow({
               kind="text"
               icon={Trash2}
               label={t("common.action.remove")}
-              busy={busy}
+              disabled={busy}
               onPress={() => forkFeatureEffect(handleRemoveImage(kind))}
             />
           )}

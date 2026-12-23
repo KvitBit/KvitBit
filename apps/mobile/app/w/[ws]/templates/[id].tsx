@@ -1,7 +1,7 @@
 import { TemplateId } from "@kvitbit/domain/contract";
 import * as Schema from "effect/Schema";
 import { useLocalSearchParams } from "expo-router";
-import { ErrorScreen } from "../../../../src/features/auth/error-screen";
+import { ErrorScreen } from "../../../../src/features/shared/error-screen";
 import {
   TemplateDetailScreen,
   type TemplateDetailTab,

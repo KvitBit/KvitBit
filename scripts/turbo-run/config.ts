@@ -59,7 +59,7 @@ const joinPosix = (...parts: ReadonlyArray<string>): string =>
 const isTruthyEnv = (value: string | undefined): boolean =>
   value !== undefined && value !== "" && value !== "0" && Str.toLowerCase(value) !== "false";
 
-export const hasCacheDirFlag = (args: ReadonlyArray<string>): boolean => {
+const hasCacheDirFlag = (args: ReadonlyArray<string>): boolean => {
   for (const arg of args) {
     if (arg === "--") break;
     if (arg === "--cache-dir" || Str.startsWith("--cache-dir=")(arg)) return true;
@@ -91,12 +91,23 @@ export const insertBeforeSeparator = (params: {
   ];
 };
 
-export const resolveBaseCacheHome = (env: TurboRunEnv): string => {
+const resolveBaseCacheHome = (env: TurboRunEnv): string => {
   if (env.XDG_CACHE_HOME !== undefined && env.XDG_CACHE_HOME !== "") {
     return env.XDG_CACHE_HOME;
   }
   const home = env.HOME !== undefined && env.HOME !== "" ? env.HOME : os.homedir();
   return joinPosix(home, ".cache");
+};
+
+const resolveCacheDir = (
+  inCi: boolean,
+  args: ReadonlyArray<string>,
+  explicitCacheDir: string | undefined,
+  baseCacheHome: string,
+): string | undefined => {
+  if (inCi || hasCacheDirFlag(args)) return undefined;
+  if (explicitCacheDir !== undefined && explicitCacheDir !== "") return explicitCacheDir;
+  return joinPosix(baseCacheHome, "kvitbit", "turbo-cache");
 };
 
 export const resolveTurboRunConfig = (params: {
@@ -110,12 +121,7 @@ export const resolveTurboRunConfig = (params: {
       ? params.env.TURBO_CACHE_DIR
       : params.env.KVITBIT_TURBO_CACHE_DIR;
 
-  const cacheDir =
-    inCi || hasCacheDirFlag(params.args)
-      ? undefined
-      : explicitCacheDir !== undefined && explicitCacheDir !== ""
-        ? explicitCacheDir
-        : joinPosix(baseCacheHome, "kvitbit", "turbo-cache");
+  const cacheDir = resolveCacheDir(inCi, params.args, explicitCacheDir, baseCacheHome);
 
   const singleflightDir =
     params.env.KVITBIT_TURBO_SINGLEFLIGHT_DIR !== undefined &&

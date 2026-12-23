@@ -261,11 +261,12 @@ const computeClosure = async (
     const nextWave: string[] = [];
     for (const { file, code } of loaded) {
       for (const spec of extractSpecifiers(file, code)) {
-        const targets = RELATIVE_SPECIFIER.test(spec)
-          ? resolveRelative(ws, file, spec)
-          : Str.startsWith(WORKSPACE_SCOPE)(spec)
-            ? resolveWorkspace(ws, file, spec)
-            : [];
+        let targets: ReadonlyArray<string> = [];
+        if (RELATIVE_SPECIFIER.test(spec)) {
+          targets = resolveRelative(ws, file, spec);
+        } else if (Str.startsWith(WORKSPACE_SCOPE)(spec)) {
+          targets = resolveWorkspace(ws, file, spec);
+        }
         for (const next of targets) {
           if (!visited.has(next)) nextWave.push(next);
         }

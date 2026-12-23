@@ -1,181 +1,158 @@
 /**
- * @kvitbit/core (server only): the nine caller-facing modules over a pure core
+ * @kvitbit/core (server only): the caller-facing modules over a pure core
  * (docs/design/core-ports.md, ADR-0004). Entry points: `./contract` (browser safe: domain
- * vocabulary + `can`), `./engines` (pure engines), `./ports` (driven ports + `CoreStore`),
- * `./testing` (in-memory ports).
- *
- * Layout and conventions for module streams:
- * - src/policy/   `can` + the table of core-ports 2.3 (`table.ts`), `authorize` /
- *                 `authorizeInWorkspace` (first statement of every method, rule R1a), and
- *                 `checkMembershipChange` (R1c, R3; invite, setRole and leave authorize
- *                 through it, not a preceding `authorize`).
- * - src/store/    `CoreStore` port (transaction + savepoints, afterCommit, counters, reservations,
- *                 request log, audit), `allocateNumber`/`reserveNumber` (S3), the in-memory store
- *                 and `MemoryTables` (tables.ts: row conventions every repository follows).
- * - src/shared/   `withIdempotency` (C3), `checkRevision` (C2), `appendAudit` (C5),
- *                 `orUnavailable` (port failure -> Unavailable), override resolvers
- *                 (`resolveDocumentDefaults`, `resolveReminders`), `IdGenerator`, `RequestOutcome`.
- * - src/engines/  pure engines (VatMath, Numbering, PaymentQr, StatutoryText, Schedules).
- * - src/modules/<name>/ one directory per module: workspaces, contacts, pricelist, numbering,
- *                 documents, expenses, payments, recurring (templates, reminders, deliveries),
- *                 reports. Each owns a repository port (`<Name>Repo`, a Context.Service with named
- *                 operations following src/store/tables.ts) plus its in-memory implementation
- *                 built on `MemoryTables` (exported from ./testing; the SQL implementation comes
- *                 with the adapters), and implements the domain service tag from
- *                 @kvitbit/domain as `<Name>Live`, a Layer requiring CoreStore | IdGenerator |
- *                 its repo | the driven ports it uses. Export it here.
- * - src/internal/ the System caller seal; never exported from an entry point.
- * - src/compose/ the composition (core-ports 10): `bindings.ts` binds each seam port to its owning
- *                 module; `CoreLive` requires only `CoreStore | CoreRepos | CoreExternalPorts`.
- *                 `TestCore` (./testing) is the same composition on memory ports and fakes.
- * - test/helpers/ `runCore(caller, effect, options?)` over `TestCore`, and
- *                 `runTest(caller, effect, fixtures?)` over `InMemoryPortsLive` and a TestClock at
- *                 TEST_NOW; caller builders `member(role, { scopes })`, `account()`,
- *                 `system(job)`, `shareVisitor()`, `invitationHolder()`.
- *
- * Method shape: authorize (R1a) -> withIdempotency (C3, outermost) or transaction ->
- * repo.getForUpdate(ws, id, expectedRevision) | repo.lock (C2/C6, before any state rule) ->
- * domain rules -> repo.update(next, expectedRevision) / insert -> appendAudit (C5) ->
- * afterCommit(start workflow) -> orUnavailable. Rows are scoped by the
- * caller's Workspace; another Workspace's record is NotFound (R2). No Drizzle, SQL, HTTP or
- * filesystem imports anywhere in this package.
+ * vocabulary + `can` + `userOperationPort`), `./engines` (pure engines), `./ports` (driven
+ * ports + `CoreStore`), `./runtime` (system-only job steps), `./testing` (in-memory ports,
+ * test layers, fakes and controls).
  */
 
-export { type CoreOperationId, userOperationPort } from "./capabilities";
-// Seam layers for a partial composition: the one-line bindings plus the four compose adapters
-// CoreModulesLive wires (bank-account references, document activity, reports source, share
-// workspaces), so an app can rebuild any slice of CoreLive from the root entry.
-export { BankAccountReferencesLive } from "./compose/bankAccounts";
-export * from "./compose/bindings";
 // Composition (core-ports 10) --------------------------------------------------------------
-export type {
-  CoreExternalPorts,
-  CoreLiveRequires,
-  CoreRepos,
-  CoreRequirements,
-  CoreServices,
-} from "./compose/CoreLive";
+export type { CoreExternalPorts, CoreRepos } from "./compose/CoreLive";
 export { CoreLive, CoreModulesLive } from "./compose/CoreLive";
-export { DocumentActivityLive } from "./compose/documentActivity";
-export { ReportsSourceLive } from "./compose/reportsSource";
-export { ShareWorkspacesLive } from "./compose/shareWorkspaces";
-export * from "./contract";
-// Each module's full surface (row types, tables, job steps, pure helpers), namespaced -------
-export * as AddressBooksModule from "./modules/addressBooks";
-// Module layers, flat ---------------------------------------------------------------------
-// Ports the adapters and apps/server implement, flat --------------------------------------
+export type { CoreOperationId } from "./contract";
 export {
-  AddressBookHealthRepo,
-  AddressBookHealthRepoLive,
+  AgingBucket,
+  CashflowView,
+  can,
+  PaymentRounding,
+  PushDevices,
+  ReceivablesView,
+  roleCan,
+  roleScopeCeiling,
+  userOperationPort,
+  VatSummaryView,
+} from "./contract";
+// Module layers, driven ports and the explicit non-test members callers use ----------------
+export {
   AddressBookProbeJobs,
+  type AddressBookRow,
+  AddressBookRowSchema,
   AddressBooks,
-  AddressBooksLive,
   AddressBooksRepo,
   ContactsBackendRepo,
-  RemoteAddressBook,
-  SecretBox,
+  ContactsBackendSettingSchema,
+  RemoteUnavailable,
 } from "./modules/addressBooks";
-export * as AddressBookHealthMachine from "./modules/addressBooks/health";
-export * as ContactsModule from "./modules/contacts";
-export { ContactSnapshotsLive, ContactsLive, ContactsRepo } from "./modules/contacts";
-export * as DocumentsModule from "./modules/documents";
 export {
+  type BankMailFeedRow,
+  type BankMailInboundLogRow,
+  type BankMovementRow,
+  BankMovementsRepo,
+} from "./modules/bankMovements";
+export { ContactsRepo } from "./modules/contacts";
+export {
+  ApiKeyGenerator,
+  CredentialAccessMode,
+  Credentials,
+  CredentialsLive,
+  CredentialsRepo,
+  type McpWorkspaceGrantRow,
+  MemberCredentialsRevokerLive,
+  type WorkspaceApiKeyRow,
+} from "./modules/credentials";
+export {
+  advanceDeductionsOf,
   DeliveriesRepo,
+  type DeliveryBrandingSnapshot,
   DeliveryJobs,
-  DocumentDeliveryReadsLive,
-  DocumentPaymentsLive,
+  DeliveryLinkSnapshot,
+  type DeliveryRenderSnapshot,
+  DeliveryRenderSnapshotSchema,
+  DocumentRecord,
   DocumentRenderer,
-  DocumentSenderLive,
-  DocumentsLive,
+  DocumentSummaryData,
   DocumentsRepo,
+  DocumentViewCodec,
+  DocumentViewData,
+  type FrozenDeliveryRenderSnapshot,
+  type IssuerSnapshotRecord,
+  LineViewData,
+  outstandingOf,
+  type RenderOptions,
 } from "./modules/documents";
 export {
   type DeliveryEmailInput,
   DeliveryEmailRenderer,
 } from "./modules/documents/deliveries/emailRenderer";
-export * as ExpensesModule from "./modules/expenses";
-export {
-  ExpensePayablesLive,
-  ExpenseRecordsLive,
-  ExpensesLive,
-  ExpensesRepo,
-} from "./modules/expenses";
-export * as NotificationsModule from "./modules/notifications";
+export { ExpensesRepo } from "./modules/expenses";
 export {
   AlertJobs,
   Alerts,
-  AlertsLive,
-  INBOX_MAX_LIMIT,
+  deliveryChannel,
+  deliveryTargetKey,
   Inbox,
-  InboxLive,
   type InboxPage,
   NotificationSettingsRepo,
   NotificationsRepo,
   NotificationTimers,
-  type PreferenceChange,
-  type PreferencesPatch,
-  type PreferencesView,
-  type PreferenceView,
-  PushDevices,
+  type PersonalWebhookDeliveryRow,
+  type PersonalWebhookRecord,
+  PersonalWebhooks,
+  PersonalWebhooksLive,
+  PersonalWebhooksRepo,
   PushDevicesLive,
   PushDevicesRepo,
-  type UnreadCount,
+  SuppressBusinessAlerts,
+  type SystemNoticeBodies,
+  type SystemNoticeRecord,
+  SystemNoticesRepo,
   WebhookSecretGenerator,
   Webhooks,
   WebhooksLive,
   WebhooksRepo,
-  WebhooksRepoMemory,
   WorkspaceAlertPreferences,
 } from "./modules/notifications";
-export * as NumberingModule from "./modules/numbering";
-export { NumberingSeriesLive, NumberingSeriesRepo } from "./modules/numbering";
-export * as PaymentsModule from "./modules/payments";
-export { PaymentDocumentsLive, PaymentsLive, PaymentsRepo } from "./modules/payments";
-export * as PriceListModule from "./modules/pricelist";
-export { PriceListItemsLive, PriceListLive, PriceListRepo } from "./modules/pricelist";
-export * as RecurringModule from "./modules/recurring";
+export { NumberingSeries, NumberingSeriesRepo } from "./modules/numbering";
+export { PaymentsRepo } from "./modules/payments";
+export { PriceListRepo } from "./modules/pricelist";
 export {
-  RecurringIssuanceLive,
+  decodeLegacyPauseColumns,
+  legacyPauseColumns,
   RecurringRepo,
   type RecurringWake,
   RecurringWakeups,
-  TemplatesLive,
-  type WakeStatus,
+  SchedulePauseReason,
+  TemplateViewSchema,
   wakeDueAt,
   wakeKey,
 } from "./modules/recurring";
-export * as ReportsModule from "./modules/reports";
 export {
-  ExportJobsLive,
   ExportsRepo,
   ExportWorkflow,
+  exportBlobKey,
   FxFixingCache,
+  type ReportPdfInput,
   ReportPdfRenderer,
-  ReportsLive,
+  ReportsSource,
+  type ReportViewData,
 } from "./modules/reports";
-export * as ShareLinksModule from "./modules/sharelinks";
+export { parseTaxExportQuery } from "./modules/reports/epo";
 export {
-  PublicShareLinksLive,
+  type ShareLink,
+  ShareLinkId,
   ShareLinkKeys,
   ShareLinksRepo,
+  type ShareViewEventRow,
   ShareVisitorDevice,
 } from "./modules/sharelinks";
-export * as SyncModule from "./modules/sync";
-export { SyncLive } from "./modules/sync";
-export * as TaxProfileModule from "./modules/taxProfile";
-export { TaxProfilesLive, TaxProfilesRepo } from "./modules/taxProfile";
-export * as WorkspacesModule from "./modules/workspaces";
+export { TaxProfilesRepo } from "./modules/taxProfile";
 export {
   BrandingPreview,
+  type BrandingPreviewInput,
+  DEFAULT_BRANDING,
   InvitationDelivery,
   InvitationTokens,
-  IssuerSnapshotsLive,
+  MEMBERSHIP_USER_UNIQUE,
+  SLUG_ALIAS_UNIQUE,
+  StoredImageRef,
   UserDirectory,
-  WorkspaceSnapshotsLive,
-  WorkspacesLive,
   WorkspacesRepo,
 } from "./modules/workspaces";
-export * from "./ports";
+
+export {
+  CoreStore,
+  StoreUnavailable,
+} from "./ports";
 export { FxFixings, FxFixingsLive } from "./shared/fx";
-export { IdGenerator, IdGeneratorLive, newId } from "./shared/ids";
-export { makeRequestOutcome, RequestOutcomeLive } from "./shared/requestOutcome";
+export { IdGenerator, IdGeneratorLive } from "./shared/ids";
+export { makeRequestOutcome } from "./shared/requestOutcome";

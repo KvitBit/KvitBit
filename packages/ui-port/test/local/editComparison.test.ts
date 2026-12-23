@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ContactView, DocumentView } from "@kvitbit/domain/contract";
+import { ContactId, ContactView, DocumentView } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -7,17 +7,21 @@ import { choose, compareEdit, EditReview, validEdit } from "../../src/local/edit
 import type { Intent } from "../../src/local/schema";
 import { USER, WS, WS2 } from "./support";
 
-const id = "01937c7a-0000-7000-8000-000000000109";
+const id = ContactId.make("01937c7a-0000-7000-8000-000000000109");
 const contact = {
   id,
   revision: 1,
   archived: false,
   name: "Acme",
-  roles: ["customer", "supplier"],
+  roles: ["customer", "supplier"] as const,
+  ico: null,
+  dic: null,
+  legalForm: null,
   phone: "100",
+  note: null,
   billingEmails: ["accounts@example.org"],
-  address: { city: "Prague", country: "CZ" },
-  defaults: { language: "cs", dueDays: 14 },
+  address: { street: null, city: "Prague", postalCode: null, country: "CZ" },
+  defaults: { language: "cs" as const, dueDays: 14 },
   registryFetchedAt: null,
 };
 const queued: Intent = {
@@ -58,6 +62,10 @@ describe("contact review", () => {
     });
     expect(result.suggested).toEqual({
       name: "Acme",
+      ico: null,
+      dic: null,
+      legalForm: null,
+      note: null,
       phone: "200",
       billingEmails: ["other@example.org"],
       defaults: { language: "en", dueDays: 30 },
@@ -130,7 +138,19 @@ describe("contact review", () => {
     expect(choose(result, ["roles"])).toHaveProperty("roles", contact.roles);
   });
   test("rejects archived, remote, wrong target, wrong scope, non-stale and non-edit rows", () => {
-    for (const change of [{ archived: true }, { remote: { uid: "external" } }, { id: "other" }]) {
+    for (const change of [
+      { archived: true },
+      {
+        remote: {
+          bookId: "b1",
+          uid: "external",
+          uidSynthetic: false,
+          particularsAt: null,
+          missingAt: null,
+        },
+      },
+      { id: ContactId.make("01937c7a-0000-7000-8000-000000000199") },
+    ]) {
       expect(compareEdit(queued, WS, ContactView.make({ ...latest, ...change }))).toBeNull();
     }
     expect(compareEdit(queued, WS2, latest)).toBeNull();
@@ -165,6 +185,7 @@ const serverLine = (quantity: string, unitPrice: string) => ({
   unit: "h",
   unitPrice,
   treatment: "standard",
+  ratePercent: "21",
   item: null,
   deducts: null,
   id,
@@ -181,8 +202,28 @@ const doc = {
   settlement: "unpaid",
   overdue: false,
   taxDocument: false,
-  contact: { contactId: id },
-  issuer: { workspaceId: WS, bankAccount: null },
+  contact: {
+    contactId: id,
+    name: "Acme",
+    ico: null,
+    dic: null,
+    legalForm: null,
+    address: { street: null, city: null, postalCode: null, country: "CZ" },
+    billingEmails: [],
+  },
+  issuer: {
+    workspaceId: WS,
+    name: "Studio",
+    ico: null,
+    dic: null,
+    address: { street: null, city: null, postalCode: null, country: "CZ" },
+    registerEntry: null,
+    email: null,
+    phone: null,
+    web: null,
+    regime: "vat_payer",
+    bankAccount: null,
+  },
   dates: { issuedOn: "2026-01-01", taxableSupplyOn: null, dueOn: "2026-01-15" },
   paymentMethod: "bank_transfer",
   lines: [serverLine("2", "100")],
@@ -278,8 +319,7 @@ describe("draft review", () => {
       { locked: true },
       { status: "issued" },
       { kind: "credit_note" },
-      { lines: [{}] },
-      { issuer: { workspaceId: WS2 } },
+      { issuer: { ...doc.issuer, workspaceId: WS2 } },
     ]) {
       expect(compareEdit(edit, WS, documentView({ ...doc, ...change }))).toBeNull();
     }

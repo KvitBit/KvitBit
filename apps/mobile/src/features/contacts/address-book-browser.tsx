@@ -1,4 +1,4 @@
-import { ContactId, type WorkspaceSummary } from "@kvitbit/domain/contract";
+import { AddressBookId, ContactId, type WorkspaceSummary } from "@kvitbit/domain/contract";
 import {
   describeError,
   idempotencyHeaders,
@@ -7,6 +7,7 @@ import {
   UiError,
 } from "@kvitbit/ui-port/api";
 import type { OnlineClient } from "@kvitbit/ui-port/local";
+import { canWriteWorkspace, roleCan } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -29,9 +30,8 @@ import {
   Skeleton,
   TextField,
 } from "../../ui";
-import { canWriteWorkspace } from "../dashboard/model";
-import { requestOwner } from "../request-owner";
-import { forkFeatureEffect } from "../ui-effect";
+import { requestOwner } from "../shared/request-owner";
+import { forkFeatureEffect } from "../shared/ui-effect";
 import { parseContactView } from "./model";
 
 type CardPage = Effect.Success<ReturnType<OnlineClient["addressBooks"]["browse"]>>;
@@ -52,30 +52,14 @@ interface BrowserProps {
 }
 
 export function AddressBookBrowser({ workspace, onAdopted }: BrowserProps) {
-  const { local } = useI18n();
+  const { t } = useI18n();
   const [open, setOpen] = useState<boolean>(false);
   return (
     <>
       <Button
         kind="outlined"
         label={
-          open
-            ? local({
-                en: "Hide address books",
-                cs: "Skrýt adresáře",
-                pl: "Ukryj książki adresowe",
-                sk: "Skryť adresáre",
-                uk: "Сховати адресні книги",
-                vi: "Ẩn sổ địa chỉ",
-              })
-            : local({
-                en: "Browse address books",
-                cs: "Procházet adresáře",
-                pl: "Przeglądaj książki adresowe",
-                sk: "Prechádzať adresáre",
-                uk: "Переглянути адресні книги",
-                vi: "Duyệt sổ địa chỉ",
-              })
+          open ? t("mobile.contacts.hideAddressBooks") : t("mobile.contacts.browseAddressBooks")
         }
         onPress={() => setOpen((value) => !value)}
       />
@@ -85,13 +69,13 @@ export function AddressBookBrowser({ workspace, onAdopted }: BrowserProps) {
 }
 
 function AddressBookChoices({ workspace, onAdopted }: BrowserProps) {
-  const { local, t } = useI18n();
+  const { t } = useI18n();
   const { id, role, closed } = workspace;
   const load = useMemo(
     () =>
       (client: OnlineClient): Effect.Effect<ReadonlyArray<Book>, unknown> => {
         const params = inWorkspace(id);
-        if (!closed && (role === "owner" || role === "admin"))
+        if (!closed && roleCan(role, "workspace.settings"))
           return client.addressBooks.list({ params });
         return Effect.map(client.addressBooks.getBackend({ params }), (setting) =>
           setting.backend === "builtin"
@@ -99,19 +83,12 @@ function AddressBookChoices({ workspace, onAdopted }: BrowserProps) {
             : [
                 {
                   id: setting.addressBookId,
-                  name: local({
-                    en: "Workspace address book",
-                    cs: "Adresář pracovního prostoru",
-                    pl: "Książka adresowa przestrzeni roboczej",
-                    sk: "Adresár pracovného priestoru",
-                    uk: "Адресна книга робочого простору",
-                    vi: "Sổ địa chỉ của không gian làm việc",
-                  }),
+                  name: t("mobile.contacts.workspaceAddressBook"),
                 },
               ],
         );
       },
-    [id, role, closed, local],
+    [id, role, closed, t],
   );
   const remote = useRemote(load);
   const [selected, setSelected] = useState<string | null>(null);
@@ -124,16 +101,7 @@ function AddressBookChoices({ workspace, onAdopted }: BrowserProps) {
       >
         {(books) =>
           books.length === 0 ? (
-            <EmptyState
-              title={local({
-                en: "No address books available",
-                cs: "Žádné dostupné adresáře",
-                pl: "Brak dostępnych książek adresowych",
-                sk: "Žiadne dostupné adresáre",
-                uk: "Немає доступних адресних книг",
-                vi: "Không có sổ địa chỉ nào",
-              })}
-            />
+            <EmptyState title={t("mobile.contacts.noAddressBooksAvailable")} />
           ) : (
             <View className="gap-2">
               {Arr.map(books, (book) => (
@@ -174,7 +142,10 @@ function useBrowsePages(workspaceId: WorkspaceSummary["id"], bookId: string) {
         Effect.gen(function* () {
           const result = yield* Effect.promise(() =>
             api.run((client) =>
-              client.addressBooks.browse({ params: inWorkspace(workspaceId, { bookId }), query }),
+              client.addressBooks.browse({
+                params: inWorkspace(workspaceId, { bookId: AddressBookId.make(bookId) }),
+                query,
+              }),
             ),
           );
           const next = Paged.receive(current.current, seq, result);
@@ -201,20 +172,13 @@ function useBrowsePages(workspaceId: WorkspaceSummary["id"], bookId: string) {
 }
 
 function BookCards({ workspace, bookId, onAdopted }: BrowserProps & { readonly bookId: string }) {
-  const { local, t } = useI18n();
+  const { t } = useI18n();
   const { paged, search, retry, more } = useBrowsePages(workspace.id, bookId);
   const [query, setQuery] = useState("");
   return (
     <View className="gap-2">
       <TextField
-        label={local({
-          en: "Search this address book",
-          cs: "Hledat v tomto adresáři",
-          pl: "Szukaj w tej książce adresowej",
-          sk: "Hľadať v tomto adresári",
-          uk: "Шукати в цій адресній книзі",
-          vi: "Tìm trong sổ địa chỉ này",
-        })}
+        label={t("mobile.contacts.searchThisAddressBook")}
         value={query}
         onChangeText={setQuery}
         onSubmitEditing={() => search(Str.trim(query))}
@@ -271,7 +235,7 @@ export function ProviderError({
 }
 
 function SourceCard({ workspace, card, onAdopted }: BrowserProps & { readonly card: BrowseCard }) {
-  const { local } = useI18n();
+  const { t } = useI18n();
   const api = useApi();
   const { state } = useSession();
   const [adoptedId, setAdoptedId] = useState<string | null>(null);
@@ -318,14 +282,7 @@ function SourceCard({ workspace, card, onAdopted }: BrowserProps & { readonly ca
       />
       {contactId === null && canWriteWorkspace(workspace) && (
         <Button
-          label={local({
-            en: "Adopt contact",
-            cs: "Převzít kontakt",
-            pl: "Przejmij kontakt",
-            sk: "Prevziať kontakt",
-            uk: "Перейняти контакт",
-            vi: "Tiếp nhận liên hệ",
-          })}
+          label={t("mobile.contacts.adoptContact")}
           kind="outlined"
           busy={busy}
           onPress={adopt}

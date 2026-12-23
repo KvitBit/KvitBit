@@ -5,7 +5,7 @@ import {
   MCP_TRANSFER_TTL_SECONDS,
   McpFileTransfer,
 } from "@kvitbit/api-contract";
-import { CurrencyCode, ExpenseId, Expenses, IsoDate } from "@kvitbit/domain/contract";
+import { CurrencyCode, Expenses, IsoDate } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -72,7 +72,7 @@ describe("MCP signed file transfers", () => {
           issuedOn: IsoDate.make("2026-11-20"),
           currency: CurrencyCode.make("CZK"),
         });
-        return yield* Schema.decodeUnknownEffect(ExpenseId)(expense["id"]);
+        return expense.id;
       }),
     );
     return { h, owner, caller, rw, ro, expenseId };
@@ -230,6 +230,7 @@ describe("MCP signed file transfers", () => {
     await h.run(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
+        yield* sql`delete from mcp_workspace_grants where id = ${rw.grantId}`;
         yield* sql`delete from auth.oauth_consent where id = ${rw.grantId}`;
       }),
     );

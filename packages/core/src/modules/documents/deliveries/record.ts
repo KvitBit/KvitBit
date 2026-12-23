@@ -9,15 +9,16 @@ import {
   DeliveryPurpose,
   DocumentId,
   type DocumentView,
+  ImageRef,
   IsoDate,
   Locale,
   Money,
   PdfTemplate,
+  ShareLinkId,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
 import * as Schema from "effect/Schema";
 import { defineCollection } from "../../../store/tables";
-import { ShareLinkId } from "../../sharelinks/record";
 import { DocumentViewCodec } from "../view";
 
 export const DeliveryStatus = Schema.Literals(["queued", "sending", "sent", "failed", "skipped"]);
@@ -34,6 +35,38 @@ export type ReminderStepRecord = typeof ReminderStepRecord.Type;
 
 const DeliveryViewCodec: Schema.Codec<DocumentView, unknown> = DocumentViewCodec;
 
+/** Frozen workspace branding captured when a delivery is queued (J3). */
+export const DeliveryBrandingSnapshot = Schema.Struct({
+  workspaceRevision: Schema.Finite,
+  accentColor: Schema.String,
+  footerText: Schema.NullOr(Schema.String),
+  logo: Schema.NullOr(ImageRef),
+  stamp: Schema.NullOr(ImageRef),
+});
+export type DeliveryBrandingSnapshot = typeof DeliveryBrandingSnapshot.Type;
+
+/**
+ * Enqueue-time render metadata stored alongside a delivery (J3):
+ * - `Frozen`: complete snapshot captured at enqueue;
+ * - `Legacy`: decoded from an older row written before snapshots existed.
+ */
+export const DeliveryRenderSnapshot = Schema.Union([
+  Schema.TaggedStruct("Frozen", {
+    variableSymbol: Schema.NullOr(Schema.String),
+    orderNumber: Schema.NullOr(Schema.String),
+    note: Schema.NullOr(Schema.String),
+    amountDue: Schema.BigDecimal,
+    template: PdfTemplate,
+    branding: Schema.optional(DeliveryBrandingSnapshot),
+  }),
+  Schema.TaggedStruct("Legacy", {}),
+]);
+export type DeliveryRenderSnapshot = typeof DeliveryRenderSnapshot.Type;
+export type FrozenDeliveryRenderSnapshot = Extract<
+  DeliveryRenderSnapshot,
+  { readonly _tag: "Frozen" }
+>;
+
 /** Frozen copy around each link placeholder, plus the non-secret derivation reference. */
 export const DeliveryLinkSnapshot = Schema.Struct({
   id: ShareLinkId,
@@ -42,6 +75,10 @@ export const DeliveryLinkSnapshot = Schema.Struct({
   bodyParts: Schema.Array(Schema.String),
 });
 export type DeliveryLinkSnapshot = typeof DeliveryLinkSnapshot.Type;
+
+/** Explicit email format version: 1 = plain copy layout, 2 = structured template layout. */
+export const DeliveryFormatVersion = Schema.Literals([1, 2]);
+export type DeliveryFormatVersion = typeof DeliveryFormatVersion.Type;
 
 export const DeliveryRecord = Schema.Struct({
   id: DeliveryId,
@@ -58,12 +95,16 @@ export const DeliveryRecord = Schema.Struct({
   replyTo: Schema.NullOr(Schema.String),
   language: Locale,
   subject: Schema.String,
-  /** The frozen email summary amount. Older sends use the plain copy layout. */
+  /** Explicit email layout format version (1 = plain copy, 2 = structured template). */
+  formatVersion: Schema.optional(DeliveryFormatVersion),
+  /** The frozen email summary amount. */
   emailAmount: Schema.optional(Money),
   body: Schema.String.pipe(Schema.NullOr, Schema.optional),
   linkSnapshot: DeliveryLinkSnapshot.pipe(Schema.NullOr, Schema.optional),
   /** The document as queued (J3); the PDF attachment is rendered from it. */
   view: DeliveryViewCodec,
+  /** Frozen enqueue-time render metadata (J3); `Legacy` for pre-snapshot rows. */
+  renderSnapshot: Schema.optional(DeliveryRenderSnapshot),
   attachment: Schema.Struct({
     filename: Schema.String,
     contentType: Schema.String,
@@ -83,6 +124,8 @@ export const DeliveryRecord = Schema.Struct({
   lastOutcome: Schema.NullOr(Schema.Literals(["not_accepted", "outcome_unknown"])),
   /** Why the delivery failed or was skipped. */
   failure: Schema.NullOr(Schema.String),
+  /** Provider attempted on a retryable/unknown dispatch so retries stay pinned (L-12). */
+  attemptedProvider: Schema.NullOr(Schema.String).pipe(Schema.optional),
   provider: Schema.NullOr(Schema.String),
   providerMessageId: Schema.NullOr(Schema.String),
   createdAt: Schema.String,
@@ -96,8 +139,7 @@ export const DOCUMENT_SEQUENCE = "deliveries_document_sequence";
 
 export const DeliveriesTable = defineCollection<DeliveryRecord>({
   name: "deliveries",
-  // EntityKind has no Delivery; a delivery is part of its Document.
-  entity: "Document",
+  entity: "Delivery",
   schema: DeliveryRecord,
   view: true,
   unique: [

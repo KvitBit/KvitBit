@@ -10,6 +10,7 @@ import {
   type VatBucket,
   type VatTreatment,
 } from "@kvitbit/domain";
+import { divideRound, Fx, HUNDRED, StatutoryText, sumAll } from "@kvitbit/domain/engines";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Base64 from "effect/encoding/Base64";
@@ -37,7 +38,11 @@ import type {
   RenderParty,
   RenderReference,
 } from "./model";
-import { type PrintedNote, statutoryNotes, statutoryTitle } from "./statutory";
+
+interface PrintedNote {
+  readonly code: string;
+  readonly text: string;
+}
 
 interface LineRow {
   readonly description: string;
@@ -233,20 +238,20 @@ const isRated = (treatment: VatTreatment): treatment is "standard" | "reduced" =
 const treatmentShort = (line: RenderLine, lang: Locale, t: Labels): string =>
   isRated(line.treatment) ? formatPercent(line.ratePercent, lang) : t.treatments[line.treatment];
 
-const sumOf = (xs: ReadonlyArray<BigDecimal.BigDecimal>): BigDecimal.BigDecimal =>
-  Arr.reduce(xs, BigDecimal.fromBigInt(0n), BigDecimal.sum);
-
 type MoneyFormatter = (amount: BigDecimal.BigDecimal) => string;
+
+const formatLineQuantity = (line: RenderLine, lang: Locale, hasUnit: boolean): string => {
+  if (line.quantity === null) {
+    return hasUnit ? (line.unit ?? "") : "";
+  }
+  const unitSuffix = hasUnit ? ` ${line.unit}` : "";
+  return formatQuantity(line.quantity, lang) + unitSuffix;
+};
 
 const lineRow = (line: RenderLine, lang: Locale, t: Labels, money: MoneyFormatter): LineRow => {
   const hasUnit = line.unit !== null && line.unit !== "";
   const isLumpSum = line.quantity === null && !hasUnit;
-  const quantity =
-    line.quantity === null
-      ? hasUnit
-        ? (line.unit ?? "")
-        : ""
-      : formatQuantity(line.quantity, lang) + (hasUnit ? ` ${line.unit}` : "");
+  const quantity = formatLineQuantity(line, lang, hasUnit);
   return {
     description: line.description,
     quantity,
@@ -280,7 +285,7 @@ const vatRecap = (
       ? {
           base: money(totals.net.amount),
           vat: money(totals.vat.amount),
-          gross: money(sumOf(Arr.map(totals.buckets, (bucket) => bucket.gross))),
+          gross: money(sumAll(Arr.map(totals.buckets, (bucket) => bucket.gross))),
         }
       : null;
   const vatPerRate = Arr.map(
@@ -293,18 +298,15 @@ const vatRecap = (
   return { recap, recapTotal, vatPerRate };
 };
 
-const HUNDRED = BigDecimal.fromBigInt(100n);
-
-const lineTotalHeaderOf = (showVat: boolean, pricesIncludeVat: boolean, t: Labels): string =>
-  !showVat ? t.total : pricesIncludeVat ? t.totalInclVat : t.totalExclVat;
+const lineTotalHeaderOf = (showVat: boolean, pricesIncludeVat: boolean, t: Labels): string => {
+  if (!showVat) return t.total;
+  return pricesIncludeVat ? t.totalInclVat : t.totalExclVat;
+};
 
 const deductedLineGross = (line: RenderLine, pricesIncludeVat: boolean): BigDecimal.BigDecimal => {
   if (line.grossTotal !== undefined) return line.grossTotal;
   if (pricesIncludeVat || BigDecimal.isZero(line.ratePercent)) return line.total;
-  const vat = BigDecimal.round(
-    line.total.pipe(BigDecimal.multiply(line.ratePercent), BigDecimal.divideUnsafe(HUNDRED)),
-    { scale: 2, mode: "half-from-zero" },
-  );
+  const vat = line.total.pipe(BigDecimal.multiply(line.ratePercent), divideRound(HUNDRED, 2));
   return BigDecimal.sum(line.total, vat);
 };
 
@@ -319,7 +321,7 @@ const subtotalRows = (
   const rows: Array<Prepared["subtotals"][number]> = [];
   const rounding = totals.roundingAdjustment.amount;
   if (deductedLines.length > 0) {
-    const deducted = sumOf(
+    const deducted = sumAll(
       Arr.map(deductedLines, (line) => deductedLineGross(line, pricesIncludeVat)),
     );
     // Gross already includes payment rounding, which prints as its own row below.
@@ -373,9 +375,8 @@ const fxDisclosure = (
   const { currency, fx, totals } = model;
   if (currency === "CZK" || fx === null) return { czkEquivalent: null, fxNote: null };
 
-  const perUnit = BigDecimal.divideUnsafe(fx.rate, BigDecimal.fromBigInt(BigInt(fx.quantity)));
   const source = fx.source === "cnb" ? t.cnb : t.manualRate;
-  const converted = totals.gross.amount.pipe(BigDecimal.multiply(perUnit), formatMoney(CZK, lang));
+  const converted = totals.gross.amount.pipe(Fx.toCzk(fx), formatMoney(CZK, lang));
   const pair = `${fx.quantity} ${currency} = ${formatRate(fx.rate, lang)} ${currencyUnit(CZK, lang)}`;
   const fixingDate =
     fx.source === "cnb" && fx.fixingDate !== null ? formatDate(fx.fixingDate, lang) : null;
@@ -388,22 +389,25 @@ const fxDisclosure = (
 };
 
 const isRegisterEntryNote = (note: { readonly code: string }): boolean =>
-  note.code === "register_entry" || note.code === "commercial_register";
+  note.code === "commercial_register";
 
 const notesForPrinting = (
   model: DocumentRenderModel,
   treatments: ReadonlySet<VatTreatment>,
   lang: Locale,
 ): Pick<Prepared, "notes" | "registerEntry"> => {
-  const allNotes =
+  const allNotes: ReadonlyArray<PrintedNote> =
     model.statutoryNotes ??
-    statutoryNotes({
-      kind: model.kind,
-      regime: model.regime,
-      treatments,
-      issuerRegisterEntry: model.issuer.registerEntry,
-      language: lang,
-    });
+    Arr.map(
+      StatutoryText.notes({
+        kind: model.kind,
+        regime: model.regime,
+        treatments,
+        issuerRegisterEntry: model.issuer.registerEntry,
+        language: lang,
+      }),
+      (note) => ({ code: String(note.code), text: note.text }),
+    );
   const entry = Arr.findFirst(allNotes, isRegisterEntryNote);
   return {
     notes: Arr.filter(allNotes, (note) => !isRegisterEntryNote(note)),
@@ -495,8 +499,9 @@ const documentDisplay = (
   final: boolean,
   showVat: boolean,
 ): Pick<Prepared, "title" | "number" | "draft" | "showRecap"> => ({
-  title: statutoryTitle({
+  title: StatutoryText.title({
     kind: model.kind,
+    regime: model.regime,
     taxDocument: model.taxDocument,
     final,
     language: lang,

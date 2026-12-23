@@ -1,6 +1,12 @@
-import { IssuingEntityPatch, type TaxRegime, type WorkspaceView } from "@kvitbit/domain/contract";
+import {
+  IsoDate,
+  IssuingEntityPatch,
+  type TaxRegime,
+  type WorkspaceView,
+} from "@kvitbit/domain/contract";
 import { ifMatchHeaders, inWorkspace, type Remote, type UiError } from "@kvitbit/ui-port/api";
-import type { LocalStoreShape } from "@kvitbit/ui-port/local";
+import { formatDate, parseIsoDate } from "@kvitbit/ui-port/format";
+import type { LocalStoreService } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
@@ -11,13 +17,13 @@ import { useApi, useScopedStoreRemote } from "../../runtime/api-runtime";
 import {
   Badge,
   Card,
+  DateField,
   ListRow,
   RemoteView,
   Section,
   SegmentedChoice,
   TaxRegimeSkeleton,
   Text,
-  TextField,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { AutosaveStatus } from "../shared/autosave-status";
@@ -39,7 +45,7 @@ import { WorkspaceSettingsFeedback } from "./workspace-settings-feedback";
 
 const TAX_REGIMES: ReadonlyArray<TaxRegime> = ["non_vat_payer", "vat_payer", "identified_person"];
 
-const ISO_DATE_SHAPE = /^\d{4}-\d{2}-\d{2}$/;
+const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 interface TaxRegimeDraft {
   readonly selectedRegime: TaxRegime;
@@ -99,7 +105,7 @@ function TaxRegimeHistory({
   taxRegime,
   taxRegimeHistory,
 }: Pick<ParsedWorkspace, "taxRegime" | "taxRegimeHistory">) {
-  const { t, local } = useI18n();
+  const { t, locale } = useI18n();
   return (
     <>
       <Card>
@@ -113,16 +119,7 @@ function TaxRegimeHistory({
         </Text>
       </Card>
 
-      <Section
-        title={local({
-          cs: "Historie daňového režimu",
-          en: "Regime history",
-          pl: "Historia statusu VAT",
-          sk: "História daňového režimu",
-          uk: "Історія податкового режиму",
-          vi: "Lịch sử chế độ thuế",
-        })}
-      >
+      <Section title={t("mobile.settings.regimeHistory")}>
         <Card density="list">
           {taxRegimeHistory.length === 0 ? (
             <ListRow
@@ -130,28 +127,25 @@ function TaxRegimeHistory({
               badge={<Badge label={t("common.state.all")} tone="info" />}
             />
           ) : (
-            Arr.map(taxRegimeHistory, (period, idx) => (
-              <ListRow
-                key={`${period.effectiveFrom}-${period.position}`}
-                title={t(`enum.taxRegime.${period.regime}`)}
-                subtitle={`${t("settings.taxRegime.effectiveFrom")}: ${period.effectiveFrom}`}
-                badge={
-                  idx === taxRegimeHistory.length - 1 ? (
-                    <Badge
-                      label={local({
-                        cs: "Aktuální",
-                        en: "Current",
-                        pl: "Aktualny",
-                        sk: "Aktuálny",
-                        uk: "Поточний",
-                        vi: "Hiện tại",
-                      })}
-                      tone="success"
-                    />
-                  ) : undefined
-                }
-              />
-            ))
+            Arr.map(taxRegimeHistory, (period, idx) => {
+              const effectiveDate = parseIsoDate(period.effectiveFrom);
+              const formattedEffectiveFrom =
+                effectiveDate === undefined
+                  ? period.effectiveFrom
+                  : formatDate({ locale, date: effectiveDate });
+              return (
+                <ListRow
+                  key={`${period.effectiveFrom}-${period.position}`}
+                  title={t(`enum.taxRegime.${period.regime}`)}
+                  subtitle={`${t("settings.taxRegime.effectiveFrom")}: ${formattedEffectiveFrom}`}
+                  badge={
+                    idx === taxRegimeHistory.length - 1 ? (
+                      <Badge label={t("mobile.settings.current")} tone="success" />
+                    ) : undefined
+                  }
+                />
+              );
+            })
           )}
         </Card>
       </Section>
@@ -191,14 +185,14 @@ function TaxRegimeChangeForm({
         <Text variant="meta" color="onSurfaceVariant">
           {t(`enum.taxRegimeHint.${selectedRegime}`)}
         </Text>
-        <TextField
+        <DateField
           label={t("settings.taxRegime.effectiveFrom")}
           supporting={t("settings.taxRegime.keepsOld")}
           value={effectiveFrom}
-          placeholder="YYYY-MM-DD"
           error={fieldErrorText(errorState, ["taxRegime", "effectiveFrom"], i18n)}
-          onChangeText={onChangeEffectiveFrom}
+          onChange={onChangeEffectiveFrom}
           onBlur={onBlurEffectiveFrom}
+          testID="tax-regime-effective-from"
         />
       </Card>
     </Section>
@@ -213,7 +207,7 @@ function useTaxRegimeSettings() {
   const editable = canEditWorkspaceSettings(workspace.role, workspace.closed);
   const remote = useScopedStoreRemote({
     call: useCallback(
-      (store: LocalStoreShape) =>
+      (store: LocalStoreService) =>
         store.lookup({ kind: "workspace", workspaceId: workspace.id, policy: "networkFirst" }),
       [workspace.id],
     ),
@@ -238,7 +232,7 @@ function useTaxRegimeSettings() {
         const publishError = whileCurrent(isCurrent)(setErrorState);
         publishError(noFormError);
         const payload = IssuingEntityPatch.make({
-          taxRegime: { regime, effectiveFrom },
+          taxRegime: { regime, effectiveFrom: IsoDate.make(effectiveFrom) },
         });
         const result = yield* Effect.promise(() =>
           api.run((client) =>
@@ -260,7 +254,7 @@ function useTaxRegimeSettings() {
       effectiveFrom: Str.trim(draftRef.current.effectiveFrom),
     }),
     validate: () => ({
-      valid: ISO_DATE_SHAPE.test(Str.trim(draftRef.current.effectiveFrom)),
+      valid: ISO_DATE_PATTERN.test(Str.trim(draftRef.current.effectiveFrom)),
     }),
     onAcknowledged: (value) => {
       draftRef.current = { ...draftRef.current, revision: value.revision };

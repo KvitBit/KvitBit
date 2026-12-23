@@ -24,6 +24,29 @@ import { NoQueriesSqlLive } from "./no-queries-sql";
 import { describe, expect, test } from "bun:test";
 import { BotProtection } from "@kvitbit/adapters/altcha";
 import {
+  composeStackEnvLayers,
+  defaultSecretBindings,
+  KVITBIT_PROD_DEFAULTS,
+  type KvitbitEdgeConfig,
+  type KvitbitStackConfig,
+  loadStackConfig,
+  makeStackEnvLayer,
+  validateStackConfigSync,
+} from "@kvitbit/alchemy/config";
+import {
+  BOT_PROTECTION_MODES as DEPLOY_BOT_PROTECTION_MODES,
+  DEPLOY_MODES,
+  PROD_BOT_PROTECTION_MODES as DEPLOY_PROD_BOT_PROTECTION_MODES,
+  DEPLOY_STACKS,
+  DEPLOY_STAGES,
+  type BotProtectionMode as DeployBotProtectionMode,
+  type EmailMode as DeployEmailMode,
+  REQUIRED_GCP_VARS,
+  SECRET_FLAG_ENV_VARS,
+  validateDeployPreflight,
+} from "@kvitbit/alchemy/deploy-preflight";
+import { buildRunnerWorkerConfig, serverPlainEnv, serverSecretEnv } from "@kvitbit/alchemy/env";
+import {
   EmailSender,
   PushSender,
   PushTokenCipher,
@@ -39,34 +62,9 @@ import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import {
-  composeStackEnvLayers,
-  defaultSecretBindings,
-  KVITBIT_PROD_DEFAULTS,
-  type KvitbitEdgeConfig,
-  type KvitbitStackConfig,
-  loadStackConfig,
-  makeStackEnvLayer,
-  validateStackConfigSync,
-} from "../../../../infra/alchemy/src/config";
-import {
-  BOT_PROTECTION_MODES as DEPLOY_BOT_PROTECTION_MODES,
-  DEPLOY_MODES,
-  PROD_BOT_PROTECTION_MODES as DEPLOY_PROD_BOT_PROTECTION_MODES,
-  DEPLOY_STAGES,
-  type BotProtectionMode as DeployBotProtectionMode,
-  type EmailMode as DeployEmailMode,
-  REQUIRED_GCP_VARS,
-  SECRET_FLAG_ENV_VARS,
-  validateDeployPreflight,
-} from "../../../../infra/alchemy/src/deploy-preflight";
-import {
-  buildRunnerWorkerConfig,
-  serverPlainEnv,
-  serverSecretEnv,
-} from "../../../../infra/alchemy/src/env";
 import { BotProtectionLive } from "../../src/app";
 import {
+  BANK_MAIL_ENV_VARS,
   BLOB_DRIVERS,
   BOT_PROTECTION_MODES,
   composeRuntimeEnvLayers,
@@ -85,6 +83,7 @@ import {
   PUSH_MODES,
   RESOLVED_BOT_PROTECTION_MODES,
   RESOLVED_EMAIL_MODES,
+  resolveBankMailConfig,
   resolveBotProtectionConfig,
   resolveKvitbitEnv,
   resolvePushConfig,
@@ -300,9 +299,13 @@ const DISABLED_HTTPS_EDGE: KvitbitEdgeConfig = {
 const materializeSecretValue = (envVar: string): string => {
   switch (envVar) {
     case "DATABASE_URL":
+    case "KVITBIT_DB_APP_POOL_URL":
       return "postgres://app:synthetic@db.internal:5432/kvitbit";
     case "SERVER_DATABASE_URL_DIRECT":
     case "DATABASE_URL_UNPOOLED":
+    case "KVITBIT_DB_APP_DIRECT_LISTEN_URL":
+    case "KVITBIT_DB_RUNNER_DIRECT_URL":
+    case "KVITBIT_DB_MIGRATION_OWNER_URL":
       return "postgres://app:synthetic@db-direct.internal:5432/kvitbit";
     case "BETTER_AUTH_SECRET":
       return "synthetic-auth-secret-32-chars-min";
@@ -342,18 +345,15 @@ describe("verify-deploy-config: finite domain size guards", () => {
     expect(DEPLOY_PROD_BOT_PROTECTION_MODES).toEqual(["altcha"]);
     expect(SERVER_WORKLOADS).toEqual(["server", "worker"]);
     expect(DEPLOY_STAGES).toEqual(["prod", "staging"]);
-    expect(DEPLOY_MODES).toEqual([
-      "normal",
-      "bootstrap_foundation",
-      "bootstrap_feedback_secret",
-      "bootstrap_altcha_secret",
-      "bootstrap_resend_secret",
-      "bootstrap_turbo_cache_secret",
-      "bootstrap_mobile_signing_key_secret",
-    ]);
-    expect(SECRET_FLAG_ENV_VARS.length).toBe(7);
+    expect(DEPLOY_STACKS).toEqual(["foundation", "workload"]);
+    expect(DEPLOY_MODES).toEqual(["foundation", "workload"]);
+    expect(SECRET_FLAG_ENV_VARS.length).toBe(8);
     expect(REQUIRED_GCP_VARS.length).toBe(7);
     expect(FORBIDDEN_OPT_OUT_ENV_VARS.length).toBe(9);
+    expect(BANK_MAIL_ENV_VARS).toEqual([
+      "KVITBIT_BANK_MAIL_DOMAIN",
+      "KVITBIT_BANK_MAIL_WEBHOOK_SECRET",
+    ]);
     expect(PUSH_MODES).toEqual([
       "disabled",
       "console",
@@ -380,16 +380,14 @@ describe("verify-deploy-config: apps/server runtime contract", () => {
       for (const nodeEnv of inputs) {
         checked++;
         const actual = resolveKvitbitEnv({ kvitbitEnv, nodeEnv });
-        const expected: KvitbitEnv | undefined =
-          kvitbitEnv !== undefined
-            ? Schema.is(Schema.Literals(SPEC_ENVS))(kvitbitEnv)
-              ? kvitbitEnv
-              : undefined
-            : nodeEnv !== undefined
-              ? Schema.is(Schema.Literals(SPEC_ENVS))(nodeEnv)
-                ? nodeEnv
-                : undefined
-              : "development";
+        let expected: KvitbitEnv | undefined;
+        if (kvitbitEnv !== undefined) {
+          expected = Schema.is(Schema.Literals(SPEC_ENVS))(kvitbitEnv) ? kvitbitEnv : undefined;
+        } else if (nodeEnv !== undefined) {
+          expected = Schema.is(Schema.Literals(SPEC_ENVS))(nodeEnv) ? nodeEnv : undefined;
+        } else {
+          expected = "development";
+        }
 
         expect(actual.ok, `KVITBIT_ENV=${kvitbitEnv} NODE_ENV=${nodeEnv}`).toBe(
           expected !== undefined,
@@ -486,6 +484,12 @@ describe("verify-deploy-config: apps/server runtime contract", () => {
                 for (const blobDriver of blobDrivers) {
                   for (const blobBucket of blobBuckets) {
                     total++;
+                    let smtpUrl: string | undefined;
+                    if (secrets === "smtp_valid" || secrets === "both_valid") {
+                      smtpUrl = "smtps://user:pass@smtp.example.cz:465";
+                    } else if (secrets === "smtp_invalid" || secrets === "both_smtp_invalid") {
+                      smtpUrl = "http://not-smtp.example.cz";
+                    }
                     const envMap = {
                       KVITBIT_ENV: envSpec.kvitbitEnv,
                       NODE_ENV: envSpec.nodeEnv,
@@ -501,12 +505,7 @@ describe("verify-deploy-config: apps/server runtime contract", () => {
                         secrets === "both_smtp_invalid"
                           ? "re_synthetic_key"
                           : undefined,
-                      KVITBIT_SMTP_URL:
-                        secrets === "smtp_valid" || secrets === "both_valid"
-                          ? "smtps://user:pass@smtp.example.cz:465"
-                          : secrets === "smtp_invalid" || secrets === "both_smtp_invalid"
-                            ? "http://not-smtp.example.cz"
-                            : undefined,
+                      KVITBIT_SMTP_URL: smtpUrl,
                       KVITBIT_BLOB_DRIVER: blobDriver === "absent" ? undefined : blobDriver,
                       KVITBIT_BLOB_BUCKET:
                         blobBucket === "present" ? "kvitbit-prod-blobs-prod" : undefined,
@@ -546,7 +545,7 @@ describe("verify-deploy-config: apps/server runtime contract", () => {
                         if (
                           !SPEC_PROD_EMAIL_MODES.has(actual.value.email.mode) ||
                           actual.value.blob.driver !== "gcs" ||
-                          actual.value.blob.gcsBucket === undefined ||
+                          actual.value.blob.bucket === "" ||
                           !Str.startsWith("https://")(actual.value.appOrigin) ||
                           (workload === "server" &&
                             actual.value.botProtection?.mode !== "altcha") ||
@@ -667,9 +666,11 @@ describe("verify-deploy-config: apps/server runtime contract", () => {
                 expect(productionServer ? actualBot?.mode : undefined).toBe(
                   productionServer ? "altcha" : undefined,
                 );
-                expect(productionServer ? actualBot?.hmacKey : undefined).toBe(
-                  productionServer ? "synthetic-altcha-hmac-key" : undefined,
-                );
+                expect(
+                  productionServer && actualBot?.mode === "altcha"
+                    ? Redacted.value(actualBot.hmacKey)
+                    : undefined,
+                ).toBe(productionServer ? "synthetic-altcha-hmac-key" : undefined);
               }
             }
           }
@@ -733,12 +734,13 @@ describe("verify-deploy-config: apps/server runtime contract", () => {
                 ),
               )
             : undefined;
+          const challengeTag = expected.ok ? "Success" : "Failure";
           expect(challenge?._tag, `BotProtectionLive ${env} ${mode} ${keyCase}`).toBe(
-            !testChallenge ? undefined : expected.ok ? "Success" : "Failure",
+            testChallenge ? challengeTag : undefined,
           );
-          expect(
-            challenge?._tag === "Success" ? challenge.success.parameters.algorithm : undefined,
-          ).toBe(expected.expectedMode === "none" ? "NONE" : undefined);
+          expect(challenge?._tag === "Success" ? challenge.success._tag : undefined).toBe(
+            expected.expectedMode === "none" ? "None" : undefined,
+          );
         }
       }
     }
@@ -840,25 +842,21 @@ describe("verify-deploy-config: apps/server runtime contract", () => {
           const res = validateServerRuntimeEnv(envMap, workload);
           expect(res.ok, `pure ${workload} ${env} ${key}`).toBe(false);
 
-          // Live Effect loader must reject every dynamic forbidden flag (including Array nodes).
+          // Live Effect loader must reject every dynamic forbidden flag via RawEnv (no ConfigProvider crawling).
           liveOptOutChecked++;
           const live = await Effect.runPromise(
             loadBootRuntimeConfig(workload).pipe(
-              Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: envMap }))),
+              Effect.provide(makeRuntimeEnvLayer(envMap)),
               Effect.result,
             ),
           );
           expect(live._tag, `live ${workload} ${env} ${key}`).toBe("Failure");
 
-          // Composed fallback ConfigProvider (primary valid env + fallback forbidden flag) must also fail.
+          // Composed fallback env layer (primary valid env + fallback forbidden flag) must also fail.
           fallbackOptOutChecked++;
-          const composed = ConfigProvider.orElse(
-            ConfigProvider.fromEnv({ env: baseEnvMap }),
-            ConfigProvider.fromEnv({ env: { [key]: "true" } }),
-          );
           const liveFallback = await Effect.runPromise(
             loadBootRuntimeConfig(workload).pipe(
-              Effect.provide(ConfigProvider.layer(composed)),
+              Effect.provide(composeRuntimeEnvLayers(baseEnvMap, { [key]: "true" })),
               Effect.result,
             ),
           );
@@ -1115,12 +1113,9 @@ describe("verify-deploy-config: apps/server runtime contract", () => {
         for (const hasBucket of [false, true] as const) {
           blobLayersChecked++;
           const layer = makeBlobStorageLayer(
-            {
-              driver,
-              localDir: "/tmp/kvitbit-verify-blobs",
-              gcsBucket: hasBucket ? Option.some("kvitbit-blobs") : Option.none(),
-              gcsProject: Option.none(),
-            },
+            driver === "gcs"
+              ? { driver: "gcs", bucket: hasBucket ? "kvitbit-blobs" : "" }
+              : { driver: "local", localDir: "/tmp/kvitbit-verify-blobs" },
             env,
           );
           const expected = oracleBlob(env, driver, hasBucket ? "present" : "absent");
@@ -1210,17 +1205,7 @@ describe("verify-deploy-config: apps/server runtime contract", () => {
 // 3. infra/alchemy exhaustive checks + cross-layer soundness (Alchemy -> server)
 
 describe("verify-deploy-config: infra/alchemy stack validation & cross-layer soundness", () => {
-  test("validateStackConfigSync matches oracle across all 215,040 states and proves cross-layer soundness to apps/server", () => {
-    const deployModeCases = [
-      { label: "normal", bootstrapFoundation: false, bootstrapFeedbackSecret: false },
-      { label: "bootstrap_foundation", bootstrapFoundation: true, bootstrapFeedbackSecret: false },
-      {
-        label: "bootstrap_feedback_secret",
-        bootstrapFoundation: false,
-        bootstrapFeedbackSecret: true,
-      },
-      { label: "both_bootstraps", bootstrapFoundation: true, bootstrapFeedbackSecret: true },
-    ] as const;
+  test("validateStackConfigSync matches oracle across all 107,520 stack states and proves cross-layer soundness to apps/server", () => {
     const originCases: ReadonlyArray<OriginCase> = [
       "absent",
       "https_public",
@@ -1266,7 +1251,7 @@ describe("verify-deploy-config: infra/alchemy stack validation & cross-layer sou
     const failures: string[] = [];
 
     for (const stage of DEPLOY_STAGES) {
-      for (const deployMode of deployModeCases) {
+      for (const stackTarget of DEPLOY_STACKS) {
         for (const origin of originCases) {
           for (const emailMode of emailModeCases) {
             for (const secrets of secretCases) {
@@ -1276,10 +1261,10 @@ describe("verify-deploy-config: infra/alchemy stack validation & cross-layer sou
                     for (const edgeCase of edgeCases) {
                       for (const enableFeedback of [false, true] as const) {
                         total++;
+                        const isFoundation = stackTarget === "foundation";
                         const config: KvitbitStackConfig = {
                           stage,
-                          bootstrapFoundation: deployMode.bootstrapFoundation,
-                          bootstrapFeedbackSecret: deployMode.bootstrapFeedbackSecret,
+                          stack: stackTarget,
                           projectId: KVITBIT_PROD_DEFAULTS.projectId,
                           projectNumber: KVITBIT_PROD_DEFAULTS.projectNumber,
                           region: KVITBIT_PROD_DEFAULTS.region,
@@ -1287,7 +1272,7 @@ describe("verify-deploy-config: infra/alchemy stack validation & cross-layer sou
                           stateBucket: KVITBIT_PROD_DEFAULTS.stateBucket,
                           artifactRepositoryId: KVITBIT_PROD_DEFAULTS.artifactRepositoryId,
                           imageName: KVITBIT_PROD_DEFAULTS.imageName,
-                          imageDigest: deployMode.bootstrapFoundation ? "" : SAMPLE_DIGEST,
+                          imageDigest: isFoundation ? "" : SAMPLE_DIGEST,
                           blobDriver,
                           blobsBucket: hasBlobBucket ? `kvitbit-${stage}-blobs` : "",
                           mobileAssetsBucket: `kvitbit-${stage}-mobile`,
@@ -1317,9 +1302,7 @@ describe("verify-deploy-config: infra/alchemy stack validation & cross-layer sou
 
                         // Independent Alchemy specification oracle
                         let expOk = true;
-                        if (deployMode.bootstrapFoundation && deployMode.bootstrapFeedbackSecret) {
-                          expOk = false;
-                        } else if (emailMode === "disabled") {
+                        if (emailMode === "disabled") {
                           expOk = false;
                         } else if (
                           stage === "prod" &&
@@ -1327,12 +1310,10 @@ describe("verify-deploy-config: infra/alchemy stack validation & cross-layer sou
                             (emailMode !== "absent" && !SPEC_PROD_EMAIL_MODES.has(emailMode)))
                         ) {
                           expOk = false;
-                        } else if (deployMode.bootstrapFeedbackSecret) {
-                          expOk = enableFeedback;
-                        } else if (deployMode.bootstrapFoundation) {
+                        } else if (isFoundation) {
                           expOk = true;
                         } else {
-                          // Normal deploy
+                          // Workload stack
                           if (blobDriver === "gcs" && !hasBlobBucket) expOk = false;
                           if (stage === "prod") {
                             if (origin !== "https_public") expOk = false;
@@ -1352,7 +1333,7 @@ describe("verify-deploy-config: infra/alchemy stack validation & cross-layer sou
                               expOk = false;
                             }
                           } else {
-                            // staging normal deploy
+                            // staging workload stack
                             if (origin === "absent" || origin === "invalid_url") expOk = false;
                             const isNonProdEmail =
                               emailMode === "capture" || emailMode === "console";
@@ -1387,18 +1368,14 @@ describe("verify-deploy-config: infra/alchemy stack validation & cross-layer sou
                         if (actual.ok !== expOk) {
                           if (failures.length < 10) {
                             failures.push(
-                              `alchemy ${stage} ${deployMode.label} origin=${origin} emailMode=${emailMode} secrets=${secrets.label} from=${from} blob=${blobDriver}/${hasBlobBucket} edge=${edgeCase.label} fb=${enableFeedback}: expected=${expOk}, got=${actual.ok}${actual.ok ? "" : ` (${actual.error.message})`}`,
+                              `alchemy ${stage} ${stackTarget} origin=${origin} emailMode=${emailMode} secrets=${secrets.label} from=${from} blob=${blobDriver}/${hasBlobBucket} edge=${edgeCase.label} fb=${enableFeedback}: expected=${expOk}, got=${actual.ok}${actual.ok ? "" : ` (${actual.error.message})`}`,
                             );
                           }
                           continue;
                         }
 
-                        // Invariant (d): Cross-layer soundness for every accepted normal deploy
-                        if (
-                          actual.ok &&
-                          !deployMode.bootstrapFoundation &&
-                          !deployMode.bootstrapFeedbackSecret
-                        ) {
+                        // Invariant (d): Cross-layer soundness for every accepted workload stack
+                        if (actual.ok && !isFoundation) {
                           if (stage === "prod") prodNormalAccepted++;
                           else stagingNormalAccepted++;
                           crossLayerVerified++;
@@ -1487,57 +1464,13 @@ describe("verify-deploy-config: infra/alchemy stack validation & cross-layer sou
     }
 
     expect(failures).toEqual([]);
-    expect(total).toBe(215_040);
+    expect(total).toBe(107_520);
     expect(prodNormalAccepted).toBeGreaterThan(0);
     expect(stagingNormalAccepted).toBeGreaterThan(0);
     expect(crossLayerVerified).toBe(prodNormalAccepted + stagingNormalAccepted);
   }, 30_000);
 
-  test("validateStackConfigSync exhaustively verifies bot protection & all bootstrap modes across 6,784 states with cross-layer server+worker soundness", () => {
-    const deployModeCases = [
-      {
-        label: "normal",
-        bootstrapFoundation: false,
-        bootstrapFeedbackSecret: false,
-        bootstrapAltchaSecret: false,
-      },
-      {
-        label: "bootstrap_foundation",
-        bootstrapFoundation: true,
-        bootstrapFeedbackSecret: false,
-        bootstrapAltchaSecret: false,
-      },
-      {
-        label: "bootstrap_feedback_secret",
-        bootstrapFoundation: false,
-        bootstrapFeedbackSecret: true,
-        bootstrapAltchaSecret: false,
-      },
-      {
-        label: "bootstrap_altcha_secret",
-        bootstrapFoundation: false,
-        bootstrapFeedbackSecret: false,
-        bootstrapAltchaSecret: true,
-      },
-      {
-        label: "conflict_foundation_feedback",
-        bootstrapFoundation: true,
-        bootstrapFeedbackSecret: true,
-        bootstrapAltchaSecret: false,
-      },
-      {
-        label: "conflict_foundation_altcha",
-        bootstrapFoundation: true,
-        bootstrapFeedbackSecret: false,
-        bootstrapAltchaSecret: true,
-      },
-      {
-        label: "conflict_feedback_altcha",
-        bootstrapFoundation: false,
-        bootstrapFeedbackSecret: true,
-        bootstrapAltchaSecret: true,
-      },
-    ] as const;
+  test("validateStackConfigSync exhaustively verifies bot protection & native foundation/workload stacks across 768 states with cross-layer server+worker soundness", () => {
     const botModes: ReadonlyArray<DeployBotProtectionMode | "absent"> = [
       "absent",
       "altcha",
@@ -1551,7 +1484,7 @@ describe("verify-deploy-config: infra/alchemy stack validation & cross-layer sou
     const failures: string[] = [];
 
     for (const stage of DEPLOY_STAGES) {
-      for (const deployMode of deployModeCases) {
+      for (const stackTarget of DEPLOY_STACKS) {
         for (const botMode of botModes) {
           for (const enableAltcha of [false, true] as const) {
             for (const enableFeedback of [false, true] as const) {
@@ -1559,11 +1492,10 @@ describe("verify-deploy-config: infra/alchemy stack validation & cross-layer sou
                 for (const enableResend of [false, true] as const) {
                   for (const blobDriver of BLOB_DRIVERS) {
                     total++;
+                    const isFoundation = stackTarget === "foundation";
                     const config: KvitbitStackConfig = {
                       stage,
-                      bootstrapFoundation: deployMode.bootstrapFoundation,
-                      bootstrapFeedbackSecret: deployMode.bootstrapFeedbackSecret,
-                      bootstrapAltchaSecret: deployMode.bootstrapAltchaSecret,
+                      stack: stackTarget,
                       projectId: KVITBIT_PROD_DEFAULTS.projectId,
                       projectNumber: KVITBIT_PROD_DEFAULTS.projectNumber,
                       region: KVITBIT_PROD_DEFAULTS.region,
@@ -1571,7 +1503,7 @@ describe("verify-deploy-config: infra/alchemy stack validation & cross-layer sou
                       stateBucket: KVITBIT_PROD_DEFAULTS.stateBucket,
                       artifactRepositoryId: KVITBIT_PROD_DEFAULTS.artifactRepositoryId,
                       imageName: KVITBIT_PROD_DEFAULTS.imageName,
-                      imageDigest: deployMode.bootstrapFoundation ? "" : SAMPLE_DIGEST,
+                      imageDigest: isFoundation ? "" : SAMPLE_DIGEST,
                       blobDriver,
                       blobsBucket: `kvitbit-${stage}-blobs`,
                       mobileAssetsBucket: `kvitbit-${stage}-mobile`,
@@ -1601,17 +1533,7 @@ describe("verify-deploy-config: infra/alchemy stack validation & cross-layer sou
 
                     // Independent oracle
                     let expOk = true;
-                    const activeBootstraps = Arr.filter(
-                      [
-                        deployMode.bootstrapFoundation,
-                        deployMode.bootstrapFeedbackSecret,
-                        deployMode.bootstrapAltchaSecret,
-                      ],
-                      Boolean,
-                    ).length;
-                    if (activeBootstraps > 1) {
-                      expOk = false;
-                    } else if (botMode === "disabled") {
+                    if (botMode === "disabled") {
                       expOk = false;
                     } else if (
                       stage === "prod" &&
@@ -1620,33 +1542,26 @@ describe("verify-deploy-config: infra/alchemy stack validation & cross-layer sou
                         (botMode !== "absent" && botMode !== "altcha"))
                     ) {
                       expOk = false;
-                    } else if (deployMode.bootstrapFeedbackSecret) {
-                      expOk = enableFeedback;
-                    } else if (deployMode.bootstrapAltchaSecret) {
-                      expOk = enableAltcha;
-                    } else if (deployMode.bootstrapFoundation) {
+                    } else if (isFoundation) {
                       expOk = true;
+                    } else if (stage === "prod") {
+                      if (!(enableResend && enableAltcha)) expOk = false;
                     } else {
-                      // Normal deploy
-                      if (stage === "prod") {
-                        if (!(enableResend && enableAltcha)) expOk = false;
-                      } else {
-                        if (botMode !== "none" && !enableAltcha) expOk = false;
-                        if (emailMode !== "capture" && !enableResend) expOk = false;
-                      }
+                      if (botMode !== "none" && !enableAltcha) expOk = false;
+                      if (emailMode !== "capture" && !enableResend) expOk = false;
                     }
 
                     const actual = validateStackConfigSync(config);
                     if (actual.ok !== expOk) {
                       if (failures.length < 10) {
                         failures.push(
-                          `alchemy-bot ${stage} ${deployMode.label} bot=${botMode} altcha=${enableAltcha} fb=${enableFeedback} email=${emailMode} resend=${enableResend} blob=${blobDriver}: expected=${expOk}, got=${actual.ok}${actual.ok ? "" : ` (${actual.error.message})`}`,
+                          `alchemy-bot ${stage} ${stackTarget} bot=${botMode} altcha=${enableAltcha} fb=${enableFeedback} email=${emailMode} resend=${enableResend} blob=${blobDriver}: expected=${expOk}, got=${actual.ok}${actual.ok ? "" : ` (${actual.error.message})`}`,
                         );
                       }
                       continue;
                     }
 
-                    if (actual.ok && activeBootstraps === 0) {
+                    if (actual.ok && !isFoundation) {
                       normalVerified++;
                       const serverEnvMap: Record<string, string> = {};
                       for (const v of serverPlainEnv({
@@ -1706,108 +1621,14 @@ describe("verify-deploy-config: infra/alchemy stack validation & cross-layer sou
     }
 
     expect(failures).toEqual([]);
-    expect(total).toBe(2_688);
+    expect(total).toBe(768);
     expect(normalVerified).toBeGreaterThan(0);
-
-    // Exhaustive 2^6 bootstrap-flag combinations x 2 stages x 2^5 targeted secret flags = 4,096 states.
-    let bootstrapMatrixChecked = 0;
-    const bootstrapFailures: string[] = [];
-    for (const stage of DEPLOY_STAGES) {
-      for (let mask = 0; mask < 64; mask++) {
-        const bootstrapFoundation = (mask & 1) !== 0;
-        const bootstrapFeedbackSecret = (mask & 2) !== 0;
-        const bootstrapAltchaSecret = (mask & 4) !== 0;
-        const bootstrapResendSecret = (mask & 8) !== 0;
-        const bootstrapTurboCacheSecret = (mask & 16) !== 0;
-        const bootstrapMobileSigningKeySecret = (mask & 32) !== 0;
-        const activeCount =
-          Number(bootstrapFoundation) +
-          Number(bootstrapFeedbackSecret) +
-          Number(bootstrapAltchaSecret) +
-          Number(bootstrapResendSecret) +
-          Number(bootstrapTurboCacheSecret) +
-          Number(bootstrapMobileSigningKeySecret);
-
-        for (let secretMask = 0; secretMask < 32; secretMask++) {
-          const enableFeedback = (secretMask & 1) !== 0;
-          const enableAltcha = (secretMask & 2) !== 0;
-          const enableResend = (secretMask & 4) !== 0;
-          const enableTurboCache = (secretMask & 8) !== 0;
-          const enableMobileSigningKey = (secretMask & 16) !== 0;
-          bootstrapMatrixChecked++;
-
-          const config: KvitbitStackConfig = {
-            stage,
-            bootstrapFoundation,
-            bootstrapFeedbackSecret,
-            bootstrapAltchaSecret,
-            bootstrapResendSecret,
-            bootstrapTurboCacheSecret,
-            bootstrapMobileSigningKeySecret,
-            projectId: KVITBIT_PROD_DEFAULTS.projectId,
-            projectNumber: KVITBIT_PROD_DEFAULTS.projectNumber,
-            region: KVITBIT_PROD_DEFAULTS.region,
-            zone: KVITBIT_PROD_DEFAULTS.zone,
-            stateBucket: KVITBIT_PROD_DEFAULTS.stateBucket,
-            artifactRepositoryId: KVITBIT_PROD_DEFAULTS.artifactRepositoryId,
-            imageName: KVITBIT_PROD_DEFAULTS.imageName,
-            imageDigest: bootstrapFoundation ? "" : SAMPLE_DIGEST,
-            blobDriver: "gcs",
-            blobsBucket: `kvitbit-${stage}-blobs`,
-            mobileAssetsBucket: `kvitbit-${stage}-mobile`,
-            runnerCount: 2,
-            runnerMachineType: KVITBIT_PROD_DEFAULTS.runnerMachineType,
-            runnerPort: KVITBIT_PROD_DEFAULTS.runnerPort,
-            runnerCidr: KVITBIT_PROD_DEFAULTS.runnerCidr,
-            serverMinInstances: 0,
-            serverMaxInstances: 10,
-            appOrigin: "https://kvitbit.com",
-            emailMode: undefined,
-            emailFrom: "Kvitbit <noreply@kvitbit.cz>",
-            trustedProxyHops: 2,
-            shareKeyVersion: 1,
-            androidAssetlinksSha256: undefined,
-            feedbackGitHubRepo: undefined,
-            feedbackOwnerEmails: undefined,
-            secrets: defaultSecretBindings(stage, {
-              enableResend,
-              enableFeedbackGitHubToken: enableFeedback,
-              enableAltchaHmacKey: enableAltcha,
-              enableTurboCache,
-              enableMobileSigningKey,
-            }),
-            dnsZones: [],
-            edge: VALID_EDGE,
-          };
-
-          let expOk: boolean;
-          if (activeCount > 1) expOk = false;
-          else if (bootstrapFeedbackSecret) expOk = enableFeedback;
-          else if (bootstrapAltchaSecret) expOk = enableAltcha;
-          else if (bootstrapResendSecret) expOk = enableResend;
-          else if (bootstrapTurboCacheSecret) expOk = enableTurboCache;
-          else if (bootstrapMobileSigningKeySecret) expOk = enableMobileSigningKey;
-          else if (bootstrapFoundation) expOk = true;
-          else expOk = enableResend && enableAltcha;
-
-          const actual = validateStackConfigSync(config);
-          if (actual.ok !== expOk && bootstrapFailures.length < 10) {
-            bootstrapFailures.push(
-              `alchemy-bootstrap ${stage} mask=${mask} secretMask=${secretMask}: expected=${expOk}, got=${actual.ok}${actual.ok ? "" : ` (${actual.error.message})`}`,
-            );
-          }
-        }
-      }
-    }
-    expect(bootstrapFailures).toEqual([]);
-    expect(bootstrapMatrixChecked).toBe(4_096);
   }, 30_000);
 
   test("rejects missing core secret consumers and dynamic forbidden flags in live loadStackConfig", async () => {
     const baseProd = (secrets: KvitbitStackConfig["secrets"]): KvitbitStackConfig => ({
       stage: "prod",
-      bootstrapFoundation: false,
-      bootstrapFeedbackSecret: false,
+      stack: "workload",
       projectId: KVITBIT_PROD_DEFAULTS.projectId,
       projectNumber: KVITBIT_PROD_DEFAULTS.projectNumber,
       region: KVITBIT_PROD_DEFAULTS.region,
@@ -1867,21 +1688,17 @@ describe("verify-deploy-config: infra/alchemy stack validation & cross-layer sou
       ).toBe(false);
     }
 
-    expect(
-      validateStackConfigSync(
-        baseProd(
-          Arr.map(full, (s) =>
-            s.environmentVariable === "DATABASE_URL_UNPOOLED" ? { ...s, consumers: ["runner"] } : s,
-          ),
-        ),
-      ).ok,
-    ).toBe(false);
-    // Dropping DATABASE_URL, BETTER_AUTH_SECRET, ALTCHA_HMAC_KEY, or runner-side RESEND_API_KEY must fail.
-    expect(
-      validateStackConfigSync(
-        baseProd(Arr.filter(full, (s) => s.environmentVariable !== "DATABASE_URL")),
-      ).ok,
-    ).toBe(false);
+    // Dropping any explicit DB role binding, BETTER_AUTH_SECRET, ALTCHA_HMAC_KEY, or runner-side RESEND_API_KEY must fail.
+    for (const dbRole of [
+      "KVITBIT_DB_APP_POOL_URL",
+      "KVITBIT_DB_APP_DIRECT_LISTEN_URL",
+      "KVITBIT_DB_RUNNER_DIRECT_URL",
+    ] as const) {
+      expect(
+        validateStackConfigSync(baseProd(Arr.filter(full, (s) => s.environmentVariable !== dbRole)))
+          .ok,
+      ).toBe(false);
+    }
     expect(
       validateStackConfigSync(
         baseProd(Arr.filter(full, (s) => s.environmentVariable !== "BETTER_AUTH_SECRET")),
@@ -1911,7 +1728,7 @@ describe("verify-deploy-config: infra/alchemy stack validation & cross-layer sou
       ).ok,
     ).toBe(false);
 
-    // Live Alchemy loader rejects every forbidden flag dynamically (direct, Array node, and composed fallback ConfigProvider).
+    // Live Alchemy loader rejects every forbidden flag dynamically via StackEnv (direct and composed fallback).
     const baseStackEnv = {
       KVITBIT_IMAGE_DIGEST: SAMPLE_DIGEST,
       KVITBIT_APP_ORIGIN: "https://kvitbit.com",
@@ -1927,11 +1744,7 @@ describe("verify-deploy-config: infra/alchemy stack validation & cross-layer sou
     ] as const) {
       const live = await Effect.runPromise(
         loadStackConfig.pipe(
-          Effect.provide(
-            ConfigProvider.layer(
-              ConfigProvider.fromEnv({ env: { ...baseStackEnv, [key]: "true" } }),
-            ),
-          ),
+          Effect.provide(makeStackEnvLayer({ ...baseStackEnv, [key]: "true" })),
           Effect.result,
         ),
       );
@@ -1939,12 +1752,7 @@ describe("verify-deploy-config: infra/alchemy stack validation & cross-layer sou
 
       const fallback = await Effect.runPromise(
         loadStackConfig.pipe(
-          Effect.provide(
-            ConfigProvider.fromEnv({ env: baseStackEnv }).pipe(
-              ConfigProvider.orElse(ConfigProvider.fromEnv({ env: { [key]: "true" } })),
-              ConfigProvider.layer,
-            ),
-          ),
+          Effect.provide(composeStackEnvLayers(baseStackEnv, { [key]: "true" })),
           Effect.result,
         ),
       );
@@ -2198,13 +2006,7 @@ describe("verify-deploy-config: deploy.yml preflight & 3-layer soundness", () =>
     }
   });
 
-  test("validateDeployPreflight matches oracle across all 423,360 states and proves 3-layer soundness", () => {
-    const deployModes = [
-      { label: "normal", foundation: "false", feedback: "false" },
-      { label: "bootstrap_foundation", foundation: "true", feedback: "false" },
-      { label: "bootstrap_feedback_secret", foundation: "false", feedback: "true" },
-      { label: "both", foundation: "true", feedback: "true" },
-    ] as const;
+  test("validateDeployPreflight matches oracle across all 211,680 states and proves 3-layer soundness", () => {
     const originCases: ReadonlyArray<OriginCase> = [
       "absent",
       "https_public",
@@ -2249,7 +2051,7 @@ describe("verify-deploy-config: deploy.yml preflight & 3-layer soundness", () =>
     const failures: string[] = [];
 
     for (const stage of DEPLOY_STAGES) {
-      for (const mode of deployModes) {
+      for (const stack of DEPLOY_STACKS) {
         for (const origin of originCases) {
           for (const emailMode of emailModeCases) {
             for (const secrets of secretCases) {
@@ -2262,8 +2064,7 @@ describe("verify-deploy-config: deploy.yml preflight & 3-layer soundness", () =>
                         const env = {
                           ...BASE_GCP_ENV,
                           KVITBIT_STAGE: stage,
-                          BOOTSTRAP_FOUNDATION: mode.foundation,
-                          BOOTSTRAP_FEEDBACK_SECRET: mode.feedback,
+                          KVITBIT_DEPLOY_STACK: stack,
                           KVITBIT_ENABLE_RESEND_SECRET: secrets.resend,
                           KVITBIT_ENABLE_SMTP_SECRET: secrets.smtp,
                           KVITBIT_ENABLE_MOBILE_SIGNING_KEY_SECRET: "false",
@@ -2282,7 +2083,6 @@ describe("verify-deploy-config: deploy.yml preflight & 3-layer soundness", () =>
                         // Independent deploy.yml preflight specification oracle
                         let expOk = true;
                         if (stage !== "prod") expOk = false;
-                        else if (mode.label === "both") expOk = false;
                         else if (kvitbitEnv !== "absent" && kvitbitEnv !== "production") {
                           expOk = false;
                         } else if (
@@ -2292,9 +2092,7 @@ describe("verify-deploy-config: deploy.yml preflight & 3-layer soundness", () =>
                           expOk = false;
                         } else if (blobDriver !== "absent" && blobDriver !== "gcs") {
                           expOk = false;
-                        } else if (mode.label === "bootstrap_feedback_secret") {
-                          expOk = feedbackEnabled;
-                        } else if (mode.label === "bootstrap_foundation") {
+                        } else if (stack === "foundation") {
                           expOk = true;
                         } else {
                           if (origin !== "https_public") expOk = false;
@@ -2315,20 +2113,19 @@ describe("verify-deploy-config: deploy.yml preflight & 3-layer soundness", () =>
                         if (actual.ok !== expOk) {
                           if (failures.length < 10) {
                             failures.push(
-                              `preflight ${stage} ${mode.label} origin=${origin} emailMode=${emailMode} secrets=${secrets.label} from=${from} edge=${edge.label} blob=${blobDriver} kvEnv=${kvitbitEnv} fb=${feedbackEnabled}: expected=${expOk}, got=${actual.ok}${actual.ok ? "" : ` (${actual.message})`}`,
+                              `preflight ${stage} ${stack} origin=${origin} emailMode=${emailMode} secrets=${secrets.label} from=${from} edge=${edge.label} blob=${blobDriver} kvEnv=${kvitbitEnv} fb=${feedbackEnabled}: expected=${expOk}, got=${actual.ok}${actual.ok ? "" : ` (${actual.message})`}`,
                             );
                           }
                           continue;
                         }
 
-                        // End-to-end 3-layer soundness: every normal prod preflight pass
+                        // End-to-end 3-layer soundness: every workload prod preflight pass
                         // produces a valid Alchemy stack config and valid server+worker env maps.
-                        if (actual.ok && actual.deployMode === "normal") {
+                        if (actual.ok && actual.stack === "workload") {
                           prodNormalAccepted++;
                           const stackConfig: KvitbitStackConfig = {
                             stage: "prod",
-                            bootstrapFoundation: false,
-                            bootstrapFeedbackSecret: false,
+                            stack: "workload",
                             projectId: BASE_GCP_ENV.GCP_PROJECT_ID,
                             projectNumber: BASE_GCP_ENV.GCP_PROJECT_NUMBER,
                             region: BASE_GCP_ENV.GCP_REGION,
@@ -2424,40 +2221,11 @@ describe("verify-deploy-config: deploy.yml preflight & 3-layer soundness", () =>
     }
 
     expect(failures).toEqual([]);
-    expect(total).toBe(423_360);
+    expect(total).toBe(211_680);
     expect(prodNormalAccepted).toBeGreaterThan(0);
   }, 30_000);
 
-  test("validateDeployPreflight exhaustively verifies bot protection & all bootstrap modes across 7,456 states with 3-layer soundness", () => {
-    const deployModes = [
-      { label: "normal", foundation: "false", feedback: "false", altcha: "false" },
-      { label: "bootstrap_foundation", foundation: "true", feedback: "false", altcha: "false" },
-      {
-        label: "bootstrap_feedback_secret",
-        foundation: "false",
-        feedback: "true",
-        altcha: "false",
-      },
-      { label: "bootstrap_altcha_secret", foundation: "false", feedback: "false", altcha: "true" },
-      {
-        label: "conflict_foundation_feedback",
-        foundation: "true",
-        feedback: "true",
-        altcha: "false",
-      },
-      {
-        label: "conflict_foundation_altcha",
-        foundation: "true",
-        feedback: "false",
-        altcha: "true",
-      },
-      {
-        label: "conflict_feedback_altcha",
-        foundation: "false",
-        feedback: "true",
-        altcha: "true",
-      },
-    ] as const;
+  test("validateDeployPreflight exhaustively verifies bot protection, stack targets, and retired bootstrap flags across 960 states with 3-layer soundness", () => {
     const botModes: ReadonlyArray<BotModeCase> = ["absent", "altcha", "none", "disabled", "bogus"];
     const emailModes: ReadonlyArray<DeployEmailMode | "absent"> = ["absent", "resend", "capture"];
     const origins: ReadonlyArray<OriginCase> = ["https_public", "http_public"];
@@ -2467,7 +2235,7 @@ describe("verify-deploy-config: deploy.yml preflight & 3-layer soundness", () =>
     const failures: string[] = [];
 
     for (const stage of DEPLOY_STAGES) {
-      for (const mode of deployModes) {
+      for (const stack of DEPLOY_STACKS) {
         for (const botMode of botModes) {
           for (const altchaEnabled of [false, true] as const) {
             for (const feedbackEnabled of [false, true] as const) {
@@ -2478,9 +2246,7 @@ describe("verify-deploy-config: deploy.yml preflight & 3-layer soundness", () =>
                     const env = {
                       ...BASE_GCP_ENV,
                       KVITBIT_STAGE: stage,
-                      BOOTSTRAP_FOUNDATION: mode.foundation,
-                      BOOTSTRAP_FEEDBACK_SECRET: mode.feedback,
-                      BOOTSTRAP_ALTCHA_SECRET: mode.altcha,
+                      KVITBIT_DEPLOY_STACK: stack,
                       KVITBIT_ENABLE_RESEND_SECRET: resendEnabled ? "true" : "false",
                       KVITBIT_ENABLE_SMTP_SECRET: "false",
                       KVITBIT_ENABLE_MOBILE_SIGNING_KEY_SECRET: "false",
@@ -2495,23 +2261,11 @@ describe("verify-deploy-config: deploy.yml preflight & 3-layer soundness", () =>
                       KVITBIT_BOT_PROTECTION_MODE: botMode === "absent" ? undefined : botMode,
                     } satisfies Record<string, string | undefined>;
 
-                    const activeBootstraps = Arr.filter(
-                      [
-                        mode.foundation === "true",
-                        mode.feedback === "true",
-                        mode.altcha === "true",
-                      ],
-                      Boolean,
-                    ).length;
-
                     let expOk = true;
                     if (stage !== "prod") expOk = false;
-                    else if (activeBootstraps > 1) expOk = false;
                     else if (emailMode === "capture") expOk = false;
                     else if (botMode !== "absent" && botMode !== "altcha") expOk = false;
-                    else if (mode.label === "bootstrap_feedback_secret") expOk = feedbackEnabled;
-                    else if (mode.label === "bootstrap_altcha_secret") expOk = altchaEnabled;
-                    else if (mode.label === "bootstrap_foundation") expOk = true;
+                    else if (stack === "foundation") expOk = true;
                     else {
                       if (origin !== "https_public") expOk = false;
                       if (!(resendEnabled && altchaEnabled)) expOk = false;
@@ -2521,19 +2275,17 @@ describe("verify-deploy-config: deploy.yml preflight & 3-layer soundness", () =>
                     if (actual.ok !== expOk) {
                       if (failures.length < 10) {
                         failures.push(
-                          `preflight-bot ${stage} ${mode.label} bot=${botMode} altcha=${altchaEnabled} fb=${feedbackEnabled} email=${emailMode} resend=${resendEnabled} origin=${origin}: expected=${expOk}, got=${actual.ok}${actual.ok ? "" : ` (${actual.message})`}`,
+                          `preflight-bot ${stage} ${stack} bot=${botMode} altcha=${altchaEnabled} fb=${feedbackEnabled} email=${emailMode} resend=${resendEnabled} origin=${origin}: expected=${expOk}, got=${actual.ok}${actual.ok ? "" : ` (${actual.message})`}`,
                         );
                       }
                       continue;
                     }
 
-                    if (actual.ok && actual.deployMode === "normal") {
+                    if (actual.ok && actual.stack === "workload") {
                       normalAccepted++;
                       const stackConfig: KvitbitStackConfig = {
                         stage: "prod",
-                        bootstrapFoundation: false,
-                        bootstrapFeedbackSecret: false,
-                        bootstrapAltchaSecret: false,
+                        stack: "workload",
                         projectId: BASE_GCP_ENV.GCP_PROJECT_ID,
                         projectNumber: BASE_GCP_ENV.GCP_PROJECT_NUMBER,
                         region: BASE_GCP_ENV.GCP_REGION,
@@ -2626,86 +2378,33 @@ describe("verify-deploy-config: deploy.yml preflight & 3-layer soundness", () =>
     }
 
     expect(failures).toEqual([]);
-    expect(total).toBe(3_360);
+    expect(total).toBe(960);
     expect(normalAccepted).toBeGreaterThan(0);
 
-    // Exhaustive 2^6 bootstrap-flag combinations x 2 stages x 2^5 targeted secret flags = 4,096 states.
-    let bootstrapMatrixChecked = 0;
-    const bootstrapFailures: string[] = [];
-    for (const stage of DEPLOY_STAGES) {
-      for (let mask = 0; mask < 64; mask++) {
-        const bootstrapFoundation = (mask & 1) !== 0;
-        const bootstrapFeedbackSecret = (mask & 2) !== 0;
-        const bootstrapAltchaSecret = (mask & 4) !== 0;
-        const bootstrapResendSecret = (mask & 8) !== 0;
-        const bootstrapTurboCacheSecret = (mask & 16) !== 0;
-        const bootstrapMobileSigningKeySecret = (mask & 32) !== 0;
-        const activeCount =
-          Number(bootstrapFoundation) +
-          Number(bootstrapFeedbackSecret) +
-          Number(bootstrapAltchaSecret) +
-          Number(bootstrapResendSecret) +
-          Number(bootstrapTurboCacheSecret) +
-          Number(bootstrapMobileSigningKeySecret);
-
-        for (let secretMask = 0; secretMask < 32; secretMask++) {
-          const enableFeedback = (secretMask & 1) !== 0;
-          const enableAltcha = (secretMask & 2) !== 0;
-          const enableResend = (secretMask & 4) !== 0;
-          const enableTurboCache = (secretMask & 8) !== 0;
-          const enableMobileSigningKey = (secretMask & 16) !== 0;
-          bootstrapMatrixChecked++;
-
-          const env = {
-            ...BASE_GCP_ENV,
-            KVITBIT_STAGE: stage,
-            BOOTSTRAP_FOUNDATION: bootstrapFoundation ? "true" : "false",
-            BOOTSTRAP_FEEDBACK_SECRET: bootstrapFeedbackSecret ? "true" : "false",
-            BOOTSTRAP_ALTCHA_SECRET: bootstrapAltchaSecret ? "true" : "false",
-            BOOTSTRAP_RESEND_SECRET: bootstrapResendSecret ? "true" : "false",
-            BOOTSTRAP_TURBO_CACHE_SECRET: bootstrapTurboCacheSecret ? "true" : "false",
-            BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET: bootstrapMobileSigningKeySecret ? "true" : "false",
-            KVITBIT_ENABLE_RESEND_SECRET: enableResend ? "true" : "false",
-            KVITBIT_ENABLE_SMTP_SECRET: "false",
-            KVITBIT_ENABLE_MOBILE_SIGNING_KEY_SECRET: enableMobileSigningKey ? "true" : "false",
-            KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET: enableFeedback ? "true" : "false",
-            KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET: enableAltcha ? "true" : "false",
-            KVITBIT_ENABLE_TURBO_CACHE: enableTurboCache ? "true" : "false",
-            APP_ORIGIN: "https://kvitbit.com",
-            EMAIL_FROM: "Kvitbit <noreply@kvitbit.cz>",
-            KVITBIT_EDGE_DOMAINS: "kvitbit.cz, kvitbit.app",
-          } satisfies Record<string, string | undefined>;
-
-          let expOk: boolean;
-          if (stage !== "prod") expOk = false;
-          else if (activeCount > 1) expOk = false;
-          else if (bootstrapFeedbackSecret) expOk = enableFeedback;
-          else if (bootstrapAltchaSecret) expOk = enableAltcha;
-          else if (bootstrapResendSecret) expOk = enableResend;
-          else if (bootstrapTurboCacheSecret) expOk = enableTurboCache;
-          else if (bootstrapMobileSigningKeySecret) expOk = enableMobileSigningKey;
-          else if (bootstrapFoundation) expOk = true;
-          else expOk = enableResend && enableAltcha;
-
-          const actual = validateDeployPreflight(env);
-          if (actual.ok !== expOk && bootstrapFailures.length < 10) {
-            bootstrapFailures.push(
-              `preflight-bootstrap ${stage} mask=${mask} secretMask=${secretMask}: expected=${expOk}, got=${actual.ok}${actual.ok ? "" : ` (${actual.message})`}`,
-            );
-          }
-        }
-      }
+    // Every retired legacy BOOTSTRAP_* flag must fail preflight explicitly.
+    for (const legacy of [
+      "BOOTSTRAP_FOUNDATION",
+      "BOOTSTRAP_FEEDBACK_SECRET",
+      "BOOTSTRAP_ALTCHA_SECRET",
+      "BOOTSTRAP_RESEND_SECRET",
+      "BOOTSTRAP_TURBO_CACHE_SECRET",
+      "BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET",
+    ] as const) {
+      const res = validateDeployPreflight({
+        ...BASE_GCP_ENV,
+        KVITBIT_STAGE: "prod",
+        [legacy]: "true",
+      });
+      expect(res.ok, legacy).toBe(false);
+      expect(res.ok ? undefined : res.field, legacy).toBe(legacy);
     }
-    expect(bootstrapFailures).toEqual([]);
-    expect(bootstrapMatrixChecked).toBe(4_096);
   }, 30_000);
 
   test("preflight exhaustively verifies GCP repo vars, boolean normalization, and opt-out rejection", () => {
     const validNormal = {
       ...BASE_GCP_ENV,
       KVITBIT_STAGE: "prod",
-      BOOTSTRAP_FOUNDATION: "false",
-      BOOTSTRAP_FEEDBACK_SECRET: "false",
+      KVITBIT_DEPLOY_STACK: "workload",
       APP_ORIGIN: "https://kvitbit.com",
       EMAIL_FROM: "Kvitbit <noreply@kvitbit.cz>",
       KVITBIT_EDGE_DOMAINS: "kvitbit.cz",
@@ -2727,7 +2426,7 @@ describe("verify-deploy-config: deploy.yml preflight & 3-layer soundness", () =>
       }).ok,
     ).toBe(false);
 
-    // Boolean normalization for all 7 flags across all 12 test tokens = 84 checks.
+    // Boolean normalization for all 8 flags across all 12 test tokens = 96 checks.
     const boolTokens: ReadonlyArray<readonly [string, boolean | "invalid"]> = [
       ["", false],
       ["false", false],
@@ -2748,8 +2447,12 @@ describe("verify-deploy-config: deploy.yml preflight & 3-layer soundness", () =>
         boolChecks++;
         const res = validateDeployPreflight({
           ...validNormal,
-          BOOTSTRAP_FOUNDATION: "true",
+          KVITBIT_DEPLOY_STACK: "foundation",
           KVITBIT_SECRETS_ACTIVE_KID: "k1",
+          KVITBIT_BANK_MAIL_DOMAIN:
+            flag === "KVITBIT_ENABLE_BANK_MAIL_WEBHOOK_SECRET" && expected === true
+              ? "kvitbit.com"
+              : undefined,
           [flag]: raw,
         });
         expect(res.ok, `${flag}=${raw}`).toBe(expected !== "invalid");
@@ -2758,12 +2461,12 @@ describe("verify-deploy-config: deploy.yml preflight & 3-layer soundness", () =>
         );
       }
     }
-    expect(boolChecks).toBe(84);
+    expect(boolChecks).toBe(96);
 
-    // An enabled keyring needs its active kid in bootstrap modes too, as the Alchemy check demands.
+    // An enabled keyring needs its active kid in foundation stack too, as the Alchemy check demands.
     const bootstrapNoKid = validateDeployPreflight({
       ...validNormal,
-      BOOTSTRAP_FOUNDATION: "true",
+      KVITBIT_DEPLOY_STACK: "foundation",
       KVITBIT_ENABLE_SECRETS_KEYS_SECRET: "true",
     });
     expect(bootstrapNoKid.ok ? undefined : bootstrapNoKid.field).toBe("KVITBIT_SECRETS_ACTIVE_KID");
@@ -2945,9 +2648,10 @@ describe("verify-deploy-config: push configuration", () => {
                 expect<string | undefined>(direct.ok ? direct.value.mode : undefined, label).toBe(
                   expected ? specMode : undefined,
                 );
-                expect(direct.ok ? direct.value.fcm?.projectId : undefined, label).toBe(
-                  expected && SPEC_FCM.has(specMode) ? specProject : undefined,
-                );
+                expect(
+                  direct.ok && "fcm" in direct.value ? direct.value.fcm.projectId : undefined,
+                  label,
+                ).toBe(expected && SPEC_FCM.has(specMode) ? specProject : undefined);
                 for (const workload of SERVER_WORKLOADS) {
                   const res = validateServerRuntimeEnv(
                     { KVITBIT_ENV: env, ...BASE, ...vars },
@@ -3161,7 +2865,7 @@ describe("verify-deploy-config: push configuration", () => {
               v.environmentVariable,
               v.environmentVariable === "KVITBIT_PUSH_TOKEN_ENCRYPTION_KEY"
                 ? VALID_KEY
-                : "synthetic-secret",
+                : materializeSecretValue(v.environmentVariable),
             ] as const,
         ),
       ]);
@@ -3234,8 +2938,9 @@ describe("verify-deploy-config: webhook configuration", () => {
             secretKey: vars["KVITBIT_WEBHOOK_SECRET_ENCRYPTION_KEY"],
           });
           expect(direct.ok, `resolveWebhookConfig ${label}`).toBe(expected);
+          const resolvedMode = mode === "absent" ? "disabled" : mode;
           expect<string | undefined>(direct.ok ? direct.value.mode : undefined, label).toBe(
-            expected ? (mode === "absent" ? "disabled" : mode) : undefined,
+            expected ? resolvedMode : undefined,
           );
           for (const workload of SERVER_WORKLOADS) {
             const res = validateServerRuntimeEnv({ KVITBIT_ENV: env, ...BASE, ...vars }, workload);
@@ -3298,7 +3003,7 @@ describe("verify-deploy-config: webhook configuration", () => {
             return { sender, roundTrip };
           });
           const { sender, roundTrip } = await Effect.runPromise(
-            program.pipe(Effect.provide(makeWebhookLayers({ env, resolved: resolved.value }))),
+            program.pipe(Effect.provide(makeWebhookLayers({ resolved: resolved.value }))),
           );
           expect(sender.enabled, label).toBe(mode !== "disabled");
           // Without a key only production refuses to encrypt (development key elsewhere).
@@ -3311,6 +3016,109 @@ describe("verify-deploy-config: webhook configuration", () => {
     }
     // 5 envs x 4 modes x 2 key states, minus production console/capture (4) and keyless http (1).
     expect(built).toBe(40 - 4 - 1);
+  });
+
+  test("Alchemy preflight, stack loader, and server/worker env agree on webhook modes", async () => {
+    const alchemyModes = ["absent", ...WEBHOOK_MODES, "smtp"] as const;
+    const basePreflightEnv = {
+      KVITBIT_STAGE: "prod",
+      GCP_PROJECT_ID: "kvitbit-prod",
+      GCP_PROJECT_NUMBER: "449188423567",
+      GCP_REGION: "europe-west3",
+      GCP_ZONE: "europe-west3-a",
+      GCP_WORKLOAD_IDENTITY_PROVIDER:
+        "projects/449188423567/locations/global/workloadIdentityPools/gh/providers/gh",
+      GCP_DEPLOYER_SERVICE_ACCOUNT: "deployer@kvitbit-prod.iam.gserviceaccount.com",
+      ALCHEMY_STATE_BUCKET: "alchemy-state-kvitbit-prod",
+      APP_ORIGIN: "https://kvitbit.com",
+      EMAIL_FROM: "Kvitbit <noreply@kvitbit.cz>",
+      KVITBIT_EDGE_DOMAINS: "kvitbit.com",
+      KVITBIT_EMAIL_MODE: "resend",
+      KVITBIT_BLOB_DRIVER: "gcs",
+      KVITBIT_BOT_PROTECTION_MODE: "altcha",
+      KVITBIT_ENABLE_RESEND_SECRET: "true",
+      KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET: "true",
+    } satisfies Record<string, string>;
+    for (const mode of alchemyModes) {
+      const env = {
+        ...basePreflightEnv,
+        KVITBIT_WEBHOOK_MODE: mode === "absent" ? undefined : mode,
+      };
+      const expectedProd = mode === "absent" || mode === "disabled" || mode === "http";
+      const preflight = validateDeployPreflight(env);
+      expect(preflight.ok, `preflight webhookMode=${mode}`).toBe(expectedProd);
+      if (!preflight.ok) continue;
+
+      const loaded = await Effect.runPromise(
+        loadStackConfig.pipe(
+          Effect.provide(
+            makeStackEnvLayer({
+              KVITBIT_STAGE: "prod",
+              KVITBIT_GCP_PROJECT_ID: "kvitbit-prod",
+              KVITBIT_GCP_PROJECT_NUMBER: "449188423567",
+              KVITBIT_GCP_REGION: "europe-west3",
+              KVITBIT_GCP_ZONE: "europe-west3-a",
+              KVITBIT_ALCHEMY_STATE_BUCKET: "alchemy-state-kvitbit-prod",
+              KVITBIT_IMAGE_DIGEST:
+                "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+              KVITBIT_APP_ORIGIN: "https://kvitbit.com",
+              KVITBIT_EMAIL_MODE: "resend",
+              KVITBIT_EMAIL_FROM: "Kvitbit <noreply@kvitbit.cz>",
+              KVITBIT_BLOB_DRIVER: "gcs",
+              KVITBIT_BOT_PROTECTION_MODE: "altcha",
+              KVITBIT_EDGE_DOMAINS: "kvitbit.com",
+              KVITBIT_ENABLE_RESEND_SECRET: "true",
+              KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET: "true",
+              KVITBIT_WEBHOOK_MODE: mode === "absent" ? undefined : mode,
+            }),
+          ),
+        ),
+      );
+      const serverEnv = EffectRecord.fromEntries([
+        ...Arr.map(
+          serverPlainEnv({
+            config: loaded,
+            buckets: {
+              blobsBucket: loaded.blobsBucket,
+              mobileAssetsBucket: loaded.mobileAssetsBucket,
+            },
+          }),
+          (v) => [v.name, v.value] as const,
+        ),
+        ...Arr.map(
+          serverSecretEnv(loaded),
+          (v) =>
+            [
+              v.name,
+              v.name === "KVITBIT_WEBHOOK_SECRET_ENCRYPTION_KEY"
+                ? VALID_KEY
+                : materializeSecretValue(v.name),
+            ] as const,
+        ),
+      ]);
+      const runnerConfig = buildRunnerWorkerConfig({ config: loaded });
+      const runnerEnv = EffectRecord.fromEntries([
+        ...Arr.map(runnerConfig.plainEnv, (v) => [v.name, v.value] as const),
+        ...Arr.map(
+          runnerConfig.secrets,
+          (v) =>
+            [
+              v.environmentVariable,
+              v.environmentVariable === "KVITBIT_WEBHOOK_SECRET_ENCRYPTION_KEY"
+                ? VALID_KEY
+                : "synthetic-secret",
+            ] as const,
+        ),
+      ]);
+      expect(
+        validateServerRuntimeEnv(serverEnv, "server").ok,
+        `cross-layer server webhookMode=${mode}`,
+      ).toBe(true);
+      expect(
+        validateServerRuntimeEnv(runnerEnv, "worker").ok,
+        `cross-layer worker webhookMode=${mode}`,
+      ).toBe(true);
+    }
   });
 });
 
@@ -3347,22 +3155,16 @@ describe("verify-deploy-config: runtime edge origin trust", () => {
               workload === "server" &&
               mode === "cloudflare" &&
               secret !== secrets[2];
-            const expectedField =
-              mode === "unknown"
-                ? "KVITBIT_EDGE_PROVIDER"
-                : missing
-                  ? "KVITBIT_EDGE_ORIGIN_SECRET"
-                  : undefined;
+            let expectedField: string | undefined;
+            if (mode === "unknown") expectedField = "KVITBIT_EDGE_PROVIDER";
+            else if (missing) expectedField = "KVITBIT_EDGE_ORIGIN_SECRET";
             const label = `${env}/${workload}/${mode}/secret=${secret === secrets[2]}`;
             const pure = validateServerRuntimeEnv(variables, workload);
             expect(pure.ok ? undefined : pure.error.field, label).toBe(expectedField);
             const edge = pure.ok ? pure.value.edge : undefined;
+            const resolvedProvider = mode === "cloudflare" ? "cloudflare" : "gcp";
             expect(edge?.provider, label).toBe(
-              expectedField === undefined
-                ? mode === "cloudflare"
-                  ? "cloudflare"
-                  : "gcp"
-                : undefined,
+              expectedField === undefined ? resolvedProvider : undefined,
             );
             expect(edge?.provider === "cloudflare" && edge.originSecret !== undefined, label).toBe(
               mode === "cloudflare" && workload === "server" && secret === secrets[2],
@@ -3389,5 +3191,319 @@ describe("verify-deploy-config: runtime edge origin trust", () => {
       }
     }
     expect(checked).toBe(150);
+  });
+});
+
+// -----------------------------------------------------------------------------
+// 7. Bank mail feed (ADR-0015): optional domain + server-only webhook secret
+
+describe("verify-deploy-config: bank mail configuration", () => {
+  type BankMailDomainCase =
+    | "absent"
+    | "whitespace"
+    | "valid_lower"
+    | "valid_upper"
+    | "invalid_single_label"
+    | "invalid_trailing_dot"
+    | "invalid_chars"
+    | "invalid_leading_hyphen";
+  type BankMailSecretCase = "absent" | "whitespace" | "present";
+
+  const DOMAIN_VALUES: Readonly<Record<BankMailDomainCase, string | undefined>> = {
+    absent: undefined,
+    whitespace: "   ",
+    valid_lower: "kvitbit.com",
+    valid_upper: "  Bank.Kvitbit.COM  ",
+    invalid_single_label: "localhost",
+    invalid_trailing_dot: "kvitbit.com.",
+    invalid_chars: "bank_mail.kvitbit.com",
+    invalid_leading_hyphen: "-bad.kvitbit.com",
+  };
+  const DOMAIN_CASES = [
+    "absent",
+    "whitespace",
+    "valid_lower",
+    "valid_upper",
+    "invalid_single_label",
+    "invalid_trailing_dot",
+    "invalid_chars",
+    "invalid_leading_hyphen",
+  ] as const satisfies ReadonlyArray<BankMailDomainCase>;
+  const SECRET_VALUES: Readonly<Record<BankMailSecretCase, string | undefined>> = {
+    absent: undefined,
+    whitespace: "   ",
+    present: "whsec-bank-mail-synthetic-32-bytes",
+  };
+  const SECRET_CASES = [
+    "absent",
+    "whitespace",
+    "present",
+  ] as const satisfies ReadonlyArray<BankMailSecretCase>;
+
+  const specBankMail = (
+    workload: "server" | "worker",
+    domainCase: BankMailDomainCase,
+    secretCase: BankMailSecretCase,
+  ):
+    | { readonly ok: false; readonly field: string }
+    | {
+        readonly ok: true;
+        readonly enabled: false;
+        readonly domain: undefined;
+        readonly hasSecret: false;
+      }
+    | {
+        readonly ok: true;
+        readonly enabled: true;
+        readonly domain: string;
+        readonly hasSecret: boolean;
+      } => {
+    const hasDomain = domainCase !== "absent" && domainCase !== "whitespace";
+    const hasSecret = secretCase === "present";
+    if (!(hasDomain || hasSecret)) {
+      return { ok: true, enabled: false, domain: undefined, hasSecret: false };
+    }
+    if (!hasDomain) {
+      return { ok: false, field: "KVITBIT_BANK_MAIL_DOMAIN" };
+    }
+    if (domainCase !== "valid_lower" && domainCase !== "valid_upper") {
+      return { ok: false, field: "KVITBIT_BANK_MAIL_DOMAIN" };
+    }
+    const domain = domainCase === "valid_lower" ? "kvitbit.com" : "bank.kvitbit.com";
+    if (workload === "worker") {
+      return { ok: true, enabled: true, domain, hasSecret: false };
+    }
+    if (!hasSecret) {
+      return { ok: false, field: "KVITBIT_BANK_MAIL_WEBHOOK_SECRET" };
+    }
+    return { ok: true, enabled: true, domain, hasSecret: true };
+  };
+
+  const BASE = {
+    DATABASE_URL: "postgres://a/b",
+    BETTER_AUTH_SECRET: "secret",
+    ALTCHA_HMAC_KEY: "synthetic-altcha-hmac-key",
+    APP_ORIGIN: "https://kvitbit.com",
+    EMAIL_FROM: "Kvitbit <noreply@kvitbit.cz>",
+    RESEND_API_KEY: "re_key",
+    KVITBIT_BLOB_DRIVER: "gcs",
+    KVITBIT_BLOB_BUCKET: "kvitbit-blobs",
+  } satisfies Record<string, string>;
+
+  test("resolveBankMailConfig, validateServerRuntimeEnv, and live loadBootRuntimeConfig match oracle across all 240 states", async () => {
+    let checked = 0;
+    for (const env of KVITBIT_ENVS) {
+      for (const workload of SERVER_WORKLOADS) {
+        for (const domainCase of DOMAIN_CASES) {
+          for (const secretCase of SECRET_CASES) {
+            checked++;
+            const domain = DOMAIN_VALUES[domainCase];
+            const webhookSecret = SECRET_VALUES[secretCase];
+            const expected = specBankMail(workload, domainCase, secretCase);
+            const label = `${env}/${workload}/domain=${domainCase}/secret=${secretCase}`;
+
+            const direct = resolveBankMailConfig({ domain, webhookSecret }, workload);
+            expect(direct.ok, `resolveBankMailConfig ${label}`).toBe(expected.ok);
+            expect(direct.ok ? undefined : direct.error.field, label).toBe(
+              expected.ok ? undefined : expected.field,
+            );
+            expect(direct.ok ? direct.value.enabled : undefined, label).toBe(
+              expected.ok ? expected.enabled : undefined,
+            );
+            expect(direct.ok && direct.value.enabled ? direct.value.domain : undefined, label).toBe(
+              expected.ok ? expected.domain : undefined,
+            );
+            expect(
+              direct.ok && direct.value.enabled ? direct.value.webhookSecret !== undefined : false,
+              label,
+            ).toBe(expected.ok && expected.hasSecret);
+
+            const variables = {
+              ...BASE,
+              KVITBIT_ENV: env,
+              KVITBIT_BANK_MAIL_DOMAIN: domain,
+              KVITBIT_BANK_MAIL_WEBHOOK_SECRET: webhookSecret,
+            };
+            const runtime = validateServerRuntimeEnv(variables, workload);
+            expect(runtime.ok, `validateServerRuntimeEnv ${label}`).toBe(expected.ok);
+            expect(runtime.ok ? undefined : runtime.error.field, label).toBe(
+              expected.ok ? undefined : expected.field,
+            );
+
+            const live = await Effect.runPromise(
+              loadBootRuntimeConfig(workload).pipe(
+                Effect.provide(
+                  ConfigProvider.layer(
+                    ConfigProvider.fromEnv({
+                      env: EffectRecord.filter(variables, (value) => value !== undefined),
+                    }),
+                  ),
+                ),
+                Effect.result,
+              ),
+            );
+            expect(live._tag, `loadBootRuntimeConfig ${label}`).toBe(
+              expected.ok ? "Success" : "Failure",
+            );
+            expect(Result.isFailure(live) ? String(live.failure) : "", label).toContain(
+              expected.ok ? "" : `Invalid runtime config (${expected.field}):`,
+            );
+          }
+        }
+      }
+    }
+    expect(checked).toBe(240);
+  });
+
+  test("unset bank mail is disabled across every environment and workload", () => {
+    for (const env of KVITBIT_ENVS) {
+      for (const workload of SERVER_WORKLOADS) {
+        const res = validateServerRuntimeEnv({ KVITBIT_ENV: env, ...BASE }, workload);
+        expect(res.ok && res.value.bankMail.enabled, `${env}/${workload}`).toBe(false);
+      }
+    }
+  });
+
+  test("deploy preflight and Alchemy bank-mail wiring preserve 3-layer soundness across all 56 states", async () => {
+    const preflightDomains = [
+      ["absent", undefined],
+      ["whitespace", "   "],
+      ["valid_lower", "kvitbit.com"],
+      ["valid_upper", "Bank.Kvitbit.COM"],
+      ["invalid_single_label", "localhost"],
+      ["invalid_trailing_dot", "kvitbit.com."],
+      ["invalid_numeric_tld", "bank.123"],
+    ] as const;
+    const secretFlags = ["absent", "false", "true", "invalid_bool"] as const;
+
+    const basePreflight = {
+      KVITBIT_STAGE: "prod",
+      GCP_PROJECT_ID: "kvitbit-prod",
+      GCP_PROJECT_NUMBER: "449188423567",
+      GCP_REGION: "europe-west3",
+      GCP_ZONE: "europe-west3-a",
+      GCP_WORKLOAD_IDENTITY_PROVIDER:
+        "projects/449188423567/locations/global/workloadIdentityPools/gh/providers/gh",
+      GCP_DEPLOYER_SERVICE_ACCOUNT: "deployer@kvitbit-prod.iam.gserviceaccount.com",
+      ALCHEMY_STATE_BUCKET: "alchemy-state-kvitbit-prod",
+      APP_ORIGIN: "https://kvitbit.com",
+      EMAIL_FROM: "Kvitbit <noreply@kvitbit.cz>",
+      KVITBIT_EDGE_DOMAINS: "kvitbit.com",
+      KVITBIT_EMAIL_MODE: "resend",
+      KVITBIT_BLOB_DRIVER: "gcs",
+      KVITBIT_BOT_PROTECTION_MODE: "altcha",
+      KVITBIT_ENABLE_RESEND_SECRET: "true",
+      KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET: "true",
+    } satisfies Record<string, string>;
+
+    let checked = 0;
+    for (const deployMode of DEPLOY_STACKS) {
+      for (const [domainLabel, domainValue] of preflightDomains) {
+        for (const secretFlag of secretFlags) {
+          checked++;
+          const label = `${deployMode}/domain=${domainLabel}/secretFlag=${secretFlag}`;
+          const hasDomain = domainLabel !== "absent" && domainLabel !== "whitespace";
+          const domainValid = domainLabel === "valid_lower" || domainLabel === "valid_upper";
+          const secretEnabled = secretFlag === "true";
+
+          let expectedField: string | undefined;
+          if (secretFlag === "invalid_bool") {
+            expectedField = "KVITBIT_ENABLE_BANK_MAIL_WEBHOOK_SECRET";
+          } else if (hasDomain || secretEnabled) {
+            if (!(hasDomain && domainValid)) expectedField = "KVITBIT_BANK_MAIL_DOMAIN";
+            else if (!secretEnabled) expectedField = "KVITBIT_ENABLE_BANK_MAIL_WEBHOOK_SECRET";
+          }
+
+          let bankMailSecretFlag: string | undefined;
+          if (secretFlag === "invalid_bool") bankMailSecretFlag = "maybe";
+          else if (secretFlag !== "absent") bankMailSecretFlag = secretFlag;
+          const preflight = validateDeployPreflight({
+            ...basePreflight,
+            KVITBIT_DEPLOY_STACK: deployMode,
+            KVITBIT_BANK_MAIL_DOMAIN: domainValue,
+            KVITBIT_ENABLE_BANK_MAIL_WEBHOOK_SECRET: bankMailSecretFlag,
+          });
+          expect(preflight.ok, `preflight ${label}`).toBe(expectedField === undefined);
+          expect(preflight.ok ? undefined : preflight.field, `preflight field ${label}`).toBe(
+            expectedField,
+          );
+          if (!(preflight.ok && deployMode === "workload")) continue;
+
+          const loaded = await Effect.runPromise(
+            loadStackConfig.pipe(
+              Effect.provide(
+                makeStackEnvLayer({
+                  KVITBIT_STAGE: "prod",
+                  KVITBIT_GCP_PROJECT_ID: "kvitbit-prod",
+                  KVITBIT_GCP_PROJECT_NUMBER: "449188423567",
+                  KVITBIT_GCP_REGION: "europe-west3",
+                  KVITBIT_GCP_ZONE: "europe-west3-a",
+                  KVITBIT_ALCHEMY_STATE_BUCKET: "alchemy-state-kvitbit-prod",
+                  KVITBIT_IMAGE_DIGEST: SAMPLE_DIGEST,
+                  KVITBIT_APP_ORIGIN: "https://kvitbit.com",
+                  KVITBIT_EMAIL_MODE: "resend",
+                  KVITBIT_EMAIL_FROM: "Kvitbit <noreply@kvitbit.cz>",
+                  KVITBIT_BLOB_DRIVER: "gcs",
+                  KVITBIT_BOT_PROTECTION_MODE: "altcha",
+                  KVITBIT_EDGE_DOMAINS: "kvitbit.com",
+                  KVITBIT_ENABLE_RESEND_SECRET: "true",
+                  KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET: "true",
+                  KVITBIT_BANK_MAIL_DOMAIN: domainValue,
+                  KVITBIT_ENABLE_BANK_MAIL_WEBHOOK_SECRET:
+                    secretFlag === "absent" ? undefined : secretFlag,
+                }),
+              ),
+            ),
+          );
+
+          const serverSecrets = serverSecretEnv(loaded);
+          const serverEnv = EffectRecord.fromEntries([
+            ...Arr.map(
+              serverPlainEnv({
+                config: loaded,
+                buckets: {
+                  blobsBucket: loaded.blobsBucket,
+                  mobileAssetsBucket: loaded.mobileAssetsBucket,
+                },
+              }),
+              (v) => [v.name, v.value] as const,
+            ),
+            ...Arr.map(serverSecrets, (v) => [v.name, materializeSecretValue(v.name)] as const),
+          ]);
+          const serverRes = validateServerRuntimeEnv(serverEnv, "server");
+          expect(serverRes.ok, `cross-layer server ${label}`).toBe(true);
+          expect(serverRes.ok ? serverRes.value.bankMail.enabled : undefined, label).toBe(
+            secretEnabled,
+          );
+          expect(
+            Arr.some(serverSecrets, (s) => s.name === "KVITBIT_BANK_MAIL_WEBHOOK_SECRET"),
+            `server secret presence ${label}`,
+          ).toBe(secretEnabled);
+
+          const runnerCfg = buildRunnerWorkerConfig({ config: loaded });
+          expect(
+            Arr.some(
+              runnerCfg.secrets,
+              (s) => s.environmentVariable === "KVITBIT_BANK_MAIL_WEBHOOK_SECRET",
+            ),
+            `worker must never receive bank-mail webhook secret (${label})`,
+          ).toBe(false);
+          const runnerEnv = EffectRecord.fromEntries([
+            ...Arr.map(runnerCfg.plainEnv, (v) => [v.name, v.value] as const),
+            ...Arr.map(
+              runnerCfg.secrets,
+              (v) =>
+                [v.environmentVariable, materializeSecretValue(v.environmentVariable)] as const,
+            ),
+          ]);
+          const workerRes = validateServerRuntimeEnv(runnerEnv, "worker");
+          expect(workerRes.ok, `cross-layer worker ${label}`).toBe(true);
+          expect(workerRes.ok ? workerRes.value.bankMail.enabled : undefined, label).toBe(
+            secretEnabled,
+          );
+        }
+      }
+    }
+    expect(checked).toBe(56);
   });
 });

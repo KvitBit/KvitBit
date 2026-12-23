@@ -8,6 +8,7 @@ export const app = {
   "shell.nav.invoices": "Рахунки",
   "shell.nav.templates": "Шаблони",
   "shell.nav.expenses": "Витрати",
+  "shell.nav.bankMovements": "Банківські операції",
   "shell.nav.contacts": "Контакти",
   "shell.nav.priceList": "Прайс-лист",
   "shell.nav.reports": "Звіти",
@@ -78,8 +79,7 @@ export const app = {
   "onboarding.wizard.bank.optional": "Банківський рахунок можна додати пізніше.",
   "onboarding.wizard.bank.noQrWarning":
     "Без банківського рахунку в рахунках не буде QR-коду для оплати.",
-  "onboarding.wizard.numbering.intro":
-    "Так виглядатимуть номери ваших документів. Це можна змінити пізніше.",
+  "onboarding.wizard.numbering.intro": "Це можна змінити пізніше.",
   "onboarding.wizard.numbering.preview": "Наступні номери: {numbers}",
   "onboarding.wizard.submit": "Створити робочий простір",
   "onboarding.wizard.creating": "Створюємо робочий простір…",

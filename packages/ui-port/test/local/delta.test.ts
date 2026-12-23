@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { ContactId } from "@kvitbit/domain/contract";
+import { pragueDate } from "@kvitbit/domain/engines";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
@@ -6,34 +8,48 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import {
   type CachedList,
   CachePlanner,
+  type CollectionProgress,
   emptyCache,
   emptyPlan,
-  LocalEngine,
-  type LocalRemoteShape,
+  type LocalRemoteService,
 } from "../../src/local";
 import { Backfill } from "../../src/local/engine/backfill";
 import { repairDelta } from "../../src/local/engine/delta";
+import { LocalEngineTesting } from "../../src/testing";
 import { Fake, run, setup, USER, WS } from "./support";
 
 const scope = { _tag: "Workspace", workspaceId: WS, userId: USER } as const;
+const CX = ContactId.make("01932f5e-7b6a-7c3d-8e9f-000000000011");
+const CY = ContactId.make("01932f5e-7b6a-7c3d-8e9f-000000000012");
 const initial = {
-  id: "x",
+  id: CX,
   revision: 1,
   name: "Acme",
   archived: false,
-  roles: ["customer"],
+  roles: ["customer" as const] as const,
   ico: null,
   dic: null,
-  billingEmails: [],
+  legalForm: null,
+  address: { street: null, city: null, postalCode: null, country: "CZ" },
+  billingEmails: [] as const,
+  phone: null,
+  note: null,
+  registryFetchedAt: null,
   defaults: {},
 };
-const other = { ...initial, id: "y", name: "Beta" };
-const marker: CachedList = {
+const other = { ...initial, id: CY, name: "Beta" };
+const marker: CollectionProgress = {
   collection: "contacts",
-  key: CachePlanner.backfillKey,
   tag: "old",
-  body: { cursor: null, pending: [] },
-  ids: [],
+  cursor: null,
+  pending: [],
+  delta: null,
+  storedAt: 1,
+  stale: false,
+};
+const pageBase: Omit<CachedList, "key" | "ids" | "body"> = {
+  collection: "contacts",
+  tag: "old",
   storedAt: 1,
   stale: false,
 };
@@ -45,18 +61,18 @@ const edit = {
 test("another edit of the same record at the same feed head cancels a late repair", () => {
   const base = CachePlanner.applyCachePlan(emptyCache, {
     ...CachePlanner.planCheckpoint("head", null, 1),
-    putLists: [marker],
+    putProgress: marker,
   });
   const first = CachePlanner.applyCachePlan(base, edit);
-  const previous = first.lists.get(CachePlanner.recordKey("contacts", marker.key)) ?? null;
+  const previous = first.progress.get("contacts") ?? null;
   expect(previous?.stale).toBe(true);
   const later = CachePlanner.applyCachePlan(first, edit);
   const repair = CachePlanner.readAt(
     {
       ...emptyPlan,
       backfill: "page",
-      progressAfter: { collection: "contacts", key: marker.key, previous },
-      putLists: [marker],
+      progressAfter: { collection: "contacts", previous },
+      putProgress: marker,
     },
     "head",
   );
@@ -72,19 +88,19 @@ test("reopening a completed cache fetches just the edited contact and keeps both
       const first = CachePlanner.listKey(CachePlanner.defaultQuery("contacts"));
       const second = CachePlanner.listKey(CachePlanner.defaultQuery("contacts", "next"));
       yield* storage.commitCache({
-        ...CachePlanner.planRecord("contacts", "y", 1, other, 1),
+        ...CachePlanner.planRecord("contacts", CY, 1, other, 1),
+        putProgress: marker,
         putLists: [
-          marker,
-          { ...marker, key: first, ids: ["x"], body: { items: [initial], nextCursor: "next" } },
-          { ...marker, key: second, ids: ["y"], body: { items: [other], nextCursor: null } },
+          { ...pageBase, key: first, ids: [CX], body: { items: [initial], nextCursor: "next" } },
+          { ...pageBase, key: second, ids: [CY], body: { items: [other], nextCursor: null } },
         ],
       });
       const updated = { ...other, revision: 2, note: "updated" };
-      server.contacts.set("y", { revision: 2, body: updated });
-      server.feed.push({ seq: 1, collection: "contacts", id: "y", revision: 2, op: "upsert" });
+      server.contacts.set(CY, { revision: 2, body: updated });
+      server.feed.push({ seq: 1, collection: "contacts", id: CY, revision: 2, op: "upsert" });
       const next = yield* Fake.openTab(origin, server, clock);
       const calls: string[] = [];
-      const remote: LocalRemoteShape = {
+      const remote: LocalRemoteService = {
         ...next.engine.remote,
         list: (...args) => {
           calls.push(args[1]);
@@ -96,13 +112,13 @@ test("reopening a completed cache fetches just the edited contact and keeps both
         },
       };
       const engine = { ...next.engine, remote };
-      const session = LocalEngine.makeSession(engine);
+      const session = LocalEngineTesting.makeSession(engine);
       yield* session.activate(USER);
       yield* session.sync(WS);
-      yield* LocalEngine.tick(engine);
-      yield* LocalEngine.tick(engine);
+      yield* LocalEngineTesting.tick(engine);
+      yield* LocalEngineTesting.tick(engine);
       server.up = false;
-      const contacts = yield* LocalEngine.makeStore(engine).list({
+      const contacts = yield* LocalEngineTesting.makeStore(engine).list({
         collection: "contacts",
         workspaceId: WS,
         query: {},
@@ -117,7 +133,7 @@ test("reopening a completed cache fetches just the edited contact and keeps both
     }),
   );
   expect(result).toEqual({
-    calls: ["y"],
+    calls: [CY],
     items: [initial, { ...other, revision: 2, note: "updated" }],
     source: "cache",
     status: "complete",
@@ -144,6 +160,7 @@ const expense = {
   status: "complete",
   supplier: { name: "Supplier" },
   supplierDocumentNumber: null,
+  variableSymbol: "20260001",
   issuedOn,
   total: "200",
   currency: "CZK",
@@ -152,22 +169,57 @@ const expense = {
   attachments: [{ name: "receipt" }],
   payment: { settlement: "paid" },
 };
+const movement = {
+  id: "x",
+  revision: 2,
+  bankAccountId: "01932f5e-7b6a-7c3d-8e9f-0a1b2c3d4e5a",
+  bankProvider: "fio",
+  direction: "in",
+  amount: { amount: "1000", currency: "CZK" },
+  allocatedAmount: { amount: "1000", currency: "CZK" },
+  ignoredAmount: { amount: "0", currency: "CZK" },
+  remainingAmount: { amount: "0", currency: "CZK" },
+  bookedOn: issuedOn,
+  variableSymbol: "20260001",
+  counterpartyAccount: "123456/2010",
+  counterpartyName: "Acme",
+  message: "Invoice 1",
+  status: "matched",
+  reviewReason: null,
+  linkedCount: 1,
+  primaryTargetLabel: "2026-0001",
+  createdAt: "2026-01-03T10:00:00Z",
+  updatedAt: "2026-01-03T10:05:00Z",
+  constantSymbol: "0308",
+  specificSymbol: null,
+  providerRef: "fio-123",
+  ignoreReason: null,
+  allocations: [],
+  candidates: [],
+  possibleDuplicate: null,
+};
 
 const maintain = Effect.fn("Test.maintain")(function* (
-  collection: "documents" | "expenses",
-  body: typeof invoice | typeof expense,
+  collection: "documents" | "expenses" | "bankMovements",
+  body: typeof invoice | typeof expense | typeof movement,
   oldDate = issuedOn,
 ) {
   const { tab } = yield* setup();
   yield* tab.session.sync(WS);
   const storage = yield* tab.engine.persistence.open(scope);
   const key = CachePlanner.listKey(CachePlanner.defaultQuery(collection));
-  const items = [{ id: "x", revision: 1, issuedOn: oldDate }];
+  const items = [
+    collection === "bankMovements"
+      ? { id: "x", revision: 1, bookedOn: oldDate }
+      : { id: "x", revision: 1, issuedOn: oldDate },
+  ];
+  const now = yield* tab.engine.clock.now;
+  const validForDate = collection === "documents" ? pragueDate(now) : null;
   yield* storage.commitCache({
     ...emptyPlan,
+    putProgress: { ...marker, collection, validForDate },
     putLists: [
-      { ...marker, collection },
-      { ...marker, collection, key, ids: ["x"], body: { items, nextCursor: null } },
+      { ...pageBase, collection, key, ids: ["x"], validForDate, body: { items, nextCursor: null } },
     ],
   });
   yield* storage.commitCache({
@@ -175,14 +227,14 @@ const maintain = Effect.fn("Test.maintain")(function* (
     staleLists: [collection],
   });
   const calls: string[] = [];
-  const remote: LocalRemoteShape = {
+  const remote: LocalRemoteService = {
     ...tab.engine.remote,
     list: (...args) => {
       calls.push(args[1]);
       return tab.engine.remote.list(...args);
     },
   };
-  yield* LocalEngine.tick({ ...tab.engine, remote });
+  yield* LocalEngineTesting.tick({ ...tab.engine, remote });
   const page = yield* storage.readList(collection, key);
   const saved = Option.getOrThrow(page);
   return { calls, body: saved.body, stale: saved.stale };
@@ -224,8 +276,10 @@ test("a confirmed expense edit refreshes payment and attachment summaries locall
           id: "x",
           revision: 2,
           status: "complete",
+          supplierContactId: null,
           supplierName: "Supplier",
           supplierDocumentNumber: null,
+          variableSymbol: "20260001",
           issuedOn,
           total: "200",
           currency: "CZK",
@@ -238,6 +292,43 @@ test("a confirmed expense edit refreshes payment and attachment summaries locall
       nextCursor: null,
     },
   });
+});
+
+test("a confirmed bank movement update refreshes its summary without detail-only fields", async () => {
+  expect(await run(maintain("bankMovements", movement))).toEqual({
+    calls: [],
+    stale: false,
+    body: {
+      items: [
+        {
+          id: "x",
+          revision: 2,
+          bankAccountId: movement.bankAccountId,
+          bankProvider: "fio",
+          direction: "in",
+          amount: movement.amount,
+          allocatedAmount: movement.allocatedAmount,
+          ignoredAmount: movement.ignoredAmount,
+          remainingAmount: movement.remainingAmount,
+          bookedOn: issuedOn,
+          variableSymbol: "20260001",
+          counterpartyAccount: "123456/2010",
+          counterpartyName: "Acme",
+          message: "Invoice 1",
+          status: "matched",
+          reviewReason: null,
+          linkedCount: 1,
+          primaryTargetLabel: "2026-0001",
+          createdAt: movement.createdAt,
+          updatedAt: movement.updatedAt,
+        },
+      ],
+      nextCursor: null,
+    },
+  });
+  expect((await run(maintain("bankMovements", movement, "2025-01-01"))).calls).toEqual([
+    "bankMovements",
+  ]);
 });
 
 test("a changed invoice sort key requires the server's page boundaries", async () => {
@@ -257,7 +348,7 @@ test("a create needs a list read, and a concurrent edit silently retries the rej
       yield* storage.commitCache(create);
       server.contacts.set("x", { revision: 1, body: initial });
       let requests = 0;
-      const remote: LocalRemoteShape = {
+      const remote: LocalRemoteService = {
         ...tab.engine.remote,
         list: (...args) =>
           tab.engine.remote.list(...args).pipe(
@@ -306,19 +397,19 @@ for (const reason of ["renamed", "anchor", "stale", "raced", "different tag"] as
         const key = CachePlanner.listKey(CachePlanner.defaultQuery("contacts"));
         const nextCursor = reason === "anchor" ? "more" : null;
         const first = {
-          ...marker,
+          ...pageBase,
           key,
           tag: reason === "different tag" ? "different" : marker.tag,
           ids: ["x"],
           body: { items: [initial], nextCursor },
         };
         const last = {
-          ...marker,
+          ...pageBase,
           key: CachePlanner.listKey(CachePlanner.defaultQuery("contacts", "more")),
           ids: ["y"],
           body: { items: [other], nextCursor: null },
         };
-        yield* storage.commitCache({ ...emptyPlan, putLists: [marker, first, last] });
+        yield* storage.commitCache({ ...emptyPlan, putProgress: marker, putLists: [first, last] });
         yield* storage.commitCache({
           ...edit,
           putRecords: [
@@ -337,7 +428,7 @@ for (const reason of ["renamed", "anchor", "stale", "raced", "different tag"] as
             },
           ],
         });
-        const saved = yield* storage.readList("contacts", marker.key);
+        const saved = yield* storage.readProgress("contacts");
         const repaired = yield* repairDelta(storage, Option.getOrThrow(saved), 3);
         expect(repaired).toBeUndefined();
       }),

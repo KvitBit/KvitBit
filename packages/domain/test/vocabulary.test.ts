@@ -5,26 +5,38 @@ import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import {
+  AddressBookId,
+  CANONICAL_THEME_PRESET_SEEDS,
+  CanonicalThemePresetId,
+  CanonicalThemePresetIdFromInput,
   ContactDefaults,
   CurrencyCode,
   DocumentKind,
   DocumentStatus,
+  formatRegisterEntry,
   IsoDate,
+  LEGACY_THEME_PRESET_ALIASES,
   localizeRegisterEntry,
   Money,
+  normalizeThemePresetId,
   PageRequest,
+  parseRegisterEntry,
+  RegisterEntry,
   ReminderPolicy,
   RequestKey,
   resolveDefault,
+  ShareLinkId,
   ShareToken,
   TaxRegime,
   ThemePreference,
   ThemePresetId,
   ThemeSource,
+  ThemeSourceInput,
   TRADE_REGISTER_ENTRY,
+  toLegacyThemePresetId,
   WorkspaceId,
   WorkspaceSlug,
-} from "../src/index";
+} from "../src/contract";
 
 const accepts = <S extends Schema.Top & { readonly DecodingServices: never }>(
   schema: S,
@@ -82,6 +94,10 @@ describe("CurrencyCode and IsoDate", () => {
   test("entity ids are UUIDv7", () => {
     expect(accepts(WorkspaceId, "0192f0c4-0000-7000-8000-000000000000")).toBe(true);
     expect(accepts(WorkspaceId, "0192F0C4-1B2C-7D3E-8F40-0123456789AB")).toBe(true);
+    expect(accepts(AddressBookId, "0192f0c4-0000-7000-8000-000000000001")).toBe(true);
+    expect(accepts(ShareLinkId, "0192f0c4-0000-7000-8000-000000000002")).toBe(true);
+    expect(accepts(AddressBookId, "book-1")).toBe(false);
+    expect(accepts(ShareLinkId, "link-1")).toBe(false);
     expect(accepts(WorkspaceId, "")).toBe(false);
     expect(accepts(WorkspaceId, "not-an-id")).toBe(false);
     expect(accepts(WorkspaceId, "0192f0c4-1b2c-4d3e-8f40-0123456789ab")).toBe(false); // v4
@@ -172,10 +188,30 @@ describe("Contact overrides", () => {
 });
 
 describe("Theme", () => {
-  test("graphite_atelier leads the preset list", () => {
+  test("graphite_atelier leads the preset list and canonical presets rename sand to cobalt", () => {
     expect(ThemePresetId.literals[0]).toBe("graphite_atelier");
+    expect(CanonicalThemePresetId.literals).toEqual([
+      "graphite_atelier",
+      "forest",
+      "ocean",
+      "plum",
+      "cobalt",
+      "graphite",
+    ]);
+    expect(CANONICAL_THEME_PRESET_SEEDS.cobalt).toBe("#1D4ED8");
+    expect(LEGACY_THEME_PRESET_ALIASES.sand).toBe("cobalt");
+    expect(normalizeThemePresetId("sand")).toBe("cobalt");
+    expect(normalizeThemePresetId("cobalt")).toBe("cobalt");
+    expect(toLegacyThemePresetId("cobalt")).toBe("sand");
+    expect(toLegacyThemePresetId("sand")).toBe("sand");
+    expect(Schema.decodeExit(CanonicalThemePresetIdFromInput)("sand")).toEqual(
+      Exit.succeed("cobalt"),
+    );
+    expect(Schema.decodeExit(CanonicalThemePresetIdFromInput)("cobalt")).toEqual(
+      Exit.succeed("cobalt"),
+    );
   });
-  test("sources: preset, seed hex, raw Material Theme Builder JSON", () => {
+  test("sources: preset, seed hex, raw Material Theme Builder JSON, and transitional cobalt alias", () => {
     expect(accepts(ThemeSource, { _tag: "Preset", id: "forest" })).toBe(true);
     expect(accepts(ThemeSource, { _tag: "Seed", seed: "#1D4ED8" })).toBe(true);
     expect(accepts(ThemeSource, { _tag: "Seed", seed: "1D4ED8" })).toBe(false);
@@ -183,6 +219,12 @@ describe("Theme", () => {
       true,
     );
     expect(accepts(ThemeSource, { _tag: "Preset", id: "neon" })).toBe(false);
+    expect(Schema.decodeExit(ThemeSourceInput)({ _tag: "Preset", id: "cobalt" })).toEqual(
+      Exit.succeed({ _tag: "Preset", id: "sand" }),
+    );
+    expect(Schema.decodeExit(ThemeSourceInput)({ _tag: "Preset", id: "sand" })).toEqual(
+      Exit.succeed({ _tag: "Preset", id: "sand" }),
+    );
   });
   test("account preference carries style elegant or cozy", () => {
     const base = { mode: "system", contrast: "standard", dynamicColor: true, source: null };
@@ -192,8 +234,25 @@ describe("Theme", () => {
   });
 });
 
-describe("localizeRegisterEntry", () => {
-  test("translates the standard trade-register line in both directions and preserves custom text", () => {
+describe("RegisterEntry", () => {
+  test("parses and formats TradeRegister and Custom variants, with localizeRegisterEntry compatibility", () => {
+    expect(parseRegisterEntry(TRADE_REGISTER_ENTRY.cs)).toEqual({ _tag: "TradeRegister" });
+    expect(parseRegisterEntry("  Natural person registered in the Trade Register  ")).toEqual({
+      _tag: "TradeRegister",
+    });
+    expect(parseRegisterEntry(" C 12345/MSPH ")).toEqual({ _tag: "Custom", text: "C 12345/MSPH" });
+    expect(parseRegisterEntry("   ")).toBeNull();
+    expect(parseRegisterEntry(null)).toBeNull();
+    expect(formatRegisterEntry({ _tag: "TradeRegister" }, "en")).toBe(TRADE_REGISTER_ENTRY.en);
+    expect(formatRegisterEntry("cs")({ _tag: "TradeRegister" })).toBe(TRADE_REGISTER_ENTRY.cs);
+    expect(formatRegisterEntry({ _tag: "Custom", text: "C 12345/MSPH" }, "en")).toBe(
+      "C 12345/MSPH",
+    );
+    expect(formatRegisterEntry(null, "en")).toBeNull();
+    expect(accepts(RegisterEntry, { _tag: "TradeRegister" })).toBe(true);
+    expect(accepts(RegisterEntry, { _tag: "Custom", text: "C 12345/MSPH" })).toBe(true);
+    expect(accepts(RegisterEntry, { _tag: "Unknown" })).toBe(false);
+
     expect(localizeRegisterEntry(TRADE_REGISTER_ENTRY.cs, "en")).toBe(TRADE_REGISTER_ENTRY.en);
     expect(localizeRegisterEntry("en")(TRADE_REGISTER_ENTRY.cs)).toBe(TRADE_REGISTER_ENTRY.en);
     expect(localizeRegisterEntry(TRADE_REGISTER_ENTRY.en, "cs")).toBe(TRADE_REGISTER_ENTRY.cs);

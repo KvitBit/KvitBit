@@ -8,8 +8,6 @@ import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
-
-import { IfNoneMatch } from "../../../src/local/remote";
 import { ShellTransportLive } from "../../../src/local/transport";
 import {
   BASE,
@@ -285,10 +283,13 @@ describe("ShellTransportLive", () => {
       Effect.gen(function* () {
         const api = yield* KvitbitApi;
         return yield* Effect.flip(
-          api.documents.list({ params: { workspaceId: WorkspaceId.make(WS) }, query: {} }),
+          api.documents.list({
+            params: { workspaceId: WorkspaceId.make(WS) },
+            headers: { "if-none-match": '"t-1"' },
+            query: {},
+          }),
         );
       }).pipe(
-        Effect.provideService(IfNoneMatch, '"t-1"'),
         Effect.provide(ShellTransportLive),
         Effect.provideService(FetchHttpClient.Fetch, mock.fetch),
       ),

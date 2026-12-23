@@ -8,10 +8,10 @@ import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Schema from "effect/Schema";
 import { fetchUnread, updateNotifications } from "../../src/app/notifications";
-import { NotificationBell, SystemNoticeBar } from "../../src/app/notifications.etsx";
+import { NotificationBell, SystemNoticeBar } from "../../src/app/notifications-view";
 import { defaultPrefs } from "../../src/app/prefs";
 import { Message, type Model } from "../../src/app/root";
-import { init } from "../../src/main.etsx";
+import { init } from "../../src/main";
 import type { Markup } from "../../src/ui/html";
 import { queuingStore, type RecordedWrite, runCommand } from "../documents/fixtures";
 import { anonymous, ctxFor, DEMO_WORKSPACE, signedIn, testLocalStore, WS } from "../support";
@@ -224,6 +224,70 @@ describe("shell notifications", () => {
     });
   });
 
+  test("clicking notifications with Expense, Expenses, Contact, and Contacts targets navigates to the right routes", () => {
+    const expenseId = "0193a0b0-0000-7000-8000-000000000101";
+    const contactId = "0193a0b0-0000-7000-8000-000000000202";
+    const mk = (
+      id: string,
+      topic: string,
+      params: Readonly<Record<string, string | number | null>>,
+    ): NotificationView =>
+      decodeView({
+        id,
+        workspaceId: DEMO_WORKSPACE.id,
+        topic,
+        severity: "info",
+        params,
+        resource: null,
+        readAt: null,
+        createdAt: "2026-11-30T10:00:00Z",
+      });
+    const expenseCreated = mk("0193a0b0-0000-7000-8000-0000000000b1", "expense.created", {
+      topic: "expense.created",
+      version: 1,
+      expenseId,
+      description: "Hosting",
+      amount: "120.00",
+      currency: "EUR",
+      supplierName: null,
+    });
+    const expenseDeleted = mk("0193a0b0-0000-7000-8000-0000000000b2", "expense.deleted", {
+      topic: "expense.deleted",
+      version: 1,
+      expenseId,
+      description: "Hosting",
+      amount: "120.00",
+      currency: "EUR",
+    });
+    const contactCreated = mk("0193a0b0-0000-7000-8000-0000000000b3", "contact.created", {
+      topic: "contact.created",
+      version: 1,
+      contactId,
+      name: "Acme s.r.o.",
+      ico: null,
+    });
+    const contactInvalidId = mk("0193a0b0-0000-7000-8000-0000000000b4", "contact.updated", {
+      topic: "contact.updated",
+      version: 1,
+      contactId: "not-a-uuid",
+      name: "Acme s.r.o.",
+      ico: null,
+    });
+    const inbox = withInbox([expenseCreated, expenseDeleted, contactCreated, contactInvalidId], 4);
+    expect(
+      updateNotifications(inbox, Message.ClickedNotification({ id: expenseCreated.id })).navigate,
+    ).toBe(`/w/${WS}/expenses/${expenseId}`);
+    expect(
+      updateNotifications(inbox, Message.ClickedNotification({ id: expenseDeleted.id })).navigate,
+    ).toBe(`/w/${WS}/expenses`);
+    expect(
+      updateNotifications(inbox, Message.ClickedNotification({ id: contactCreated.id })).navigate,
+    ).toBe(`/w/${WS}/contacts/${contactId}`);
+    expect(
+      updateNotifications(inbox, Message.ClickedNotification({ id: contactInvalidId.id })).navigate,
+    ).toBe(`/w/${WS}/contacts`);
+  });
+
   test("clicking a row of an unknown workspace marks it read and stays", () => {
     const result = updateNotifications(
       withInbox([FOREIGN], 1),
@@ -247,6 +311,7 @@ describe("shell notifications", () => {
   test("the bell caps its badge and a dismissed System Notice stays hidden", async () => {
     const notice = {
       id: "n1",
+      version: "0123456789abcdef",
       dismissible: true,
       severity: "warning",
       text: { cs: "Údržba", en: "Maintenance" },

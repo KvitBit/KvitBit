@@ -1,5 +1,6 @@
 import type { RecordPaymentInput, RecordPaymentResult } from "@kvitbit/api-contract";
 import {
+  type ContactId,
   type DocumentId,
   type DocumentView,
   MoneyMath,
@@ -12,12 +13,13 @@ import {
   idempotencyHeaders,
   type Remote,
 } from "@kvitbit/ui-port/api";
-import type { LocalStoreShape } from "@kvitbit/ui-port/local";
+import type { LocalStoreService } from "@kvitbit/ui-port/local";
+import { canWriteWorkspace } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { Ellipsis } from "lucide-react-native";
+import Ellipsis from "lucide-react-native/icons/ellipsis";
 import { useMemo, useState } from "react";
 import { View } from "react-native";
 import type { I18n } from "../../i18n/i18n-context";
@@ -33,12 +35,11 @@ import {
   RemoteView,
   useOverlay,
 } from "../../ui";
-import { canWriteWorkspace } from "../dashboard/model";
-import { decodeReportView } from "../reports/model";
-import { runFeatureEffect } from "../ui-effect";
-import { todayIsoPrague } from "./codecs";
+import { decodeReportView } from "../shared/report-codecs";
+import { requestErrorText, usePaymentMutation } from "../shared/request-mutation";
+import { runFeatureEffect } from "../shared/ui-effect";
+import { parseContactSnapshot, todayIsoPrague } from "./codecs";
 import { type RecordPaymentFormValues, RecordPaymentModal } from "./modals";
-import { requestErrorText, usePaymentMutation } from "./request-mutation";
 
 export function DocumentQuickActions({
   documentId,
@@ -58,21 +59,14 @@ export function DocumentQuickActions({
   readonly testID: string;
 }) {
   const [open, setOpen] = useState(false);
-  const { local } = useI18n();
+  const { t } = useI18n();
   if (!(canRecordPayment || canCopyShareLink)) return null;
-  const title = local({
-    cs: "Rychlé akce",
-    en: "Quick actions",
-    pl: "Szybkie akcje",
-    sk: "Rýchle akcie",
-    uk: "Швидкі дії",
-    vi: "Thao tác nhanh",
-  });
+  const title = t("mobile.documents.quickActions");
   return (
     <>
       <IconButton
         icon={Ellipsis}
-        label={quickActionLabel(local, invoiceNumber)}
+        label={quickActionLabel(t, invoiceNumber)}
         testID={testID}
         onPress={() => setOpen(true)}
       />
@@ -91,24 +85,8 @@ export function DocumentQuickActions({
   );
 }
 
-const quickActionLabel = (local: I18n["local"], number: string | null) =>
-  local({
-    cs: `Rychlé akce pro fakturu ${number ?? ""}`,
-    en: `Quick actions for invoice ${number ?? ""}`,
-    pl: `Szybkie akcje dla faktury ${number ?? ""}`,
-    sk: `Rýchle akcie pre faktúru ${number ?? ""}`,
-    uk: `Швидкі дії для рахунку ${number ?? ""}`,
-    vi: `Thao tác nhanh cho hóa đơn ${number ?? ""}`,
-  });
-
-const canShare = (doc: DocumentView, workspace: WorkspaceSummary) =>
-  doc.share !== null || canWriteWorkspace(workspace);
-
-const currentDocument =
-  (workspaceId: WorkspaceSummary["id"], id: DocumentId) => (store: LocalStoreShape) =>
-    store
-      .get({ collection: "documents", workspaceId, id, policy: "serverOnly" })
-      .pipe(Effect.map((got) => got.value));
+const quickActionLabel = (t: I18n["t"], number: string | null) =>
+  t("mobile.documents.quickActionsForInvoice", { number: number ?? "" });
 
 function QuickActionsSheet({
   documentId,
@@ -127,22 +105,49 @@ function QuickActionsSheet({
   readonly title: string;
   readonly onClose: () => void;
 }) {
-  const { t, local, text } = useI18n();
+  const { t, text } = useI18n();
   const { run, store } = useApi();
   const overlay = useOverlay();
   const [mode, setMode] = useState<"menu" | "payment" | "copy">("menu");
+  const [closing, setClosing] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const docRemote = useManualStoreRemote(
     useMemo(() => currentDocument(workspace.id, documentId), [workspace.id, documentId]),
   );
   const doc = docRemote.state._tag === "Ready" ? docRemote.state.value : null;
+  const requestClose = () => setClosing(true);
+  const handleDismissed = () => {
+    if (closing === true) onClose();
+  };
+  const handleCopyShareLink = (loaded: DocumentView) => {
+    setError(null);
+    setMode("copy");
+    runFeatureEffect(
+      copyShareLink({
+        doc: loaded,
+        workspaceId: workspace.id,
+        run,
+        store,
+        onRefresh: docRemote.set,
+        text,
+        overlay,
+        t,
+        onFailure: (message) => {
+          setError(message);
+          setMode("menu");
+        },
+        onSuccess: requestClose,
+      }),
+    );
+  };
   return (
     <>
       <FilterSheet
-        visible={mode !== "payment"}
+        visible={closing === false && mode !== "payment"}
         title={title}
         closeLabel={t("common.action.close")}
-        onClose={onClose}
+        onClose={requestClose}
+        onDismissed={handleDismissed}
         testID="document-quick-actions-sheet"
       >
         {error !== null && <Banner text={error} />}
@@ -151,40 +156,17 @@ function QuickActionsSheet({
           onRetry={docRemote.reload}
           loading={<ListSkeleton rows={2} label={t("common.state.loading")} />}
         >
-          {(loaded) =>
-            mode === "menu" ? (
-              <QuickActionMenu
-                doc={loaded}
-                canRecordPayment={canRecordPayment}
-                canCopyShareLink={canCopyShareLink && canShare(loaded, workspace)}
-                onRecordPayment={() => setMode("payment")}
-                onCopyShareLink={() => {
-                  setError(null);
-                  setMode("copy");
-                  runFeatureEffect(
-                    copyShareLink({
-                      doc: loaded,
-                      workspaceId: workspace.id,
-                      run,
-                      store,
-                      onRefresh: docRemote.set,
-                      local,
-                      text,
-                      overlay,
-                      t,
-                      onFailure: (message) => {
-                        setError(message);
-                        setMode("menu");
-                      },
-                      onSuccess: onClose,
-                    }),
-                  );
-                }}
-              />
-            ) : (
-              <ListSkeleton rows={1} label={t("common.state.loading")} />
-            )
-          }
+          {(loaded) => (
+            <QuickActionsBody
+              mode={mode}
+              doc={loaded}
+              workspace={workspace}
+              canRecordPayment={canRecordPayment}
+              canCopyShareLink={canCopyShareLink}
+              onRecordPayment={() => setMode("payment")}
+              onCopyShareLink={() => handleCopyShareLink(loaded)}
+            />
+          )}
         </RemoteView>
       </FilterSheet>
       {mode === "payment" && doc !== null && (
@@ -199,6 +181,45 @@ function QuickActionsSheet({
   );
 }
 
+function QuickActionsBody({
+  mode,
+  doc,
+  workspace,
+  canRecordPayment,
+  canCopyShareLink,
+  onRecordPayment,
+  onCopyShareLink,
+}: {
+  readonly mode: "menu" | "payment" | "copy";
+  readonly doc: DocumentView;
+  readonly workspace: WorkspaceSummary;
+  readonly canRecordPayment: boolean;
+  readonly canCopyShareLink: boolean;
+  readonly onRecordPayment: () => void;
+  readonly onCopyShareLink: () => void;
+}) {
+  const { t } = useI18n();
+  if (mode === "copy") return <ListSkeleton rows={1} label={t("common.state.loading")} />;
+  return (
+    <QuickActionMenu
+      doc={doc}
+      canRecordPayment={canRecordPayment}
+      canCopyShareLink={canCopyShareLink && canShare(doc, workspace)}
+      onRecordPayment={onRecordPayment}
+      onCopyShareLink={onCopyShareLink}
+    />
+  );
+}
+
+const canShare = (doc: DocumentView, workspace: WorkspaceSummary) =>
+  doc.share !== null || canWriteWorkspace(workspace);
+
+const currentDocument =
+  (workspaceId: WorkspaceSummary["id"], id: DocumentId) => (store: LocalStoreService) =>
+    store
+      .get({ collection: "documents", workspaceId, id, policy: "serverOnly" })
+      .pipe(Effect.map((got) => got.value));
+
 function QuickActionMenu({
   doc,
   canRecordPayment,
@@ -212,7 +233,7 @@ function QuickActionMenu({
   readonly onRecordPayment: () => void;
   readonly onCopyShareLink: () => void;
 }) {
-  const { t, local } = useI18n();
+  const { t } = useI18n();
   return (
     <View className="gap-2">
       {canRecordPayment && (
@@ -226,7 +247,7 @@ function QuickActionMenu({
       {canCopyShareLink ? (
         <Button
           kind="outlined"
-          label={copyShareLabel(doc, t, local)}
+          label={copyShareLabel(doc, t)}
           testID="quick-action-copy-share-link"
           onPress={onCopyShareLink}
         />
@@ -237,17 +258,8 @@ function QuickActionMenu({
   );
 }
 
-const copyShareLabel = (doc: DocumentView, t: I18n["t"], local: I18n["local"]) =>
-  doc.share === null
-    ? local({
-        cs: "Vytvořit odkaz a zkopírovat",
-        en: "Create link and copy",
-        pl: "Utwórz link i skopiuj",
-        sk: "Vytvoriť odkaz a skopírovať",
-        uk: "Створити посилання й скопіювати",
-        vi: "Tạo liên kết và sao chép",
-      })
-    : t("documents.share.copy");
+const copyShareLabel = (doc: DocumentView, t: I18n["t"]) =>
+  doc.share === null ? t("mobile.documents.createLinkAndCopy") : t("documents.share.copy");
 
 interface CopyShareLinkParams {
   readonly store: ReturnType<typeof useApi>["store"];
@@ -255,7 +267,6 @@ interface CopyShareLinkParams {
   readonly doc: DocumentView;
   readonly workspaceId: WorkspaceSummary["id"];
   readonly run: ReturnType<typeof useApi>["run"];
-  readonly local: I18n["local"];
   readonly text: I18n["text"];
   readonly overlay: ReturnType<typeof useOverlay>;
   readonly t: I18n["t"];
@@ -279,13 +290,13 @@ const copyShareLink = Effect.fn("copyShareLink")(function* (params: CopyShareLin
   }
   const url = yield* shareUrl({ ...params, doc: current.value });
   if (url === null) return;
-  const { copyText } = yield* fromMobilePromise(() => import("./clipboard"));
+  const { copyText } = yield* fromMobilePromise(() => import("../../platform/clipboard"));
   const copied = yield* fromMobilePromise(() => copyText(url));
   if (copied) {
     params.overlay.toast(params.t("common.toast.linkCopied"));
     params.onSuccess();
   } else {
-    params.onFailure(clipboardError(params.local));
+    params.onFailure(clipboardError(params.t));
   }
 });
 
@@ -308,15 +319,7 @@ const shareUrl = (params: CopyShareLinkParams) =>
         }),
       );
 
-const clipboardError = (local: I18n["local"]) =>
-  local({
-    cs: "Odkaz se nepodařilo zkopírovat.",
-    en: "Could not copy link.",
-    pl: "Nie udało się skopiować linku.",
-    sk: "Odkaz sa nepodarilo skopírovať.",
-    uk: "Не вдалося скопіювати посилання.",
-    vi: "Không thể sao chép liên kết.",
-  });
+const clipboardError = (t: I18n["t"]) => t("mobile.documents.couldNotCopyLink");
 
 function PaymentQuickAction({
   doc,
@@ -329,23 +332,37 @@ function PaymentQuickAction({
   readonly onActionComplete: () => void;
   readonly onClose: () => void;
 }) {
-  const { t, local, text } = useI18n();
+  const { t, text } = useI18n();
   const overlay = useOverlay();
   const runPayment = usePaymentMutation(workspace.id);
   const [busy, setBusy] = useState(false);
+  const [closing, setClosing] = useState(false);
+  const [openedPayment, setOpenedPayment] = useState(false);
   const today = useMemo(() => todayIsoPrague(), []);
-  const receivablesRemote = useReceivables(workspace.id, today);
+  const contactId = parseContactSnapshot(doc.contact).contactId;
+  const receivablesRemote = useReceivables(workspace.id, today, contactId);
   const receivable = getReceivable(receivablesRemote.state, doc.id);
+  if (closing === false && receivable !== null && openedPayment === false) {
+    setOpenedPayment(true);
+  }
   // The modal resets edited fields when its default changes, including during a retry.
   const balance = receivable?.outstanding.amount;
   const defaultAmount = useMemo(() => amountOf(balance ?? "0"), [balance]);
+  const requestClose = () => setClosing(true);
+  const handleLoadingDismissed = () => {
+    if (closing === true && openedPayment === false) onClose();
+  };
+  const handlePaymentDismissed = () => {
+    if (closing === true) onClose();
+  };
   return (
     <>
       <FilterSheet
-        visible={receivable === null}
+        visible={closing === false && openedPayment === false}
         title={t("documents.payment.title")}
         closeLabel={t("common.action.close")}
-        onClose={onClose}
+        onClose={requestClose}
+        onDismissed={handleLoadingDismissed}
         testID="document-quick-actions-payment-loading"
       >
         <RemoteView
@@ -356,15 +373,16 @@ function PaymentQuickAction({
           {() => <NoOutstandingBalance />}
         </RemoteView>
       </FilterSheet>
-      {receivable !== null && (
+      {openedPayment === true && (
         <RecordPaymentModal
-          visible
+          visible={closing === false}
           currency={doc.totals.gross.currency}
           defaultAmount={defaultAmount}
           defaultMethod={doc.paymentMethod}
           showPtdNotice={false}
           busy={busy}
-          onClose={onClose}
+          onClose={requestClose}
+          onDismissed={handlePaymentDismissed}
           onSubmit={(values) => {
             setBusy(true);
             runFeatureEffect(
@@ -374,10 +392,10 @@ function PaymentQuickAction({
                 values,
                 runPayment,
                 t,
-                errorTranslator: { local, text },
+                errorTranslator: { t, text },
                 overlay,
                 onActionComplete,
-                onClose,
+                onClose: requestClose,
                 setBusy,
               }),
             );
@@ -391,15 +409,17 @@ function PaymentQuickAction({
 function useReceivables(
   workspaceId: WorkspaceSummary["id"],
   today: ReturnType<typeof todayIsoPrague>,
+  contactId: ContactId | null,
 ) {
   return useRemote(
     useMemo(
       () => (api) =>
         api.reports.run({
           params: { workspaceId, report: "receivables" },
-          query: { from: today, to: today },
+          query:
+            contactId === null ? { from: today, to: today } : { from: today, to: today, contactId },
         }),
-      [workspaceId, today],
+      [workspaceId, today, contactId],
     ),
   );
 }
@@ -416,20 +436,8 @@ const amountOf = (amount: string) =>
   Option.getOrElse(BigDecimal.fromString(amount), () => BigDecimal.fromBigInt(0n));
 
 function NoOutstandingBalance() {
-  const { local } = useI18n();
-  return (
-    <Banner
-      tone="info"
-      text={local({
-        cs: "K této faktuře už není evidována dlužná částka.",
-        en: "This invoice no longer has an outstanding balance.",
-        pl: "Ta faktura nie ma już zaległej kwoty.",
-        sk: "K tejto faktúre už nie je evidovaná dlžná suma.",
-        uk: "За цим рахунком більше немає непогашеного залишку.",
-        vi: "Hóa đơn này không còn số dư chưa thanh toán.",
-      })}
-    />
-  );
+  const { t } = useI18n();
+  return <Banner tone="info" text={t("mobile.documents.thisInvoiceNoLongerHas")} />;
 }
 
 const recordPayment = (params: {
@@ -438,7 +446,7 @@ const recordPayment = (params: {
   readonly values: RecordPaymentFormValues;
   readonly runPayment: ReturnType<typeof usePaymentMutation>;
   readonly t: I18n["t"];
-  readonly errorTranslator: Pick<I18n, "local" | "text">;
+  readonly errorTranslator: Pick<I18n, "t" | "text">;
   readonly overlay: ReturnType<typeof useOverlay>;
   readonly onActionComplete: () => void;
   readonly onClose: () => void;

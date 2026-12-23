@@ -18,20 +18,18 @@ import type * as Types from "effect/Types";
 import { Share } from "react-native";
 import type { I18n } from "../../i18n/i18n-context";
 import { navigate } from "../../navigation/routes";
+import { copyText } from "../../platform/clipboard";
 import type { Transfer } from "../../platform/transfer";
 import { type ApiRunner, unwrapWritten } from "../../runtime/api-runtime";
 import { fromMobilePromise } from "../../runtime/request-intent";
 import type { Overlay } from "../../ui/overlay-context";
-import { runFeatureEffect } from "../ui-effect";
-import { copyText } from "./clipboard";
-import type { CreditNoteFormValues, RecordPaymentFormValues, SendEmailFormValues } from "./modals";
 import {
   requestErrorText,
   type usePaymentMutation,
   type useRequestMutation,
-  type useRequestOwner,
-} from "./request-mutation";
-import { recordImportedDraftWrite } from "./template-import";
+} from "../shared/request-mutation";
+import { runFeatureEffect } from "../shared/ui-effect";
+import type { CreditNoteFormValues, RecordPaymentFormValues, SendEmailFormValues } from "./modals";
 
 export type DetailDialog = DocumentDialog | "unlock" | null;
 
@@ -40,12 +38,12 @@ export interface RemovingPayment {
   readonly hasTaxDocument: boolean;
 }
 
+// Confirmed replies land in LocalStore (ADR-0018 `confirms`); the mounted read reloads itself.
 interface DetailActionContext {
   readonly workspace: WorkspaceSummary;
   readonly i18n: I18n;
   readonly run: ApiRunner["run"];
   readonly store: ApiRunner["store"];
-  readonly requestOwner: ReturnType<typeof useRequestOwner>;
   readonly runMutation: ReturnType<typeof useRequestMutation>;
   readonly runPayment: ReturnType<typeof usePaymentMutation>;
   readonly transfer: Transfer;
@@ -55,31 +53,16 @@ interface DetailActionContext {
   readonly setBusyAction: (action: string | null) => void;
   readonly setActionError: (error: string | null) => void;
   readonly reportError: (message: string) => void;
-  readonly setDocument: (document: DocumentView) => void;
   readonly reloadDocument: () => void;
   readonly reloadPayments: () => void;
   readonly pdfTemplate: PdfTemplate;
   readonly pdfLanguage: Locale;
 }
 
-const handleIssue = Effect.fn("handleIssue")(function* (
-  context: DetailActionContext,
-  doc: DocumentView,
-) {
-  const {
-    workspace,
-    i18n,
-    requestOwner,
-    runMutation,
-    overlay,
-    setBusyAction,
-    setActionError,
-    reportError,
-    setDocument,
-  } = context;
-  const { t, local } = i18n;
-  const confirmed = yield* fromMobilePromise(() =>
-    overlay.confirm({
+const confirmIssueDraft = (context: DetailActionContext, doc: DocumentView) => {
+  const { t } = context.i18n;
+  return fromMobilePromise(() =>
+    context.overlay.confirm({
       title: t("documents.issue.title", {
         kind: t(enumKey({ name: "documentKind", value: doc.kind })),
       }),
@@ -88,50 +71,35 @@ const handleIssue = Effect.fn("handleIssue")(function* (
       cancelLabel: t("common.action.cancel"),
     }),
   );
-  if (!confirmed) return;
-  setBusyAction("issue");
-  setActionError(null);
-  const result = yield* fromMobilePromise(() =>
-    runMutation(`documents.issueDraft:${doc.id}`, { revision: doc.revision }, (api, key) =>
+};
+
+const issueDraftDocument = (context: DetailActionContext, doc: DocumentView) =>
+  fromMobilePromise(() =>
+    context.runMutation(`documents.issueDraft:${doc.id}`, { revision: doc.revision }, (api, key) =>
       api.documents.issueDraft({
-        params: { workspaceId: workspace.id, documentId: doc.id },
+        params: { workspaceId: context.workspace.id, documentId: doc.id },
         headers: { ...ifMatchHeaders(doc.revision), ...idempotencyHeaders(key) },
         payload: {},
       }),
     ),
   );
-  setBusyAction(null);
+
+const handleIssue = Effect.fn("handleIssue")(function* (
+  context: DetailActionContext,
+  doc: DocumentView,
+) {
+  if (!(yield* confirmIssueDraft(context, doc))) return;
+  context.setBusyAction("issue");
+  context.setActionError(null);
+  const result = yield* issueDraftDocument(context, doc);
+  context.setBusyAction(null);
   if (result._tag === "Err") {
-    reportError(requestErrorText(result.error, i18n));
+    context.reportError(requestErrorText(result.error, context.i18n));
     return;
   }
-  setDocument(result.value);
-  if (requestOwner !== null) {
-    const checkpointSaved = yield* recordImportedDraftWrite(
-      requestOwner,
-      doc.id,
-      null,
-      doc.revision,
-      result.value.revision,
-    ).pipe(
-      Effect.as(true),
-      Effect.orElseSucceed(() => false),
-    );
-    if (!checkpointSaved) {
-      reportError(
-        local({
-          cs: "Doklad byl vystaven, ale nastavení šablony se na tomto zařízení nepodařilo uložit.",
-          en: "The document was issued, but its template settings could not be saved on this device.",
-          pl: "Dokument został wystawiony, ale nie udało się zapisać ustawień szablonu na tym urządzeniu.",
-          sk: "Doklad bol vystavený, ale nastavenia šablóny sa na tomto zariadení nepodarilo uložiť.",
-          uk: "Документ виставлено, але налаштування шаблону не вдалося зберегти на цьому пристрої.",
-          vi: "Chứng từ đã được phát hành, nhưng không thể lưu cài đặt mẫu trên thiết bị này.",
-        }),
-      );
-      return;
-    }
-  }
-  overlay.toast(t("documents.issue.done", { number: result.value.number ?? "" }));
+  context.overlay.toast(
+    context.i18n.t("documents.issue.done", { number: result.value.number ?? "" }),
+  );
 }, runFeatureEffect);
 
 function discardDraftDocument(
@@ -186,8 +154,7 @@ const handleLock = Effect.fn("handleLock")(function* (
   context: DetailActionContext,
   doc: DocumentView,
 ) {
-  const { workspace, i18n, run, overlay, setBusyAction, setActionError, reportError, setDocument } =
-    context;
+  const { workspace, i18n, run, overlay, setBusyAction, setActionError, reportError } = context;
   const { t } = i18n;
   const confirmed = yield* fromMobilePromise(() =>
     overlay.confirm({
@@ -212,7 +179,6 @@ const handleLock = Effect.fn("handleLock")(function* (
     reportError(requestErrorText(result.error, i18n));
     return;
   }
-  setDocument(result.value);
   overlay.toast(t("documents.detail.locked"));
 }, runFeatureEffect);
 
@@ -230,7 +196,6 @@ const handleUnlock = Effect.fn("handleUnlock")(function* (
     setBusyAction,
     setActionError,
     reportError,
-    setDocument,
   } = context;
   const { t } = i18n;
   setBusyAction("unlock");
@@ -249,7 +214,6 @@ const handleUnlock = Effect.fn("handleUnlock")(function* (
     return;
   }
   setActiveDialog(null);
-  setDocument(result.value);
   overlay.toast(t("documents.detail.unlock"));
 }, runFeatureEffect);
 
@@ -267,7 +231,6 @@ const handleCancel = Effect.fn("handleCancel")(function* (
     setBusyAction,
     setActionError,
     reportError,
-    setDocument,
   } = context;
   const { t } = i18n;
   setBusyAction("cancel");
@@ -289,7 +252,6 @@ const handleCancel = Effect.fn("handleCancel")(function* (
     return;
   }
   setActiveDialog(null);
-  setDocument(result.value.document);
   overlay.toast(t("documents.cancel.done"));
   if (result.value.creditNote !== null) {
     navigate({
@@ -336,7 +298,7 @@ const handleIssueFinalInvoice = Effect.fn("handleIssueFinalInvoice")(function* (
     reportError,
     reloadDocument,
   } = context;
-  const { t, locale, local } = i18n;
+  const { t, locale } = i18n;
   const payload = {};
   const params = { workspaceId: workspace.id, documentId: doc.id };
   // The confirmation opens only after a server preview, so it states the server's amount due.
@@ -355,10 +317,7 @@ const handleIssueFinalInvoice = Effect.fn("handleIssueFinalInvoice")(function* (
       title: t("documents.settlement.issueFinal"),
       body: `${t("documents.settlement.deductionPreview", {
         amount: formatMoney(locale, doc.totals.gross),
-      })}\n${local({ cs: "K úhradě", en: "Amount due", pl: "Pozostało do zapłaty", sk: "Zostáva uhradiť", uk: "Залишок до сплати", vi: "Số tiền còn phải trả" })}: ${formatMoney(
-        locale,
-        preview.value.totals.gross,
-      )}`,
+      })}\n${t("mobile.documents.amountDue")}: ${formatMoney(locale, preview.value.totals.gross)}`,
       confirmLabel: t("documents.settlement.issueFinal"),
       cancelLabel: t("common.action.cancel"),
     }),
@@ -649,20 +608,9 @@ const handleCopyShareLink = Effect.fn("handleCopyShareLink")(function* (
   url: string,
 ) {
   const { i18n, overlay } = context;
-  const { t, local } = i18n;
+  const { t } = i18n;
   const copied = yield* fromMobilePromise(() => copyText(url));
-  overlay.toast(
-    copied
-      ? t("common.toast.linkCopied")
-      : local({
-          cs: "Odkaz se nepodařilo zkopírovat.",
-          en: "Could not copy link.",
-          pl: "Nie udało się skopiować linku.",
-          sk: "Odkaz sa nepodarilo skopírovať.",
-          uk: "Не вдалося скопіювати посилання.",
-          vi: "Không thể sao chép liên kết.",
-        }),
-  );
+  overlay.toast(copied ? t("common.toast.linkCopied") : t("mobile.documents.couldNotCopyLink"));
 }, runFeatureEffect);
 
 const handleShareLinkSheet = (context: DetailActionContext, url: string, numberLabel: string) =>

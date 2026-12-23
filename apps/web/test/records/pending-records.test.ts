@@ -1,47 +1,69 @@
 import { expect, test } from "bun:test";
-import type { Intent, LocalStoreShape } from "@kvitbit/ui-port/local";
+import type {
+  Intent,
+  IntentKind,
+  LocalStoreService,
+  WriteInput,
+  WriteValue,
+  Written,
+} from "@kvitbit/ui-port/local";
+import { KIND_OPS, type KindOps } from "@kvitbit/ui-port/testing";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import type { PageCommand } from "../../src/app/commands";
-import * as Expenses from "../../src/page/records/expenses.etsx";
-import { pendingRecords } from "../../src/page/records/pending-records";
-import * as Price from "../../src/page/records/price-list.etsx";
+import * as Expenses from "../../src/page/records/expenses";
+import {
+  overlayRows,
+  type PendingRecord,
+  pendingRecords,
+} from "../../src/page/records/pending-records";
+import * as Price from "../../src/page/records/price-list";
 import { ctxFor, WS } from "../support";
 import { testLocalStore, testRunApi } from "../support/local-store";
 
 const workspaceId = "0193a000-0000-7000-8000-000000000001";
 const scope = { _tag: "Workspace" as const, userId: "user", workspaceId };
-const run = <M>(command: PageCommand<M> | undefined, store: Partial<LocalStoreShape>) => {
+const run = <M>(command: PageCommand<M> | undefined, store: Partial<LocalStoreService>) => {
   if (command?._tag !== "Effect") throw new Error("Expected a write command");
   return Effect.runPromise(command.effect.pipe(Effect.provide(testRunApi({ store }))));
 };
+type Ops<K extends IntentKind> = KindOps<WriteInput<K>, WriteValue<K>>;
+
 const offline = () => {
   const rows: Intent[] = [];
   const inputs: unknown[] = [];
-  const store: Partial<LocalStoreShape> = {
-    write: (kind, input) => {
-      inputs.push({ kind, ...input });
-      if (!("payload" in input) || !Schema.is(Schema.Json)(input.payload))
-        throw new Error("Missing JSON payload");
-      const row: Intent = {
-        id: `intent-${rows.length}`,
-        kind,
-        scope,
-        aggregate: "pending:intent-0",
-        target: rows.length === 0 ? null : { _tag: "Pending", intentId: "intent-0" },
-        requestKey: "key",
-        expectedRevision: null,
-        payload: input.payload,
-        attempts: 0,
-        firstSentAt: null,
-        createdAt: 0,
-        seq: rows.length,
-        state: { _tag: "Queued" },
-      };
-      rows.push(row);
-      return Effect.succeed({ _tag: "Queued", intent: row });
-    },
+  const write = <K extends IntentKind>(
+    kind: K,
+    input: WriteInput<K>,
+  ): Effect.Effect<Written<K>> => {
+    inputs.push({ kind, ...input });
+    const ops: Ops<K> = KIND_OPS[kind];
+    return ops.encode(input).pipe(
+      Effect.orDie,
+      Effect.map((payload) => {
+        const row: Intent = {
+          id: `intent-${rows.length}`,
+          kind,
+          scope,
+          aggregate: "pending:intent-0",
+          target: rows.length === 0 ? null : { _tag: "Pending", intentId: "intent-0" },
+          requestKey: "key",
+          expectedRevision: null,
+          payload,
+          attempts: 0,
+          firstSentAt: null,
+          createdAt: 0,
+          seq: rows.length,
+          state: { _tag: "Queued" },
+        };
+        rows.push(row);
+        return { _tag: "Queued", intent: row };
+      }),
+    );
+  };
+  const store: Partial<LocalStoreService> = {
+    write,
     outbox: (requested) =>
       Effect.succeed(
         requested._tag === "Workspace" && requested.workspaceId === workspaceId ? rows : [],
@@ -103,7 +125,7 @@ test("a pending price is editable after restart without a fake server revision",
 
 test("expense autosave chains trailing edits and reopens the latest payload after restart", async () => {
   const { store, inputs, restart, rows } = offline();
-  const route: Expenses.Route = { _tag: "Expense", ws: WS, id: "new", mode: "edit" };
+  const route: Expenses.Route = { _tag: "ExpenseNew", ws: WS };
   const ctx = ctxFor({ route });
   let model = Expenses.init(route, ctx).model;
   model = Expenses.update(
@@ -207,10 +229,73 @@ test("a server item keeps its revision and cannot be archived while an edit is p
   model = Price.update(
     model,
     Price.Message.PendingChanged({
-      pending: [{ id: item.id, revision: 7, payload: item, attention: true, intentIds: ["stale"] }],
+      pending: [
+        {
+          id: item.id,
+          revision: 7,
+          payload: item,
+          attention: true,
+          intentIds: ["stale"],
+          sync: "attention",
+        },
+      ],
     }),
     ctx,
   ).model;
   expect(Price.update(model, Price.Message.ConfirmedArchive(), ctx).commands).toBeUndefined();
   expect(model.editor?.unitPrice).toBe("200");
+});
+
+test("pending records carry their exact sync phase from the awaited lease (ADR-0018)", async () => {
+  const { store, rows } = offline();
+  const base = (id: string, seq: number, state: Intent["state"]): Intent => ({
+    id,
+    kind: "priceList.update",
+    scope,
+    aggregate: `item:${id}`,
+    target: { _tag: "Server", id: `item-${id}` },
+    requestKey: id,
+    expectedRevision: 1,
+    payload: {},
+    attempts: 0,
+    firstSentAt: null,
+    createdAt: 0,
+    seq,
+    state,
+  });
+  rows.push(
+    base("sending", 1, { _tag: "InFlight", since: 1 }),
+    base("deferred", 2, { _tag: "Queued" }),
+    base("stale", 3, { _tag: "Stale", reason: "revisionChanged" }),
+  );
+  const snapshot = await pendingRecords({ workspaceId, group: "priceList" }).pipe(
+    Stream.take(1),
+    Stream.runCollect,
+    Effect.provide(testLocalStore({ ...store, awaited: Effect.succeed(new Set(["sending"])) })),
+    Effect.runPromise,
+  );
+  expect(Arr.map(snapshot[0] ?? [], (row) => [row.id, row.sync])).toEqual([
+    ["item-sending", "sending"],
+    ["item-deferred", "deferred"],
+    ["item-stale", "attention"],
+  ]);
+});
+
+test("overlayRows keeps one row per id: creates first, edits decorate their confirmed row", () => {
+  const pending = (id: string): PendingRecord => ({
+    id,
+    revision: null,
+    payload: {},
+    attention: false,
+    intentIds: [id],
+    sync: "deferred",
+  });
+  const rows = overlayRows([{ id: "a" }, { id: "b" }], [pending("b"), pending("new")]);
+  expect(Arr.map(rows, (row) => [row.id, row.record?.id ?? null, row.pending?.id ?? null])).toEqual(
+    [
+      ["new", null, "new"],
+      ["a", "a", null],
+      ["b", "b", "b"],
+    ],
+  );
 });

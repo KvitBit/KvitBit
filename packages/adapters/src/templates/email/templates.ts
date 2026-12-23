@@ -22,20 +22,20 @@ import { type Block, type Brand, type EmailContent, type Inline, kvitbitBrand } 
 // Inputs -------------------------------------------------------------------------------------
 
 /** Workspace branding colour pair (`primary` / `onPrimary`), `#RRGGBB`. Invalid values fall back to brand ink. */
-export interface EmailAccent {
+interface EmailAccent {
   readonly color: string;
   readonly onColor: string;
 }
 
 /** The Workspace (Issuing Entity) a workspace email is sent for. */
-export interface EmailWorkspace {
+interface EmailWorkspace {
   /** Issuing Entity name, e.g. "Ateliér Kalný s.r.o.". */
   readonly name: string;
   readonly accent?: EmailAccent;
 }
 
 /** Statutory footer of recipient-facing document emails. */
-export interface EmailIssuerFooter {
+interface EmailIssuerFooter {
   /** One-line address, e.g. "Křižíkova 185/35, Praha 8". */
   readonly address?: string;
   /** IČO. */
@@ -44,7 +44,7 @@ export interface EmailIssuerFooter {
 }
 
 /** E01 Verify your email (flow 1.2). */
-export interface E01Verify {
+interface E01Verify {
   readonly id: "E01";
   readonly variant: "verify";
   readonly url: string;
@@ -52,7 +52,7 @@ export interface E01Verify {
 }
 
 /** E01 variant sent when the address already has an account (no enumeration in the UI). */
-export interface E01AlreadyRegistered {
+interface E01AlreadyRegistered {
   readonly id: "E01";
   readonly variant: "already_registered";
   /** Login page. */
@@ -60,7 +60,7 @@ export interface E01AlreadyRegistered {
 }
 
 /** E02 Magic link (flow 1.4). */
-export interface E02MagicLink {
+interface E02MagicLink {
   readonly id: "E02";
   readonly email: string;
   readonly url: string;
@@ -70,7 +70,7 @@ export interface E02MagicLink {
 }
 
 /** E03 Password reset (flow 1.6). */
-export interface E03PasswordReset {
+interface E03PasswordReset {
   readonly id: "E03";
   readonly email: string;
   readonly url: string;
@@ -80,7 +80,7 @@ export interface E03PasswordReset {
 }
 
 /** E04 Workspace invitation (flow 2.4). */
-export interface E04Invitation {
+interface E04Invitation {
   readonly id: "E04";
   readonly workspace: EmailWorkspace;
   readonly inviterName: string;
@@ -93,7 +93,7 @@ export interface E04Invitation {
 }
 
 /** E05 Document delivery (flows 3.3, 4.4). */
-export interface E05DocumentDelivery {
+interface E05DocumentDelivery {
   readonly id: "E05";
   readonly workspace: EmailWorkspace;
   readonly documentKind: DocumentKind;
@@ -115,7 +115,7 @@ export interface E05DocumentDelivery {
 }
 
 /** E06 Overdue reminder (flows 7.3, 7.4). */
-export interface E06OverdueReminder {
+interface E06OverdueReminder {
   readonly id: "E06";
   readonly workspace: EmailWorkspace;
   readonly documentKind: "invoice" | "proforma";
@@ -134,7 +134,7 @@ export interface E06OverdueReminder {
 }
 
 /** E07 Confirm email change, sent to the new address (flow 1.8). */
-export interface E07ConfirmNew {
+interface E07ConfirmNew {
   readonly id: "E07";
   readonly variant: "confirm_new";
   readonly oldEmail: string;
@@ -144,7 +144,7 @@ export interface E07ConfirmNew {
 }
 
 /** E07 notice to the old address. */
-export interface E07NoticeOld {
+interface E07NoticeOld {
   readonly id: "E07";
   readonly variant: "notice_old";
   readonly newEmail: string;
@@ -153,7 +153,7 @@ export interface E07NoticeOld {
 }
 
 /** E08 Needs attention: a Recurring Schedule run could not issue (flow 4.4), to owners and admins. */
-export interface E08NeedsAttention {
+interface E08NeedsAttention {
   readonly id: "E08";
   readonly workspaceName: string;
   readonly scheduleName: string;
@@ -167,7 +167,7 @@ export interface E08NeedsAttention {
  * E09 Security notice after an account change (ADR-0009): mandatory, sent to `auth.user.email`
  * whatever the user's preferences.
  */
-export interface E09SecurityNotice {
+interface E09SecurityNotice {
   readonly id: "E09";
   readonly variant: "password_changed" | "passkey_added" | "account_deleted";
   readonly email: string;
@@ -187,8 +187,6 @@ export type EmailTemplate =
   | E07NoticeOld
   | E08NeedsAttention
   | E09SecurityNotice;
-
-export type EmailTemplateId = EmailTemplate["id"];
 
 // Helpers ------------------------------------------------------------------------------------
 
@@ -1208,8 +1206,12 @@ const REMINDER: Localized<ReminderCopy> = {
     heading: (k, n) => `Připomínka úhrady ${k.of} ${n}`,
     remaining: "Zbývá uhradit",
     // Czech names the SPAYD scheme (QR Platba); EPC stays a generic QR code.
-    open: (o, qr) =>
-      `Otevřít ${o}${qr === "spayd" ? " a QR Platbu" : qr === "epc" ? " a QR kód" : ""}`,
+    open: (o, qr) => {
+      let suffix = "";
+      if (qr === "spayd") suffix = " a QR Platbu";
+      else if (qr === "epc") suffix = " a QR kód";
+      return `Otevřít ${o}${suffix}`;
+    },
   },
   en: {
     overdue: (d) => `${d} overdue`,

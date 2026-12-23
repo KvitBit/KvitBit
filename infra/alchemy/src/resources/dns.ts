@@ -2,7 +2,7 @@
 
 import { createHash } from "node:crypto";
 import * as DNS from "@alchemy.run/gcp/DNS";
-import type { ProjectService } from "@alchemy.run/gcp/ServiceUsage";
+import { ProjectService } from "@alchemy.run/gcp/ServiceUsage";
 import { adopt } from "alchemy/AdoptPolicy";
 import * as Output from "alchemy/Output";
 import { retain } from "alchemy/RemovalPolicy";
@@ -74,9 +74,23 @@ export const normalizeMxRrdata = (raw: string): string => {
   return `${priority} ${fqdn}`;
 };
 
+/** Logical ID of the Cloud DNS API service, which the GCP edge's zones wait on. */
+export const CLOUD_DNS_API_ID = "CloudDnsApi";
+
+/** Enables Cloud DNS for the GCP edge. A Cloudflare cutover retires it with the zones. */
+export const declareCloudDnsApi = Effect.fn("KvitbitStack.declareCloudDnsApi")(function* (
+  config: KvitbitStackConfig,
+) {
+  const api = yield* ProjectService(CLOUD_DNS_API_ID, {
+    project: config.projectId,
+    service: "dns.googleapis.com",
+  });
+  return api.state;
+});
+
 export const declareKvitbitDns = Effect.fn("KvitbitStack.declareDns")(function* (
   config: KvitbitStackConfig,
-  dnsApi: ProjectService,
+  dnsApiReady: Output.Output<string | undefined>,
   edgeIpAddress: Output.Output<string | undefined> | undefined,
   mailIpAddress?: Output.Output<string | undefined> | undefined,
   resendRecords?: ResendDomain["records"],
@@ -96,7 +110,7 @@ export const declareKvitbitDns = Effect.fn("KvitbitStack.declareDns")(function* 
     nameServers[domain] = yield* declareDnsZone(
       config,
       domain,
-      dnsApi,
+      dnsApiReady,
       prefix,
       edgeAddressData,
       mailAddressData,
@@ -120,7 +134,7 @@ type AddressData = ReturnType<typeof addressData>;
 const declareDnsZone = Effect.fnUntraced(function* (
   config: KvitbitStackConfig,
   domain: string,
-  dnsApi: ProjectService,
+  dnsApiReady: Output.Output<string | undefined>,
   prefix: string,
   edgeAddressData: AddressData,
   mailAddressData: AddressData,
@@ -130,7 +144,7 @@ const declareDnsZone = Effect.fnUntraced(function* (
   const dnsName = `${domain}.`;
   const zone = yield* DNS.ManagedZone(id, {
     // A fresh plan must wait for API activation before reading or creating the zone.
-    zoneName: dnsApi.state.pipe(Output.map(() => zoneNameFor(prefix, domain))),
+    zoneName: dnsApiReady.pipe(Output.map(() => zoneNameFor(prefix, domain))),
     dnsName,
     description: `Kvitbit ${config.stage} public DNS for ${domain}`,
     visibility: "public",

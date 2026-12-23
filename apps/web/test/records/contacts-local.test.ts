@@ -8,7 +8,7 @@ import type {
   Intent,
   Listed,
   ListRequest,
-  LocalStoreShape,
+  LocalStoreService,
 } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -19,20 +19,24 @@ import type { PageCommand } from "../../src/app/commands";
 import type { ReviewAction } from "../../src/app/edit-review";
 import { definePage } from "../../src/app/page";
 import { pendingEdit } from "../../src/app/pending";
-import * as Contacts from "../../src/page/records/contacts.etsx";
-import { normalizeContact } from "../../src/page/records/shared.etsx";
+import * as Contacts from "../../src/page/records/contacts";
+import { normalizeContact } from "../../src/page/records/shared";
 import { ctxFor, DEMO_USER, DEMO_WORKSPACE, testLocalStore, WS } from "../support";
 import { testRunApi } from "../support/local-store";
 
-const CONTACT_ID = "0193a000-0000-7000-8000-000000000201";
+const CONTACT_ID = ContactId.make("0193a000-0000-7000-8000-000000000201");
 const CONTACT_VIEW = {
   id: CONTACT_ID,
-  roles: ["customer"],
+  roles: ["customer" as const] as const,
   name: "Nordic Craft s.r.o.",
   ico: null,
   dic: null,
+  legalForm: null,
   address: { street: null, city: null, postalCode: null, country: "CZ" },
-  billingEmails: [],
+  billingEmails: [] as const,
+  phone: null,
+  note: null,
+  registryFetchedAt: null,
   defaults: {},
   archived: false,
   revision: 3,
@@ -78,7 +82,7 @@ const render = (model: Contacts.Model, ctx: ReturnType<typeof ctxFor>) =>
     ).pipe(Effect.provide(testRunApi())),
   );
 
-const run = <M>(command: PageCommand<M> | undefined, store: Partial<LocalStoreShape> = {}) => {
+const run = <M>(command: PageCommand<M> | undefined, store: Partial<LocalStoreService> = {}) => {
   if (command?._tag !== "Effect") throw new Error("Expected a page effect command");
   return Effect.runPromise(command.effect.pipe(Effect.provide(testRunApi({ store }))));
 };
@@ -108,7 +112,7 @@ const serve = (body: Schema.Json, status = 200) => {
 const submitted = (id: string | null) => {
   const route: Contacts.Route =
     id === null
-      ? { _tag: "Contact", ws: WS, id: "new", mode: "edit" }
+      ? { _tag: "ContactNew", ws: WS }
       : { _tag: "Contact", ws: WS, id: ContactId.make(id), mode: "edit" };
   const ctx = ctxFor({ route, locale: "en" });
   const initial = Contacts.init(route, ctx).model;
@@ -163,6 +167,7 @@ describe("Contacts over LocalStore", () => {
           intentId: intent.id,
           kind: "contacts.update",
           targetId: CONTACT_ID,
+          recordId: CONTACT_ID,
           attention: false,
         },
       }),
@@ -229,7 +234,7 @@ describe("Contacts over LocalStore", () => {
 
   test("create: Rejected keeps the input and a resubmit reuses the editor's request key", async () => {
     const keys: Array<string> = [];
-    const write: LocalStoreShape["write"] = (_kind, input) => {
+    const write: LocalStoreService["write"] = (_kind, input) => {
       if (Predicate.hasProperty(input, "requestKey") && Predicate.isString(input.requestKey)) {
         keys.push(input.requestKey);
       }
@@ -396,7 +401,7 @@ const reviewIntent: Intent = {
   base: CONTACT_VIEW,
   payload: { phone: "123", billingEmails: ["mine@example.org"] },
 };
-const reviewStore: Partial<LocalStoreShape> = {
+const reviewStore: Partial<LocalStoreService> = {
   changes: Stream.empty,
   outbox: () => Effect.succeed([reviewIntent]),
   get: () =>

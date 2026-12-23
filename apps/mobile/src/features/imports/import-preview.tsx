@@ -1,9 +1,11 @@
 import {
+  describeImportOutcome,
   type ImportInspection,
   type ImportProvider,
   type ImportSelection,
   type ImportWarning,
   importCopy,
+  importOutcomeCopy,
   importWarningReason,
   isSkippedImportItem,
 } from "@kvitbit/ui-port/view-models";
@@ -11,9 +13,10 @@ import * as Arr from "effect/Array";
 import { useState } from "react";
 import { ScrollView, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
-import { BackdropModal, Banner, Button, Card, Text } from "../../ui";
+import { BackdropModal, Banner, Button, Card, Text, useMeasureSheet } from "../../ui";
 import { TouchSwitch } from "../../ui/controls";
 import { insetPadding, useWindowInsets } from "../../ui/safe-area";
+import { ImportReferenceCard } from "./import-outcome";
 import { importCategories, type useImportWizard } from "./use-import";
 
 const previewCounts = (
@@ -52,40 +55,60 @@ function WarningRows({ warnings }: { readonly warnings: readonly ImportWarning[]
   ));
 }
 
-export function ImportDetailsSheet({
-  warnings,
+function ImportDetailsPanel({
+  skipped,
+  notices,
   onClose,
 }: {
-  readonly warnings: readonly ImportWarning[];
+  readonly skipped: readonly ImportWarning[];
+  readonly notices: readonly ImportWarning[];
   readonly onClose: () => void;
 }) {
   const { locale } = useI18n();
   const copy = importCopy(locale);
+  const insets = useWindowInsets();
+  const measureSheet = useMeasureSheet();
+  return (
+    <View
+      onLayout={measureSheet}
+      className="max-h-[80%] gap-3 rounded-t-2xl bg-surface"
+      style={insetPadding({ insets, base: 16, edges: ["bottom", "left", "right"] })}
+      accessibilityViewIsModal
+    >
+      <Text variant="titleLarge" accessibilityRole="header">
+        {copy.details}
+      </Text>
+      <ScrollView>
+        {skipped.length > 0 && <Banner text={copy.skipNotice} tone="warning" />}
+        <WarningRows warnings={skipped} />
+        <WarningRows warnings={notices} />
+      </ScrollView>
+      <Button label={copy.close} kind="outlined" onPress={onClose} />
+    </View>
+  );
+}
+
+export function ImportDetailsSheet({
+  visible = true,
+  warnings,
+  onClose,
+}: {
+  readonly visible?: boolean;
+  readonly warnings: readonly ImportWarning[];
+  readonly onClose: () => void;
+}) {
   const skipped = Arr.filter(warnings, isSkippedImportItem);
   const notices = Arr.filter(warnings, (warning) => !isSkippedImportItem(warning));
   const insets = useWindowInsets();
   return (
     <BackdropModal
+      visible={visible}
       animationType="slide"
       onClose={onClose}
       backdropClassName="justify-end"
       backdropStyle={insetPadding({ insets, base: 0, edges: ["top"] })}
     >
-      <View
-        className="max-h-[80%] gap-3 rounded-t-2xl bg-surface"
-        style={insetPadding({ insets, base: 16, edges: ["bottom", "left", "right"] })}
-        accessibilityViewIsModal
-      >
-        <Text variant="titleLarge" accessibilityRole="header">
-          {copy.details}
-        </Text>
-        <ScrollView>
-          {skipped.length > 0 && <Banner text={copy.skipNotice} tone="warning" />}
-          <WarningRows warnings={skipped} />
-          <WarningRows warnings={notices} />
-        </ScrollView>
-        <Button label={copy.close} kind="outlined" onPress={onClose} />
-      </View>
+      <ImportDetailsPanel skipped={skipped} notices={notices} onClose={onClose} />
     </BackdropModal>
   );
 }
@@ -138,13 +161,24 @@ export function ImportPreview({
       {Arr.every(importCategories, (category) => counts[category] === 0) && (
         <Banner text={copy.noData} tone="warning" />
       )}
-      {inspection.preview.warnings.length > 0 && (
-        <Button kind="outlined" label={copy.showDetails} onPress={() => setDetails(true)} />
+      {wizard.predecessor !== null && (
+        <Banner text={importOutcomeCopy(locale).correctionNotice} tone="info" />
       )}
-      {details === true && (
-        <ImportDetailsSheet
-          warnings={inspection.preview.warnings}
-          onClose={() => setDetails(false)}
+      {inspection.preview.warnings.length > 0 && (
+        <>
+          <Button kind="outlined" label={copy.showDetails} onPress={() => setDetails(true)} />
+          <ImportDetailsSheet
+            visible={details}
+            warnings={inspection.preview.warnings}
+            onClose={() => setDetails(false)}
+          />
+        </>
+      )}
+      {wizard.preAdmissionFailure !== null && (
+        <PreAdmissionErrorNotice
+          failure={wizard.preAdmissionFailure}
+          copyFeedback={wizard.copyFeedback}
+          onCopy={wizard.copyReference}
         />
       )}
       <Button
@@ -158,6 +192,49 @@ export function ImportPreview({
         disabled={wizard.busy !== null}
         onPress={() => wizard.back(provider)}
       />
+    </View>
+  );
+}
+
+function PreAdmissionErrorNotice({
+  failure,
+  copyFeedback,
+  onCopy,
+}: {
+  readonly failure: NonNullable<ReturnType<typeof useImportWizard>["preAdmissionFailure"]>;
+  readonly copyFeedback: "idle" | "copied" | "failed";
+  readonly onCopy: (reference: string) => void;
+}) {
+  const { locale } = useI18n();
+  const view = describeImportOutcome(
+    {
+      status: null,
+      handle: null,
+      requestId: failure.requestId,
+      delivery: failure.delivery,
+      statusLookupError: null,
+      fallbackReason: failure.reason,
+      recovered: false,
+    },
+    locale,
+  );
+  const summary = Arr.join(
+    Arr.filter(
+      [view.title, view.reasonText, view.deliveryText, view.actionText],
+      (text): text is string => text !== null,
+    ),
+    " · ",
+  );
+  return (
+    <View className="gap-2">
+      <Banner text={summary} tone="error" />
+      {view.reference !== null && (
+        <ImportReferenceCard
+          reference={view.reference}
+          copyFeedback={copyFeedback}
+          onCopy={onCopy}
+        />
+      )}
     </View>
   );
 }

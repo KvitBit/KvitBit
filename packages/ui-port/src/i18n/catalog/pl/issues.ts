@@ -25,6 +25,33 @@ export const issues = {
   "issue.attachment.too_large": "Plik jest za duży.",
   "issue.attachment.type_rejected": "Ten typ pliku nie jest obsługiwany.",
   "issue.schedule.cadence_invalid": "Interwał powtarzania jest nieprawidłowy.",
+  "issue.schedule.issue_as_invalid":
+    "Harmonogram cykliczny może wystawiać tylko faktury lub faktury proforma.",
+  "issue.schedule.auto_send_invalid": "Wybierz prawidłową opcję automatycznego wysyłania.",
+  "issue.schedule.template_name_required": "Podaj nazwę szablonu.",
+  "issue.tax_profile.birth_date_or_number_required":
+    "Podaj datę urodzenia lub numer PESEL / rodné číslo.",
+  "issue.tax_profile.birth_date_in_future": "Data urodzenia nie może być w przyszłości.",
+  "issue.tax_profile.child_id_duplicate": "Każde dziecko musi mieć unikalny identyfikator.",
+  "issue.tax_profile.child_unknown": "To dziecko nie widnieje w profilu podatkowym.",
+  "issue.tax_profile.child_order_months_exceed":
+    "Suma miesięcy dla tej kolejności dziecka nie może przekroczyć 12 w roku.",
+  "issue.tax_profile.ztpp_months_exceed_months":
+    "Miesiące ZTP/P nie mogą przekroczyć łącznej liczby miesięcy.",
+  "issue.tax_profile.spouse_required":
+    "Uzupełnij dane małżonka przed wykazaniem miesięcy na małżonka.",
+  "issue.tax_profile.disability_required":
+    "Wybierz stopień niepełnosprawności przed wykazaniem miesięcy.",
+  "issue.address_book.in_use":
+    "Ta książka adresowa jest nadal aktywna lub powiązana z zsynchronizowanymi kontaktami.",
+  "issue.address_book.not_remote": "Ten kontakt nie jest powiązany ze zdalną książką adresową.",
+  "issue.address_book.url_refused":
+    "Adres URL książki adresowej został odrzucony ze względów bezpieczeństwa.",
+  "issue.contact.particulars_read_only":
+    "Danych zsynchronizowanych ze zdalnej książki adresowej nie można tu edytować.",
+  "issue.report.period_invalid": "Wybierz prawidłowy okres raportu.",
+  "issue.report.export_invalid": "Parametry eksportu są nieprawidłowe.",
+  "issue.expense.vat_invalid": "Dane VAT kosztu są nieprawidłowe.",
   "issue.schedule.missed_occurrences":
     "Harmonogram został wstrzymany, ponieważ pominięto kilka terminów.",
   "issue.schedule.contact_email_required":
@@ -47,6 +74,25 @@ export const issues = {
   "issue.reminder.document_settled":
     "Dokument jest już rozliczony, więc przypomnienie nie zostało wysłane.",
   "issue.expense.incomplete": "W wydatku brakuje wymaganych danych.",
+  "issue.expense.variable_symbol_invalid": "Symbol zmienny musi składać się z 1 do 10 cyfr.",
+  "issue.bank_movement.currency_mismatch":
+    "Waluta przypisania musi być zgodna z walutą operacji bankowej.",
+  "issue.bank_movement.direction_mismatch":
+    "Operacje przychodzące przypisuje się do dokumentów, a wychodzące do wydatków.",
+  "issue.bank_movement.amount_exceeds_remaining":
+    "Przypisana kwota przekracza pozostałą nieprzypisaną kwotę.",
+  "issue.bank_movement.allocations_required": "Dodaj co najmniej jeden cel przypisania.",
+  "issue.bank_movement.duplicate_target": "Każdy dokument lub wydatek można wskazać tylko raz.",
+  "issue.bank_movement.cannot_ignore_allocated":
+    "Operacji z powiązanymi płatnościami nie można zignorować. Zignoruj resztę lub najpierw usuń płatności.",
+  "issue.bank_movement.no_remainder": "Ta operacja nie ma nieprzypisanej reszty do zignorowania.",
+  "issue.bank_movement.cannot_reopen":
+    "Ponownie otworzyć można tylko zignorowaną operację lub operację ze zignorowaną resztą.",
+  "issue.bank_mail_feed.not_configured":
+    "Odbiór e-maili bankowych nie jest skonfigurowany na tym serwerze.",
+  "issue.bank_mail_feed.bank_account_archived":
+    "Zarchiwizowane rachunki bankowe nie mogą korzystać z odbioru e-maili bankowych.",
+  "issue.bank_mail_feed.allowed_sender_invalid": "Wpisz poprawny adres e-mail lub domenę.",
   "issue.export.not_ready": "Eksport jest jeszcze przygotowywany.",
   "issue.page.cursor_mismatch": "Lista się zmieniła. Wczytaj ją od początku.",
   "issue.request.malformed": "Nie udało się zrozumieć żądania.",

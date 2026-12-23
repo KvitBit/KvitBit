@@ -69,6 +69,35 @@ export const settings = {
   "settings.bankAccounts.removeTitle": "Odebrat tento účet?",
   "settings.bankAccounts.replacement": "Náhradní účet",
 
+  "settings.bankMailFeed.title": "E-mailový příjem plateb",
+  "settings.bankMailFeed.intro":
+    "Nechte si posílat e-mailová oznámení o pohybech z banky pro automatické párování plateb.",
+  "settings.bankMailFeed.enabled": "Zapnout automatické rozpoznání plateb",
+  "settings.bankMailFeed.notConfigured": "Na tomto serveru není funkce nastavena.",
+  "settings.bankMailFeed.address": "Příjmová e-mailová adresa",
+  "settings.bankMailFeed.copyAddress": "Kopírovat adresu",
+  "settings.bankMailFeed.copied": "Adresa zkopírována.",
+  "settings.bankMailFeed.rotate": "Vygenerovat novou adresu",
+  "settings.bankMailFeed.rotateTitle": "Změnit příjmovou adresu?",
+  "settings.bankMailFeed.rotateBody":
+    "Dosavadní adresa ihned přestane fungovat. Novou adresu nastavte v internetovém bankovnictví.",
+  "settings.bankMailFeed.rotated": "Příjmová adresa změněna.",
+  "settings.bankMailFeed.allowForwarded": "Povolit přeposílané e-maily",
+  "settings.bankMailFeed.allowForwardedHint":
+    "Přijímat oznámení přeposílaná z vlastní schránky (například Gmail nebo Seznam).",
+  "settings.bankMailFeed.allowedSenders": "Povolení odesílatelé přeposílání",
+  "settings.bankMailFeed.allowedSendersHint": "Jedna e-mailová adresa nebo doména na řádek.",
+  "settings.bankMailFeed.monetaFloorHint":
+    "Moneta Money Bank posílá e-mailová oznámení až od částky 100 Kč.",
+  "settings.bankMailFeed.lastReceived": "Poslední příjem: {date}",
+  "settings.bankMailFeed.logsTitle": "Poslední příchozí e-maily (14 dní)",
+  "settings.bankMailFeed.logsEmpty": "Za posledních 14 dní nepřišly žádné e-maily.",
+  "settings.bankMailFeed.logAuthPassed": "SPF/DKIM ověřeno",
+  "settings.bankMailFeed.logAuthFailed": "SPF/DKIM neověřeno",
+  "settings.bankMailFeed.forwardingConfirm": "Potvrzení přeposílání od {email}",
+  "settings.bankMailFeed.forwardingApprove": "Potvrdit přeposílání",
+  "settings.bankMailFeed.forwardingCode": "Potvrzovací kód: {code}",
+
   "settings.branding.title": "Vzhled dokladů",
   "settings.branding.logo": "Logo",
   "settings.branding.stamp": "Razítko a podpis",
@@ -146,8 +175,7 @@ export const settings = {
 
   "settings.dangerZone.title": "Nebezpečná zóna",
   "settings.dangerZone.transfer": "Předat vlastnictví",
-  "settings.dangerZone.transferBody":
-    "Vyberte člena, který se stane vlastníkem. Vy se stanete správcem.",
+  "settings.dangerZone.transferBody": "Vy se stanete správcem.",
   "settings.dangerZone.transferPick": "Nový vlastník",
   "settings.dangerZone.transferConfirm": "Předat vlastnictví uživateli {name}?",
   "settings.dangerZone.close": "Uzavřít pracovní prostor",
@@ -159,8 +187,6 @@ export const settings = {
   "settings.dangerZone.export": "Exportovat všechna data",
 
   "settings.apiKeys.title": "API klíče",
-  "settings.apiKeys.intro":
-    "API klíče umožňují skriptům a integracím jednat vaším jménem v rozsahu zvolených oprávnění.",
   "settings.apiKeys.create": "Vytvořit API klíč",
   "settings.apiKeys.name": "Název klíče",
   "settings.apiKeys.expiry": "Platnost",
@@ -175,7 +201,7 @@ export const settings = {
   "settings.apiKeys.cappedByRole": "Můžete udělit nejvýše oprávnění své vlastní role.",
 
   "settings.connectedApps.title": "Připojené aplikace",
-  "settings.connectedApps.intro": "AI asistenti a další aplikace připojené přes MCP.",
+  "settings.connectedApps.intro": "Přes MCP.",
   "settings.connectedApps.member": "Připojil(a) {name}",
   "settings.connectedApps.revokeTitle": "Odpojit {name}?",
   "settings.connectedApps.revokeBody": "Aplikace okamžitě ztratí přístup.",

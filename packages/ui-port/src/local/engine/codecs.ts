@@ -8,6 +8,7 @@ import type { WorkspaceId } from "@kvitbit/domain/contract";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
+import type { ConfirmedView } from "../policy";
 import type { CachedCollection, IntentKind, StorageScope, TargetRef } from "../schema";
 import {
   COLLECTION_SCHEMAS,
@@ -46,6 +47,7 @@ export const decodeList: ListDecoders = {
   priceListItems: decoderOf(COLLECTION_SCHEMAS.priceListItems.list),
   expenses: decoderOf(COLLECTION_SCHEMAS.expenses.list),
   documents: decoderOf(COLLECTION_SCHEMAS.documents.list),
+  bankMovements: decoderOf(COLLECTION_SCHEMAS.bankMovements.list),
 };
 
 type RecordDecoders = {
@@ -58,6 +60,27 @@ export const decodeRecord: RecordDecoders = {
   contacts: decoderOf(COLLECTION_SCHEMAS.contacts.record),
   expenses: decoderOf(COLLECTION_SCHEMAS.expenses.record),
   documents: decoderOf(COLLECTION_SCHEMAS.documents.record),
+  bankMovements: decoderOf(COLLECTION_SCHEMAS.bankMovements.record),
+};
+
+const encodeContacts = encoderOf(COLLECTION_SCHEMAS.contacts.record);
+const encodeExpenses = encoderOf(COLLECTION_SCHEMAS.expenses.record);
+const encodeDocuments = encoderOf(COLLECTION_SCHEMAS.documents.record);
+const encodeBankMovements = encoderOf(COLLECTION_SCHEMAS.bankMovements.record);
+
+export const encodeConfirmedView = (
+  view: ConfirmedView,
+): Effect.Effect<Schema.Json, Schema.SchemaError> => {
+  switch (view.collection) {
+    case "contacts":
+      return encodeContacts(view.record);
+    case "expenses":
+      return encodeExpenses(view.record);
+    case "documents":
+      return encodeDocuments(view.record);
+    case "bankMovements":
+      return encodeBankMovements(view.record);
+  }
 };
 
 export const isGettable = (collection: CachedCollection): collection is GettableCollection =>
@@ -117,6 +140,12 @@ export const KIND_OPS: KindTable = {
   "templates.update": inWorkspace(INTENT_SPECS["templates.update"]),
   "templates.removeSchedule": inWorkspace(INTENT_SPECS["templates.removeSchedule"]),
   "notifications.markRead": inAccount(INTENT_SPECS["notifications.markRead"]),
+  "notifications.updatePreferences": inAccount(INTENT_SPECS["notifications.updatePreferences"]),
+  "workspaceNotifications.updatePreferences": inWorkspace(
+    INTENT_SPECS["workspaceNotifications.updatePreferences"],
+  ),
+  "workspaceWebhooks.updateWebhook": inWorkspace(INTENT_SPECS["workspaceWebhooks.updateWebhook"]),
+  "bankMovements.updateFeed": inWorkspace(INTENT_SPECS["bankMovements.updateFeed"]),
   "contacts.create": inWorkspace(INTENT_SPECS["contacts.create"]),
   "contacts.update": inWorkspace(INTENT_SPECS["contacts.update"]),
   "documents.createDraft": inWorkspace(INTENT_SPECS["documents.createDraft"]),

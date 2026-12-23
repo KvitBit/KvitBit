@@ -10,6 +10,7 @@ import type {
   FxRateView,
   Locale,
   NotFound,
+  OnClaimError,
   ReportQuery,
   RequestOptions,
   TaxExportQuery,
@@ -25,9 +26,9 @@ import {
   Invalid,
   IsoDate,
   Reports,
-  ReportView,
 } from "@kvitbit/domain/contract";
 import { BlobStorage } from "@kvitbit/domain/ports";
+import * as EffectArray from "effect/Array";
 import * as Clock from "effect/Clock";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -56,7 +57,7 @@ import { orUnavailable } from "../../shared/errors";
 import { FxFixings } from "../../shared/fx";
 import { withIdempotency } from "../../shared/idempotency";
 import { IdGenerator, newId } from "../../shared/ids";
-import { CoreStore, type CoreStoreShape, StoreUnavailable } from "../../store/CoreStore";
+import { CoreStore, type CoreStoreService, StoreUnavailable } from "../../store/CoreStore";
 import * as Compute from "./compute";
 import { CSV_CONTENT_TYPE, csvStream } from "./csv";
 import {
@@ -93,8 +94,14 @@ const GROUPINGS = {
   receivables: [],
 } satisfies { readonly [K in ReportQuery["report"]]: ReadonlyArray<string> };
 
-const malformed = (path: ReadonlyArray<string>, reason: string) =>
-  Invalid.make({ issues: [{ path: [...path], code: "request.malformed", params: { reason } }] });
+const malformed = (
+  path: ReadonlyArray<string>,
+  reason: string,
+  code:
+    | "request.malformed"
+    | "report.period_invalid"
+    | "report.export_invalid" = "request.malformed",
+) => Invalid.make({ issues: [{ path: [...path], code, params: { reason } }] });
 
 const isIsoDate = Schema.is(IsoDate);
 
@@ -102,11 +109,14 @@ export const validatePeriod = (period: {
   readonly from: string;
   readonly to: string;
 }): Effect.Effect<Compute.Period, Invalid> => {
-  if (!isIsoDate(period.from)) return Effect.fail(malformed(["period", "from"], "date_invalid"));
-  if (!isIsoDate(period.to)) return Effect.fail(malformed(["period", "to"], "date_invalid"));
-  if (period.from > period.to) return Effect.fail(malformed(["period"], "from_after_to"));
+  if (!isIsoDate(period.from))
+    return Effect.fail(malformed(["period", "from"], "date_invalid", "report.period_invalid"));
+  if (!isIsoDate(period.to))
+    return Effect.fail(malformed(["period", "to"], "date_invalid", "report.period_invalid"));
+  if (period.from > period.to)
+    return Effect.fail(malformed(["period"], "from_after_to", "report.period_invalid"));
   if (daysBetween(period.from, period.to) > MAX_PERIOD_DAYS) {
-    return Effect.fail(malformed(["period"], "too_long"));
+    return Effect.fail(malformed(["period"], "too_long", "report.period_invalid"));
   }
   return Effect.succeed({ from: period.from, to: period.to });
 };
@@ -118,7 +128,10 @@ const validateQuery = Effect.fn("validateQuery")(function* (q: ReportQuery) {
   if (q.groupBy !== undefined && !allowed.includes(q.groupBy)) {
     return yield* malformed(["groupBy"], "not_supported");
   }
-  return { report: q.report, period, groupBy: q.groupBy };
+  if (q.contactId !== undefined && q.report !== "receivables") {
+    return yield* malformed(["contactId"], "not_supported");
+  }
+  return { report: q.report, period, groupBy: q.groupBy, contactId: q.contactId };
 });
 
 /** The method surface with honest error types (see the module comment). */
@@ -154,10 +167,10 @@ export interface ReportsImpl {
     caller: Caller,
     q: TaxExportQuery,
   ) => Effect.Effect<FileDownload, Invalid | Forbidden | Unavailable>;
-  readonly startExport: (
+  readonly startExport: <E extends OnClaimError = never>(
     caller: Caller,
-    opts?: RequestOptions,
-  ) => Effect.Effect<ExportJobView, Forbidden | ConflictError | Unavailable>;
+    opts?: RequestOptions<E>,
+  ) => Effect.Effect<ExportJobView, Forbidden | ConflictError | Unavailable | E>;
   readonly getExport: (
     caller: Caller,
     id: ExportId,
@@ -180,7 +193,7 @@ type ExportRunner = Context.Service.Shape<typeof ExportWorkflow>;
 const today = Effect.map(Clock.currentTimeMillis, pragueDate);
 
 const build = (
-  store: CoreStoreShape,
+  store: CoreStoreService,
   source: ReportsData,
   workspaceId: WorkspaceId,
   q: Effect.Success<ReturnType<typeof validateQuery>>,
@@ -219,9 +232,13 @@ const readReport = Effect.fnUntraced(function* (
       return Compute.cashflow(value_1, period);
     }
     case "receivables": {
-      const value_1 = yield* source.openReceivables(workspaceId);
+      const open = yield* source.openReceivables(workspaceId);
+      const filtered =
+        q.contactId === undefined
+          ? open
+          : EffectArray.filter(open, (doc) => doc.contact.id === q.contactId);
       const today_1 = yield* today;
-      return Compute.receivables(value_1, period, today_1);
+      return Compute.receivables(filtered, period, today_1);
     }
     case "vat_summary": {
       const docs = yield* source.documents(workspaceId, { ...period, field: "taxPoint" });
@@ -235,7 +252,7 @@ const readReport = Effect.fnUntraced(function* (
 
 /** A live export row of this Workspace; expired ones are gone (NotFound), as after Housekeeping. */
 const liveExport = Effect.fn("liveExport")(function* (
-  store: CoreStoreShape,
+  store: CoreStoreService,
   repo: ExportRepository,
   workspaceId: WorkspaceId,
   id: ExportId,
@@ -247,7 +264,7 @@ const liveExport = Effect.fn("liveExport")(function* (
   return row;
 });
 
-const makeRun = (store: CoreStoreShape, source: ReportsData): ReportsImpl["run"] =>
+const makeRun = (store: CoreStoreService, source: ReportsData): ReportsImpl["run"] =>
   Effect.fn("run")(function* (caller: Caller, q) {
     const { workspaceId } = yield* authorizeInWorkspace(caller, "report.run");
     const value_1 = yield* validateQuery(q);
@@ -255,7 +272,7 @@ const makeRun = (store: CoreStoreShape, source: ReportsData): ReportsImpl["run"]
   });
 
 const makeExport = (
-  store: CoreStoreShape,
+  store: CoreStoreService,
   source: ReportsData,
   renderer: Context.Service.Shape<typeof ReportPdfRenderer>,
 ): ReportsImpl["export"] =>
@@ -283,7 +300,7 @@ const makeExport = (
     };
   });
 
-const makeDashboard = (store: CoreStoreShape, source: ReportsData): ReportsImpl["dashboard"] =>
+const makeDashboard = (store: CoreStoreService, source: ReportsData): ReportsImpl["dashboard"] =>
   Effect.fn("dashboard")(function* (caller: Caller, period) {
     const { workspaceId } = yield* authorizeInWorkspace(caller, "report.run");
     const valid = yield* validatePeriod(period);
@@ -338,12 +355,15 @@ const makeFxRate = (fx: Context.Service.Shape<typeof FxFixings>): ReportsImpl["f
   });
 
 const makeStartExport = (
-  store: CoreStoreShape,
+  store: CoreStoreService,
   repo: ExportRepository,
   workflow: ExportRunner,
   ids: Context.Service.Shape<typeof IdGenerator>,
 ): ReportsImpl["startExport"] =>
-  Effect.fn("startExport")(function* (caller: Caller, opts) {
+  Effect.fn("startExport")(function* <E extends OnClaimError = never>(
+    caller: Caller,
+    opts?: RequestOptions<E>,
+  ) {
     const { caller: workspaceCaller, workspaceId } = yield* authorizeInWorkspace(
       caller,
       "report.export",
@@ -359,6 +379,7 @@ const makeStartExport = (
         {
           scope: { _tag: "Workspace", workspaceId },
           key: opts?.requestKey,
+          onClaim: opts?.onClaim,
           method: "Reports.startExport",
           payload: { schema: StartExportPayload, value: {} },
           result: ExportJobViewSchema,
@@ -368,7 +389,7 @@ const makeStartExport = (
     ).pipe(Effect.provideService(CoreStore, store), Effect.provideService(IdGenerator, ids));
   });
 
-const makeGetExport = (store: CoreStoreShape, repo: ExportRepository): ReportsImpl["getExport"] =>
+const makeGetExport = (store: CoreStoreService, repo: ExportRepository): ReportsImpl["getExport"] =>
   Effect.fn("getExport")(function* (caller: Caller, id) {
     const { workspaceId } = yield* authorizeInWorkspace(caller, "report.export");
     const value_1 = yield* orUnavailable(liveExport(store, repo, workspaceId, id));
@@ -376,7 +397,7 @@ const makeGetExport = (store: CoreStoreShape, repo: ExportRepository): ReportsIm
   });
 
 const makeExportFile = (
-  store: CoreStoreShape,
+  store: CoreStoreService,
   repo: ExportRepository,
   blobs: Context.Service.Shape<typeof BlobStorage>,
 ): ReportsImpl["exportFile"] =>
@@ -405,7 +426,7 @@ const makeExportFile = (
     };
   });
 
-const insertRunningExport = (store: CoreStoreShape, repo: ExportRepository, row: ExportRow) =>
+const insertRunningExport = (store: CoreStoreService, repo: ExportRepository, row: ExportRow) =>
   store.transaction(repo.insert(row)).pipe(
     Effect.asSome,
     Effect.catchTag("UniqueViolation", (e) =>
@@ -416,7 +437,7 @@ const insertRunningExport = (store: CoreStoreShape, repo: ExportRepository, row:
   );
 
 const startExportAttempt = Effect.fnUntraced(function* (
-  store: CoreStoreShape,
+  store: CoreStoreService,
   repo: ExportRepository,
   workflow: ExportRunner,
   caller: Caller,
@@ -490,16 +511,33 @@ const PROFILE_WITHHELD: TaxExportView["warnings"][number] = {
   severity: "warning",
 };
 
+const appendViewWarning = (
+  view: TaxExportView,
+  warning: TaxExportView["warnings"][number],
+): TaxExportView => {
+  const warnings = [...view.warnings, warning];
+  switch (view.form) {
+    case "DPHDP3":
+      return { ...view, warnings };
+    case "DPHKH1":
+      return { ...view, warnings };
+    case "DPHSHV":
+      return { ...view, warnings };
+    case "DPFDP7":
+      return { ...view, warnings };
+  }
+};
+
 const withWarning = (
   built: ReturnType<typeof buildTaxExport>,
   warning: TaxExportView["warnings"][number],
 ): ReturnType<typeof buildTaxExport> => ({
   ...built,
-  view: { ...built.view, warnings: [...built.view.warnings, warning] },
+  view: appendViewWarning(built.view, warning),
 });
 
 const taxExport = Effect.fnUntraced(function* (
-  store: CoreStoreShape,
+  store: CoreStoreService,
   source: ReportsData,
   caller: Caller,
   q: TaxExportQuery,
@@ -528,7 +566,7 @@ const taxExport = Effect.fnUntraced(function* (
 const XML_CONTENT_TYPE = "application/xml; charset=utf-8";
 
 const makeTaxExportPreview = (
-  store: CoreStoreShape,
+  store: CoreStoreService,
   source: ReportsData,
 ): ReportsImpl["taxExportPreview"] =>
   Effect.fn("taxExportPreview")(function* (caller: Caller, q) {
@@ -537,13 +575,14 @@ const makeTaxExportPreview = (
   });
 
 const makeTaxExportFile = (
-  store: CoreStoreShape,
+  store: CoreStoreService,
   source: ReportsData,
 ): ReportsImpl["taxExportFile"] =>
   Effect.fn("taxExportFile")(function* (caller: Caller, q) {
     const { view, xml } = yield* taxExport(store, source, caller, q, "file");
     // A blocked export (an `error` warning) would be rejected by EPO, so no file is produced.
-    if (view.blocked) return yield* malformed(["form"], "tax_export_blocked");
+    if (view.blocked)
+      return yield* malformed(["form"], "tax_export_blocked", "report.export_invalid");
     return {
       filename: view.filename,
       contentType: XML_CONTENT_TYPE,
@@ -574,11 +613,6 @@ export const makeReports = Effect.gen(function* () {
   };
 });
 
-/**
- * The one cast at the layer boundary (board #340/#341): `run` yields the concrete
- * `ReportViewData`, which the opaque branded `ReportView` does not accept, so only its success
- * value is cast; the error channel is checked against the tag.
- */
 export const ReportsLive: Layer.Layer<
   Reports,
   never,
@@ -590,14 +624,4 @@ export const ReportsLive: Layer.Layer<
   | BlobStorage
   | FxFixings
   | ReportPdfRenderer
-> = makeReports.pipe(
-  Effect.map((impl) =>
-    Reports.of({
-      ...impl,
-      run: Effect.fn("Reports.run")((caller, q) =>
-        Effect.map(impl.run(caller, q), (view) => ReportView.make(view)),
-      ),
-    }),
-  ),
-  Layer.effect(Reports),
-);
+> = Layer.effect(Reports, makeReports);

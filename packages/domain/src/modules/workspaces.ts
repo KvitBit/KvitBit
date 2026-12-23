@@ -5,24 +5,28 @@ import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type * as Stream from "effect/Stream";
 import type { Caller, Channel, MemberCaller } from "../caller";
+import { EmailTexts } from "../emailTexts";
 import type { Conflict, Forbidden, Invalid, NotFound, Unavailable } from "../errors";
-import type { BankAccountId, InvitationId, InvitationToken, NumberingSeriesId } from "../ids";
+import type { InvitationId, InvitationToken, NumberingSeriesId } from "../ids";
 import {
+  BankAccountId,
   InvitationId as InvitationIdSchema,
   NumberingSeriesId as NumberingSeriesIdSchema,
   UserId,
   WorkspaceId,
 } from "../ids";
+import type { OnClaimError, RequestOptions } from "../ports";
 import type { FileDownload } from "../shared";
-import { OpenStruct } from "../shared";
 import { Hex, ThemeSource } from "../theme";
-import type { ClientRef, DocumentKind, RequestOptions } from "../vocabulary";
+import type { ClientRef, DocumentKind } from "../vocabulary";
 import {
   type BrandingImage,
+  CurrencyCode,
   DocumentKind as DocumentKindSchema,
   ImageRef,
   IsoDate,
-  type Locale,
+  Locale,
+  PaymentMethod,
   PdfTemplate,
   Role,
   TaxRegime,
@@ -58,31 +62,182 @@ export const BrandingPatch = Schema.Struct({
 });
 export type BrandingPatch = typeof BrandingPatch.Type;
 
-/** Partly specified: also carries Issuing Entity, Tax Regime, defaults and bank accounts (open). */
-export const WorkspaceView = OpenStruct({
-  slug: WorkspaceSlug,
-  branding: WorkspaceBranding,
+export const WorkspaceAddress = Schema.Struct({
+  street: Schema.String,
+  city: Schema.String,
+  postalCode: Schema.String,
+  country: Schema.String,
+});
+export type WorkspaceAddress = typeof WorkspaceAddress.Type;
+
+/** The legal identity printed on every document (W1: exactly one per Workspace). */
+export const IssuingEntity = Schema.Struct({
+  name: Schema.String,
+  ico: Schema.NullOr(Schema.String),
+  dic: Schema.NullOr(Schema.String),
+  address: WorkspaceAddress,
+  legalForm: Schema.NullOr(Schema.String),
+  /** §435 commercial register line. */
+  registerEntry: Schema.NullOr(Schema.String),
+  email: Schema.NullOr(Schema.String),
+  phone: Schema.NullOr(Schema.String),
+  web: Schema.NullOr(Schema.String),
+});
+export type IssuingEntity = typeof IssuingEntity.Type;
+
+/** One Tax Regime period (W2): applies to tax points on or after `effectiveFrom`. */
+export const TaxRegimePeriod = Schema.Struct({ regime: TaxRegime, effectiveFrom: IsoDate });
+export type TaxRegimePeriod = typeof TaxRegimePeriod.Type;
+
+export const PaymentRounding = Schema.Literals(["none", "whole_unit"]);
+export type PaymentRounding = typeof PaymentRounding.Type;
+
+/** Workspace billing defaults (the Workspace level of the override chain, core-ports 4.2). */
+export const WorkspaceDefaults = Schema.Struct({
+  currency: CurrencyCode,
+  language: Locale,
+  dueDays: Schema.Int,
+  paymentMethod: PaymentMethod,
+  defaultNote: Schema.NullOr(Schema.String),
+  paymentRounding: PaymentRounding,
+  paymentTaxDocumentAutoSend: Schema.Boolean,
+});
+export type WorkspaceDefaults = typeof WorkspaceDefaults.Type;
+
+/** The Workspace reminder schedule (rule D16, `WorkspaceReminderPolicy`). */
+export const ReminderSchedule = Schema.Struct({
+  enabled: Schema.Boolean,
+  proformas: Schema.Boolean,
+  offsetsDays: Schema.Array(Schema.Int),
+});
+export type ReminderSchedule = typeof ReminderSchedule.Type;
+
+export const SeriesByKind = Schema.Record(
+  DocumentKindSchema,
+  Schema.optionalKey(NumberingSeriesIdSchema),
+);
+export type SeriesByKind = typeof SeriesByKind.Type;
+
+/** IBAN, BIC, currency, default per currency (ui-port notes). */
+export const BankAccountInput = Schema.Struct({
+  name: Schema.String.pipe(Schema.NullOr, Schema.optional),
+  iban: Schema.String,
+  bic: Schema.String.pipe(Schema.NullOr, Schema.optional),
+  currency: CurrencyCode,
+  /** Makes it the default account for its currency; the first account of a currency is. */
+  isDefault: Schema.optional(Schema.Boolean),
+});
+export type BankAccountInput = typeof BankAccountInput.Type;
+
+export const BankAccountView = Schema.Struct({
+  id: BankAccountId,
+  name: Schema.NullOr(Schema.String),
+  iban: Schema.String,
+  bic: Schema.NullOr(Schema.String),
+  currency: CurrencyCode,
+  isDefault: Schema.Boolean,
   revision: Schema.Int,
 });
+export type BankAccountView = typeof BankAccountView.Type;
+
+export const WorkspaceView = Schema.Struct({
+  id: WorkspaceId,
+  slug: WorkspaceSlug,
+  name: Schema.String,
+  closed: Schema.Boolean,
+  revision: Schema.Int,
+  issuingEntity: IssuingEntity,
+  /** The regime in force today (Prague). */
+  taxRegime: TaxRegime,
+  taxRegimeHistory: Schema.Array(TaxRegimePeriod),
+  defaults: Schema.Struct({
+    ...WorkspaceDefaults.fields,
+    /** The default Numbering Series of each kind (W3). */
+    preferredSeriesByKind: SeriesByKind,
+  }),
+  reminderPolicy: ReminderSchedule,
+  emailTexts: EmailTexts.pipe(Schema.NullOr, Schema.optional),
+  bankAccounts: Schema.Array(BankAccountView),
+  branding: WorkspaceBranding,
+});
 export type WorkspaceView = typeof WorkspaceView.Type;
-/** Onboarding input; partly specified (open). */
-export const NewWorkspace = OpenStruct({
+
+/** Onboarding input. */
+export const NewWorkspace = Schema.Struct({
+  /** Required unless `ico` prefills it from the registry. */
+  name: Schema.optional(Schema.String),
   slug: Schema.optional(WorkspaceSlug), // default: derived from the name, made unique
+  ico: Schema.optional(Schema.String),
+  taxRegime: Schema.optional(TaxRegime),
+  defaults: Schema.optional(
+    Schema.Struct({
+      currency: Schema.optional(CurrencyCode),
+      language: Schema.optional(Locale),
+    }),
+  ),
 });
 export type NewWorkspace = typeof NewWorkspace.Type;
-export const IssuingEntityPatch = Schema.Unknown.pipe(Schema.brand("IssuingEntityPatch"));
+
+/** Address replaces as a whole. */
+export const IssuingEntityPatch = Schema.Struct({
+  name: Schema.optional(Schema.String),
+  ico: Schema.String.pipe(Schema.NullOr, Schema.optional),
+  dic: Schema.String.pipe(Schema.NullOr, Schema.optional),
+  address: Schema.optional(WorkspaceAddress),
+  legalForm: Schema.String.pipe(Schema.NullOr, Schema.optional),
+  registerEntry: Schema.String.pipe(Schema.NullOr, Schema.optional),
+  email: Schema.String.pipe(Schema.NullOr, Schema.optional),
+  phone: Schema.String.pipe(Schema.NullOr, Schema.optional),
+  web: Schema.String.pipe(Schema.NullOr, Schema.optional),
+  /** A Tax Regime change; documents with an earlier tax point keep the old regime (W2). */
+  taxRegime: Schema.optional(TaxRegimePeriod),
+});
 export type IssuingEntityPatch = typeof IssuingEntityPatch.Type;
-/** Core validates the open extension fields for defaults, reminder policy and email texts. */
-export const WorkspaceSettingsPatch = OpenStruct({
+
+export const WorkspaceSettingsPatch = Schema.Struct({
+  emailTexts: Schema.optional(EmailTexts),
+  name: Schema.optional(Schema.String),
   slug: Schema.optional(WorkspaceSlug),
   branding: Schema.optional(BrandingPatch),
+  defaults: Schema.optional(
+    Schema.Struct({
+      currency: Schema.optional(CurrencyCode),
+      language: Schema.optional(Locale),
+      dueDays: Schema.optional(Schema.Int),
+      paymentMethod: Schema.optional(PaymentMethod),
+      defaultNote: Schema.String.pipe(Schema.NullOr, Schema.optional),
+      paymentRounding: Schema.optional(PaymentRounding),
+      paymentTaxDocumentAutoSend: Schema.optional(Schema.Boolean),
+      /** Makes each named series the default of its kind (W3). */
+      preferredSeriesByKind: Schema.optional(SeriesByKind),
+    }),
+  ),
+  reminderPolicy: Schema.optional(
+    Schema.Struct({
+      enabled: Schema.optional(Schema.Boolean),
+      proformas: Schema.optional(Schema.Boolean),
+      offsetsDays: Schema.Int.pipe(Schema.Array, Schema.optional),
+    }),
+  ),
 });
 export type WorkspaceSettingsPatch = typeof WorkspaceSettingsPatch.Type;
-/** IBAN, BIC, currency, default per currency (ui-port notes). Fields not yet specified. */
-export const BankAccountInput = Schema.Unknown.pipe(Schema.brand("BankAccountInput"));
-export type BankAccountInput = typeof BankAccountInput.Type;
-export const BankAccountView = Schema.Unknown.pipe(Schema.brand("BankAccountView"));
-export type BankAccountView = typeof BankAccountView.Type;
+
+export const ProvisionSeriesInput = Schema.Struct({
+  kind: DocumentKindSchema,
+  name: Schema.NonEmptyString,
+  pattern: Schema.NonEmptyString,
+  nextNumber: Schema.optionalKey(Schema.Int.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(1)))),
+  isDefault: Schema.optionalKey(Schema.Boolean),
+});
+export type ProvisionSeriesInput = typeof ProvisionSeriesInput.Type;
+
+export const ProvisionWorkspaceInput = Schema.Struct({
+  workspace: NewWorkspace,
+  issuingEntity: Schema.optionalKey(IssuingEntityPatch),
+  bankAccount: Schema.optionalKey(BankAccountInput),
+  series: ProvisionSeriesInput.pipe(Schema.Array, Schema.optionalKey),
+});
+export type ProvisionWorkspaceInput = typeof ProvisionWorkspaceInput.Type;
 
 export const InvitationRole = Schema.Literals(["admin", "member", "accountant"]);
 export const InvitationStatus = Schema.Literals(["pending", "expired", "revoked", "accepted"]);
@@ -160,11 +315,17 @@ export class Workspaces extends Context.Service<
   {
     // Account caller
     /** Onboarding. Prefills the Issuing Entity from CompanyRegistry when ico is given. Caller becomes owner. */
-    readonly create: (
+    readonly create: <E extends OnClaimError = never>(
       caller: Caller,
       input: NewWorkspace,
-      opts?: RequestOptions,
-    ) => Effect.Effect<MemberCaller, Invalid | Conflict | Unavailable | Forbidden>;
+      opts?: RequestOptions<E>,
+    ) => Effect.Effect<MemberCaller, Invalid | Conflict | Unavailable | Forbidden | E>;
+    /** Atomic onboarding: creates the Workspace and applies optional initial entity, bank account, and series in one transaction. */
+    readonly provision: <E extends OnClaimError = never>(
+      caller: Caller,
+      input: ProvisionWorkspaceInput,
+      opts?: RequestOptions<E>,
+    ) => Effect.Effect<WorkspaceView, Invalid | Conflict | Unavailable | Forbidden | E>;
     readonly listMine: (
       caller: Caller,
     ) => Effect.Effect<ReadonlyArray<WorkspaceSummary>, Unavailable | Forbidden>;
@@ -247,14 +408,14 @@ export class Workspaces extends Context.Service<
       caller: Caller,
     ) => Effect.Effect<ReadonlyArray<NumberingSeriesView>, Unavailable | Forbidden>;
 
-    readonly setBrandingImage: (
+    readonly setBrandingImage: <E = never>(
       caller: Caller,
       image: BrandingImage,
       file: {
         readonly contentType: string; // image/png or image/jpeg, at most 2 MB
-        readonly bytes: Stream.Stream<Uint8Array>;
+        readonly bytes: Stream.Stream<Uint8Array, E>;
       },
-    ) => Effect.Effect<ImageRef, Invalid | Unavailable | Forbidden>;
+    ) => Effect.Effect<ImageRef, Invalid | Unavailable | Forbidden | E>;
     readonly brandingImage: (
       caller: Caller,
       image: BrandingImage,
@@ -283,12 +444,12 @@ export class Workspaces extends Context.Service<
     readonly invitations: (
       caller: Caller,
     ) => Effect.Effect<ReadonlyArray<InvitationView>, Unavailable | Forbidden>;
-    readonly invite: (
+    readonly invite: <E extends OnClaimError = never>(
       caller: Caller,
       email: string,
       role: Exclude<Role, "owner">,
-      opts?: RequestOptions,
-    ) => Effect.Effect<InvitationView, Invalid | Conflict | Unavailable | Forbidden>;
+      opts?: RequestOptions<E>,
+    ) => Effect.Effect<InvitationView, Invalid | Conflict | Unavailable | Forbidden | E>;
     /** Sends the email again and extends expiry by 7 days. Pending invitations only. */
     readonly resendInvitation: (
       caller: Caller,
@@ -306,10 +467,11 @@ export class Workspaces extends Context.Service<
     ) => Effect.Effect<void, NotFound | Conflict | Unavailable | Forbidden>;
     /** The caller leaves the Workspace. The owner must transfer ownership first (rule R3). */
     readonly leave: (caller: Caller) => Effect.Effect<void, Conflict | Unavailable | Forbidden>;
-    readonly transferOwnership: (
+    readonly transferOwnership: <E extends OnClaimError = never>(
       caller: Caller,
       to: UserId,
-    ) => Effect.Effect<void, NotFound | Conflict | Unavailable | Forbidden>;
+      opts?: RequestOptions<E>,
+    ) => Effect.Effect<void, NotFound | Conflict | Unavailable | Forbidden | E>;
     /** Makes the Workspace read-only. Purging is an operator task because of statutory retention. */
     readonly close: (
       caller: Caller,

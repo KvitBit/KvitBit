@@ -1,7 +1,7 @@
 /**
- * `Webhooks` (ADR-0011): Workspace webhook configuration. Owners and admins only; every
- * create, update, delete and test writes an AuditEntry without the secret. The secret is
- * generated here, stored encrypted and returned only by `create`.
+ * `Webhooks` (ADR-0011, ADR-0016): Workspace webhook configuration, dual-signature secret rotation,
+ * and 30-day delivery log with manual redeliver. Reads authorize `webhook.read`; mutations
+ * authorize `webhook.manage` (owners and admins, scoped via `webhooks:read` / `webhooks:write`).
  */
 import type {
   AlertTopic,
@@ -10,10 +10,26 @@ import type {
   Invalid,
   NotFound,
   Unavailable,
+  WebhookCreateInput,
+  WebhookDeliveryId,
   WebhookId,
+  WebhookPatchInput,
+  WebhookTestResult,
 } from "@kvitbit/domain/contract";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
+import type { WebhookDeliveryLogStatus } from "./webhooks-repo";
+
+export type {
+  WebhookCreateInput,
+  WebhookPatchInput,
+  WebhookTestResult,
+} from "@kvitbit/domain/contract";
+
+export const WEBHOOK_ROTATE_GRACE_DEFAULT_SECONDS = 86_400;
+export const WEBHOOK_ROTATE_GRACE_MAX_SECONDS = 604_800;
+export const WEBHOOK_DELIVERIES_DEFAULT_LIMIT = 50;
+export const WEBHOOK_DELIVERIES_MAX_LIMIT = 100;
 
 export interface WebhookView {
   readonly id: WebhookId;
@@ -21,28 +37,48 @@ export interface WebhookView {
   readonly url: string;
   readonly topics: ReadonlyArray<AlertTopic>;
   readonly enabled: boolean;
+  readonly previousSecretExpiresAt: string | null;
   readonly lastDeliveredAt: string | null;
   readonly lastError: string | null;
   readonly createdAt: string;
 }
 
-export interface WebhookCreateInput {
-  readonly name: string;
-  readonly url: string;
-  readonly topics: ReadonlyArray<AlertTopic>;
+export interface WebhookRotateInput {
+  readonly gracePeriodSeconds?: number | undefined;
 }
 
-export interface WebhookPatchInput {
-  readonly name?: string | undefined;
-  readonly url?: string | undefined;
-  readonly topics?: ReadonlyArray<AlertTopic> | undefined;
-  readonly enabled?: boolean | undefined;
+export interface WebhookRotateResult {
+  readonly webhook: WebhookView;
+  readonly secret: string;
+  readonly previousSecretExpiresAt: string | null;
 }
 
-export interface WebhookTestResult {
-  readonly delivered: boolean;
-  readonly status: number | null;
+export interface WebhookDeliveryView {
+  readonly id: WebhookDeliveryId;
+  readonly eventId: string;
+  readonly topic: string;
+  readonly status: WebhookDeliveryLogStatus;
+  readonly httpStatus: number | null;
+  readonly attempt: number;
+  readonly durationMs: number | null;
   readonly error: string | null;
+  readonly redeliveredFromId: WebhookDeliveryId | null;
+  readonly deliveredAt: string | null;
+  readonly createdAt: string;
+}
+
+export interface WebhookDeliveriesQuery {
+  readonly limit?: number | undefined;
+  readonly cursor?: string | null | undefined;
+}
+
+export interface WebhookDeliveriesPage {
+  readonly items: ReadonlyArray<WebhookDeliveryView>;
+  readonly nextCursor: string | null;
+}
+
+export interface WebhookRedeliverResult {
+  readonly delivery: WebhookDeliveryView;
 }
 
 type Fail = Unavailable | Forbidden;
@@ -65,5 +101,24 @@ export class Webhooks extends Context.Service<
       caller: Caller,
       id: WebhookId,
     ) => Effect.Effect<WebhookTestResult, NotFound | Fail>;
+    readonly rotateSecret: (
+      caller: Caller,
+      id: WebhookId,
+      input?: WebhookRotateInput,
+    ) => Effect.Effect<WebhookRotateResult, Invalid | NotFound | Fail>;
+    readonly expirePreviousSecret: (
+      caller: Caller,
+      id: WebhookId,
+    ) => Effect.Effect<WebhookView, NotFound | Fail>;
+    readonly listDeliveries: (
+      caller: Caller,
+      id: WebhookId,
+      query?: WebhookDeliveriesQuery,
+    ) => Effect.Effect<WebhookDeliveriesPage, Invalid | NotFound | Fail>;
+    readonly redeliver: (
+      caller: Caller,
+      id: WebhookId,
+      deliveryId: WebhookDeliveryId,
+    ) => Effect.Effect<WebhookRedeliverResult, NotFound | Fail>;
   }
 >()("@kvitbit/core/modules/notifications/webhooks") {}

@@ -4,7 +4,6 @@ import { DeliveryJobs, ShareLinkKeys } from "@kvitbit/core";
 import { shareLinkKeysTest } from "@kvitbit/core/testing";
 import {
   Caller,
-  ContactId,
   Contacts,
   CurrencyCode,
   DeliveryId,
@@ -26,7 +25,6 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
-import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
@@ -35,14 +33,13 @@ import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
 import { PgliteTestDatabase } from "../../src/persistence";
 import {
   DEFAULT_DELIVERY_RETRY_SCHEDULE,
-  DisabledPushPortsForTests,
-  DisabledWebhookPortsForTests,
   DocumentDeliveryWorkflow,
   makeWorkflowHandlersLayer,
 } from "../../src/runtime/workflows";
 import { DeliveryEmailRendererLive } from "../../src/wiring/delivery-email";
 import { DeliveryJobsLive } from "../../src/wiring/workflows";
 import { runSqlCore } from "../persistence/conformance/sqlCore";
+import { DisabledPushPortsForTests, DisabledWebhookPortsForTests } from "./disabledPorts";
 
 test.each([
   {
@@ -100,7 +97,7 @@ test.each([
           { name: "Delivery fixture" },
         );
         const contact = yield* contacts.save(caller, { name: "Buyer", roles: ["customer"] });
-        const contactId = yield* Schema.decodeUnknownEffect(ContactId)(contact["id"]);
+        const contactId = contact.id;
         const doc = yield* documents.issue(caller, {
           input: {
             kind: "invoice",

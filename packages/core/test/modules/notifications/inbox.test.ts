@@ -6,6 +6,7 @@ import {
   NotificationId,
   Unavailable,
 } from "@kvitbit/domain/contract";
+import * as EffectArray from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
@@ -37,6 +38,8 @@ const populated = Effect.gen(function* () {
     resourceId: null,
     resourceType: null,
     params: {},
+    inAppVisible: true,
+    digestedAt: null,
     archivedAt: null,
     readAt: null,
     createdAt: at,
@@ -96,7 +99,7 @@ test("read receipts are idempotent and bulk reads only affect the caller's visib
       expect(before).toEqual({ count: 3, tag: `3~${at}~${workspaceId}` });
       for (const { id } of [other, hidden]) {
         const error = yield* Effect.flip(inbox.markRead(admin, id));
-        expect(error).toEqual(NotFound.make({ entity: "Workspace", id }));
+        expect(error).toEqual(NotFound.make({ entity: "Notification", id }));
       }
       yield* inbox.markRead(admin, higher.id);
       yield* TestClock.adjust("1 minute");
@@ -156,3 +159,92 @@ for (const source of ["membership", "notification"] as const) {
       }),
     ));
 }
+
+test("inAppVisible=false and archivedAt are independent hide filters in memory inbox", () =>
+  scenario(
+    Effect.gen(function* () {
+      const { admin, workspaceId, repo } = yield* populated;
+      const store = yield* CoreStore;
+      const hiddenInApp: NotificationRecord = {
+        id: NotificationId.make("01900000-0000-7000-8000-000000000091"),
+        alertEventId: AlertEventId.make("01900000-0000-7000-8000-000000000191"),
+        workspaceId,
+        userId: admin.userId,
+        revision: 1,
+        topic: "member.joined",
+        severity: "info",
+        resourceId: null,
+        resourceType: null,
+        params: {},
+        inAppVisible: false,
+        digestedAt: null,
+        archivedAt: null,
+        readAt: null,
+        createdAt: "2026-12-02T10:00:00.000Z",
+      };
+      const archived: NotificationRecord = {
+        ...hiddenInApp,
+        id: NotificationId.make("01900000-0000-7000-8000-000000000092"),
+        alertEventId: AlertEventId.make("01900000-0000-7000-8000-000000000192"),
+        inAppVisible: true,
+        archivedAt: "2026-12-02T11:00:00.000Z",
+      };
+      yield* store.transaction(
+        Effect.andThen(repo.insertNotification(hiddenInApp), repo.insertNotification(archived)),
+      );
+      const inbox = yield* Inbox.pipe(Effect.provide(InboxLive));
+      const listed = yield* inbox.list(admin, page);
+      const ids = EffectArray.map(listed.items, (r) => r.id);
+      expect(ids).not.toContain(hiddenInApp.id);
+      expect(ids).not.toContain(archived.id);
+      expect(listed.items).toHaveLength(3);
+      const unread = yield* inbox.unreadCount(admin);
+      expect(unread.count).toBe(3);
+      const hiddenErr = yield* Effect.flip(inbox.markRead(admin, hiddenInApp.id));
+      expect(hiddenErr).toEqual(NotFound.make({ entity: "Notification", id: hiddenInApp.id }));
+      const archivedErr = yield* Effect.flip(inbox.markRead(admin, archived.id));
+      expect(archivedErr).toEqual(NotFound.make({ entity: "Notification", id: archived.id }));
+    }),
+  ));
+
+test("optional workspaceId strictly isolates list, unreadCount, markRead and markAllRead to one Workspace", () =>
+  scenario(
+    Effect.gen(function* () {
+      const { admin, workspaceId, higher, lower, older, hidden, repo } = yield* populated;
+      const store = yield* CoreStore;
+      const workspaces = yield* WorkspacesRepo;
+      // Add admin as a live member of WORKSPACE_B too so both Workspaces are visible without filter.
+      yield* store.transaction(
+        workspaces.insertMembership({
+          id: NotificationId.make("01900000-0000-7000-8000-000000000099"),
+          workspaceId: WORKSPACE_B,
+          revision: 1,
+          userId: admin.userId,
+          role: "member",
+          joinedAt: at,
+          removedAt: null,
+        }),
+      );
+      const inbox = yield* Inbox.pipe(Effect.provide(InboxLive));
+      const all = yield* inbox.list(admin, page);
+      expect(all.items).toHaveLength(4);
+      const onlyA = yield* inbox.list(admin, { ...page, workspaceId });
+      expect(onlyA.items).toEqual([higher, lower, older]);
+      const onlyB = yield* inbox.list(admin, { ...page, workspaceId: WORKSPACE_B });
+      expect(onlyB.items).toEqual([hidden]);
+      const unreadB = yield* inbox.unreadCount(admin, WORKSPACE_B);
+      expect(unreadB.count).toBe(1);
+      // Cross-workspace markRead returns NotFound even though admin is a live member of both.
+      const cross = yield* Effect.flip(inbox.markRead(admin, hidden.id, workspaceId));
+      expect(cross).toEqual(NotFound.make({ entity: "Notification", id: hidden.id }));
+      // markAllRead scoped to workspaceId leaves WORKSPACE_B untouched.
+      const markedA = yield* inbox.markAllRead(admin, workspaceId);
+      expect(markedA).toBe(3);
+      const afterA = yield* inbox.unreadCount(admin, workspaceId);
+      expect(afterA.count).toBe(0);
+      const afterB = yield* inbox.unreadCount(admin, WORKSPACE_B);
+      expect(afterB.count).toBe(1);
+      const untouchedB = yield* repo.getNotification(WORKSPACE_B, hidden.id);
+      expect(untouchedB.readAt).toBeNull();
+    }),
+  ));

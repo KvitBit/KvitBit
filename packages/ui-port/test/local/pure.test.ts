@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { IsoDate } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Option from "effect/Option";
@@ -6,7 +7,10 @@ import * as Option from "effect/Option";
 import {
   CachePlanner,
   emptyCache,
+  hasReviewConflict,
+  INTENT_SPECS,
   type Intent,
+  type NewIntent,
   OutboxReducer,
   REPLAY_WINDOW_MS,
   touchedAggregates,
@@ -27,7 +31,7 @@ const draft = (id: string, kind: Intent["kind"], aggregate: string | null) => ({
   payload: {},
 });
 
-const enqueue = (outbox: ReadonlyArray<Intent>, d: ReturnType<typeof draft>) =>
+const enqueue = (outbox: ReadonlyArray<Intent>, d: NewIntent) =>
   OutboxReducer.enqueue(outbox, d, T0).outbox;
 
 describe("OutboxReducer", () => {
@@ -137,6 +141,37 @@ describe("OutboxReducer", () => {
     const outbox = OutboxReducer.begin(enqueue([], draft("a", "contacts.create", null)), "a", T0);
     expect(OutboxReducer.discard(outbox, "a")._tag).toBe("InFlight");
   });
+
+  test("unrevisioned idempotent PATCH intents drain FIFO per aggregate and keep follower expectedRevision null", () => {
+    const agg = "bankMailFeed:acc-1";
+    const first = {
+      ...draft("a", "bankMovements.updateFeed", agg),
+      expectedRevision: null,
+      target: { _tag: "Server" as const, id: "acc-1" },
+    };
+    const second = {
+      ...draft("b", "bankMovements.updateFeed", agg),
+      expectedRevision: null,
+      target: { _tag: "Server" as const, id: "acc-1" },
+    };
+    const queued = enqueue(enqueue([], first), second);
+    expect(Option.map(OutboxReducer.next(queued, T0), (i) => i.id)).toEqual(Option.some("a"));
+    const inFlight = OutboxReducer.begin(queued, "a", T0);
+    // While head is in flight, follower on the same aggregate is not sendable.
+    expect(OutboxReducer.next(inFlight, T0)).toEqual(Option.none());
+    const settled = OutboxReducer.settle(
+      inFlight,
+      "a",
+      { _tag: "Ok", id: "acc-1", revision: 2, body: { enabled: false } },
+      T0,
+    );
+    expect(settled.outbox.length).toBe(1);
+    expect(settled.outbox[0]?.id).toBe("b");
+    expect(settled.outbox[0]?.expectedRevision).toBeNull();
+    expect(Option.map(OutboxReducer.next(settled.outbox, T0), (i) => i.id)).toEqual(
+      Option.some("b"),
+    );
+  });
 });
 
 describe("CachePlanner.guardPlan", () => {
@@ -194,18 +229,46 @@ describe("checkpoint compare-and-set", () => {
     expect(Option.map(plan.checkpoint, (c) => c.tag)).toEqual(Option.some(null));
   });
 
-  test("quoted document collection tags expire at Prague midnight", () => {
-    const list = {
+  test("document lists expire at Prague midnight via explicit validForDate", () => {
+    const beforeMidnight = Date.parse("2026-07-01T21:59:59Z");
+    const afterMidnight = Date.parse("2026-07-01T22:00:00Z");
+    const planned = CachePlanner.planList(
+      "documents",
+      "[]",
+      { _tag: "Fresh", ids: [], revisions: [], tag: '"opaque-tag"', body: [] },
+      beforeMidnight,
+    );
+    const list = planned.putLists[0];
+    expect(list?.validForDate).toBe(IsoDate.make("2026-07-01"));
+    expect(list !== undefined && CachePlanner.isListFresh(list, beforeMidnight)).toBe(true);
+    expect(list !== undefined && CachePlanner.isListFresh(list, afterMidnight)).toBe(false);
+    const legacy = {
       collection: "documents",
       key: "[]",
       tag: '"16.20260701"',
       stale: false,
       ids: [],
       body: [],
-      storedAt: T0,
+      storedAt: beforeMidnight,
     } as const;
-    expect(CachePlanner.isListFresh(list, Date.parse("2026-07-01T21:59:59Z"))).toBe(true);
-    expect(CachePlanner.isListFresh(list, Date.parse("2026-07-01T22:00:00Z"))).toBe(false);
+    expect(CachePlanner.isListFresh(legacy, beforeMidnight)).toBe(false);
+    const contacts = CachePlanner.planList(
+      "contacts",
+      "[]",
+      { _tag: "Fresh", ids: [], revisions: [], tag: "tag", body: [] },
+      beforeMidnight,
+    );
+    expect(contacts.putLists[0]?.validForDate).toBeNull();
+  });
+
+  test("spec conflictStrategy classifies review, stale, and idempotent intents structurally", () => {
+    expect(hasReviewConflict("contacts.update")).toBe(true);
+    expect(hasReviewConflict("documents.editDraft")).toBe(true);
+    expect(hasReviewConflict("templates.removeSchedule")).toBe(false);
+    expect(INTENT_SPECS["templates.removeSchedule"].conflictStrategy).toBe("stale");
+    expect(INTENT_SPECS["notifications.markRead"].conflictStrategy).toBe("idempotent");
+    expect(INTENT_SPECS["contacts.create"].isCreate).toBe(true);
+    expect(INTENT_SPECS["contacts.update"].isCreate).toBe(false);
   });
 
   test("a feed page read after cursor 2 advances a stored cursor 2", () => {
@@ -323,5 +386,53 @@ describe("touchedAggregates (fail closed)", () => {
       request: { params: { workspaceId: WS, contactId: "c-1" }, payload: new Uint8Array([1]) },
     });
     expect(touched.aggregates).toEqual(["workspace", "contact:c-1"]);
+  });
+
+  test("bankMovements.allocate guards every target Document and Expense in payload.allocations", () => {
+    const touched = touchedAggregates({
+      group: "bankMovements",
+      endpoint: "allocate",
+      method: "POST",
+      request: {
+        params: { workspaceId: WS, movementId: "m-1" },
+        payload: {
+          allocations: [
+            {
+              target: { document: "d-1" },
+              amount: { amount: BigDecimal.fromNumberUnsafe(100), currency: "CZK" },
+            },
+            {
+              target: { expense: "e-2" },
+              amount: { amount: BigDecimal.fromNumberUnsafe(50), currency: "CZK" },
+            },
+          ],
+        },
+      },
+    });
+    expect(touched).toEqual({
+      workspaceId: WS,
+      aggregates: ["workspace", "document:d-1", "expense:e-2"],
+    });
+  });
+
+  test("bankMovements feed reads touch nothing; feed and movement writes guard workspace", () => {
+    const req = { params: { workspaceId: WS } };
+    for (const endpoint of ["listFeeds", "getFeed", "listInboundLogs"]) {
+      expect(
+        touchedAggregates({ group: "bankMovements", endpoint, method: "GET", request: req })
+          .aggregates,
+      ).toEqual([]);
+    }
+    for (const [endpoint, method] of [
+      ["updateFeed", "PATCH"],
+      ["rotateFeed", "POST"],
+      ["ignore", "POST"],
+      ["ignoreRemainder", "POST"],
+      ["reopen", "POST"],
+    ] as const) {
+      expect(
+        touchedAggregates({ group: "bankMovements", endpoint, method, request: req }).aggregates,
+      ).toEqual(["workspace"]);
+    }
   });
 });

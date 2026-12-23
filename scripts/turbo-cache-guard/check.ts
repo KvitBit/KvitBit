@@ -5,13 +5,14 @@ import * as Fn from "effect/Function";
 import * as Order from "effect/Order";
 import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
+import * as EffectRecord from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import { checkFormalTasksSync } from "../generate-formal-tasks";
+import { findUnmatchedInputParts, IGNORED_SEGMENT_PATTERN, normalizeRelPath } from "./match";
 import { checkPackageScriptCachePolicy } from "./script-policy";
 
-const normalizeRelPathPattern = /\/+$/;
-const normalizeRelPathPattern2 = /^(\.\/)+/;
 const tokenizeCommandPattern = /\s/;
 
 interface GuardIssue {
@@ -19,7 +20,8 @@ interface GuardIssue {
     | "workspace-tests"
     | "root-script-tests"
     | "formal-manifest"
-    | "script-cache-policy";
+    | "script-cache-policy"
+    | "turbo-inputs";
   readonly message: string;
 }
 
@@ -31,6 +33,7 @@ export interface GuardReport {
     readonly rootScriptTestFiles: number;
     readonly formalChecksChecked: number;
     readonly formalCoveredFilesChecked: number;
+    readonly turboInputsChecked: number;
   };
 }
 
@@ -68,6 +71,7 @@ const FormalManifestCheckSchema = Schema.Struct({
   ),
   replay: Fn.pipe(Schema.Array(Schema.String), Schema.optionalKey),
   coveredFiles: Fn.pipe(Schema.Array(Schema.Struct({ path: Schema.String })), Schema.optionalKey),
+  turboSlug: Schema.optionalKey(Schema.String),
 });
 
 const FormalManifestSchema = Schema.Struct({ checks: Schema.Array(FormalManifestCheckSchema) });
@@ -95,7 +99,6 @@ interface ParsedFormalScript {
 }
 
 const TEST_FILE_PATTERN = /\.(test|spec)\.(ts|tsx|js|jsx|mts|cts)$/;
-const IGNORED_SEGMENT_PATTERN = /(^|\/)(node_modules|dist|\.turbo|\.expo|\.cache)(\/|$)/;
 const EXCLUDED_UNIT_FILE_PATTERN = /\.(integration|contention)\./;
 
 const BUN_TEST_FLAGS_WITH_VALUE = new Set([
@@ -115,12 +118,6 @@ const BUN_TEST_FLAGS_WITH_VALUE = new Set([
   "--coverage-reporter",
   "--coverage-threshold",
 ]);
-
-const normalizeRelPath = (value: string): string =>
-  Str.replace(
-    normalizeRelPathPattern,
-    "",
-  )(Str.replace(normalizeRelPathPattern2, "")(Str.replaceAll("\\", "/")(value)));
 
 const readJsonFile = Effect.fn("CacheGuard.readJsonFile")(function* <T>({
   filePath,
@@ -940,6 +937,15 @@ export const checkFormalManifestCoverage = Effect.fn("CacheGuard.checkFormalMani
       );
     }
 
+    if (Arr.some(manifest.checks, (check) => check.turboSlug !== undefined)) {
+      const syncIssues = yield* checkFormalTasksSync(rootAbs).pipe(
+        Effect.catch((error) => Effect.succeed([error.message])),
+      );
+      for (const message of syncIssues) {
+        issues.push({ scope: "formal-manifest", message });
+      }
+    }
+
     return {
       issues,
       formalChecksChecked: activeFormalRunnerIds.size,
@@ -998,11 +1004,98 @@ export const checkScriptCachePolicy = Effect.fn("CacheGuard.checkScriptCachePoli
   return { issues };
 });
 
+const TURBO_MICROSYNTAX_PATTERN = /^\$TURBO_[A-Z]+\$$/;
+const TURBO_ROOT_PREFIX = "$TURBO_ROOT$/";
+
+interface TurboInputScope {
+  readonly location: string;
+  readonly tasks: Readonly<Record<string, TurboTask>>;
+  /** Base directories a plain (non-$TURBO_ROOT$) input of the task resolves against. */
+  readonly basesFor: (taskKey: string) => ReadonlyArray<string>;
+}
+
+const checkScopeInputs = Effect.fn("CacheGuard.checkScopeInputs")(function* (
+  scope: TurboInputScope,
+  rootAbs: string,
+  issues: Array<GuardIssue>,
+) {
+  let checked = 0;
+  for (const [taskKey, task] of EffectRecord.toEntries(scope.tasks)) {
+    for (const entry of task.inputs ?? []) {
+      if (Str.startsWith("!")(entry) || TURBO_MICROSYNTAX_PATTERN.test(entry)) continue;
+      const fromRoot = Str.startsWith(TURBO_ROOT_PREFIX)(entry);
+      const pattern = fromRoot ? Str.slice(TURBO_ROOT_PREFIX.length)(entry) : entry;
+      checked += 1;
+      const missing = yield* findUnmatchedInputParts(
+        pattern,
+        fromRoot ? [rootAbs] : scope.basesFor(taskKey),
+      );
+      for (const part of missing) {
+        issues.push({
+          scope: "turbo-inputs",
+          message:
+            part === pattern
+              ? `${scope.location} ${taskKey}: input "${entry}" matches no files`
+              : `${scope.location} ${taskKey}: input "${entry}" names missing file "${part}"`,
+        });
+      }
+    }
+  }
+  return checked;
+});
+
+/**
+ * Turbo hashes only the files an input matches, so an input left behind by a move silently
+ * stops invalidating the task. Every positive input must match a file that exists.
+ */
+export const checkTurboInputsExist = Effect.fn("CacheGuard.checkTurboInputsExist")(function* (
+  root: string,
+) {
+  const path = yield* Path.Path;
+  const rootAbs = path.resolve(root);
+  const rootPkg = yield* readJsonFile({
+    filePath: path.join(rootAbs, "package.json"),
+    decode: decodePackageJson,
+  });
+  const rootTurbo = yield* readJsonFile({
+    filePath: path.join(rootAbs, "turbo.json"),
+    decode: decodeTurboConfig,
+  });
+  const workspacesAbs = Arr.map(discoverWorkspaces(rootAbs, rootPkg, path), (ws) =>
+    path.join(rootAbs, ws),
+  );
+  const scopes: Array<TurboInputScope> = [
+    {
+      location: "turbo.json",
+      tasks: rootTurbo.tasks ?? {},
+      // Root tasks without `//#` run in each workspace, so one matching workspace suffices.
+      basesFor: (taskKey) => (Str.startsWith("//#")(taskKey) ? [rootAbs] : workspacesAbs),
+    },
+  ];
+  for (const wsAbs of workspacesAbs) {
+    const wsTurbo = yield* readOptionalTurboConfig(path.join(wsAbs, "turbo.json"));
+    if (wsTurbo === undefined) continue;
+    scopes.push({
+      location: `${path.relative(rootAbs, wsAbs)}/turbo.json`,
+      tasks: wsTurbo.tasks ?? {},
+      basesFor: () => [wsAbs],
+    });
+  }
+
+  const issues: Array<GuardIssue> = [];
+  let turboInputsChecked = 0;
+  for (const scope of scopes) {
+    turboInputsChecked += yield* checkScopeInputs(scope, rootAbs, issues);
+  }
+  return { issues, turboInputsChecked };
+});
+
 export const checkTurboCacheGraph = Effect.fn("CacheGuard.check")(function* (root: string) {
   const workspaceResult = yield* checkWorkspaceTestCoverage(root);
   const rootScriptsResult = yield* checkRootScriptTests(root);
   const formalResult = yield* checkFormalManifestCoverage(root);
   const scriptPolicyResult = yield* checkScriptCachePolicy(root);
+  const turboInputsResult = yield* checkTurboInputsExist(root);
 
   return {
     issues: [
@@ -1010,6 +1103,7 @@ export const checkTurboCacheGraph = Effect.fn("CacheGuard.check")(function* (roo
       ...rootScriptsResult.issues,
       ...formalResult.issues,
       ...scriptPolicyResult.issues,
+      ...turboInputsResult.issues,
     ],
     stats: {
       workspacesChecked: workspaceResult.workspacesChecked,
@@ -1017,6 +1111,7 @@ export const checkTurboCacheGraph = Effect.fn("CacheGuard.check")(function* (roo
       rootScriptTestFiles: rootScriptsResult.rootScriptTestFiles,
       formalChecksChecked: formalResult.formalChecksChecked,
       formalCoveredFilesChecked: formalResult.formalCoveredFilesChecked,
+      turboInputsChecked: turboInputsResult.turboInputsChecked,
     },
   };
 });

@@ -7,7 +7,6 @@ import {
   expect,
   mock,
   setSystemTime,
-  spyOn,
   test,
 } from "bun:test";
 import {
@@ -21,7 +20,6 @@ import {
   WorkspaceSlug,
   type WorkspaceSummary,
 } from "@kvitbit/domain/contract";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as DateTime from "effect/DateTime";
@@ -40,15 +38,17 @@ import type { ApiRunner } from "../../runtime/api-runtime";
 import { SessionProvider } from "../../session/session-provider";
 import { tokenStore } from "../../session/token-store";
 import { clientRoot, waitForRender } from "../../testing/client-root";
-import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { installExpoClipboardStandIn } from "../../testing/expo-modules-stand-in";
+import { expoRouterStandIn, installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { testAsyncStorage } from "../../testing/key-value-storage-stand-in";
 import { lookupResponse } from "../../testing/lookups";
 import { SignedInFixture, TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
+import { installUiShim, restoreRealUi } from "../../testing/ui-stand-in";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import { parseLineView } from "./codecs";
 import type { CreditNoteFormValues } from "./modals";
 import { reactEventHandler } from "./react-event.test-utils";
-import { uiShim } from "./test-ui-shim";
 
 interface MountedApi {
   current?: ApiRunner;
@@ -61,7 +61,7 @@ const copiedStrings: string[] = [];
 let clipboardAvailable = true;
 const overlay = recordedOverlay();
 
-mock.module("expo-router", () => ({
+installExpoRouterStandIn(() => ({
   ...expoRouterStandIn({
     useLocalSearchParams: () => mockParams,
   }),
@@ -73,15 +73,14 @@ mock.module("expo-router", () => ({
   },
 }));
 
-mock.module("expo-clipboard", () => ({
+installExpoClipboardStandIn({
   setStringAsync: (value: string) =>
     Effect.sync(() => {
       if (clipboardAvailable) copiedStrings.push(value);
       return clipboardAvailable;
     }).pipe(Effect.runPromise),
-}));
+});
 
-const realUi = { ...(await import("../../ui")) };
 const transferFake = fakeTransfer();
 registerFakeTransfer(transferFake);
 
@@ -228,6 +227,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
   let calls: Array<{
     method: string;
     path: string;
+    search: string;
     body?: unknown;
     key: string | null;
     ifMatch: string | null;
@@ -242,11 +242,10 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
   let denyLookups = false;
   let offline = false;
   let committed: Map<string, ReturnType<typeof makeWireDoc>>;
-  let templateTerms: { language: string; series: string; pricesIncludeVat: boolean } | null = null;
   let testSessionId = 0;
 
   beforeAll(() => {
-    mock.module("../../ui", () => uiShim);
+    installUiShim();
     registerFakeTransfer(transferFake);
     server = Bun.serve({
       port: 0,
@@ -260,6 +259,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
         calls.push({
           method: req.method,
           path: url.pathname,
+          search: url.search,
           body,
           key,
           ifMatch: req.headers.get("If-Match"),
@@ -315,11 +315,32 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
         }
         if (Str.endsWith("/reports/receivables")(url.pathname)) {
           const outstanding = { amount: "100", currency: "EUR" };
+          const outstandingCzk = { amount: "2520", currency: "CZK" };
           return Response.json({
             report: "receivables",
             period: { from: "2026-11-01", to: "2026-11-30" },
+            asOf: "2026-11-30",
+            total: outstandingCzk,
+            overdue: { total: { amount: "0", currency: "CZK" }, count: 0 },
             buckets: [
-              { bucket: "not_due", documents: [{ id: DOC_ID, currency: "EUR", outstanding }] },
+              {
+                bucket: "not_due",
+                count: 1,
+                total: outstandingCzk,
+                documents: [
+                  {
+                    id: DOC_ID,
+                    kind: "proforma",
+                    number: "ZF-2026-001",
+                    contact: { id: CON_ID, name: "Beta s.r.o." },
+                    currency: "EUR",
+                    dueOn: "2026-12-04",
+                    daysOverdue: 0,
+                    outstanding,
+                    outstandingCzk,
+                  },
+                ],
+              },
             ],
           });
         }
@@ -333,13 +354,6 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
               { _tag: "PreconditionFailed", currentRevision: wireDoc.revision },
               { status: 412 },
             );
-          }
-          if (templateTerms !== null) {
-            templateTerms = {
-              language: body.language ?? templateTerms.language,
-              series: body.series ?? templateTerms.series,
-              pricesIncludeVat: body.pricesIncludeVat ?? templateTerms.pricesIncludeVat,
-            };
           }
           wireDoc = { ...wireDoc, revision: wireDoc.revision + 1 };
           return Response.json(wireDoc);
@@ -377,30 +391,45 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
         }
         if (
           req.method === "POST" &&
-          Str.endsWith(`/templates/${TEMPLATE_ID}/documents`)(url.pathname)
+          Str.endsWith(`/templates/${TEMPLATE_ID}/preview-use`)(url.pathname)
         ) {
-          templateTerms = {
-            language: body.patch.language,
-            series: body.patch.series,
-            pricesIncludeVat: body.patch.pricesIncludeVat,
-          };
           if (dropNext === url.pathname) {
             dropNext = null;
-            return new Response("{", {
-              status: 201,
-              headers: { "content-type": "application/json" },
-            });
+            return Response.json(
+              { _tag: "NotFound", entity: "Template", id: TEMPLATE_ID },
+              { status: 404 },
+            );
           }
-          return Response.json(wireDoc, { status: 201 });
+          return Response.json({
+            kind: "invoice",
+            contact: CON_ID,
+            language: "en",
+            series: CONTACT_SERIES,
+            pricesIncludeVat: true,
+            note: "Imported template note",
+            lines: [
+              {
+                description: "Development sprint",
+                unitPrice: "1200",
+                quantity: "1",
+                vat: "standard",
+              },
+            ],
+          });
         }
         if (req.method === "GET" && Str.endsWith(`/templates/${TEMPLATE_ID}`)(url.pathname)) {
           return Response.json({
+            id: TEMPLATE_ID,
+            name: "Sample",
             revision: 9,
+            archived: false,
             schedule: null,
             input: {
+              name: "Sample",
               contact: CON_ID,
               kind: "invoice",
               pricesIncludeVat: true,
+              lines: [{ description: "Audit", unitPrice: "1000", quantity: "1", vat: "standard" }],
               note: dropNext === null ? "Newer template note" : "Imported template note",
             },
           });
@@ -408,7 +437,16 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
         if (req.method === "GET" && Str.endsWith(`/contacts/${CON_ID}`)(url.pathname)) {
           return Response.json({
             id: CON_ID,
+            roles: ["customer"],
             name: "Beta s.r.o.",
+            ico: "12345678",
+            dic: "CZ12345678",
+            legalForm: null,
+            address: { street: "Ulice 1", city: "Praha", postalCode: "11000", country: "CZ" },
+            billingEmails: ["billing@beta.cz"],
+            phone: null,
+            note: null,
+            registryFetchedAt: null,
             archived: false,
             revision: 1,
             defaults: { language: "en", preferredSeriesByKind: { invoice: CONTACT_SERIES } },
@@ -425,6 +463,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
               method: "bank_transfer",
               note: "Wire",
               taxDocument: "01930000-0000-7000-8000-000000000155",
+              bankMovementId: null,
               createdAt: "2026-11-21T10:00:00.000Z",
             },
           ]);
@@ -448,6 +487,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
                 method: "bank_transfer",
                 note: null,
                 taxDocument: null,
+                bankMovementId: null,
                 createdAt: "2026-11-21T10:00:00.000Z",
               },
               settlement: "partially_paid",
@@ -487,16 +527,34 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
           if (denyLookups) return new Response(null, { status: 503 });
           return lookupResponse({
             workspace: {
+              id: WS_ID,
               slug: WS_SLUG,
+              name: "Acme s.r.o.",
+              closed: false,
               revision: 1,
+              issuingEntity: {
+                name: "Acme s.r.o.",
+                ico: "87654321",
+                dic: "CZ87654321",
+                address: { street: "Hlavní 2", city: "Brno", postalCode: "60200", country: "CZ" },
+                legalForm: null,
+                registerEntry: null,
+                email: "info@acme.cz",
+                phone: null,
+                web: null,
+              },
               taxRegime: "vat_payer",
+              taxRegimeHistory: [],
+              reminderPolicy: { enabled: false, proformas: false, offsetsDays: [] },
+              bankAccounts: [],
               defaults: {
                 currency: "CZK",
                 language: "cs",
                 dueDays: 14,
                 paymentMethod: "bank_transfer",
+                defaultNote: null,
                 paymentRounding: "none",
-                note: null,
+                paymentTaxDocumentAutoSend: false,
                 preferredSeriesByKind: {},
               },
               branding: {
@@ -534,7 +592,9 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
             templates: [
               {
                 id: TEMPLATE_ID,
+                name: "Sample",
                 revision: 9,
+                archived: false,
                 schedule: null,
                 input: {
                   contact: CON_ID,
@@ -567,16 +627,34 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
             await held;
           }
           return Response.json({
+            id: WS_ID,
             slug: WS_SLUG,
+            name: "Acme s.r.o.",
+            closed: false,
             revision: 1,
+            issuingEntity: {
+              name: "Acme s.r.o.",
+              ico: "87654321",
+              dic: "CZ87654321",
+              address: { street: "Hlavní 2", city: "Brno", postalCode: "60200", country: "CZ" },
+              legalForm: null,
+              registerEntry: null,
+              email: "info@acme.cz",
+              phone: null,
+              web: null,
+            },
             taxRegime: "vat_payer",
+            taxRegimeHistory: [],
+            reminderPolicy: { enabled: false, proformas: false, offsetsDays: [] },
+            bankAccounts: [],
             defaults: {
               currency: "CZK",
               language: "cs",
               dueDays: 14,
               paymentMethod: "bank_transfer",
+              defaultNote: null,
               paymentRounding: "none",
-              note: null,
+              paymentTaxDocumentAutoSend: false,
               preferredSeriesByKind: {},
             },
             branding: {
@@ -594,10 +672,16 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
             items: [
               {
                 id: CON_ID,
+                roles: ["customer"],
                 name: "Beta s.r.o.",
                 ico: "12345678",
                 dic: "CZ12345678",
+                legalForm: null,
+                address: { street: "Ulice 1", city: "Praha", postalCode: "11000", country: "CZ" },
                 billingEmails: ["billing@beta.cz"],
+                phone: null,
+                note: null,
+                registryFetchedAt: null,
                 archived: false,
                 defaults: {},
                 revision: 1,
@@ -682,7 +766,6 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     offline = false;
     denyLookups = false;
     holdCreate = null;
-    templateTerms = null;
     wireDoc = makeWireDoc();
     mockParams = { id: DOC_ID };
   });
@@ -697,7 +780,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
 
   afterAll(() => {
     server.stop(true);
-    mock.module("../../ui", () => realUi);
+    restoreRealUi();
   });
 
   const show = (node: ReactNode, token = "tok") =>
@@ -781,7 +864,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     );
     await change("credit-note-reason", "  Correct quantities  ");
     await act(() => {
-      const date = root.container().querySelector('input[placeholder="YYYY-MM-DD"]');
+      const date = root.container().querySelector('[data-testid="credit-note-date-input"]');
       reactEventHandler(date, "onChange")({ target: { value: "" } });
     });
     await chooseMode("Partial credit");
@@ -1053,6 +1136,10 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     expect(amount()).toBe("25");
     await click("payment-modal-submit");
     await waitFor(() => refresh.mock.calls.length > 0, "list refreshed");
+    const receivablesCall = Option.getOrUndefined(
+      Arr.findFirst(calls, (call) => Str.endsWith("/reports/receivables")(call.path)),
+    );
+    expect(new URLSearchParams(receivablesCall?.search ?? "").get("contactId")).toBe(CON_ID);
     const writes = Arr.filter(
       calls,
       (call) => call.method === "POST" && Str.endsWith("/payments")(call.path),
@@ -1075,6 +1162,10 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     );
     await click("payment-modal-submit");
     await waitFor(() => refresh.mock.calls.length > 0, "list refreshed");
+    const receivablesCall = Option.getOrUndefined(
+      Arr.findFirst(calls, (call) => Str.endsWith("/reports/receivables")(call.path)),
+    );
+    expect(new URLSearchParams(receivablesCall?.search ?? "").get("contactId")).toBe(CON_ID);
     const writes = Arr.filter(
       calls,
       (call) => call.method === "POST" && Str.endsWith("/payments")(call.path),
@@ -1666,61 +1757,43 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     expect(replaced).toEqual([]);
     expect(field()?.value).toBe("Unsaved edits");
     expect(reload()).not.toBeNull();
-    const setItem = AsyncStorage.setItem.bind(AsyncStorage);
-    const refused: string[] = [];
-    const storage = spyOn(AsyncStorage, "setItem").mockImplementation((key, value) => {
-      if (
-        refused.length === 0 &&
-        Str.endsWith(":cache")(key) &&
-        Str.includes("server edit")(value)
-      ) {
-        refused.push(key);
-        return Promise.reject(new Error("storage full"));
-      }
-      return setItem(key, value);
-    });
+    conflictRead = () => Promise.resolve(Response.json(wireDoc));
+    await click("autosave-reload");
+    await waitFor(
+      () => Arr.some(replaced, (href) => Str.includes(FINAL_ID)(href)),
+      "validated edit route",
+    );
+    mockParams = { id: FINAL_ID };
+    const settings = Promise.withResolvers<void>();
+    const refetch = Promise.withResolvers<void>();
+    holdWorkspaceResponse = settings.promise;
+    const heldWorkspaceLookup = api.store((store) =>
+      store.lookup({ kind: "workspace", workspaceId: WS_ID, policy: "networkFirst" }),
+    );
+    await show(<DocumentEditRoute />);
+    await waitFor(() => holdWorkspaceResponse === null, "pending workspace settings");
+    documentChanged = true;
+    let refetching = false;
+    conflictRead = async () => {
+      refetching = true;
+      await refetch.promise;
+      return Response.json(wireDoc);
+    };
+    const sync = api.session((session) => session.sync(WS_ID));
     try {
-      conflictRead = () => Promise.resolve(Response.json(wireDoc));
-      await click("autosave-reload");
-      await waitFor(
-        () => Arr.some(replaced, (href) => Str.includes(FINAL_ID)(href)),
-        "validated edit route",
-      );
-      mockParams = { id: FINAL_ID };
-      const settings = Promise.withResolvers<void>();
-      const refetch = Promise.withResolvers<void>();
-      holdWorkspaceResponse = settings.promise;
-      const heldWorkspaceLookup = api.store((store) =>
-        store.lookup({ kind: "workspace", workspaceId: WS_ID, policy: "networkFirst" }),
-      );
-      await show(<DocumentEditRoute />);
-      await waitFor(() => holdWorkspaceResponse === null, "pending workspace settings");
-      documentChanged = true;
-      let refetching = false;
-      conflictRead = async () => {
-        refetching = true;
-        await refetch.promise;
-        return Response.json(wireDoc);
-      };
-      const sync = api.session((session) => session.sync(WS_ID));
-      try {
-        await waitFor(() => refetching, "document invalidation");
-        await act(async () => {
-          await Bun.sleep(100);
-        });
-        settings.resolve();
-        await waitFor(() => field() !== null, "draft before sync completes");
-        expect(field()?.value).toBe("server edit");
-      } finally {
-        settings.resolve();
-        await heldWorkspaceLookup;
-        refetch.resolve();
-        await sync;
-      }
+      await waitFor(() => refetching, "document invalidation");
+      await act(async () => {
+        await Bun.sleep(100);
+      });
+      settings.resolve();
+      await waitFor(() => field() !== null, "draft before sync completes");
+      expect(field()?.value).toBe("server edit");
     } finally {
-      storage.mockRestore();
+      settings.resolve();
+      await heldWorkspaceLookup;
+      refetch.resolve();
+      await sync;
     }
-    expect(refused).toHaveLength(1);
     await waitFor(() => field()?.value === "server edit", "validated draft on destination");
     expect(reload()).toBeNull();
   }, 10000);
@@ -1904,42 +1977,16 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     expect(new Set(Arr.map(attempts, ({ key }) => key)).size).toBe(3);
   });
 
-  test("a replayed template import opens the created draft's effective fields", async () => {
-    const path = `/api/v1/workspaces/${WS_ID}/templates/${TEMPLATE_ID}/documents`;
-    dropNext = path;
-    wireDoc = makeWireDoc({
-      status: "draft",
-      kind: "invoice",
-      number: null,
-      settlement: "unpaid",
-    });
+  test("template preview-use seeds a new draft editor without creating a server document and retries on failure", async () => {
+    const previewPath = `/api/v1/workspaces/${WS_ID}/templates/${TEMPLATE_ID}/preview-use`;
+    dropNext = previewPath;
     mockParams = { kind: "invoice", template: TEMPLATE_ID };
     await show(<DocumentNewRoute />);
     await waitFor(
       () => root.container().querySelector('[data-testid="template-import-retry"]') !== null,
+      "retry button shown",
     );
-    await root.render(null);
-    await show(<DocumentNewRoute />);
-    await waitFor(() => replaced.length === 1, "template draft opened");
-    const attempts = Arr.filter(calls, (call) => call.path === path);
-    expect(attempts).toHaveLength(2);
-    expect(attempts[0]?.body).toEqual({
-      as: "draft",
-      patch: {
-        contact: CON_ID,
-        language: "en",
-        series: CONTACT_SERIES,
-        note: "Imported template note",
-        pricesIncludeVat: true,
-      },
-    });
-    expect(attempts[0]?.key).toBeTruthy();
-    expect(attempts[1]?.key).toBe(attempts[0]?.key);
-    expect(attempts[1]?.body).toEqual(attempts[0]?.body);
-    expect(replaced[0]).toBe(`/w/${WS_SLUG}/documents/${DOC_ID}/edit`);
-
-    mockParams = { id: DOC_ID };
-    await show(<DocumentEditRoute />);
+    await click("template-import-retry");
     await waitFor(
       () =>
         root.container().querySelector<HTMLInputElement>('[data-testid="editor-note"]')?.value ===
@@ -1950,23 +1997,35 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
       .container()
       .querySelector<HTMLInputElement>('[data-testid="editor-line-desc-0"]');
     expect(line?.value).toBe("Development sprint");
+    expect(Arr.filter(calls, (call) => call.path === previewPath)).toHaveLength(2);
     expect(
       Arr.some(
         calls,
-        (call) => call.method === "GET" && call.path === `/api/v1/workspaces/${WS_ID}/lookups`,
+        (call) =>
+          call.method === "POST" && Str.endsWith(`/templates/${TEMPLATE_ID}/documents`)(call.path),
       ),
-    ).toBe(true);
+    ).toBe(false);
+
     await change("editor-line-desc-0", "Edited development sprint");
-    await waitFor(() => Arr.some(calls, (call) => call.method === "PATCH"), "template draft saved");
-    expect(
-      Option.getOrUndefined(Arr.findFirst(calls, (call) => call.method === "PATCH"))?.body,
-    ).toEqual({
-      lines: [expect.objectContaining({ description: "Edited development sprint" })],
-    });
-    expect(templateTerms).toEqual({
+    await waitFor(
+      () =>
+        Arr.some(calls, (call) => call.method === "POST" && Str.endsWith("/documents")(call.path)),
+      "new draft saved via LocalStore",
+    );
+    const createdCall = Option.getOrUndefined(
+      Arr.findFirst(
+        calls,
+        (call) => call.method === "POST" && Str.endsWith("/documents")(call.path),
+      ),
+    );
+    expect(createdCall?.body).toMatchObject({
+      kind: "invoice",
+      contact: CON_ID,
       language: "en",
       series: CONTACT_SERIES,
       pricesIncludeVat: true,
+      note: "Imported template note",
+      lines: [expect.objectContaining({ description: "Edited development sprint" })],
     });
   });
   const paymentPath = `/api/v1/workspaces/${WS_ID}/payments`;
@@ -2032,15 +2091,14 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
 
   test("a confirmed payment keeps its key when the next form scope cannot be stored", async () => {
     mockParams = { id: DOC_ID, tab: "payments", dialog: "payment" };
-    const setItem = AsyncStorage.setItem;
     let failScope = true;
-    AsyncStorage.setItem = (slot: string, value: string) => {
+    const storage = testAsyncStorage.spySetItem((slot, value, setItem) => {
       if (failScope && Str.startsWith("kvitbit.payment-form.v1.")(slot)) {
         failScope = false;
         return Promise.reject(new Error("storage full"));
       }
       return setItem(slot, value);
-    };
+    });
     try {
       await openPaymentForm();
       await submitPayment("300");
@@ -2056,7 +2114,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
       await submitPayment("300");
       await waitFor(() => recordedToasts() === 2, "next payment confirmed");
     } finally {
-      AsyncStorage.setItem = setItem;
+      storage.mockRestore();
     }
 
     const attempts = paymentAttempts();
@@ -2089,230 +2147,8 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     expect(paymentAttempts()).toHaveLength(1);
   });
 
-  const importTemplateDraft = async () => {
-    wireDoc = makeWireDoc({ status: "draft", kind: "invoice", number: null, settlement: "unpaid" });
-    mockParams = { kind: "invoice", template: TEMPLATE_ID };
-    await show(<DocumentNewRoute />);
-    await waitFor(() => replaced.length === 1, "template draft opened");
-    mockParams = { id: DOC_ID };
-  };
   const noteValue = () =>
     root.container().querySelector<HTMLInputElement>('[data-testid="editor-note"]')?.value;
-  const openEditor = async () => {
-    await settle();
-    await root.render(null);
-    await show(<DocumentEditRoute />);
-    await waitFor(
-      () =>
-        root.container().querySelector('[data-testid="editor-issue-button"]') !== null ||
-        root.container().querySelector('[data-testid="editor-save-button"]') !== null,
-      "editor open",
-    );
-  };
-  const saveEdit = async (description: string) => {
-    const before = Arr.filter(calls, (call) => call.method === "PATCH").length;
-    replaced.length = 0;
-    await change("editor-line-desc-0", description);
-    await waitFor(
-      () => Arr.filter(calls, (call) => call.method === "PATCH").length === before + 1,
-      "saved",
-    );
-    const writes = Arr.filter(calls, (call) => call.method === "PATCH");
-    return writes.at(-1);
-  };
-
-  test("imported template fields survive saving and reopening the draft", async () => {
-    await importTemplateDraft();
-    await openEditor();
-    await waitFor(() => noteValue() === "Newer template note", "imported note loaded");
-    await change("editor-note", "Edited note");
-    const first = await saveEdit("First edit");
-    expect(first?.ifMatch).toBe('"3"');
-    expect(first?.body).toMatchObject({ note: "Edited note" });
-
-    await openEditor();
-    await waitFor(() => noteValue() === "Edited note", "saved note reopened");
-    const second = await saveEdit("Second edit");
-    expect(second?.ifMatch).toBe('"4"');
-    expect(second?.body).toEqual({
-      lines: [expect.objectContaining({ description: "Second edit" })],
-    });
-    expect(templateTerms).toEqual({
-      language: "en",
-      series: CONTACT_SERIES,
-      pricesIncludeVat: true,
-    });
-  });
-
-  test("a revision this client did not write does not reuse the imported snapshot", async () => {
-    await importTemplateDraft();
-    wireDoc = { ...wireDoc, revision: wireDoc.revision + 1 };
-    await show(<DocumentEditRoute />);
-    await waitFor(() => Str.includes("Editing is paused")(root.container().textContent ?? ""));
-    expect(noteValue()).toBeUndefined();
-    expect(root.container().querySelector('[data-testid="editor-save-button"]')).toBeNull();
-    expect(Arr.filter(calls, (call) => call.method === "PATCH")).toHaveLength(0);
-  });
-
-  test("an acknowledged template draft edit recovers after its snapshot write fails", async () => {
-    await importTemplateDraft();
-    await openEditor();
-    await change("editor-note", "Recover this edited note");
-    replaced.length = 0;
-    const setItem = AsyncStorage.setItem.bind(AsyncStorage);
-    const storage = spyOn(AsyncStorage, "setItem").mockImplementation(async (key, value) => {
-      if (Str.startsWith("kvitbit.template-draft.v1.")(key))
-        throw new Error("Test storage is full");
-      await setItem(key, value);
-    });
-    try {
-      await waitFor(
-        () => Str.includes("The document was saved, but")(root.container().textContent ?? ""),
-        "local checkpoint failure shown",
-      );
-      expect(wireDoc.revision).toBe(4);
-      expect(replaced).toHaveLength(0);
-      expect(root.container().querySelector('[data-testid="editor-save-button"]')).toBeNull();
-      await click("editor-template-checkpoint-retry");
-      expect(Arr.filter(calls, (call) => call.method === "PATCH")).toHaveLength(1);
-    } finally {
-      storage.mockRestore();
-    }
-
-    await openEditor();
-    expect(noteValue()).toBe("Recover this edited note");
-    const second = await saveEdit("Update just the description");
-    expect(second?.ifMatch).toBe('"4"');
-    expect(second?.body).toEqual({
-      lines: [expect.objectContaining({ description: "Update just the description" })],
-    });
-    expect(templateTerms).toEqual({
-      language: "en",
-      series: CONTACT_SERIES,
-      pricesIncludeVat: true,
-    });
-  });
-
-  test("an editor refresh cannot submit a template draft against an unrelated newer revision", async () => {
-    await importTemplateDraft();
-    const fxResponse = Promise.withResolvers<void>();
-    holdFxResponse = fxResponse.promise;
-    try {
-      await openEditor();
-      await waitFor(() => holdFxResponse === null, "old session's FX request is in flight");
-      await change("editor-line-desc-0", "Local edit before refresh");
-      wireDoc = { ...wireDoc, revision: wireDoc.revision + 1 };
-      const reads = () =>
-        Arr.filter(
-          calls,
-          (call) => call.method === "GET" && Str.endsWith(`/documents/${DOC_ID}`)(call.path),
-        ).length;
-      const before = reads();
-      await show(<DocumentEditRoute />, "refreshed");
-      await waitFor(() => reads() > before, "document reloaded");
-      await settle();
-      await change("editor-line-desc-0", "Edit after refresh");
-      await waitFor(() => Str.includes("Updated elsewhere")(root.container().textContent ?? ""));
-      expect(Arr.filter(calls, (call) => call.method === "PATCH")).toHaveLength(0);
-    } finally {
-      fxResponse.resolve();
-    }
-  });
-
-  test("issuing an imported draft from detail carries its known template settings forward", async () => {
-    await importTemplateDraft();
-    await openEditor();
-    await show(<DocumentDetailScreen />);
-    await waitFor(
-      () => root.container().querySelector('[data-testid="detail-action-issue"]') !== null,
-    );
-    await click("detail-action-issue");
-    await waitFor(() => Arr.some(overlay.toasts, (message) => Str.includes("2026-0099")(message)));
-    await openEditor();
-    expect(noteValue()).toBe("Newer template note");
-  });
-
-  test("an expired template import starts fresh only after explicit reconciliation confirmation", async () => {
-    const path = `/api/v1/workspaces/${WS_ID}/templates/${TEMPLATE_ID}/documents`;
-    const recoveredId = DocumentId.make("01930000-0000-7000-8000-000000000199");
-    dropNext = path;
-    wireDoc = makeWireDoc({
-      id: recoveredId,
-      status: "draft",
-      kind: "invoice",
-      number: null,
-      settlement: "unpaid",
-    });
-    mockParams = { kind: "invoice", template: TEMPLATE_ID };
-    await show(<DocumentNewRoute />);
-    await waitFor(
-      () => root.container().querySelector('[data-testid="template-import-retry"]') !== null,
-    );
-    DateTime.now.pipe(
-      Effect.map(DateTime.add({ hours: 25 })),
-      Effect.map(DateTime.toDateUtc),
-      Effect.runSync,
-      setSystemTime,
-    );
-    try {
-      await root.render(null);
-      await show(<DocumentNewRoute />);
-      await waitFor(
-        () => Str.includes("may already have been saved")(root.container().textContent ?? ""),
-        "reconciliation shown",
-      );
-      expect(root.container().querySelector('[data-testid="template-import-retry"]')).toBeNull();
-      expect(Arr.filter(calls, (call) => call.path === path)).toHaveLength(1);
-      expect(replaced).toHaveLength(0);
-
-      await click("template-import-review-documents");
-      expect(replaced).toHaveLength(1);
-      expect(templateTerms).toEqual({
-        language: "en",
-        series: CONTACT_SERIES,
-        pricesIncludeVat: true,
-      });
-      mockParams = { id: recoveredId };
-      await openEditor();
-      expect(root.container().textContent).toContain("Some saved settings are unavailable");
-      expect(root.container().querySelector('[data-testid="editor-preview-total"]')).toBeNull();
-      const edit = await saveEdit("Change only the description");
-      expect(edit?.ifMatch).toBe('"3"');
-      expect(edit?.body).toEqual({
-        lines: [expect.objectContaining({ description: "Change only the description" })],
-      });
-      expect(templateTerms).toEqual({
-        language: "en",
-        series: CONTACT_SERIES,
-        pricesIncludeVat: true,
-      });
-
-      mockParams = { kind: "invoice", template: TEMPLATE_ID };
-      replaced.length = 0;
-      await root.render(null);
-      await show(<DocumentNewRoute />);
-      await waitFor(
-        () => root.container().querySelector('[data-testid="template-import-start-new"]') !== null,
-        "reconciliation remains available after viewing documents",
-      );
-
-      overlay.answer = false;
-      await click("template-import-start-new");
-      expect(Arr.filter(calls, (call) => call.path === path)).toHaveLength(1);
-
-      wireDoc = { ...wireDoc, id: FINAL_ID, revision: 1 };
-      overlay.answer = true;
-      await click("template-import-start-new");
-      await waitFor(() => replaced.length === 1, "new import opens its draft");
-      const attempts = Arr.filter(calls, (call) => call.path === path);
-      expect(attempts).toHaveLength(2);
-      expect(attempts[1]?.key).not.toBe(attempts[0]?.key);
-      expect(attempts[1]?.body).toMatchObject({ patch: { note: "Newer template note" } });
-      expect(replaced[0]).toBe(`/w/${WS_SLUG}/documents/${FINAL_ID}/edit`);
-    } finally {
-      setSystemTime();
-    }
-  });
 
   test("mobile detail and editor show pricing-basis line totals and aligned summary labels", async () => {
     wireDoc = makeWireDoc({ kind: "invoice", number: "2026-001" });

@@ -4,42 +4,22 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./transform.mjs",
-    "./vite": "./vite-plugin.mjs",
     "./runtime": "./src/runtime.ts",
-    "./preload": "./test/preload.ts"
-  },
-  "typescript": {
-    "contentMapper": {
-      "exec": [
-        "bun",
-        "server.mjs"
-      ],
-      "compilerOptions": [],
-      "dynamicConfig": false
-    }
+    "./jsx-runtime": "./src/jsx-runtime.ts",
+    "./jsx-dev-runtime": "./src/jsx-dev-runtime.ts"
   },
   "scripts": {
-    "lint": "biome check --error-on-warnings . && bun ../../scripts/biome-etsx.mjs check .",
-    "typecheck": "bun --bun effect-tsgo tsc@7.1.0-beta -p tsconfig.json --runExternalCode",
+    "lint": "biome check --error-on-warnings .",
+    "typecheck": "effect-tsgo tsc -p tsconfig.json",
     "test": "bun test test",
     "test:suite": ":",
     "coverage": "bun ../../scripts/coverage.ts --workspace packages/effect-ui-jsx"
   },
   "dependencies": {
-    "@babel/parser": "8.1.6",
-    "@babel/types": "8.1.3",
     "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@5f8b357",
-    "@jridgewell/gen-mapping": "0.3.13",
-    "effect": "4.2.1",
-    "ts-content-mapper": "0.1.1"
-  },
-  "peerDependencies": {
-    "vite": "8.4.2"
+    "effect": "4.2.1"
   },
   "devDependencies": {
-    "@tailwindcss/vite": "4.3.5",
-    "happy-dom": "21.0.4",
-    "tailwindcss": "4.3.5"
+    "happy-dom": "21.0.4"
   }
 }

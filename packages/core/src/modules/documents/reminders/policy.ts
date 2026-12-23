@@ -35,8 +35,10 @@ export const effectiveReminders = Effect.fn("effectiveReminders")(function* (
 });
 
 /** The choice a `send` with purpose "document" stores (D16). */
-export const choiceOf = (reminders: boolean | undefined): RemindersChoice =>
-  reminders === undefined ? "inherit" : reminders ? "on" : "off";
+export const choiceOf = (reminders: boolean | undefined): RemindersChoice => {
+  if (reminders === undefined) return "inherit";
+  return reminders ? "on" : "off";
+};
 
 /**
  * Something is still owed on an issued Invoice or Proforma (any reminder, D14 and the

@@ -1,8 +1,8 @@
 import { ExpenseId } from "@kvitbit/domain/contract";
 import * as Schema from "effect/Schema";
 import { useLocalSearchParams } from "expo-router";
-import { ErrorScreen } from "../../../../src/features/auth/error-screen";
 import { ExpenseCaptureScreen } from "../../../../src/features/expenses/expense-capture-screen";
+import { ErrorScreen } from "../../../../src/features/shared/error-screen";
 import { param } from "../../../../src/navigation/routes";
 
 export default function Route() {

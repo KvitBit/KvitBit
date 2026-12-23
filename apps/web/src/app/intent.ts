@@ -18,7 +18,7 @@ export const Intent = Schema.Union([
   Schema.TaggedStruct("ReloadSession", {
     destination: Schema.optionalKey(PendingNavigation),
   }),
-  Schema.TaggedStruct("SignedOut", {}),
+  Schema.TaggedStruct("AccountDeleted", {}),
 ]);
 export type Intent = typeof Intent.Type;
 
@@ -28,5 +28,5 @@ export const Intent_ = {
   setPrefs: (prefs: Prefs): Intent => ({ _tag: "SetPrefs", prefs }),
   reloadSession: (destination?: PendingNavigation): Intent =>
     destination === undefined ? { _tag: "ReloadSession" } : { _tag: "ReloadSession", destination },
-  signedOut: (): Intent => ({ _tag: "SignedOut" }),
+  accountDeleted: (): Intent => ({ _tag: "AccountDeleted" }),
 } as const;

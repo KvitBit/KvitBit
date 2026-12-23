@@ -38,25 +38,26 @@ import {
   KeyValue,
   LocalClock,
   LocalCoordination,
-  type LocalCoordinationShape,
-  LocalEngine,
+  type LocalCoordinationService,
   LocalMemory,
   LocalPersistence,
-  type LocalPersistenceShape,
+  type LocalPersistenceService,
   LocalRemote,
   type Origin,
   type Reply,
   type ScopeStorage,
   type SendResult,
-  type TestClock,
 } from "../../packages/ui-port/src/local";
 import { Drainer } from "../../packages/ui-port/src/local/engine/drain";
 import {
+  LocalEngineTesting,
+  clock as makeTestClock,
   remoteOf,
   makeServer as supportServer,
+  type TestClock,
   USER,
   WS,
-} from "../../packages/ui-port/test/local/support";
+} from "../../packages/ui-port/src/testing";
 import { ToolchainServicesLive } from "../toolchain/toolchain";
 import {
   bool,
@@ -121,7 +122,7 @@ interface Wire {
 
 interface Tab {
   readonly io: Io;
-  readonly engine: Effect.Success<typeof LocalEngine.makeEngine>;
+  readonly engine: Effect.Success<typeof LocalEngineTesting.makeEngine>;
   readonly scope: Scope.Closeable;
 }
 
@@ -137,6 +138,7 @@ interface World {
   readonly applied: Array<number>;
   /** Real intent ids by model intent index, and every request key each one used. */
   readonly ids: Map<number, string>;
+  createAggregate: string | null;
   readonly keys: Map<number, Array<string>>;
 }
 
@@ -191,7 +193,7 @@ const gate = (io: Io) =>
     ),
   );
 
-const gatedPersistence = (base: LocalPersistenceShape, io: Io): LocalPersistenceShape => ({
+const gatedPersistence = (base: LocalPersistenceService, io: Io): LocalPersistenceService => ({
   ...base,
   open: (scope) =>
     Effect.map(
@@ -199,12 +201,13 @@ const gatedPersistence = (base: LocalPersistenceShape, io: Io): LocalPersistence
       (storage): ScopeStorage => ({
         ...storage,
         updateOutbox: (f) => Effect.andThen(gate(io), storage.updateOutbox(f)),
+        settle: (f, cachePlan) => Effect.andThen(gate(io), storage.settle(f, cachePlan)),
       }),
     ),
 });
 
 /** The scope's drain lock waits for the model's Acquire; other locks (admission) pass through. */
-const gatedCoordination = (base: LocalCoordinationShape, io: Io): LocalCoordinationShape => ({
+const gatedCoordination = (base: LocalCoordinationService, io: Io): LocalCoordinationService => ({
   ...base,
   // Queue writes offline. The model grants a connected drain at Acquire.
   online: InDrain.pipe(Effect.serviceOption, Effect.map(Option.isSome)),
@@ -322,18 +325,18 @@ const openTab = (world: World, name: TabName, locksAvailable: boolean) =>
       Layer.succeed(LocalClock, world.clock),
     );
     const scope = yield* Scope.make();
-    const engine = yield* LocalEngine.makeEngine.pipe(
+    const engine = yield* LocalEngineTesting.makeEngine.pipe(
       Effect.provide(layer),
       Effect.provideService(Scope.Scope, scope),
     );
-    yield* LocalEngine.makeSession(engine).activate(USER);
+    yield* LocalEngineTesting.makeSession(engine).activate(USER);
     world.tabs.set(name, { io, engine, scope });
   });
 
 const makeWorld = (locksAvailable: boolean) =>
   Effect.gen(function* () {
     const origin = yield* LocalMemory.makeOrigin;
-    const clock = yield* LocalMemory.clock(T0);
+    const clock = yield* makeTestClock(T0);
     const ports = yield* LocalMemory.tab(origin, { locksAvailable });
     const persistence = yield* LocalPersistence.pipe(Effect.service, Effect.provide(ports));
     const storage = yield* persistence.open(SCOPE);
@@ -348,6 +351,7 @@ const makeWorld = (locksAvailable: boolean) =>
       created: [0, 0, 0, 0, 0],
       applied: [0, 0, 0, 0, 0],
       ids: new Map(),
+      createAggregate: null,
       keys: new Map(),
     };
     // LocalOutbox starts with a confirmed contact. LocalCache separately covers
@@ -443,7 +447,7 @@ const update = (world: World, tab: Tab, i: number, model: ReadonlyMap<string, Tl
   const createdId = text(model.get("createdId")) ?? "none";
   const pending = i === 2 && world.ids.has(1) && createdId === "none";
   const target = i === 2 ? createdId : "e";
-  return LocalEngine.makeStore(tab.engine).write("contacts.update", {
+  return LocalEngineTesting.makeStore(tab.engine).write("contacts.update", {
     workspaceId: WS,
     contactId: pending ? { pendingIntentId: world.ids.get(1) ?? "" } : target,
     expectedRevision: pending ? null : (int(field(model.get("cacheRev"), target)) ?? 0),
@@ -454,14 +458,16 @@ const update = (world: World, tab: Tab, i: number, model: ReadonlyMap<string, Tl
 const write = (world: World, tab: Tab, i: number, model: ReadonlyMap<string, TlaValue>) =>
   Effect.map(
     i === 1
-      ? LocalEngine.makeStore(tab.engine).write("contacts.create", {
+      ? LocalEngineTesting.makeStore(tab.engine).write("contacts.create", {
           workspaceId: WS,
           payload: { name: "n" },
         })
       : update(world, tab, i, model),
     (written) => {
-      if (written._tag !== "Confirmed" && written.intent !== null)
+      if (written._tag !== "Confirmed" && written.intent !== null) {
         world.ids.set(i, written.intent.id);
+        if (i === 1) world.createAggregate = written.intent.aggregate;
+      }
     },
   );
 
@@ -470,7 +476,7 @@ const online = (world: World, id: string, done: boolean) =>
   Effect.gen(function* () {
     const tab = yield* anyTab(world);
     const exit = yield* Effect.exit(
-      LocalEngine.guard(tab.engine, {
+      LocalEngineTesting.guard(tab.engine, {
         group: "contacts",
         endpoint: "archive",
         method: "POST",
@@ -493,7 +499,7 @@ const resolve = (world: World, i: number, rev: number) =>
     world.created[i] = 0;
     world.applied[i] = 0;
     const tab = yield* anyTab(world);
-    const store = LocalEngine.makeStore(tab.engine);
+    const store = LocalEngineTesting.makeStore(tab.engine);
     const intentId = world.ids.get(i) ?? "";
     const rows = yield* store.outbox(OUTBOX_SCOPE);
     const row = Option.getOrNull(Arr.findFirst(rows, (candidate) => candidate.id === intentId));
@@ -520,7 +526,7 @@ const resolve = (world: World, i: number, rev: number) =>
 const discard = (world: World, i: number) =>
   Effect.gen(function* () {
     const tab = yield* anyTab(world);
-    yield* LocalEngine.makeStore(tab.engine).discard(OUTBOX_SCOPE, world.ids.get(i) ?? "");
+    yield* LocalEngineTesting.makeStore(tab.engine).discard(OUTBOX_SCOPE, world.ids.get(i) ?? "");
     yield* settle;
   });
 
@@ -637,7 +643,7 @@ const observeIntent = (world: World, rows: ReadonlyArray<Intent>, i: number) =>
       gen: keyGen(world, i, row.requestKey),
       exp: row.expectedRevision ?? 0,
       tgt: targetOf(row),
-      aggregate: row.aggregate === `pending:${world.ids.get(1)}` ? "pending" : row.aggregate,
+      aggregate: row.aggregate === world.createAggregate ? "pending" : row.aggregate,
       first: tickOf(row.firstSentAt),
       att: row.attempts,
     })),

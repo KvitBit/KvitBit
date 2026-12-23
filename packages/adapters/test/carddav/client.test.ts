@@ -4,12 +4,8 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Str from "effect/String";
-import {
-  type BookConnection,
-  type CarddavError,
-  makeCarddavClient,
-  syntheticUid,
-} from "../../src/carddav";
+import { type BookConnection, type CarddavError, makeCarddavClient } from "../../src/carddav";
+import { syntheticUid } from "../../src/carddav/cards";
 import { outcome, type Seen, startServer, testPolicy } from "./harness";
 
 const vcard = (uid: string | null, fn: string, email = `${Str.toLowerCase(fn)}@example.com`) =>

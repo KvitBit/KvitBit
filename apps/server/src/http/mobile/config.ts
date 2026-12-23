@@ -27,7 +27,7 @@ type MobileStorageConfig =
       readonly endpoint?: string | undefined;
     };
 
-export interface MobileConfigShape {
+export interface MobileConfigValues {
   /** Public origin, no trailing slash (APP_ORIGIN). */
   readonly appOrigin: string;
   /** PEM private key for Expo Updates RSA-SHA256 signing (KVITBIT_MOBILE_UPDATES_SIGNING_KEY). */
@@ -38,7 +38,7 @@ export interface MobileConfigShape {
   readonly androidAssetLinksSha256: ReadonlyArray<string>;
 }
 
-export class MobileConfig extends Context.Service<MobileConfig, MobileConfigShape>()(
+export class MobileConfig extends Context.Service<MobileConfig, MobileConfigValues>()(
   "@kvitbit/server/http/mobile/config/MobileConfig",
 ) {}
 
@@ -84,7 +84,7 @@ const normalizePem = Str.replace(escapedNewline, "\n");
 const configError = (message: string) =>
   new Config.ConfigError(new ConfigProvider.SourceError({ message }));
 
-const makeMobileConfig = (input: Partial<MobileConfigShape> = {}): MobileConfigShape => ({
+const makeMobileConfig = (input: Partial<MobileConfigValues> = {}): MobileConfigValues => ({
   appOrigin: new URL(input.appOrigin ?? "https://kvitbit.test").origin,
   signingKeyPem: input.signingKeyPem ?? Option.none(),
   storage: input.storage ?? { _tag: "local", dir: DEFAULT_BLOB_DIR },
@@ -211,11 +211,11 @@ export const MobileConfigLive: Layer.Layer<MobileConfig, Config.ConfigError> = L
       signingKeyPem,
       storage,
       androidAssetLinksSha256,
-    } satisfies MobileConfigShape;
+    } satisfies MobileConfigValues;
   }),
 );
 
 /** Fixed MobileConfig for tests. */
 export const MobileConfigTest = (
-  overrides: Partial<MobileConfigShape> = {},
+  overrides: Partial<MobileConfigValues> = {},
 ): Layer.Layer<MobileConfig> => Layer.succeed(MobileConfig, makeMobileConfig(overrides));

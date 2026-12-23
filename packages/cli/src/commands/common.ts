@@ -11,7 +11,7 @@ import * as Option from "effect/Option";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import { connect, requireWorkspace, session } from "../api";
+import { connect, resolveWorkspace, session } from "../api";
 import { usageError } from "../errors";
 import { decodeFlags } from "../input";
 import { intFlag, textFlag } from "../spec";
@@ -58,10 +58,10 @@ export const idempotencyHeaders = (raw: Option.Option<string>) =>
 
 /** Session, client and Workspace id for a Workspace command. */
 export const inWorkspace = Effect.fn("cli.inWorkspace")(function* () {
-  const { print, settings } = yield* session();
-  const workspaceId = yield* requireWorkspace(settings.workspaceId.value);
+  const { json, print, settings } = yield* session();
+  const workspaceId = yield* resolveWorkspace(settings);
   const client = yield* connect(settings);
-  return { print, client, workspaceId };
+  return { json, print, client, workspaceId };
 });
 
 const PageQuery = Schema.Struct(PageQueryFields);

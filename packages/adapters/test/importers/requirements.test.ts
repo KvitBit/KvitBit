@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import {
-  type ImportScopeShape,
+  type ImportScopeRequirements,
   importExecuteRequirements,
   importInspectRequirements,
 } from "../../src/importers";
 
-const bundle = (parts: Partial<ImportScopeShape>): ImportScopeShape => ({
+const bundle = (parts: Partial<ImportScopeRequirements>): ImportScopeRequirements => ({
   contacts: [],
   documents: [],
   expenses: [],
@@ -36,10 +36,7 @@ describe("import grant requirements", () => {
     ]);
     expect(importExecuteRequirements({ bundle: mixed })).toEqual([
       "contact.write",
-      "document.issue",
-      "document.edit",
-      "document.overrideNumber",
-      "document.cancel",
+      "import.run",
       "payment.write",
       "expense.write",
     ]);

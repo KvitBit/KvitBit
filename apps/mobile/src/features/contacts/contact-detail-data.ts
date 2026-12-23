@@ -1,13 +1,14 @@
 import type { ContactId, WorkspaceSummary } from "@kvitbit/domain/contract";
 import { inWorkspace, Remote as RemoteOps } from "@kvitbit/ui-port/api";
-import type { LocalStoreShape, OnlineClient } from "@kvitbit/ui-port/local";
+import type { LocalStoreService, OnlineClient } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { useCallback, useMemo } from "react";
 import { useRemote, useScopedStoreRemote } from "../../runtime/api-runtime";
-import { parseDocumentSummaries, pragueToday } from "../dashboard/model";
-import { usePagedFeed } from "../dashboard/paged-feed";
-import { decodeReportView } from "../reports/model";
+import { pragueTodayIsoDate as pragueToday } from "../shared/dates";
+import { parseDocumentSummaries } from "../shared/document-codecs";
+import { usePagedFeed } from "../shared/paged-feed";
+import { decodeReportView } from "../shared/report-codecs";
 import { loadSupplierExpenses } from "./expense-history";
 import { canEditContact, parseContactView, summarizeContactReceivables } from "./model";
 
@@ -34,7 +35,7 @@ function useContactRecord(workspace: WorkspaceSummary, contactId: ContactId | nu
       () =>
         contactId === null
           ? null
-          : (store: LocalStoreShape) =>
+          : (store: LocalStoreService) =>
               Effect.map(
                 store.get({ collection: "contacts", workspaceId: workspace.id, id: contactId }),
                 (got) => parseContactView(got.value),
@@ -52,7 +53,7 @@ function useContactDocuments(workspace: WorkspaceSummary, contactId: ContactId |
       () =>
         contactId === null
           ? null
-          : (store: LocalStoreShape) =>
+          : (store: LocalStoreService) =>
               Effect.map(
                 store.list({
                   collection: "documents",
@@ -79,7 +80,7 @@ function useContactReceivables(workspace: WorkspaceSummary, contactId: ContactId
               Effect.map(
                 client.reports.run({
                   params: inWorkspace(workspace.id, { report: "receivables" }),
-                  query: { from: today, to: today },
+                  query: { from: today, to: today, contactId },
                 }),
                 (view) => {
                   const report = decodeReportView(view, "receivables");
@@ -99,7 +100,7 @@ function useContactExpenses(
 ) {
   const loadedContactId = Option.getOrNull(RemoteOps.value(contactRemote.state))?.id ?? null;
   const loadExpenses = useCallback(
-    (store: LocalStoreShape) =>
+    (store: LocalStoreService) =>
       loadedContactId === null
         ? Effect.succeed([])
         : loadSupplierExpenses({

@@ -2,15 +2,15 @@
  * The one automatic-reminder check (rule D16) shared by selection, enqueue and the
  * DocumentDelivery claim, so the three cannot disagree:
  * - armed: the last purpose "document" send armed reminders (`remindersOn`), or the due date
- *   changed since that send and its choice was not "off" (a due-date change re-arms and
- *   resolves again, D16; no stored epoch, so the delivery snapshot's `dueOn` stands in);
+ *   changed since that send (`reminderArm.armedDueOn !== record.dueOn`) and its choice was not
+ *   "off" (a due-date change re-arms and resolves again, D16);
  * - the CURRENT Contact and Workspace policies still arm the document (`remindable`);
  * - the step belongs to the current due date and offsets, is due, and no live reminder of the
  *   same due date and arm already covers a step on or after its date (watermark: changed
  *   offsets never backfill an earlier reminder);
- * - the step belongs to the current arm: the latest purpose "document" send that turned
- *   reminders on (`arms`). Turning reminders off and on again starts a new arm, so a reminder
- *   queued under the old one is skipped at claim and the new arm queues its own.
+ * - the step belongs to the current arm (`record.reminderArm.epoch`). Turning reminders off
+ *   and on again increments the epoch, so a reminder queued under the old one is skipped at
+ *   claim and the new arm queues its own.
  */
 
 import type { Caller, DeliveryId, IsoDate, WorkspaceId } from "@kvitbit/domain/contract";
@@ -37,7 +37,7 @@ export interface ReminderState {
   readonly effective: EffectiveReminders;
   /** Null when the document is remindable now. */
   readonly block: "document_settled" | "reminders_off" | null;
-  /** `sequence` of the send that started the current arm (0: none). */
+  /** Epoch of the send that started the current arm (0: none). */
   readonly arm: number;
   /** Live automatic reminders for the current due date and arm (not released). */
   readonly live: ReadonlyArray<DeliveryRecord>;
@@ -45,30 +45,19 @@ export interface ReminderState {
 
 /**
  * The document is armed: its last purpose "document" send armed reminders, or the due date
- * changed since that send with a choice other than "off" (the re-arm of D16). Used by
- * selection and claim, and by `send` to tell a new arm from a re-send.
+ * changed since that send with a choice other than "off" (the re-arm of D16). Reads directly
+ * from `record.reminderArm` without scanning delivery history.
  */
-export const isArmed: {
-  (
-    deliveries: ReadonlyArray<DeliveryRecord>,
-  ): (record: Pick<DocumentRecord, "remindersOn" | "remindersChoice" | "dueOn">) => boolean;
-  (
-    record: Pick<DocumentRecord, "remindersOn" | "remindersChoice" | "dueOn">,
-    deliveries: ReadonlyArray<DeliveryRecord>,
-  ): boolean;
-} = Fn.dual(
-  2,
-  (
-    record: Pick<DocumentRecord, "remindersOn" | "remindersChoice" | "dueOn">,
-    deliveries: ReadonlyArray<DeliveryRecord>,
-  ): boolean => {
-    if (record.remindersOn) return true;
-    const lastSend = EffectArray.filter(deliveries, (d) => d.purpose === "document").at(-1);
-    return (
-      lastSend !== undefined && record.remindersChoice !== "off" && lastSend.dueOn !== record.dueOn
-    );
-  },
-);
+export const isArmed = (
+  record: Pick<DocumentRecord, "remindersOn" | "remindersChoice" | "dueOn" | "reminderArm">,
+): boolean => {
+  if (record.remindersOn) return true;
+  return (
+    record.reminderArm.armedDueOn !== null &&
+    record.remindersChoice !== "off" &&
+    record.reminderArm.armedDueOn !== record.dueOn
+  );
+};
 
 /** Whether `record` is armed and remindable now, with its live reminders for `dueOn`. */
 export const reminderState = Effect.fn("reminderState")(function* (
@@ -78,8 +67,15 @@ export const reminderState = Effect.fn("reminderState")(function* (
   today: IsoDate,
 ) {
   const effective = yield* effectiveReminders(caller, workspaceId, record, today);
+  const arm = record.reminderArm.epoch;
+  if (!stillOwed(record)) {
+    return { effective, arm, block: "document_settled", live: [] } as const;
+  }
+  const on = remindable({ ...record, remindersOn: isArmed(record) }, effective);
+  if (!on) {
+    return { effective, arm, block: "reminders_off", live: [] } as const;
+  }
   const deliveries = yield* (yield* DeliveriesRepo).byDocument(workspaceId, record.id);
-  const arm = EffectArray.filter(deliveries, (d) => d.arms).at(-1)?.sequence ?? 0;
   const live = EffectArray.filter(
     deliveries,
     (d) =>
@@ -88,14 +84,10 @@ export const reminderState = Effect.fn("reminderState")(function* (
       d.reminder.armedBy === arm &&
       !isReleased(d),
   );
-  if (!stillOwed(record)) {
-    return { effective, arm, block: "document_settled", live } as const;
-  }
-  const on = remindable({ ...record, remindersOn: isArmed(record, deliveries) }, effective);
   return {
     effective,
     arm,
-    block: on ? null : "reminders_off",
+    block: null,
     live,
   } as const satisfies ReminderState;
 });

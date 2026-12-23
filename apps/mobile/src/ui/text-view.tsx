@@ -26,6 +26,16 @@ export interface TextProps extends Omit<RNTextProps, "style"> {
 
 const isOperateVariant = Schema.is(Schema.Literals(OPERATE_SCALE_NAMES));
 
+const resolveTextColor = (
+  color: M3ColorRole | undefined,
+  className: string | undefined,
+  colors: ReturnType<typeof useTheme>["colors"],
+): { readonly color: string } | null => {
+  if (color !== undefined) return { color: colors[color] };
+  if (className !== undefined && Str.includes("text-")(className)) return null;
+  return { color: colors.onSurface };
+};
+
 export function Text({
   variant = "body",
   color,
@@ -39,17 +49,13 @@ export function Text({
   const font = isOperateVariant(variant) ? theme.operateFonts[variant] : theme.fonts[variant];
   return (
     <RNText
+      maxFontSizeMultiplier={2}
       {...rest}
       {...(className === undefined ? {} : { className })}
-      maxFontSizeMultiplier={2}
       style={[
         textStyle(font),
         numeric === true ? textStyle(theme.numeric) : null,
-        color === undefined
-          ? className !== undefined && Str.includes("text-")(className)
-            ? null
-            : { color: theme.colors.onSurface }
-          : { color: theme.colors[color] },
+        resolveTextColor(color, className, theme.colors),
         align === undefined ? null : { textAlign: align },
         style,
       ]}

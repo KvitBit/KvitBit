@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it as test } from "bun:test";
 import { ContactId, DocumentId, ExpenseId, UserId } from "@kvitbit/domain/contract";
 import { COMMANDS } from "@kvitbit/ui-port/commands";
-import type { LocalStoreShape } from "@kvitbit/ui-port/local";
+import type { LocalStoreService } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -95,7 +95,7 @@ afterEach(() => {
   restore = null;
 });
 
-const run = (req: RunRequest, store: Partial<LocalStoreShape> = {}): Promise<RunOutcome> =>
+const run = (req: RunRequest, store: Partial<LocalStoreService> = {}): Promise<RunOutcome> =>
   Effect.runPromise(
     runCommand(req).pipe(
       Effect.provide(testRunApi({ store })),
@@ -150,16 +150,25 @@ describe("palette runners", () => {
     expect(seen[0]?.path).toContain(`/workspaces/${ws.id}/contacts/${contactId}`);
   });
 
-  test("toasts follow the palette copy locale (sk reads cs)", async () => {
-    answering(() => new Response(null, { status: 204 }));
-    const outcome = await run(
-      request({
-        id: "contact.archive",
-        subject: { kind: "contact", id: contactId, archived: false },
-        locale: "sk",
-      }),
-    );
-    expect(outcome._tag === "Done" ? outcome.toast : null).toBe("Kontakt archivován");
+  test("toasts follow all 6 UI locales natively", async () => {
+    for (const [locale, expected] of [
+      ["cs", "Kontakt archivován"],
+      ["en", "Contact archived"],
+      ["pl", "Kontakt zarchiwizowany"],
+      ["sk", "Kontakt archivovaný"],
+      ["uk", "Контакт архівовано"],
+      ["vi", "Đã lưu trữ liên hệ"],
+    ] as const) {
+      answering(() => new Response(null, { status: 204 }));
+      const outcome = await run(
+        request({
+          id: "contact.archive",
+          subject: { kind: "contact", id: contactId, archived: false },
+          locale,
+        }),
+      );
+      expect(outcome._tag === "Done" ? outcome.toast : null).toBe(expected);
+    }
   });
 
   test("a server failure settles into Failed", async () => {
@@ -214,7 +223,34 @@ describe("palette runners", () => {
   test("a revision-guarded call reads the record's revision first", async () => {
     const seen = answering((entry) =>
       entry.method === "GET"
-        ? Response.json({ id: expenseId, status: "complete", revision: 7 })
+        ? Response.json({
+            id: expenseId,
+            revision: 7,
+            status: "complete",
+            supplier: null,
+            supplierDocumentNumber: null,
+            variableSymbol: null,
+            issuedOn: null,
+            taxableSupplyOn: null,
+            dueOn: null,
+            currency: "CZK",
+            total: "100",
+            vat: null,
+            totals: null,
+            selfAssessed: [],
+            fx: null,
+            totalCzk: "100",
+            deductibility: "full",
+            deductibleVat: null,
+            deductibleVatCzk: null,
+            category: null,
+            tags: [],
+            note: null,
+            attachments: [],
+            payment: { settlement: "unpaid", paid: null, payments: 0 },
+            createdAt: "2026-12-01T00:00:00Z",
+            updatedAt: "2026-12-01T00:00:00Z",
+          })
         : new Response(null, { status: 204 }),
     );
     const outcome = await run(
@@ -319,7 +355,25 @@ describe("palette runners", () => {
     const seen = answering((entry) =>
       entry.method === "GET"
         ? jsonDocument(sampleProforma)
-        : Response.json({ payment: {}, settlement: "paid", issued: [] }, { status: 201 }),
+        : Response.json(
+            {
+              payment: {
+                id: "0193a000-0000-7000-8000-000000000901",
+                revision: 1,
+                target: { document: DOC_ID },
+                amount: { amount: "1234.5", currency: "CZK" },
+                paidOn: "2026-12-01",
+                method: "bank_transfer",
+                note: null,
+                taxDocument: null,
+                bankMovementId: null,
+                createdAt: "2026-12-01T00:00:00Z",
+              },
+              settlement: "paid",
+              issued: [],
+            },
+            { status: 201 },
+          ),
     );
     const outcome = await run(
       request({
@@ -418,7 +472,27 @@ describe("palette runners", () => {
   });
 
   test("a contact gone from its address book says so", async () => {
-    answering(() => Response.json({ outcome: "missing", contact: { defaults: {}, revision: 2 } }));
+    answering(() =>
+      Response.json({
+        outcome: "missing",
+        contact: {
+          id: contactId,
+          roles: ["customer"],
+          name: "Novák s.r.o.",
+          ico: null,
+          dic: null,
+          legalForm: null,
+          address: { street: null, city: null, postalCode: null, country: "CZ" },
+          billingEmails: [],
+          phone: null,
+          note: null,
+          defaults: {},
+          registryFetchedAt: null,
+          archived: false,
+          revision: 2,
+        },
+      }),
+    );
     const outcome = await run(
       request({
         id: "contact.refresh",
@@ -435,13 +509,11 @@ describe("palette runners", () => {
       deviceLabel: `d${n}`,
       lastSeenAt: "2026-12-01T00:00:00Z",
     });
-    answering((entry) =>
-      entry.method === "GET"
-        ? Response.json({ devices: [device(1), device(2)] })
-        : Str.includes("0701")(entry.path)
-          ? new Response(null, { status: 500 })
-          : Response.json({ sent: true }),
-    );
+    answering((entry) => {
+      if (entry.method === "GET") return Response.json({ devices: [device(1), device(2)] });
+      if (Str.includes("0701")(entry.path)) return new Response(null, { status: 500 });
+      return Response.json({ sent: true });
+    });
     const outcome = await run(request({ id: "pushDevice.sendTest" }));
     expect(outcome).toMatchObject({ _tag: "Done", toast: "Test notification sent" });
   });
@@ -452,6 +524,32 @@ describe("palette runners", () => {
     expect(outcome).toMatchObject({
       toast: "Share link created",
       navigate: href({ _tag: "Document", ws: ws.slug, id: DOC_ID, tab: "share" }),
+    });
+  });
+
+  test("report.fxRate formats the CNB fixing date for the active locale", async () => {
+    answering(() =>
+      Response.json({
+        currency: "EUR",
+        quantity: 1,
+        rate: "25.2",
+        fixingDate: "2026-12-07",
+        source: "cnb",
+      }),
+    );
+    const enOutcome = await run(
+      request({ id: "report.fxRate", locale: "en", params: { currency: "EUR" } }),
+    );
+    expect(enOutcome).toMatchObject({
+      _tag: "Done",
+      toast: "CNB rate 7 Dec 2026: 1 EUR = 25.2 CZK",
+    });
+    const csOutcome = await run(
+      request({ id: "report.fxRate", locale: "cs", params: { currency: "EUR" } }),
+    );
+    expect(csOutcome).toMatchObject({
+      _tag: "Done",
+      toast: "Kurz ČNB 7. 12. 2026: 1 EUR = 25,2 CZK",
     });
   });
 

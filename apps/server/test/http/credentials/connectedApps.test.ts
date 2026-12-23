@@ -71,18 +71,26 @@ const countRows = (
   h.run(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      const rows =
-        table === "oauth_consent"
-          ? yield* sql<{ count: string }>`
-              select count(*)::text as count from auth.oauth_consent where id = ${id}
-            `
-          : table === "oauth_access_token"
-            ? yield* sql<{ count: string }>`
-                select count(*)::text as count from auth.oauth_access_token where consent_id = ${id}
-              `
-            : yield* sql<{ count: string }>`
-                select count(*)::text as count from auth.oauth_refresh_token where consent_id = ${id}
-              `;
+      let rows: ReadonlyArray<{ readonly count: string }>;
+      switch (table) {
+        case "oauth_consent":
+          rows = yield* sql<{ count: string }>`
+            select count(*)::text as count from mcp_workspace_grants where id = ${id}
+          `;
+          break;
+        case "oauth_access_token":
+          rows = yield* sql<{ count: string }>`
+            select count(*)::text as count from auth.oauth_access_token
+            where reference_id = ${id} or consent_id = ${id}
+          `;
+          break;
+        case "oauth_refresh_token":
+          rows = yield* sql<{ count: string }>`
+            select count(*)::text as count from auth.oauth_refresh_token
+            where reference_id = ${id} or consent_id = ${id}
+          `;
+          break;
+      }
       return Number(rows[0]?.count ?? "0");
     }),
   );

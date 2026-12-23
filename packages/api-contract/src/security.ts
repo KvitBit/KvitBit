@@ -16,12 +16,9 @@
 import {
   type Caller,
   Channel,
-  Forbidden,
   Invalid,
   Locale,
-  NotFound,
   Scope,
-  Unavailable,
   UserId,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
@@ -38,12 +35,24 @@ import * as SchemaIssue from "effect/SchemaIssue";
 import * as Str from "effect/String";
 import { ApiKeyId } from "./api-key";
 import { OriginRejected, PayloadTooLarge, RateLimited, Unauthorized } from "./edge-errors";
+import {
+  ForbiddenHttpError,
+  InvalidHttpError,
+  NotFoundHttpError,
+  UnavailableHttpError,
+} from "./error-envelope";
 
 export const SESSION_COOKIE = "__Secure-kvitbit.session_token";
 
 /** How the credential was presented and what it is bound to. Built only by apps/server. */
+const SessionTransport = Schema.Literals(["cookie", "bearer"]);
+
 export const PrincipalCredential = Schema.Union([
-  Schema.TaggedStruct("Session", { sessionId: Schema.String, authenticatedAt: Schema.String }),
+  Schema.TaggedStruct("Session", {
+    sessionId: Schema.String,
+    authenticatedAt: Schema.String,
+    transport: SessionTransport,
+  }),
   Schema.TaggedStruct("ApiKey", {
     keyId: ApiKeyId,
     keyName: Schema.String,
@@ -86,7 +95,7 @@ export class CurrentPrincipal extends Context.Service<CurrentPrincipal, Principa
  */
 export class SchemaErrors extends HttpApiMiddleware.Service<SchemaErrors>()(
   "kvitbit/edge/SchemaErrors",
-  { error: Invalid.schema },
+  { error: InvalidHttpError },
 ) {}
 
 /** `HttpApiSchemaError` kinds raised while decoding the request; the others are response-side. */
@@ -115,9 +124,10 @@ const requestIssuePaths = (
   const paths = Arr.map(formatIssues(error.cause.issue).issues, (issue) =>
     Arr.map(issue.path ?? [], toPathSegment),
   );
-  const prefixed = Arr.map(paths, (path) =>
-    error.kind === "Payload" ? (path.length === 0 ? [slot] : path) : [slot, ...path],
-  );
+  const prefixed = Arr.map(paths, (path) => {
+    if (error.kind !== "Payload") return [slot, ...path];
+    return path.length === 0 ? [slot] : path;
+  });
   const keyed = Arr.map(
     prefixed,
     (path) => [Result.getOrThrow(encodeIssuePath(path)), path] as const,
@@ -181,7 +191,7 @@ export class WorkspaceMember extends HttpApiMiddleware.Service<
   WorkspaceMember,
   { provides: RequestCaller; requires: CurrentPrincipal | RequestCaller }
 >()("kvitbit/edge/WorkspaceMember", {
-  error: [NotFound.schema, Unavailable.schema, Forbidden.schema],
+  error: [NotFoundHttpError, UnavailableHttpError, ForbiddenHttpError],
 }) {}
 
 /** Session only: rejects API Keys on account endpoints (rule A4). */

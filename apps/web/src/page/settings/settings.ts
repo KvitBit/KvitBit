@@ -26,7 +26,6 @@ import {
   type WorkspaceSettingsPatch,
 } from "@kvitbit/domain";
 import { Api, I18n, Theme, ViewModels } from "@kvitbit/ui-port";
-import { CachedCollection, LocalStore } from "@kvitbit/ui-port/local";
 import { Autosave, type AutosaveInput } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -60,14 +59,21 @@ import { apiCommand as cmd } from "../../app/commands";
 import { translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
 import { localCacheChanges } from "../../app/local-cache-subscription";
-import type { MessageHandlers, PageContext, PageReturn } from "../../app/page";
-import { type PendingEdit, pendingEdits, pendingLabels } from "../../app/pending";
+import type { MessageHandlers, PageContext, PageReturn, RouteChange } from "../../app/page";
+import { type PendingEdit, pendingEdits, pendingIntents, pendingLabels } from "../../app/pending";
 import * as Remote from "../../app/remote";
 import { reportExportKey, startReportExport } from "../../app/report-export";
 import { href } from "../../app/routing";
+import { restorePendingImportCommand } from "../import/recovery";
 import type { ImportMessage } from "../import/state";
 import { updateImport } from "../import/update";
 import { AddressBooks } from "./address-books";
+import {
+  BankMailFeedSection,
+  closeRemovedBankFeedPanel,
+  initialBankMailFeedPanel,
+  reconcileBankMailFeedPending,
+} from "./bank-mail-feed";
 import { sCopy } from "./copy";
 import { BankAccount, previewNumberingPattern, WorkspaceDetail } from "./models";
 import { blockedNotice, saveUnlessPending } from "./save-guard";
@@ -87,11 +93,10 @@ import {
   type WorkspaceSubmission,
 } from "./state";
 import { TaxProfileSection } from "./tax-profile";
-
 import { initialWebhooksForm, WorkspaceNotifications } from "./workspace-notifications";
 
 export { Message, Model, Route, SETTINGS_SECTIONS, scopePickerFromModel } from "./state";
-export { viewSettingsPage as view } from "./views.etsx";
+export { viewSettingsPage as view } from "./views";
 
 const parseWorkspaceDetail = Schema.decodeUnknownOption(WorkspaceDetail);
 const parseBankAccount = Schema.decodeUnknownOption(BankAccount);
@@ -112,6 +117,21 @@ const startPendingLoad = (
   return seq + 1;
 };
 
+const startImportRecovery = (
+  commands: Array<PageCommand<Message>>,
+  model: Model,
+  ctx: PageContext,
+  wsId: WorkspaceId | undefined,
+  section: SettingsSection | undefined,
+): void => {
+  if (section !== "importData" || wsId === undefined || model.importWizard._tag !== "Choose")
+    return;
+  const restore = restorePendingImportCommand({ ctx, workspaceId: wsId });
+  if (restore !== null) {
+    commands.push(Command.map(restore, (reply) => Message.Import({ message: reply })));
+  }
+};
+
 const loadSection = (model: Model, ctx: PageContext): PageReturn<Model, Message> => {
   const section = ctx.route._tag === "Settings" ? ctx.route.section : undefined;
   const reads = section === undefined ? [] : settingsReads(section);
@@ -119,12 +139,14 @@ const loadSection = (model: Model, ctx: PageContext): PageReturn<Model, Message>
   const wsId = workspaceIdOf(ctx);
   const start = startSettingsLoad(commands, wsId);
   const pendingSeq = startPendingLoad(commands, model.pendingSeq, wsId, section);
+  startImportRecovery(commands, model, ctx, wsId, section);
   return {
     model: {
       ...model,
       pendingSeq,
       ...AddressBooks.startLoads({ start, model, section, ctx }),
       ...TaxProfileSection.startLoads({ start, model, section, ctx }),
+      ...BankMailFeedSection.startLoads({ start, model, section, ctx }),
       workspace: start(
         model.workspace,
         reads.includes("workspace"),
@@ -469,6 +491,7 @@ const cmdUpdateSettings = (
 const PENDING_KINDS: ReadonlyArray<string> = [
   "workspace.updateSettings",
   "branding.updateBranding",
+  "bankMovements.updateFeed",
 ];
 
 const settingsPending = (edits: ReadonlyArray<PendingEdit>): ReadonlyArray<PendingEdit> =>
@@ -477,6 +500,7 @@ const settingsPending = (edits: ReadonlyArray<PendingEdit>): ReadonlyArray<Pendi
 // Sections that show queued edits; the outbox is re-read each time one opens, so a fresh
 // visit sees edits queued earlier and a drained edit drops its badge.
 const PENDING_SECTIONS: ReadonlySet<SettingsSection> = new Set([
+  "bankAccounts",
   "branding",
   "documentDefaults",
   "reminders",
@@ -486,7 +510,7 @@ const cmdLoadPending = (workspaceId: WorkspaceId, seq: number) =>
   cmd(
     Message,
     "Settings.LoadPending",
-    Effect.flatMap(LocalStore, (store) => store.outbox({ _tag: "Workspace", workspaceId })).pipe(
+    pendingIntents({ _tag: "Workspace", workspaceId }).pipe(
       Effect.map((intents) =>
         Message.GotPending({
           seq,
@@ -509,26 +533,13 @@ const rereadPending = (model: Model, wsId: WorkspaceId | undefined): PageReturn<
 const cmdSaveBankAccount = (
   workspaceId: WorkspaceId,
   editing: { readonly id: BankAccountId; readonly revision: number } | null,
-  payload: Schema.JsonObject,
+  payload: BankAccountInput,
 ) =>
   cmd(
     Message,
     "Settings.SaveBankAccount",
     req(
-      (c) =>
-        editing === null
-          ? Effect.flatMap(Api.uuidV7, (key) =>
-              c.workspace.createBankAccount({
-                params: { workspaceId },
-                headers: Api.idempotencyHeaders(key),
-                payload: BankAccountInput.make(payload),
-              }),
-            )
-          : c.workspace.updateBankAccount({
-              params: { workspaceId, bankAccountId: editing.id },
-              headers: Api.ifMatchHeaders(editing.revision),
-              payload: BankAccountInput.make(payload),
-            }),
+      (c) => saveBankAccountCall(c, workspaceId, editing, BankAccountInput.make(payload)),
       (raw) =>
         Option.match(parseBankAccount(raw), {
           onSome: (item) => Message.SavedBank({ item }),
@@ -538,6 +549,68 @@ const cmdSaveBankAccount = (
             }),
         }),
       (failure) => Message.FailedAction({ failure }),
+    ),
+  );
+
+const saveBankAccountCall = (
+  c: Parameters<Parameters<typeof req>[0]>[0],
+  workspaceId: WorkspaceId,
+  editing: { readonly id: BankAccountId; readonly revision: number } | null,
+  input: BankAccountInput,
+) =>
+  editing === null
+    ? Effect.flatMap(Api.uuidV7, (key) =>
+        c.workspace.createBankAccount({
+          params: { workspaceId },
+          headers: Api.idempotencyHeaders(key),
+          payload: input,
+        }),
+      )
+    : c.workspace.updateBankAccount({
+        params: { workspaceId, bankAccountId: editing.id },
+        headers: Api.ifMatchHeaders(editing.revision),
+        payload: input,
+      });
+
+const cmdMakeBankDefault = (
+  workspaceId: WorkspaceId,
+  account: BankAccount,
+  previousDefaultId: BankAccountId | null,
+) =>
+  cmd(
+    Message,
+    "Settings.SaveBankAccount",
+    req(
+      (c) =>
+        c.workspace.updateBankAccount({
+          params: { workspaceId, bankAccountId: account.id },
+          headers: Api.ifMatchHeaders(account.revision),
+          payload: BankAccountInput.make({
+            name: account.name,
+            iban: account.iban,
+            bic: account.bic,
+            currency: account.currency,
+            isDefault: true,
+          }),
+        }),
+      (raw) =>
+        Option.match(parseBankAccount(raw), {
+          onSome: (item) => Message.SavedBank({ item, silent: true }),
+          onNone: () =>
+            Message.FailedMakeBankDefault({
+              id: account.id,
+              currency: account.currency,
+              previousDefaultId,
+              failure: failureFromUnknown(new Error("Invalid bank account response")),
+            }),
+        }),
+      (failure) =>
+        Message.FailedMakeBankDefault({
+          id: account.id,
+          currency: account.currency,
+          previousDefaultId,
+          failure,
+        }),
     ),
   );
 
@@ -877,7 +950,7 @@ const cmdTransferOwnership = (workspaceId: WorkspaceId, to: UserId) =>
     Message,
     "Settings.TransferOwnership",
     req(
-      (c) => c.team.transferOwnership({ params: { workspaceId }, payload: { to } }),
+      (c) => c.team.transferOwnership({ params: { workspaceId }, headers: {}, payload: { to } }),
       () => Message.TransferredOwnership(),
       (failure) => Message.FailedAction({ failure }),
     ),
@@ -981,8 +1054,7 @@ const initialSettingsForms = (ctx: PageContext) =>
       inviteEmail: "",
       inviteRole: "member",
       inviting: false,
-      removingUserId: null,
-      confirmLeave: false,
+      dialog: { _tag: "Closed" },
     },
     apiKeysForm: {
       creating: false,
@@ -1002,8 +1074,7 @@ const initialSettingsForms = (ctx: PageContext) =>
     dangerForm: {
       exporting: false,
       transferToUserId: "",
-      confirmTransfer: false,
-      transferring: false,
+      transferDialog: { _tag: "Closed" },
       closeConfirmName: "",
       closing: false,
     },
@@ -1030,29 +1101,23 @@ const initialSettingsForms = (ctx: PageContext) =>
 
 export { instanceKey } from "./instance-key";
 
+export const onRouteChange = (route: Route): RouteChange<Message> | null =>
+  route._tag === "Settings"
+    ? { key: route.section, message: Message.OpenedSection({ section: route.section }) }
+    : null;
+
 export const subscriptions = (ctx: PageContext) => {
   const { route, workspace } = ctx;
-  const sectionReads =
-    route._tag === "Settings"
-      ? [
-          Subscription.make("settings-section", route.section, (section) =>
-            Stream.make(Message.OpenedSection({ section })),
-          ),
-        ]
-      : [];
   if (
     route._tag !== "Settings" ||
     workspace === null ||
     (route.section !== "team" && route.section !== "notifications")
   ) {
-    return sectionReads;
+    return [];
   }
   return [
-    ...sectionReads,
     Subscription.make("settings-view-cache", workspace.id, (workspaceId) =>
-      Stream.map(localCacheChanges(workspaceId, CachedCollection.literals), () =>
-        Message.ClickedRetry(),
-      ),
+      Stream.map(localCacheChanges(workspaceId, []), () => Message.ClickedRetry()),
     ),
   ];
 };
@@ -1068,6 +1133,8 @@ const initialModel = (route: Route, ctx: PageContext): Model => ({
   addressBookEditor: AddressBooks.initialAddressBookEditor,
   taxProfile: TaxProfileSection.initial(ctx.today),
   bankAccounts: Remote.idle,
+  bankMailFeeds: Remote.idle,
+  bankMailFeedPanel: initialBankMailFeedPanel,
   branding: Remote.idle,
   series: Remote.idle,
   members: Remote.idle,
@@ -1108,11 +1175,30 @@ const startSettingsLoad =
 
 const closeSectionDialogs = (model: Model) => ({
   bankForm: { ...model.bankForm, removingId: null },
-  teamForm: { ...model.teamForm, removingUserId: null, confirmLeave: false },
+  bankMailFeedPanel: {
+    ...model.bankMailFeedPanel,
+    rotateDialog:
+      model.bankMailFeedPanel.rotateDialog._tag === "Confirming"
+        ? ({ _tag: "Closed" } as const)
+        : model.bankMailFeedPanel.rotateDialog,
+  },
+  teamForm: { ...model.teamForm, dialog: { _tag: "Closed" } as const },
   apiKeysForm: { ...model.apiKeysForm, revokingId: null },
   connectedAppsForm: { revokingGrantId: null },
-  webhooksForm: { ...model.webhooksForm, deletingId: null },
-  dangerForm: { ...model.dangerForm, confirmTransfer: false, closeConfirmName: "" },
+  webhooksForm: {
+    ...model.webhooksForm,
+    deletingId: null,
+    rotatingId: null,
+    expiringId: null,
+  },
+  dangerForm: {
+    ...model.dangerForm,
+    transferDialog:
+      model.dangerForm.transferDialog._tag === "Confirming"
+        ? ({ _tag: "Closed" } as const)
+        : model.dangerForm.transferDialog,
+    closeConfirmName: "",
+  },
   addressBookEditor: {
     ...model.addressBookEditor,
     confirming: false,
@@ -1161,7 +1247,7 @@ type UpdateHandlers = MessageHandlers<Message, PageReturn<Model, Message>>;
 const failedRead = <A>(remote: Remote.Remote<A>, seq: number, failure: Failure) => {
   const next = Remote.fail(remote, seq, failure);
   if (next === remote || remote._tag !== "Refreshing") return next;
-  if (["Forbidden", "NotFound", "Unauthorized"].includes(failure.tag)) {
+  if (failure.tag === "Forbidden" || failure.tag === "NotFound" || failure.tag === "Unauthorized") {
     return { _tag: "Failed", seq, failure } as const;
   }
   return { _tag: "Loaded", seq, data: remote.data } as const;
@@ -1245,8 +1331,9 @@ const gotBranding = (
     autosaveReloading: reloadingBranding ? null : model.autosaveReloading,
   };
   if (model.branding._tag === "Refreshing" && !reloadingBranding) return { model: loaded };
-  const themeChoice =
-    data.theme === null ? "" : data.theme._tag === "Preset" ? data.theme.id : "seed";
+  let themeChoice = "seed";
+  if (data.theme === null) themeChoice = "";
+  else if (data.theme._tag === "Preset") themeChoice = data.theme.id;
   const themeSeed = data.theme !== null && data.theme._tag === "Seed" ? data.theme.seed : "";
   return {
     model: {
@@ -1297,7 +1384,15 @@ const failedFormStates = (model: Model) => ({
   remindersForm: { ...model.remindersForm, saving: false },
   teamForm: { ...model.teamForm, inviting: false },
   apiKeysForm: { ...model.apiKeysForm, saving: false },
-  dangerForm: { ...model.dangerForm, exporting: false, transferring: false, closing: false },
+  dangerForm: {
+    ...model.dangerForm,
+    exporting: false,
+    transferDialog:
+      model.dangerForm.transferDialog._tag === "Submitting"
+        ? ({ _tag: "Closed" } as const)
+        : model.dangerForm.transferDialog,
+    closing: false,
+  },
 });
 
 const failAction = (
@@ -1412,7 +1507,11 @@ const handleGotPending = (
       commands.push(...autosaveCommands(step.directive, settingsAutosaveRun(next, form, wsId)));
     }
   }
-  return { model: next, commands };
+  const feedStep = reconcileBankMailFeedPending({ model: next, pending, wsId });
+  return {
+    model: feedStep.model,
+    commands: [...commands, ...(feedStep.commands ?? [])],
+  };
 };
 
 const issuingEntityHandlers = (
@@ -1613,39 +1712,124 @@ const bankAccountRemovalHandlers = (
             ),
           },
           bankForm: { ...model.bankForm, removingId: null, replacementId: "" },
+          bankMailFeedPanel: closeRemovedBankFeedPanel({
+            panel: model.bankMailFeedPanel,
+            bankAccountId: id,
+          }),
         },
         outMessage: Intent_.toast(t.t("common.toast.deleted")),
       };
     },
   }) satisfies Partial<UpdateHandlers>;
 
+const replaceBankAccount = (existing: BankAccount, item: BankAccount): BankAccount => {
+  if (existing.id === item.id) return item;
+  if (item.isDefault && existing.currency === item.currency) {
+    return { ...existing, isDefault: false };
+  }
+  return existing;
+};
+
 const upsertBankAccount = (
   existing: ReadonlyArray<BankAccount>,
   item: BankAccount,
 ): ReadonlyArray<BankAccount> => {
   const exists = Arr.some(existing, (b) => b.id === item.id);
-  return exists
-    ? Arr.map(existing, (b) =>
-        b.id === item.id
-          ? item
-          : item.isDefault && b.currency === item.currency
-            ? { ...b, isDefault: false }
-            : b,
-      )
-    : [
-        ...(item.isDefault
-          ? Arr.map(existing, (b) =>
-              b.currency === item.currency ? { ...b, isDefault: false } : b,
-            )
-          : existing),
-        item,
-      ];
+  if (exists) return Arr.map(existing, (b) => replaceBankAccount(b, item));
+  const prior = item.isDefault
+    ? Arr.map(existing, (b) => (b.currency === item.currency ? { ...b, isDefault: false } : b))
+    : existing;
+  return [...prior, item];
+};
+
+const nextBankFormDefault = (form: Model["bankForm"], item: BankAccount): boolean => {
+  if (form.editingId === item.id) return item.isDefault;
+  if (item.isDefault && form.currency === item.currency) return false;
+  return form.isDefault;
+};
+
+const applyBankDefault = (
+  accounts: ReadonlyArray<BankAccount>,
+  defaultId: BankAccountId | null,
+  currency: CurrencyCode,
+): ReadonlyArray<BankAccount> =>
+  Arr.map(accounts, (b) => (b.currency === currency ? { ...b, isDefault: b.id === defaultId } : b));
+
+const mapBankAccounts = (
+  remote: Model["bankAccounts"],
+  f: (accounts: ReadonlyArray<BankAccount>) => ReadonlyArray<BankAccount>,
+): Model["bankAccounts"] =>
+  remote._tag === "Loaded" || remote._tag === "Refreshing"
+    ? { ...remote, data: f(remote.data) }
+    : remote;
+
+const syncBankFormDefault = (
+  f: Model["bankForm"],
+  defaultId: BankAccountId | null,
+  currency: CurrencyCode,
+): Model["bankForm"] =>
+  f.editingId === null || f.currency !== currency
+    ? f
+    : { ...f, isDefault: f.editingId === defaultId };
+
+const makeBankDefault = (
+  model: Model,
+  id: BankAccountId,
+  wsId: WorkspaceId | undefined,
+): PageReturn<Model, Message> => {
+  if (wsId === undefined) return { model };
+  const accounts = Remote.dataOf(model.bankAccounts) ?? [];
+  const found = Option.getOrUndefined(Arr.findFirst(accounts, (b) => b.id === id));
+  if (found === undefined || found.isDefault) return { model };
+  const previousDefaultId = Option.match(
+    Arr.findFirst(accounts, (b) => b.currency === found.currency && b.isDefault),
+    { onNone: () => null, onSome: (b) => b.id },
+  );
+  return {
+    model: {
+      ...model,
+      actionFailure: null,
+      bankAccounts: mapBankAccounts(model.bankAccounts, (list) =>
+        applyBankDefault(list, found.id, found.currency),
+      ),
+      bankForm: syncBankFormDefault(model.bankForm, found.id, found.currency),
+    },
+    commands: [cmdMakeBankDefault(wsId, found, previousDefaultId)],
+  };
+};
+
+const revertBankDefault = (
+  model: Model,
+  id: BankAccountId,
+  currency: CurrencyCode,
+  previousDefaultId: BankAccountId | null,
+  failure: Failure,
+): PageReturn<Model, Message> => {
+  const accounts = Remote.dataOf(model.bankAccounts);
+  const stillPending =
+    accounts !== undefined &&
+    Arr.some(accounts, (b) => b.id === id && b.currency === currency && b.isDefault);
+  return {
+    model: {
+      ...model,
+      bankAccounts: stillPending
+        ? mapBankAccounts(model.bankAccounts, (list) =>
+            applyBankDefault(list, previousDefaultId, currency),
+          )
+        : model.bankAccounts,
+      bankForm: stillPending
+        ? syncBankFormDefault(model.bankForm, previousDefaultId, currency)
+        : model.bankForm,
+      actionFailure: failure,
+    },
+  };
 };
 
 const savedBankAccount = (
   model: Model,
   item: BankAccount,
   t: ReturnType<typeof translator>,
+  silent?: boolean,
 ): PageReturn<Model, Message> => {
   const next = upsertBankAccount(Remote.dataOf(model.bankAccounts) ?? [], item);
   const f = model.bankForm;
@@ -1663,22 +1847,17 @@ const savedBankAccount = (
         }
       : {
           ...f,
-          isDefault:
-            f.editingId === item.id
-              ? item.isDefault
-              : item.isDefault && f.currency === item.currency
-                ? false
-                : f.isDefault,
+          isDefault: nextBankFormDefault(f, item),
           saving: false,
         };
-  return {
-    model: {
-      ...model,
-      bankAccounts: { _tag: "Loaded", seq: Remote.seqOf(model.bankAccounts) + 1, data: next },
-      bankForm,
-    },
-    outMessage: Intent_.toast(t.t("common.toast.saved")),
+  const nextModel: Model = {
+    ...model,
+    bankAccounts: { _tag: "Loaded", seq: Remote.seqOf(model.bankAccounts) + 1, data: next },
+    bankForm,
   };
+  return silent === true
+    ? { model: nextModel }
+    : { model: nextModel, outMessage: Intent_.toast(t.t("common.toast.saved")) };
 };
 
 const saveBankAccountFromForm = (model: Model, wsId: WorkspaceId | undefined) => {
@@ -1691,7 +1870,7 @@ const saveBankAccountFromForm = (model: Model, wsId: WorkspaceId | undefined) =>
         name: Str.trim(f.name) || null,
         iban: Str.toUpperCase(Str.replace(/\s+/g, "")(f.iban)),
         bic: Str.trim(f.bic) || null,
-        currency: f.currency,
+        currency: CurrencyCode.make(f.currency),
         isDefault: f.isDefault,
       }),
     ],
@@ -1765,30 +1944,10 @@ const bankAccountHandlers = (
       };
     },
     ClickedSaveBank: () => saveBankAccountFromForm(model, wsId),
-    SavedBank: ({ item }) => savedBankAccount(model, item, t),
-    ClickedMakeBankDefault: ({ id }) => {
-      if (wsId === undefined) return { model };
-      const found = Option.getOrUndefined(
-        Arr.findFirst(Remote.dataOf(model.bankAccounts) ?? [], (b) => b.id === id),
-      );
-      if (found === undefined) return { model };
-      return {
-        model: { ...model, actionFailure: null },
-        commands: [
-          cmdSaveBankAccount(
-            wsId,
-            { id: found.id, revision: found.revision },
-            {
-              name: found.name,
-              iban: found.iban,
-              bic: found.bic,
-              currency: found.currency,
-              isDefault: true,
-            },
-          ),
-        ],
-      };
-    },
+    SavedBank: ({ item, silent }) => savedBankAccount(model, item, t, silent),
+    ClickedMakeBankDefault: ({ id }) => makeBankDefault(model, id, wsId),
+    FailedMakeBankDefault: ({ id, currency, previousDefaultId, failure }) =>
+      revertBankDefault(model, id, currency, previousDefaultId, failure),
     ...bankAccountRemovalHandlers(model, t, wsId),
   }) satisfies Partial<UpdateHandlers>;
 
@@ -2065,25 +2224,34 @@ const brandingHandlers = (
     ...brandingSaveHandlers(model, ctx, t, wsId),
   }) satisfies Partial<UpdateHandlers>;
 
+const replaceSeries = (
+  existing: NumberingSeriesView,
+  item: NumberingSeriesView,
+): NumberingSeriesView => {
+  if (existing.id === item.id) return item;
+  if (item.isDefault && existing.kind === item.kind) return { ...existing, isDefault: false };
+  return existing;
+};
+
 const upsertSeries = (
   existing: ReadonlyArray<NumberingSeriesView>,
   item: NumberingSeriesView,
 ): ReadonlyArray<NumberingSeriesView> => {
   const exists = Arr.some(existing, (s) => s.id === item.id);
-  return exists
-    ? Arr.map(existing, (s) =>
-        s.id === item.id
-          ? item
-          : item.isDefault && s.kind === item.kind
-            ? { ...s, isDefault: false }
-            : s,
-      )
-    : [
-        ...(item.isDefault
-          ? Arr.map(existing, (s) => (s.kind === item.kind ? { ...s, isDefault: false } : s))
-          : existing),
-        item,
-      ];
+  if (exists) return Arr.map(existing, (s) => replaceSeries(s, item));
+  const prior = item.isDefault
+    ? Arr.map(existing, (s) => (s.kind === item.kind ? { ...s, isDefault: false } : s))
+    : existing;
+  return [...prior, item];
+};
+
+const nextNumberingFormDefault = (
+  form: Model["numberingForm"],
+  item: NumberingSeriesView,
+): boolean => {
+  if (form.editingId === item.id) return item.isDefault;
+  if (item.isDefault && form.kind === item.kind) return false;
+  return form.isDefault;
 };
 
 const saveNumberingSeriesHandlers = (
@@ -2131,12 +2299,7 @@ const saveNumberingSeriesHandlers = (
             }
           : {
               ...f,
-              isDefault:
-                f.editingId === item.id
-                  ? item.isDefault
-                  : item.isDefault && f.kind === item.kind
-                    ? false
-                    : f.isDefault,
+              isDefault: nextNumberingFormDefault(f, item),
               saving: false,
             };
       return {
@@ -2451,16 +2614,20 @@ const teamMembershipHandlers = (model: Model, ctx: PageContext, wsId: WorkspaceI
       };
     },
     ClickedAskRemoveMember: ({ userId }) => ({
-      model: { ...model, teamForm: { ...model.teamForm, removingUserId: userId } },
+      model: {
+        ...model,
+        teamForm: { ...model.teamForm, dialog: { _tag: "ConfirmRemoveMember", userId } },
+      },
     }),
     ClickedCancelRemoveMember: () => ({
-      model: { ...model, teamForm: { ...model.teamForm, removingUserId: null } },
+      model: { ...model, teamForm: { ...model.teamForm, dialog: { _tag: "Closed" } } },
     }),
     ClickedConfirmRemoveMember: () => {
-      if (wsId === undefined || model.teamForm.removingUserId === null) return { model };
+      if (wsId === undefined || model.teamForm.dialog._tag !== "ConfirmRemoveMember")
+        return { model };
       return {
         model: { ...model, actionFailure: null },
-        commands: [cmdRemoveMember(wsId, model.teamForm.removingUserId)],
+        commands: [cmdRemoveMember(wsId, model.teamForm.dialog.userId)],
       };
     },
     RemovedMember: ({ userId }) => {
@@ -2473,23 +2640,23 @@ const teamMembershipHandlers = (model: Model, ctx: PageContext, wsId: WorkspaceI
             seq: Remote.seqOf(model.members) + 1,
             data: Arr.filter(existing, (m) => m.userId !== userId),
           },
-          teamForm: { ...model.teamForm, removingUserId: null },
+          teamForm: { ...model.teamForm, dialog: { _tag: "Closed" } },
         },
         outMessage: Intent_.toast(sCopy(ctx.locale, "team.memberRemoved")),
       };
     },
     ClickedAskLeave: () => ({
-      model: { ...model, teamForm: { ...model.teamForm, confirmLeave: true } },
+      model: { ...model, teamForm: { ...model.teamForm, dialog: { _tag: "ConfirmLeave" } } },
     }),
     ClickedCancelLeave: () => ({
-      model: { ...model, teamForm: { ...model.teamForm, confirmLeave: false } },
+      model: { ...model, teamForm: { ...model.teamForm, dialog: { _tag: "Closed" } } },
     }),
     ClickedConfirmLeave: () => {
       if (wsId === undefined) return { model };
       return {
         model: {
           ...model,
-          teamForm: { ...model.teamForm, confirmLeave: false },
+          teamForm: { ...model.teamForm, dialog: { _tag: "Closed" } },
           actionFailure: null,
         },
         commands: [cmdLeaveWorkspace(wsId)],
@@ -2782,17 +2949,20 @@ const dangerZoneHandlers = (model: Model, ctx: PageContext, wsId: WorkspaceId | 
       model: { ...model, dangerForm: { ...model.dangerForm, transferToUserId: userId } },
     }),
     ClickedAskTransfer: () => ({
-      model: { ...model, dangerForm: { ...model.dangerForm, confirmTransfer: true } },
+      model: {
+        ...model,
+        dangerForm: { ...model.dangerForm, transferDialog: { _tag: "Confirming" } },
+      },
     }),
     ClickedCancelTransfer: () => ({
-      model: { ...model, dangerForm: { ...model.dangerForm, confirmTransfer: false } },
+      model: { ...model, dangerForm: { ...model.dangerForm, transferDialog: { _tag: "Closed" } } },
     }),
     ClickedConfirmTransfer: () => {
       if (wsId === undefined || model.dangerForm.transferToUserId === "") return { model };
       return {
         model: {
           ...model,
-          dangerForm: { ...model.dangerForm, confirmTransfer: false, transferring: true },
+          dangerForm: { ...model.dangerForm, transferDialog: { _tag: "Submitting" } },
           actionFailure: null,
         },
         commands: [cmdTransferOwnership(wsId, UserId.make(model.dangerForm.transferToUserId))],
@@ -2801,7 +2971,11 @@ const dangerZoneHandlers = (model: Model, ctx: PageContext, wsId: WorkspaceId | 
     TransferredOwnership: () => ({
       model: {
         ...model,
-        dangerForm: { ...model.dangerForm, transferring: false, transferToUserId: "" },
+        dangerForm: {
+          ...model.dangerForm,
+          transferDialog: { _tag: "Closed" },
+          transferToUserId: "",
+        },
       },
       outMessage: Intent_.reloadSession(),
     }),
@@ -2842,6 +3016,7 @@ const dispatch = (
     ...issuingEntityHandlers(model, ctx, t, wsId),
     ...taxRegimeHandlers(model, wsId),
     ...bankAccountHandlers(model, t, wsId),
+    ...BankMailFeedSection.handlers(model, ctx, wsId),
     ...brandingHandlers(model, ctx, t, wsId),
     ...numberingHandlers(model, t, wsId),
     ...documentDefaultsHandlers(model, wsId),
@@ -3125,7 +3300,7 @@ const autosaveTaxRegimeCommand = (
           payload: IssuingEntityPatch.make({
             taxRegime: {
               regime: f.nextRegime,
-              effectiveFrom: Str.trim(f.effectiveFrom),
+              effectiveFrom: IsoDate.make(Str.trim(f.effectiveFrom)),
             },
           }),
         }),
@@ -3145,13 +3320,7 @@ const autosaveBankAccountCommand = (
   wsId: WorkspaceId,
   seq: number,
 ): PageCommand<Message> => {
-  const f = model.bankForm;
-  const found =
-    f.editingId === null
-      ? undefined
-      : Option.getOrUndefined(
-          Arr.findFirst(Remote.dataOf(model.bankAccounts) ?? [], (b) => b.id === f.editingId),
-        );
+  const found = findEditingBankAccount(model);
   if (found === undefined) {
     return cmd(
       Message,
@@ -3161,6 +3330,13 @@ const autosaveBankAccountCommand = (
       ),
     );
   }
+  const settledFailure = (failure: Failure): Message =>
+    Message.SettingsAutosaveSettled({
+      form: "bankForm",
+      seq,
+      outcome: autosaveFailure(failure),
+      targetId: found.id,
+    });
   return cmd(
     Message,
     "Settings.AutosaveBankAccount",
@@ -3169,37 +3345,37 @@ const autosaveBankAccountCommand = (
         c.workspace.updateBankAccount({
           params: { workspaceId: wsId, bankAccountId: found.id },
           headers: Api.ifMatchHeaders(found.revision),
-          payload: BankAccountInput.make({
-            name: Str.trim(f.name) || null,
-            iban: Str.toUpperCase(Str.replace(/\s+/g, "")(f.iban)),
-            bic: Str.trim(f.bic) || null,
-            currency: f.currency,
-            isDefault: f.isDefault,
-          }),
+          payload: bankAccountFormInput(model.bankForm),
         }),
       (raw) =>
         Option.match(parseBankAccount(raw), {
           onSome: (item) => Message.SettingsAutosaveConfirmedBank({ seq, item }),
           onNone: () =>
-            Message.SettingsAutosaveSettled({
-              form: "bankForm",
-              seq,
-              outcome: autosaveFailure(
-                failureFromUnknown(new Error("Invalid bank account response")),
-              ),
-              targetId: found.id,
-            }),
+            settledFailure(failureFromUnknown(new Error("Invalid bank account response"))),
         }),
-      (failure): Message =>
-        Message.SettingsAutosaveSettled({
-          form: "bankForm",
-          seq,
-          outcome: autosaveFailure(failure),
-          targetId: found.id,
-        }),
+      settledFailure,
     ),
   );
 };
+
+const findEditingBankAccount = (model: Model) =>
+  model.bankForm.editingId === null
+    ? undefined
+    : Option.getOrUndefined(
+        Arr.findFirst(
+          Remote.dataOf(model.bankAccounts) ?? [],
+          (b) => b.id === model.bankForm.editingId,
+        ),
+      );
+
+const bankAccountFormInput = (f: Model["bankForm"]) =>
+  BankAccountInput.make({
+    name: Str.trim(f.name) || null,
+    iban: Str.toUpperCase(Str.replace(/\s+/g, "")(f.iban)),
+    bic: Str.trim(f.bic) || null,
+    currency: f.currency,
+    isDefault: f.isDefault,
+  });
 
 const autosaveSeriesCommand = (
   model: Model,
@@ -3321,12 +3497,12 @@ const resetReloadedWorkspaceForm = (
 ): Model => {
   const reconciled = reconcileWorkspaceForms(model, data);
   const synced = syncFormsFromWorkspace(model, data);
-  const emailTexts =
-    form === "defaultsForm"
-      ? { ...reconciled.emailTexts, document: synced.emailTexts.document }
-      : form === "remindersForm"
-        ? { ...reconciled.emailTexts, reminder: synced.emailTexts.reminder }
-        : reconciled.emailTexts;
+  let emailTexts = reconciled.emailTexts;
+  if (form === "defaultsForm") {
+    emailTexts = { ...reconciled.emailTexts, document: synced.emailTexts.document };
+  } else if (form === "remindersForm") {
+    emailTexts = { ...reconciled.emailTexts, reminder: synced.emailTexts.reminder };
+  }
   return { ...reconciled, [form]: synced[form], emailTexts };
 };
 
@@ -3464,12 +3640,9 @@ const handleSettledSettingsAutosave = (
   targetId: string | undefined,
   wsId: WorkspaceId,
 ): PageReturn<Model, Message> => {
-  const activeId =
-    form === "bankForm"
-      ? model.bankForm.editingId
-      : form === "numberingForm"
-        ? model.numberingForm.editingId
-        : undefined;
+  let activeId: string | null | undefined;
+  if (form === "bankForm") activeId = model.bankForm.editingId;
+  else if (form === "numberingForm") activeId = model.numberingForm.editingId;
   if (targetId !== undefined && activeId !== targetId) {
     return outcome._tag === "Failed"
       ? { model: { ...model, actionFailure: outcome.error } }
@@ -3611,6 +3784,7 @@ const refreshAfterMutation = (
   if (id === undefined) return result;
   const stale =
     (message._tag === "FailedAction" && message.failure.staleRevision) ||
+    (message._tag === "FailedMakeBankDefault" && message.failure.staleRevision) ||
     (message._tag === "SettingsAutosaveSettled" && message.outcome._tag === "Stale");
   const changedRevision =
     stale ||

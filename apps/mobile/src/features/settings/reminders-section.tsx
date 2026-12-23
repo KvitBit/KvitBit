@@ -1,9 +1,10 @@
 import { WorkspaceSettingsPatch, type WorkspaceView } from "@kvitbit/domain/contract";
 import type { Remote, UiError } from "@kvitbit/ui-port/api";
-import type { LocalStoreShape } from "@kvitbit/ui-port/local";
+import type { LocalStoreService } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Str from "effect/String";
-import { Plus, X } from "lucide-react-native";
+import Plus from "lucide-react-native/icons/plus";
+import X from "lucide-react-native/icons/x";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
@@ -150,12 +151,12 @@ function ReminderOffsets({
 export function RemindersSection() {
   const { workspace } = useWorkspace();
   const i18n = useI18n();
-  const { t, local } = i18n;
+  const { t } = i18n;
 
   const editable = canEditWorkspaceSettings(workspace.role, workspace.closed);
   const remote = useScopedStoreRemote({
     call: useCallback(
-      (store: LocalStoreShape) =>
+      (store: LocalStoreService) =>
         store.lookup({ kind: "workspace", workspaceId: workspace.id, policy: "networkFirst" }),
       [workspace.id],
     ),
@@ -245,14 +246,7 @@ export function RemindersSection() {
                 onChange={handleToggleEnabled}
               />
               <SwitchRow
-                label={local({
-                  cs: "Posílat upomínky i pro zálohové faktury",
-                  en: "Also send reminders for proforma invoices",
-                  pl: "Wysyłaj przypomnienia także dla faktur proforma",
-                  sk: "Posielať upomienky aj k zálohovým faktúram",
-                  uk: "Надсилати нагадування також для рахунків-проформ",
-                  vi: "Gửi nhắc thanh toán cả cho hóa đơn chiếu lệ",
-                })}
+                label={t("mobile.settings.alsoSendRemindersForProforma")}
                 value={proformas}
                 disabled={!editable || enabled !== true}
                 onChange={handleToggleProformas}

@@ -2,7 +2,7 @@
  * /dav authentication: HTTP Basic only, the password being a `kvb_` Workspace API Key (any
  * user name). Sessions and `/mcp` OAuth tokens never reach the resolver's key path, so they fail.
  */
-import { CARDDAV_ROOT, isApiKeyBearer, type Principal } from "@kvitbit/api-contract";
+import { isApiKeyBearer, type Principal } from "@kvitbit/api-contract";
 import { can } from "@kvitbit/core";
 import {
   Caller,
@@ -15,7 +15,7 @@ import * as Base64 from "effect/encoding/Base64";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Str from "effect/String";
-import type { PrincipalResolverShape } from "../../auth/PrincipalResolver";
+import type { PrincipalResolverService } from "../../auth/PrincipalResolver";
 
 export interface DavKey {
   readonly principal: Principal;
@@ -29,7 +29,7 @@ const BASIC = /^Basic\s+(\S+)\s*$/iu;
 const API_KEY_CHARS = /^[\x21-\x7e]+$/u;
 
 /** The API Key carried as the Basic password, if the header is a well-formed Basic credential. */
-export const basicApiKey = (header: string | undefined): Option.Option<string> => {
+const basicApiKey = (header: string | undefined): Option.Option<string> => {
   const match = BASIC.exec(header ?? "");
   if (match === null) return Option.none();
   const decoded = Base64.decodeString(match[1] ?? "");
@@ -45,16 +45,13 @@ export const basicApiKey = (header: string | undefined): Option.Option<string> =
 
 /** Resolves the Basic credential to its API Key principal; `None` means 401. */
 export const authenticateDav = Effect.fn("Dav.authenticate")(function* (
-  resolver: PrincipalResolverShape,
-  appOrigin: string,
+  resolver: PrincipalResolverService,
+  _appOrigin: string,
   authorization: string | undefined,
 ) {
   const key = basicApiKey(authorization);
   if (Option.isNone(key)) return Option.none<DavKey>();
-  const request = new Request(new URL(CARDDAV_ROOT, appOrigin).toString(), {
-    headers: { authorization: `Bearer ${key.value}` },
-  });
-  const principal = yield* resolver.fromApiRequest(request).pipe(Effect.option);
+  const principal = yield* resolver.fromApiKey(key.value).pipe(Effect.option);
   if (Option.isNone(principal)) return Option.none<DavKey>();
   const credential = principal.value.credential;
   if (credential._tag !== "ApiKey") return Option.none<DavKey>();

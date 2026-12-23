@@ -2,6 +2,7 @@ import type { LocalStore } from "@kvitbit/ui-port/local";
 import type * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import type * as Schema from "effect/Schema";
+import type { ToolLockRegistry } from "./register";
 
 export interface ModelContextTool {
   readonly name: string;
@@ -52,6 +53,7 @@ export interface ToolNavigation {
 export interface BrowserTools {
   readonly run: RunTool;
   readonly navigation: ToolNavigation;
+  readonly locks?: ToolLockRegistry;
 }
 
 declare global {

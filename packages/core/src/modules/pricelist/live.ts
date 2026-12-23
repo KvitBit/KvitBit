@@ -47,10 +47,10 @@ export interface PriceListImpl {
   readonly save: (
     caller: Caller,
     input: PriceListItemInput & {
-      readonly id?: PriceListItemId;
-      readonly expectedRevision?: number;
+      readonly id?: PriceListItemId | undefined;
+      readonly expectedRevision?: number | undefined;
     },
-    opts?: RequestOptions,
+    opts?: RequestOptions & { readonly create?: boolean },
   ) => Effect.Effect<
     PriceListItemViewData,
     Invalid | NotFound | Conflict | Forbidden | Unavailable
@@ -93,10 +93,13 @@ const sameContent = (a: PriceListItemRow, b: PriceListItemRow): boolean => {
   );
 };
 
+const duplicateItem = Conflict.make({ reason: "duplicate" });
+
 const create = Effect.fn("create")(function* (
   repo: Context.Service.Shape<typeof PriceListRepo>,
   workspaceId: WorkspaceId,
   fields: PriceListItemSaveFields,
+  clientId?: PriceListItemId,
 ) {
   const missing = Option.getOrUndefined(
     EffectArray.findFirst(
@@ -111,7 +114,7 @@ const create = Effect.fn("create")(function* (
   }
   const now = yield* nowIso;
   const row: PriceListItemRow = {
-    id: yield* newId(PriceListItemIdSchema.make),
+    id: clientId ?? (yield* newId(PriceListItemIdSchema.make)),
     workspaceId,
     revision: 1,
     name,
@@ -124,7 +127,15 @@ const create = Effect.fn("create")(function* (
     createdAt: now,
     updatedAt: now,
   };
-  return yield* repo.insert(row).pipe(Effect.catchTag("UniqueViolation", Effect.die));
+  return yield* repo
+    .insert(row)
+    .pipe(
+      Effect.catchTag("UniqueViolation", (e) =>
+        clientId !== undefined && e.constraint === "primary"
+          ? Effect.fail(duplicateItem)
+          : Effect.die(e),
+      ),
+    );
 });
 
 const edit = Effect.fn("edit")(function* (
@@ -149,6 +160,49 @@ const edit = Effect.fn("edit")(function* (
     .pipe(Effect.catchTag("UniqueViolation", Effect.die));
 });
 
+type PriceListContext = Context.Context<CoreStore | IdGenerator | PriceListRepo>;
+
+const makeSave = (
+  context: PriceListContext,
+  repo: Context.Service.Shape<typeof PriceListRepo>,
+): PriceListImpl["save"] =>
+  Effect.fn("save")(
+    function* (caller: Caller, input, opts) {
+      const { workspaceId } = yield* authorizeInWorkspace(caller, "priceList.write");
+      // The whole input, strictly: unknown fields, a malformed id or revision are Invalid.
+      const { id, expectedRevision, ...fields } = yield* decodeInput(PriceListItemSaveInput, input);
+      if ((opts?.create === true || id === undefined) && expectedRevision !== undefined) {
+        return yield* invalidAt(["expectedRevision"], "request.malformed");
+      }
+      const payloadValue =
+        opts?.create === true
+          ? { fields, id, expectedRevision, create: true as const }
+          : { fields, id, expectedRevision };
+      return yield* withIdempotency(
+        {
+          scope: { _tag: "Workspace", workspaceId },
+          key: opts?.requestKey,
+          onClaim: opts?.onClaim,
+          method: "PriceList.save",
+          payload: {
+            schema: PriceListItemSavePayload,
+            value: payloadValue,
+          },
+          result: PriceListItemViewSchema,
+        },
+        Effect.gen(function* () {
+          const saved =
+            opts?.create === true || id === undefined
+              ? yield* create(repo, workspaceId, fields, id)
+              : yield* edit(repo, workspaceId, id, expectedRevision, fields);
+          return toPriceListItemView(saved);
+        }),
+      );
+    },
+    Effect.provide(context),
+    (_) => orUnavailable(_),
+  );
+
 export const makePriceList: Effect.Effect<
   PriceListImpl,
   never,
@@ -158,43 +212,13 @@ export const makePriceList: Effect.Effect<
   const repo = yield* PriceListRepo;
   // Only these services: the caller stays the one of each call.
   const ids = yield* IdGenerator;
-  const context = Context.make(CoreStore, store).pipe(
+  const context: PriceListContext = Context.make(CoreStore, store).pipe(
     Context.add(IdGenerator, ids),
     Context.add(PriceListRepo, repo),
   );
 
   const impl: PriceListImpl = {
-    save: Effect.fn("save")(
-      function* (caller: Caller, input, opts) {
-        const { workspaceId } = yield* authorizeInWorkspace(caller, "priceList.write");
-        // The whole input, strictly: unknown fields, a malformed id or revision are Invalid.
-        const { id, expectedRevision, ...fields } = yield* decodeInput(
-          PriceListItemSaveInput,
-          input,
-        );
-        return yield* withIdempotency(
-          {
-            scope: { _tag: "Workspace", workspaceId },
-            key: opts?.requestKey,
-            method: "PriceList.save",
-            payload: {
-              schema: PriceListItemSavePayload,
-              value: { fields, id, expectedRevision },
-            },
-            result: PriceListItemViewSchema,
-          },
-          Effect.gen(function* () {
-            const saved =
-              id === undefined
-                ? yield* create(repo, workspaceId, fields)
-                : yield* edit(repo, workspaceId, id, expectedRevision, fields);
-            return toPriceListItemView(saved);
-          }),
-        );
-      },
-      Effect.provide(context),
-      (_) => orUnavailable(_),
-    ),
+    save: makeSave(context, repo),
 
     archive: Effect.fn("archive")(
       function* (caller: Caller, id) {

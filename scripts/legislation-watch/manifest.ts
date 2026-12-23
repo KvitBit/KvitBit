@@ -66,7 +66,7 @@ export const LegislationManifest = Schema.Struct({
 });
 export type LegislationManifest = typeof LegislationManifest.Type;
 
-export const FindingKind = Schema.Literals([
+const FindingKind = Schema.Literals([
   "statute_changed",
   "statute_section_missing",
   "epo_xsd_changed",
@@ -74,7 +74,6 @@ export const FindingKind = Schema.Literals([
   "annual_rollover_needed",
   "mirror_stale",
 ]);
-export type FindingKind = typeof FindingKind.Type;
 
 export const LegislationFinding = Schema.Struct({
   kind: FindingKind,

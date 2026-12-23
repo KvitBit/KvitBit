@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { WorkspaceId, WorkspaceSlug, type WorkspaceSummary } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Predicate from "effect/Predicate";
@@ -6,12 +6,12 @@ import type { ReactElement } from "react";
 import { SessionProvider } from "../session/session-provider";
 import { backButtonsAt } from "../testing/back-buttons";
 import { allText, hostTree } from "../testing/element-tree";
-import { expoRouterStandIn } from "../testing/expo-router-stand-in";
+import { installExpoRouterStandIn } from "../testing/expo-router-stand-in";
 import { TestProviders } from "../testing/providers";
 import { Screen, Text } from "../ui";
 import { WorkspaceProvider } from "../workspace/workspace-provider";
 
-mock.module("expo-router", () => expoRouterStandIn());
+installExpoRouterStandIn();
 
 const baseWorkspace: WorkspaceSummary = {
   id: WorkspaceId.make("01937c7a-0000-7000-8000-769446044ae9"),
@@ -42,6 +42,7 @@ describe("workspace navigation and shell invariants", () => {
   test("every TabRootStack layout under app/w/[ws] has an index.tsx entry screen", async () => {
     const stackRoutes = [
       ["account", () => import("../../app/w/[ws]/account/index")],
+      ["bank-movements", () => import("../../app/w/[ws]/bank-movements/index")],
       ["contacts", () => import("../../app/w/[ws]/contacts/index")],
       ["documents", () => import("../../app/w/[ws]/documents/index")],
       ["expenses", () => import("../../app/w/[ws]/expenses/index")],
@@ -56,6 +57,7 @@ describe("workspace navigation and shell invariants", () => {
     );
     expect(loaded).toEqual([
       ["account", true],
+      ["bank-movements", true],
       ["contacts", true],
       ["documents", true],
       ["expenses", true],

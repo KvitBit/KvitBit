@@ -43,7 +43,9 @@ export function TextField({
   const c = theme.colors;
   const hasError: boolean = (error ?? "").length > 0;
   const hasAction: boolean = action !== undefined && action !== null && action !== false;
-  const state = hasError ? "error" : focused === true ? "focused" : "idle";
+  let state: "error" | "focused" | "idle" = "idle";
+  if (hasError) state = "error";
+  else if (focused === true) state = "focused";
   // Basis, not flex-1: Yoga breaks wrap lines on flex-basis, so a zero basis would never wrap the action.
   const box = (
     <View
@@ -89,14 +91,14 @@ export function TextField({
   );
 }
 
-function FieldLabel({
+export function FieldLabel({
   label,
   hasError,
   labelAction,
 }: {
   readonly label: string;
   readonly hasError: boolean;
-  readonly labelAction: ReactNode;
+  readonly labelAction?: ReactNode;
 }) {
   const text = (
     <Text variant="labelMedium" color={hasError ? "error" : "onSurfaceVariant"}>
@@ -114,7 +116,7 @@ function FieldLabel({
 }
 
 /** Below the control row at full width, so an action stays aligned with the input box. */
-function FieldMessage({
+export function FieldMessage({
   error,
   supporting,
 }: {

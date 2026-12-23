@@ -26,10 +26,10 @@ import {
   encodeVatBucket,
   formatDecimal,
   formatNullableDecimal,
+  normalizeVariableSymbol,
   parseDecimal,
   parseJson,
   parseNullableDecimal,
-  toPgDate,
   VatBreakdownJson,
   VatBucketJson,
 } from "../codec";
@@ -43,7 +43,6 @@ import {
   type SqlTable,
   type TableSpec,
 } from "../table";
-import { selectReportRows } from "./reportArchivePages";
 
 const readNullableContactId = decodeStored(Schema.NullOr(ContactId));
 const readNullableText = decodeStored(Schema.NullOr(Schema.String));
@@ -170,6 +169,7 @@ const expenseSpec: TableSpec<ExpenseRow> = {
       "supplier_dic",
       "supplier_country",
       "supplier_document_number",
+      "variable_symbol",
       col.date("issued_on"),
       col.date("taxable_supply_on"),
       col.date("due_on"),
@@ -189,27 +189,15 @@ const expenseSpec: TableSpec<ExpenseRow> = {
     ],
     ", ",
   ),
-  decode: decodeEach((row: DbRow): ExpenseRow => {
-    const hasSupplier =
-      row["contact_id"] !== null ||
-      row["supplier_name"] !== null ||
-      row["supplier_ico"] !== null ||
-      row["supplier_dic"] !== null;
-    return {
+  decode: decodeEach(
+    (row: DbRow): ExpenseRow => ({
       id: readExpenseId(row["id"]),
       workspaceId: decodeWorkspaceId(row["workspace_id"]),
       revision: Number(row["revision"]),
       status: readExpenseStatus(row["status"]),
-      supplier: hasSupplier
-        ? {
-            contactId: readNullableContactId(row["contact_id"] ?? null),
-            name: readNullableText(row["supplier_name"] ?? null),
-            ico: readNullableText(row["supplier_ico"] ?? null),
-            dic: readNullableText(row["supplier_dic"] ?? null),
-            country: readNullableText(row["supplier_country"] ?? null),
-          }
-        : null,
+      supplier: decodeExpenseSupplier(row),
       supplierDocumentNumber: readNullableText(row["supplier_document_number"] ?? null),
+      variableSymbol: readNullableText(row["variable_symbol"] ?? null),
       issuedOn: readNullableIsoDate(row["issued_on"] ?? null),
       taxableSupplyOn: readNullableIsoDate(row["taxable_supply_on"] ?? null),
       dueOn: readNullableIsoDate(row["due_on"] ?? null),
@@ -226,8 +214,8 @@ const expenseSpec: TableSpec<ExpenseRow> = {
       removedAt: readNullableText(row["removed_at"] ?? null),
       createdAt: readText(row["created_at"]),
       updatedAt: readText(row["updated_at"]),
-    };
-  }),
+    }),
+  ),
   encode: (row) => ({
     id: row.id,
     workspace_id: row.workspaceId,
@@ -238,6 +226,10 @@ const expenseSpec: TableSpec<ExpenseRow> = {
     supplier_dic: row.supplier?.dic ?? null,
     supplier_country: row.supplier?.country ?? null,
     supplier_document_number: row.supplierDocumentNumber,
+    variable_symbol: row.variableSymbol,
+    variable_symbol_normalized: normalizeVariableSymbol(
+      row.variableSymbol ?? row.supplierDocumentNumber,
+    ),
     issued_on: row.issuedOn,
     taxable_supply_on: row.taxableSupplyOn,
     due_on: row.dueOn,
@@ -245,10 +237,6 @@ const expenseSpec: TableSpec<ExpenseRow> = {
     total_gross: formatNullableDecimal(row.total),
     vat_breakdown: encodeVatLines(row.vatLines),
     figures: encodeFigures(row.figures),
-    fx_rate: formatNullableDecimal(row.figures?.fx?.rate ?? null),
-    fx_quantity: row.figures?.fx?.quantity ?? null,
-    fx_fixing_date: row.figures?.fx?.fixingDate ?? null,
-    fx_source: row.figures?.fx?.source ?? null,
     deductible_percent: row.deductiblePercent,
     category: row.category,
     tags: [...row.tags],
@@ -312,27 +300,70 @@ const pageExpenses = (
   expenses: SqlTable<ExpenseRow>,
 ): ExpensesRepo["Service"]["page"] =>
   Effect.fn("ExpensesRepo.page")(function* (ws, request) {
-    const conditions = [sql`removed_at is null`];
-    if (request.status !== undefined) conditions.push(sql`status = ${request.status}`);
-    if (request.beforeId !== undefined) {
-      conditions.push(sql`id < ${request.beforeId}::uuid`);
-    }
     const rows = yield* expenses.select(
       ws,
-      sql.and(conditions),
+      expensePageWhere(sql, request),
       sql`order by id desc limit ${request.limit}`,
     );
     if (rows.length === 0) return [];
-    const countRows = yield* unavailable(
-      sql<{ expense_id: string; n: string }>`
-              select expense_id, count(*)::text as n
-              from attachments
-              where workspace_id = ${ws} and expense_id in ${sql.in(Arr.map(rows, (r) => r.id))}
-              group by expense_id
-            `,
-    );
-    const counts = new Map(Arr.map(countRows, (c) => [c.expense_id, Number(c.n)] as const));
+    const counts = yield* attachmentCounts(sql, ws, rows);
     return Arr.map(rows, (row) => ({ row, attachments: counts.get(row.id) ?? 0 }));
+  });
+
+function expensePageWhere(
+  sql: SqlClient.SqlClient,
+  request: Parameters<ExpensesRepo["Service"]["page"]>[1],
+) {
+  const conditions = Arr.filter(
+    [
+      sql`removed_at is null`,
+      request.status !== undefined ? sql`status = ${request.status}` : undefined,
+      request.supplierContactId !== undefined
+        ? sql`contact_id = ${request.supplierContactId}::uuid`
+        : undefined,
+      request.beforeId !== undefined ? sql`id < ${request.beforeId}::uuid` : undefined,
+    ],
+    Predicate.isNotUndefined,
+  );
+  return sql.and(conditions);
+}
+
+function attachmentCounts(
+  sql: SqlClient.SqlClient,
+  ws: WorkspaceId,
+  rows: ReadonlyArray<ExpenseRow>,
+) {
+  return sql<{ expense_id: string; n: string }>`
+    select expense_id, count(*)::text as n
+    from attachments
+    where workspace_id = ${ws} and expense_id in ${sql.in(Arr.map(rows, (r) => r.id))}
+    group by expense_id
+  `.pipe(
+    unavailable,
+    Effect.map(
+      (countRows) => new Map(Arr.map(countRows, (c) => [c.expense_id, Number(c.n)] as const)),
+    ),
+  );
+}
+
+const completeInExpenses = (
+  sql: SqlClient.SqlClient,
+  expenses: SqlTable<ExpenseRow>,
+): ExpensesRepo["Service"]["completeIn"] =>
+  Effect.fn("ExpensesRepo.completeIn")((ws, range) => {
+    const dateExpr =
+      range.field === "issuedOn" ? sql`issued_on` : sql`coalesce(taxable_supply_on, issued_on)`;
+    const filters = Arr.filter(
+      [
+        sql`status = 'complete'`,
+        sql`removed_at is null`,
+        range.from !== undefined ? sql`${dateExpr} >= ${range.from}` : undefined,
+        range.to !== undefined ? sql`${dateExpr} <= ${range.to}` : undefined,
+        range.ids !== undefined ? sql`id = any(${range.ids}::uuid[])` : undefined,
+      ],
+      Predicate.isNotUndefined,
+    );
+    return expenses.select(ws, sql.and(filters));
   });
 
 export const ExpensesRepoSql: Layer.Layer<ExpensesRepo, never, SqlClient.SqlClient> = Layer.effect(
@@ -362,16 +393,7 @@ export const ExpensesRepoSql: Layer.Layer<ExpensesRepo, never, SqlClient.SqlClie
         const atts = yield* attachmentsOf(ws, [row.id]);
         return { row, attachments: atts };
       }),
-      completeIn: Effect.fn("ExpensesRepo.completeIn")((ws, range) =>
-        selectReportRows(
-          sql,
-          "expenses",
-          range.field === "issuedOn"
-            ? sql`status = 'complete' and removed_at is null and issued_on >= ${toPgDate(range.from)} and issued_on <= ${toPgDate(range.to)}`
-            : sql`status = 'complete' and removed_at is null and coalesce(taxable_supply_on, issued_on) >= ${toPgDate(range.from)} and coalesce(taxable_supply_on, issued_on) <= ${toPgDate(range.to)}`,
-          (where) => expenses.select(ws, where),
-        ),
-      ),
+      completeIn: completeInExpenses(sql, expenses),
       countIncomplete: Effect.fn("ExpensesRepo.countIncomplete")((ws) =>
         sql<{
           n: string;
@@ -395,6 +417,37 @@ export const ExpensesRepoSql: Layer.Layer<ExpensesRepo, never, SqlClient.SqlClie
         attachments.remove(ws, id, expectedRevision),
       ),
       attachmentsOf,
+      findByVariableSymbol: Effect.fn("ExpensesRepo.findByVariableSymbol")((ws, normalizedVs) =>
+        expenses.select(
+          ws,
+          sql`removed_at is null and (
+            variable_symbol_normalized = ${normalizedVs}
+            or (
+              variable_symbol_normalized is null and (
+                (variable_symbol is not null and ltrim(regexp_replace(variable_symbol, '[^0-9]', '', 'g'), '0') = ${normalizedVs})
+                or (variable_symbol is null and supplier_document_number is not null and ltrim(regexp_replace(supplier_document_number, '[^0-9]', '', 'g'), '0') = ${normalizedVs})
+              )
+            )
+          )`,
+        ),
+      ),
     });
   }),
 );
+
+function decodeExpenseSupplier(row: DbRow): ExpenseRow["supplier"] {
+  const hasSupplier =
+    row["contact_id"] !== null ||
+    row["supplier_name"] !== null ||
+    row["supplier_ico"] !== null ||
+    row["supplier_dic"] !== null ||
+    row["supplier_country"] !== null;
+  if (!hasSupplier) return null;
+  return {
+    contactId: readNullableContactId(row["contact_id"] ?? null),
+    name: readNullableText(row["supplier_name"] ?? null),
+    ico: readNullableText(row["supplier_ico"] ?? null),
+    dic: readNullableText(row["supplier_dic"] ?? null),
+    country: readNullableText(row["supplier_country"] ?? null),
+  };
+}

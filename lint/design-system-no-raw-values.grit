@@ -2,8 +2,8 @@ engine biome(1.0)
 language js(typescript, jsx)
 
 // An arbitrary class value hardcodes a color (`bg-[#fff]`, `[color:rgb(0_0_0)]`)
-// or a px/rem length (`p-[3px]`), and a JSX attribute or `style` value is a
-// literal color.
+// or a px/rem length (`p-[3px]`, `@[560px]:grid-cols-2`, `min-[901px]:block`),
+// and a JSX attribute or `style` value is a literal color.
 
 pattern class_call() { JsCallExpression(callee=r"^(?:cn|cva|clsx|twMerge)$") }
 
@@ -59,7 +59,10 @@ file($name, $body) where {
     $body <: r"(?s).*(?:className|class=|cn|cva|clsx|twMerge).*",
     $body <: r"(?s).*\[.*",
     $body <: contains bubble class_text() as $string where {
-      $string <: r"(?s).*(?:^|[\s\"'`])(?:[^\s\"'`]*:)?!?-?(?:[a-z][a-z\d-]*-\[(?:(?:(?:[^\]\s\"`v]|v[^a\]\s\"`]|va[^r\]\s\"`]|var[^(\]\s\"`])*v?#(?:[\da-fA-F]{8}|[\da-fA-F]{6}|[\da-fA-F]{3,4})(?:[^\w\-\]\s\"`](?:[^\]\s\"`v]|v[^a\]\s\"`]|va[^r\]\s\"`]|var[^(\]\s\"`])*v?)?|(?:[^\]\s\"`v]|v[^a\]\s\"`]|va[^r\]\s\"`]|var[^(\]\s\"`])*v?(?i:rgba?|hsla?|oklch|oklab|lab|lch)\((?:[^\]\s\"`v]|v[^a\]\s\"`]|va[^r\]\s\"`]|var[^(\]\s\"`])*v?|(?i:color)\([^\]\s\"`]+\))|-?\d*\.?\d+(?:px|rem))\](?:/[^\s\"'`]+)?|\[[a-z][a-z-]*:(?:(?:[^\]\s\"`v]|v[^a\]\s\"`]|va[^r\]\s\"`]|var[^(\]\s\"`])*v?#(?:[\da-fA-F]{8}|[\da-fA-F]{6}|[\da-fA-F]{3,4})(?:[^\w\-\]\s\"`](?:[^\]\s\"`v]|v[^a\]\s\"`]|va[^r\]\s\"`]|var[^(\]\s\"`])*v?)?|(?:[^\]\s\"`v]|v[^a\]\s\"`]|va[^r\]\s\"`]|var[^(\]\s\"`])*v?(?i:rgba?|hsla?|oklch|oklab|lab|lch)\((?:[^\]\s\"`v]|v[^a\]\s\"`]|va[^r\]\s\"`]|var[^(\]\s\"`])*v?|(?i:color)\([^\]\s\"`]+\))\])!?(?:[\s\"'`]|$).*",
+      or {
+        $string <: r"(?s).*(?:^|[\s\"'`])(?:[^\s\"'`]*:)?!?-?(?:[a-z][a-z\d-]*-\[(?:(?:(?:[^\]\s\"`v]|v[^a\]\s\"`]|va[^r\]\s\"`]|var[^(\]\s\"`])*v?#(?:[\da-fA-F]{8}|[\da-fA-F]{6}|[\da-fA-F]{3,4})(?:[^\w\-\]\s\"`](?:[^\]\s\"`v]|v[^a\]\s\"`]|va[^r\]\s\"`]|var[^(\]\s\"`])*v?)?|(?:[^\]\s\"`v]|v[^a\]\s\"`]|va[^r\]\s\"`]|var[^(\]\s\"`])*v?(?i:rgba?|hsla?|oklch|oklab|lab|lch)\((?:[^\]\s\"`v]|v[^a\]\s\"`]|va[^r\]\s\"`]|var[^(\]\s\"`])*v?|(?i:color)\([^\]\s\"`]+\))|-?\d*\.?\d+(?:px|rem))\](?:/[^\s\"'`]+)?|\[[a-z][a-z-]*:(?:(?:[^\]\s\"`v]|v[^a\]\s\"`]|va[^r\]\s\"`]|var[^(\]\s\"`])*v?#(?:[\da-fA-F]{8}|[\da-fA-F]{6}|[\da-fA-F]{3,4})(?:[^\w\-\]\s\"`](?:[^\]\s\"`v]|v[^a\]\s\"`]|va[^r\]\s\"`]|var[^(\]\s\"`])*v?)?|(?:[^\]\s\"`v]|v[^a\]\s\"`]|va[^r\]\s\"`]|var[^(\]\s\"`])*v?(?i:rgba?|hsla?|oklch|oklab|lab|lch)\((?:[^\]\s\"`v]|v[^a\]\s\"`]|va[^r\]\s\"`]|var[^(\]\s\"`])*v?|(?i:color)\([^\]\s\"`]+\))\])!?(?:[\s\"'`]|$).*",
+        $string <: r"(?s).*(?:^|[\s\"'`])(?:[^\s\"'`]*:)?(?:(?:@(?:(?:min|max)-)?|(?:min|max)-)\[-?\d*\.?\d+(?:px|rem)\](?:/[^\s\"'`:]+)?|\[@(?:media|container)[^\]\s\"'`]*\d+(?:\.\d+)?(?:px|rem)[^\]\s\"'`]*\]):[^\s\"'`]*(?:[\s\"'`]|$).*"
+      },
       $string <: in_class_site(),
       register_diagnostic(span=$string, message="[design-system-no-raw-values] A class hardcodes a color or a length. Use a color token or a step from the scale, or add a token to the theme.", severity="error")
     }

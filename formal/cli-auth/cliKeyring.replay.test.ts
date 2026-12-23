@@ -1,13 +1,13 @@
 /**
- * Replays CliKeyring.tla traces on the real CLI save path: readStored, persistApiKey
- * (storeInKeyring over the Keyring service) and writeStored against a temp config file. The
- * steps of saveCredentials (commands/login.ts) are repeated here because it is not exported.
+ * Replays CliKeyring.tla traces directly on the real `saveStoredConfig` (settings.ts):
+ * readStored -> persistApiKey (storeInKeyring over Keyring) -> build -> writeStored ->
+ * dropPreviousEntry against a temp config file.
  *
- * Each login gets a Keyring that wraps one shared in-memory store and waits for the driver
- * before every call, and the driver also releases each readStored and writeStored. So each test
- * runs one model interleaving step by step: Begin (read), Drop (remove), Write (set),
- * Check (get, then remove on fallback), Save (write). Assertions are the model's invariants
- * PointerResolves and FallbackLeavesNoEntry on the real file and store.
+ * Each login gets a gated Keyring (over one shared in-memory store) and a gated FileSystem
+ * (pausing `readFileString` for Begin and `rename` for Save), so each test drives one model
+ * interleaving step by step: Begin (read), Write (set), Check (get, then remove on fallback),
+ * Save (write), Drop (remove). Assertions check the model's invariants PointerResolves and
+ * FallbackLeavesNoEntry on the real file and store.
  */
 
 import { describe, expect, test } from "bun:test";
@@ -20,14 +20,14 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
-import { Keyring, type KeyringShape } from "../../packages/cli/src/keyring";
+import { Keyring, type KeyringService } from "../../packages/cli/src/keyring";
 import {
-  dropPreviousEntry,
-  persistApiKey,
+  keyringAccountOf,
   readStored,
   type StoredConfig,
-  writeStored,
+  saveStoredConfig,
 } from "../../packages/cli/src/settings";
+import { WorkspaceId } from "../../packages/domain/src/ids";
 
 const BASE_URL = "https://kvitbit.com";
 type Op = "read" | "remove" | "set" | "get" | "write";
@@ -35,11 +35,9 @@ type Op = "read" | "remove" | "set" | "get" | "write";
 type Outcome = "ok" | "readfail" | "setfail";
 type LoginId = 1 | 2;
 
-/** A config write that fails (for example a full disk), typed like the real one. */
-const failedWrite: ReturnType<typeof writeStored> = Effect.die("config write failed");
-
 const keyOf = (login: LoginId) => `kvb_key_${login}`;
-const workspaceOf = (login: LoginId) => `ws-${login}`;
+const workspaceOf = (login: LoginId): WorkspaceId =>
+  WorkspaceId.make(`0192f0c4-1b2c-7d3e-8f40-00000000000${login}`);
 
 const makeWorld = Effect.fn("replay.makeWorld")(function* () {
   const fs = yield* FileSystem.FileSystem;
@@ -64,7 +62,7 @@ const makeWorld = Effect.fn("replay.makeWorld")(function* () {
       Effect.onExit(() => Queue.offer(done, { login, op })),
     );
 
-  const keyringFor = (login: LoginId, outcome: Outcome): KeyringShape => ({
+  const keyringFor = (login: LoginId, outcome: Outcome): KeyringService => ({
     get: (account) =>
       gated(
         login,
@@ -91,17 +89,35 @@ const makeWorld = Effect.fn("replay.makeWorld")(function* () {
       ),
   });
 
-  /** saveCredentials (commands/login.ts) for the default base URL, with gated file steps. */
+  const gatedFs = (login: LoginId, writeFails: boolean): FileSystem.FileSystem =>
+    FileSystem.FileSystem.of({
+      ...fs,
+      readFileString: (target, encoding) =>
+        target === file
+          ? gated(login, "read", fs.readFileString(target, encoding))
+          : fs.readFileString(target, encoding),
+      rename: (oldPath, newPath) =>
+        newPath === file
+          ? gated(
+              login,
+              "write",
+              writeFails ? Effect.die("config write failed") : fs.rename(oldPath, newPath),
+            )
+          : fs.rename(oldPath, newPath),
+    });
+
+  /** Drives the real saveStoredConfig directly with gated Keyring and FileSystem services. */
   const saveAs = (id: LoginId, outcome: Outcome = "ok", writeFails = false) =>
-    Effect.gen(function* () {
-      const { baseUrl: _baseUrl, ...previous } = yield* gated(id, "read", readStored(file));
-      const saved = yield* persistApiKey(file, previous, keyOf(id), BASE_URL);
-      const stored: StoredConfig = { ...saved.stored, workspaceId: workspaceOf(id) };
-      const write = writeFails ? failedWrite : writeStored({ file, stored });
-      yield* gated(id, "write", write);
-      yield* dropPreviousEntry(previous, stored);
-      return saved.storage;
-    }).pipe(Effect.provide(Layer.succeed(Keyring, Keyring.of(keyringFor(id, outcome)))));
+    saveStoredConfig({
+      file,
+      credential: Option.some({ apiKey: keyOf(id), workspaceId: workspaceOf(id) }),
+      baseUrl: Option.some(BASE_URL),
+      build: ({ baseUrl: _baseUrl, ...current }) => current,
+    }).pipe(
+      Effect.map(({ storage }) => Option.getOrUndefined(storage)),
+      Effect.provide(Layer.succeed(Keyring, Keyring.of(keyringFor(id, outcome)))),
+      Effect.provideService(FileSystem.FileSystem, gatedFs(id, writeFails)),
+    );
 
   /** Releases one gated call of `id` and checks that it was `op`. */
   const step = Effect.fn("replay.step")(function* (id: LoginId, op: Op) {
@@ -130,10 +146,13 @@ const run = <A, E>(
   );
 
 /** PointerResolves: the entry the config points to, and the key of the login that wrote it. */
-const pointed = (world: World, stored: StoredConfig) => ({
-  entry: stored.keyringAccount === undefined ? undefined : world.store.get(stored.keyringAccount),
-  key: keyOf(stored.workspaceId === workspaceOf(1) ? 1 : 2),
-});
+const pointed = (world: World, stored: StoredConfig) => {
+  const account = keyringAccountOf(stored);
+  return {
+    entry: account === undefined ? undefined : world.store.get(account),
+    key: keyOf(stored.credential?.workspaceId === workspaceOf(1) ? 1 : 2),
+  };
+};
 
 describe("CliKeyring replay", () => {
   test("K1 one login: Begin Write Check Save stores a pointer that resolves", () =>
@@ -149,7 +168,7 @@ describe("CliKeyring replay", () => {
         const l1Storage = yield* Fiber.join(l1);
         expect(l1Storage).toBe("keychain");
         const stored = yield* world.config;
-        expect(stored.apiKey).toBeUndefined();
+        expect(stored.credential?._tag).toBe("Keychain");
         const resolved = pointed(world, stored);
         expect(resolved.entry).toBe(resolved.key);
         expect(world.store.size).toBe(1);
@@ -179,7 +198,7 @@ describe("CliKeyring replay", () => {
         const l2Storage = yield* Fiber.join(l2);
         expect(l2Storage).toBe("keychain");
         const second = yield* world.config;
-        expect(second.keyringAccount).not.toBe(first.keyringAccount);
+        expect(keyringAccountOf(second)).not.toBe(keyringAccountOf(first));
         const resolved = pointed(world, second);
         expect(resolved.entry).toBe(resolved.key);
         expect(world.store.size).toBe(1);
@@ -198,7 +217,9 @@ describe("CliKeyring replay", () => {
           const l1Storage = yield* Fiber.join(l1);
           expect(l1Storage).toBe("config");
           const stored = yield* world.config;
-          expect(stored).toEqual({ apiKey: keyOf(1), workspaceId: workspaceOf(1) });
+          expect(stored).toEqual({
+            credential: { _tag: "Config", apiKey: keyOf(1), workspaceId: workspaceOf(1) },
+          });
           expect([...world.store.values()]).not.toContain(keyOf(1));
         }),
       ));
@@ -225,7 +246,7 @@ describe("CliKeyring replay", () => {
         const l2Storage = yield* Fiber.join(l2);
         expect(l2Storage).toBe("keychain");
         const stored = yield* world.config;
-        expect(stored.workspaceId).toBe(workspaceOf(2));
+        expect(stored.credential?.workspaceId).toBe(workspaceOf(2));
         const resolved = pointed(world, stored);
         expect(resolved.entry).toBe(resolved.key);
       }),
@@ -304,7 +325,7 @@ describe("CliKeyring replay", () => {
         const l2Exit = yield* Fiber.await(l2);
         expect(Exit.isFailure(l2Exit)).toBe(true);
         const stored = yield* world.config;
-        expect(stored.workspaceId).toBe(workspaceOf(1));
+        expect(stored.credential?.workspaceId).toBe(workspaceOf(1));
         const resolved = pointed(world, stored);
         expect(resolved.entry).toBe(resolved.key);
         // Known limit: the failed login's own entry stays behind.

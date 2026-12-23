@@ -11,6 +11,7 @@ import type {
   Forbidden,
   Invalid,
   NotFound,
+  OnClaimError,
   Page,
   RequestOptions,
   Unavailable,
@@ -40,11 +41,11 @@ export class AddressBooks extends Context.Service<
       id: string,
     ) => Effect.Effect<AddressBookView, NotFound | Forbidden | Unavailable>;
     /** `name`, `kind` and `url` are required. Credentials are sealed, never returned. */
-    readonly create: (
+    readonly create: <E extends OnClaimError = never>(
       caller: Caller,
       input: AddressBookInput,
-      opts?: RequestOptions,
-    ) => Effect.Effect<AddressBookView, Invalid | Conflict | Forbidden | Unavailable>;
+      opts?: RequestOptions<E>,
+    ) => Effect.Effect<AddressBookView, Invalid | Conflict | Forbidden | Unavailable | E>;
     readonly update: (
       caller: Caller,
       id: string,

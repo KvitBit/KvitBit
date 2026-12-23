@@ -190,23 +190,31 @@ export const czkModel = (variant: Variant = "invoice"): DocumentRenderModel => {
     variableSymbol: Str.replace(/\D/g, "")(number),
     orderNumber: "PO-2026-118",
     note: null,
-    reference:
-      variant === "ptd"
-        ? { kind: "payment", receivedOn: d("2026-11-02"), proformaNumber: "Z2026-014" }
-        : variant === "credit"
-          ? {
-              kind: "correction",
-              originalNumber: "2026-0031",
-              originalIssuedOn: d("2026-10-14"),
-              reason: "Snížení rozsahu tiskové přípravy dle dohody.",
-            }
-          : variant === "final"
-            ? {
-                kind: "settlement",
-                proformaNumbers: ["Z2026-014"],
-                paymentTaxDocumentNumbers: ["DDP-2026-007"],
-              }
-            : null,
+    reference: (() => {
+      if (variant === "ptd") {
+        return {
+          kind: "payment" as const,
+          receivedOn: d("2026-11-02"),
+          proformaNumber: "Z2026-014",
+        };
+      }
+      if (variant === "credit") {
+        return {
+          kind: "correction" as const,
+          originalNumber: "2026-0031",
+          originalIssuedOn: d("2026-10-14"),
+          reason: "Snížení rozsahu tiskové přípravy dle dohody.",
+        };
+      }
+      if (variant === "final") {
+        return {
+          kind: "settlement" as const,
+          proformaNumbers: ["Z2026-014"],
+          paymentTaxDocumentNumbers: ["DDP-2026-007"],
+        };
+      }
+      return null;
+    })(),
     lines: items,
     totals: {
       buckets: totals.buckets,

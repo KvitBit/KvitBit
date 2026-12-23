@@ -1,12 +1,14 @@
 import type { DocumentId, TemplateId, WorkspaceId } from "@kvitbit/domain/contract";
 import { describeError } from "@kvitbit/ui-port/api";
-import type { LocalStoreShape } from "@kvitbit/ui-port/local";
+import type { LocalStoreService } from "@kvitbit/ui-port/local";
+import { roleCan } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { router } from "expo-router";
-import { Save, Send } from "lucide-react-native";
-import { useEffect, useRef } from "react";
+import Save from "lucide-react-native/icons/save";
+import Send from "lucide-react-native/icons/send";
+import { type ReactNode, useEffect, useRef } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
@@ -24,6 +26,7 @@ import { useWorkspace } from "../../workspace/workspace-provider";
 import { AutosaveStatus } from "../shared/autosave-status";
 import { useEditReview } from "../shared/edit-model";
 import { InlineReview } from "../shared/edit-review";
+import { useRequestMutation, useRequestOwner } from "../shared/request-mutation";
 import { ReviewField, ReviewFields } from "../shared/review-fields";
 import { useAutosave } from "../shared/use-autosave";
 import { useConflictReload } from "../shared/use-conflict-reload";
@@ -49,7 +52,6 @@ import {
   useInitializeEditor,
 } from "./editor-state";
 import { editorWrites } from "./editor-write";
-import { useRequestMutation, useRequestOwner } from "./request-mutation";
 
 export { CreditNoteCreatorScreen } from "./editor-credit-note";
 export function DocumentFromTemplateScreen({ templateId }: { readonly templateId: TemplateId }) {
@@ -69,10 +71,11 @@ export function DocumentFromTemplateScreen({ templateId }: { readonly templateId
 }
 export type { DocumentEditorProps } from "./editor-state";
 
-const validatedDocument = (workspaceId: WorkspaceId, id: DocumentId) => (store: LocalStoreShape) =>
-  store
-    .get({ collection: "documents", workspaceId, id, policy: "serverOnly" })
-    .pipe(Effect.map((got) => got.value));
+const validatedDocument =
+  (workspaceId: WorkspaceId, id: DocumentId) => (store: LocalStoreService) =>
+    store
+      .get({ collection: "documents", workspaceId, id, policy: "serverOnly" })
+      .pipe(Effect.map((got) => got.value));
 
 function useDocumentEditor(props: DocumentEditorProps) {
   const { workspace } = useWorkspace();
@@ -88,7 +91,7 @@ function useDocumentEditor(props: DocumentEditorProps) {
     workspaceId: workspace.id,
     taxRegime: workspace.taxRegime,
   });
-  const form = useEditorDraft({ props, references, requestOwner });
+  const form = useEditorDraft({ props, references });
   const canSubmit = useInitializeEditor({
     props,
     references,
@@ -102,7 +105,7 @@ function useDocumentEditor(props: DocumentEditorProps) {
     draft: form.draft,
     workspaceDefaults: references.workspaceDefaults,
     cnbFx: controls.cnbFx,
-    local: i18n.local,
+    t: i18n.t,
   });
   const serverPreview = useEditorServerPreview({
     draft: form.draft,
@@ -300,24 +303,30 @@ export function DocumentEditorScreen(props: DocumentEditorProps) {
   const { originalDoc } = editor.references;
   const isLocked = originalDoc?.locked === true;
   const isIssued = originalDoc?.status === "issued";
-  const hasSavedTerms =
-    props.mode === "new" || (editor.references.cachedTemplate?.seed ?? null) !== null;
+  const hasSavedTerms = props.mode === "new";
   const isLoading =
     editor.form.draft === null &&
-    editor.form.templateLoadFailure === null &&
     editor.form.pendingDraftMissing === false &&
-    editor.controls.pendingCheckpoint === null &&
-    editor.references.sourceDocRemote.state._tag !== "Failed" &&
-    !(
-      editor.references.templateContactId !== null &&
-      editor.references.templateContactRemote.state._tag === "Failed"
-    );
+    editor.references.sourceDocRemote.state._tag !== "Failed";
   const showFooter =
     !editor.conflict.waiting &&
     editor.conflict.review === null &&
     editor.form.draft !== null &&
-    !isLocked &&
-    editor.controls.pendingCheckpoint === null;
+    !isLocked;
+
+  let footer: ReactNode;
+  if (showFooter && editor.canSubmit) {
+    footer = (
+      <EditorFooter
+        isIssued={isIssued}
+        writes={editor.writes}
+        autosave={editor.autosave}
+        onReload={editor.handleReload}
+      />
+    );
+  } else if (isLoading || showFooter) {
+    footer = <DocumentEditorFooterSkeleton />;
+  }
 
   return (
     <Screen
@@ -330,18 +339,7 @@ export function DocumentEditorScreen(props: DocumentEditorProps) {
           navigate({ _tag: "Documents", ws: editor.workspace.slug, query: {} }, { replace: true });
         }
       }}
-      footer={
-        showFooter && editor.canSubmit ? (
-          <EditorFooter
-            isIssued={isIssued}
-            writes={editor.writes}
-            autosave={editor.autosave}
-            onReload={editor.handleReload}
-          />
-        ) : isLoading || showFooter ? (
-          <DocumentEditorFooterSkeleton />
-        ) : undefined
-      }
+      footer={footer}
     >
       <EditorContent
         editor={editor}
@@ -402,9 +400,9 @@ interface EditorContentProps {
 }
 
 function EditorContent({ editor, isLocked, isIssued, hasSavedTerms }: EditorContentProps) {
-  const { t, local, text } = useI18n();
-  const { sourceDocRemote, templateContactId, templateContactRemote } = editor.references;
-  const { draft, templateLoadFailure, pendingDraftMissing } = editor.form;
+  const { t, text } = useI18n();
+  const { sourceDocRemote } = editor.references;
+  const { draft, pendingDraftMissing } = editor.form;
   if (sourceDocRemote.state._tag === "Failed") {
     return (
       <RemoteView
@@ -416,40 +414,15 @@ function EditorContent({ editor, isLocked, isIssued, hasSavedTerms }: EditorCont
       </RemoteView>
     );
   }
-  if (templateContactId !== null && templateContactRemote.state._tag === "Failed") {
-    return (
-      <RemoteView
-        state={templateContactRemote.state}
-        onRetry={templateContactRemote.reload}
-        loading={<DocumentEditorSkeleton label={t("common.state.loading")} />}
-      >
-        {() => null}
-      </RemoteView>
-    );
-  }
-  const lookupFailure = lookupFailureBanner(editor.references, { t, local, text });
+  const lookupFailure = lookupFailureBanner(editor.references, { t, text });
   if (draft === null && lookupFailure !== null) return lookupFailure;
   if (draft === null && pendingDraftMissing) {
     return (
       <Banner
         tone="warning"
-        text={local({
-          cs: "Tento návrh už nečeká v zařízení. Otevřete seznam dokladů a ověřte, zda se synchronizoval.",
-          en: "This draft is no longer waiting on this device. Open Documents to check whether it synced.",
-          pl: "Ten szkic nie czeka już na tym urządzeniu. Otwórz listę dokumentów i sprawdź, czy został zsynchronizowany.",
-          sk: "Tento návrh už nečaká v zariadení. Otvorte zoznam dokladov a overte, či sa synchronizoval.",
-          uk: "Ця чернетка більше не очікує на пристрої. Перевірте список документів, чи вона синхронізувалася.",
-          vi: "Bản nháp này không còn chờ trên thiết bị. Hãy mở Danh sách chứng từ để kiểm tra trạng thái đồng bộ.",
-        })}
+        text={t("mobile.documents.thisDraftIsNoLonger")}
         action={{
-          label: local({
-            cs: "Doklady",
-            en: "Documents",
-            pl: "Dokumenty",
-            sk: "Doklady",
-            uk: "Документи",
-            vi: "Chứng từ",
-          }),
+          label: t("mobile.documents.documents"),
           onPress: () =>
             navigate(
               { _tag: "Documents", ws: editor.workspace.slug, query: {} },
@@ -459,8 +432,6 @@ function EditorContent({ editor, isLocked, isIssued, hasSavedTerms }: EditorCont
       />
     );
   }
-  if (editor.controls.pendingCheckpoint !== null)
-    return <CheckpointRecovery writes={editor.writes} />;
   if (draft !== null) {
     return (
       <>
@@ -475,15 +446,12 @@ function EditorContent({ editor, isLocked, isIssued, hasSavedTerms }: EditorCont
       </>
     );
   }
-  if (templateLoadFailure !== null) {
-    return <TemplateLoadError editor={editor} failure={templateLoadFailure} />;
-  }
   return <DocumentEditorSkeleton label={t("common.state.loading")} />;
 }
 
 function lookupFailureBanner(
   { wsRemote, contactsRemote, bankAccountsRemote, seriesRemote }: DocumentEditor["references"],
-  { t, local, text }: Pick<ReturnType<typeof useI18n>, "t" | "local" | "text">,
+  { t, text }: Pick<ReturnType<typeof useI18n>, "t" | "text">,
 ) {
   const lookups = [wsRemote, contactsRemote, bankAccountsRemote, seriesRemote];
   const failedLookup = Arr.findFirst(lookups, (remote) => remote.state._tag === "Failed");
@@ -491,14 +459,7 @@ function lookupFailureBanner(
     const error = describeError(failedLookup.value.state.error);
     return (
       <Banner
-        text={`${local({
-          cs: "Některá uložená nastavení faktury nejsou dostupná. Po obnovení připojení zkuste načtení znovu.",
-          en: "Some saved invoice settings are unavailable. Reconnect and retry before continuing.",
-          pl: "Niektóre zapisane ustawienia faktury są niedostępne. Po ponownym połączeniu spróbuj ponownie.",
-          sk: "Niektoré uložené nastavenia faktúry nie sú dostupné. Po obnovení pripojenia skúste načítanie znova.",
-          uk: "Деякі збережені налаштування рахунку недоступні. Відновіть з’єднання та повторіть спробу.",
-          vi: "Một số cài đặt hóa đơn đã lưu hiện không khả dụng. Hãy kết nối lại rồi thử lại.",
-        })} ${text(error.text)}`}
+        text={`${t("mobile.documents.someSavedInvoiceSettingsAre")} ${text(error.text)}`}
         tone="error"
         {...(error.retryable
           ? {
@@ -514,64 +475,6 @@ function lookupFailureBanner(
     );
   }
   return null;
-}
-
-function CheckpointRecovery({ writes }: { readonly writes: DocumentEditor["writes"] }) {
-  const { t, local } = useI18n();
-  return (
-    <>
-      <Banner
-        text={local({
-          cs: "Doklad se uložil, ale nastavení šablony se na tomto zařízení nepodařilo uložit. Než budete pokračovat, zkuste obnovu znovu.",
-          en: "The document was saved, but its template settings could not be saved on this device. Retry recovery to continue.",
-          pl: "Dokument został zapisany, ale nie udało się zapisać ustawień szablonu na tym urządzeniu. Aby kontynuować, ponów odzyskiwanie.",
-          sk: "Doklad sa uložil, ale nastavenia šablóny sa na tomto zariadení nepodarilo uložiť. Skôr než budete pokračovať, skúste obnovu znova.",
-          uk: "Документ збережено, але налаштування шаблону не вдалося зберегти на цьому пристрої. Щоб продовжити, повторіть відновлення.",
-          vi: "Chứng từ đã được lưu, nhưng không thể lưu cài đặt mẫu trên thiết bị này. Hãy thử khôi phục lại để tiếp tục.",
-        })}
-      />
-      <Button
-        label={t("common.action.retry")}
-        testID="editor-template-checkpoint-retry"
-        busy={writes.busyMode !== null}
-        onPress={() => writes.retryCheckpoint()}
-      />
-    </>
-  );
-}
-
-function TemplateLoadError({
-  editor,
-  failure,
-}: {
-  readonly editor: DocumentEditor;
-  readonly failure: "storage" | "revision";
-}) {
-  const { t, local } = useI18n();
-  return (
-    <Banner
-      text={
-        failure === "revision"
-          ? local({
-              cs: "Uložené nastavení šablony neodpovídá této verzi dokladu. Úpravy jsou pozastavené, aby se nezměnily údaje na dokladu.",
-              en: "The saved template settings do not match this document revision. Editing is paused to protect the document’s terms.",
-              pl: "Zapisane ustawienia szablonu nie pasują do tej wersji dokumentu. Edycja została wstrzymana, aby nie zmienić danych dokumentu.",
-              sk: "Uložené nastavenia šablóny nezodpovedajú tejto verzii dokladu. Úpravy sú pozastavené, aby sa nezmenili údaje na doklade.",
-              uk: "Збережені налаштування шаблону не відповідають цій версії документа. Редагування призупинено, щоб не змінити дані документа.",
-              vi: "Cài đặt mẫu đã lưu không khớp với phiên bản này của chứng từ. Việc chỉnh sửa tạm dừng để không làm thay đổi thông tin trên chứng từ.",
-            })
-          : t("error.unknown")
-      }
-      action={{
-        label: t("common.action.retry"),
-        onPress: () => {
-          editor.form.setTemplateLoadFailure(null);
-          editor.references.sourceDocRemote.reload();
-          editor.form.reloadTemplate();
-        },
-      }}
-    />
-  );
 }
 
 function EditorForm({
@@ -604,7 +507,6 @@ function EditorForm({
           isLocked={isLocked}
           isIssued={isIssued}
           hasSavedTerms={hasSavedTerms}
-          draft={draft}
         />
         <ReviewField name="terms">
           <EditorPartiesSection
@@ -644,7 +546,7 @@ function EditorForm({
           showVat={showVat}
           isIssued={isIssued}
           hasSavedTerms={hasSavedTerms}
-          canAdmin={workspace.role === "owner" || workspace.role === "admin"}
+          canAdmin={roleCan(workspace.role, "document.overrideNumber")}
           bankAccounts={references.bankAccounts}
           seriesList={references.seriesList}
           fxStatus={{
@@ -676,14 +578,8 @@ function EditorForm({
   );
 }
 
-function EditorBanners({
-  editor,
-  draft,
-  isLocked,
-  isIssued,
-  hasSavedTerms,
-}: EditorContentProps & { readonly draft: EditorDraft }) {
-  const { t, local } = useI18n();
+function EditorBanners({ editor, isLocked, isIssued, hasSavedTerms }: EditorContentProps) {
+  const { t } = useI18n();
   const { bannerError, priceMismatchWarning } = editor.controls;
   return (
     <>
@@ -692,31 +588,7 @@ function EditorBanners({
         <Banner tone="warning" text={t("documents.editor.issuedWarning")} />
       )}
       {bannerError !== null && <Banner text={bannerError} />}
-      {!hasSavedTerms && (
-        <Banner
-          text={local({
-            cs: "Některá uložená nastavení se v editoru nezobrazují. Uložením se změní jen upravená pole.",
-            en: "Some saved settings are unavailable in this editor. Saving changes only the fields you edit.",
-            pl: "Niektóre zapisane ustawienia nie są dostępne w tym edytorze. Zapisanie zmieni tylko edytowane pola.",
-            sk: "Niektoré uložené nastavenia sa v editore nezobrazujú. Uložením sa zmenia iba upravené polia.",
-            uk: "Деякі збережені налаштування недоступні в цьому редакторі. Під час збереження зміняться лише поля, які ви редагуєте.",
-            vi: "Một số cài đặt đã lưu không hiển thị trong trình chỉnh sửa này. Khi lưu, chỉ các trường bạn sửa mới thay đổi.",
-          })}
-        />
-      )}
-      {editor.references.templateContactArchived && draft.contactId === null && (
-        <Banner
-          tone="warning"
-          text={local({
-            cs: "Kontakt ze šablony je archivovaný. Vyberte jiný kontakt.",
-            en: "The template's contact is archived. Select another contact.",
-            pl: "Kontakt z szablonu jest zarchiwizowany. Wybierz inny kontakt.",
-            sk: "Kontakt zo šablóny je archivovaný. Vyberte iný kontakt.",
-            uk: "Контакт із шаблону архівовано. Виберіть інший контакт.",
-            vi: "Liên hệ trong mẫu đã được lưu trữ. Hãy chọn liên hệ khác.",
-          })}
-        />
-      )}
+      {!hasSavedTerms && <Banner text={t("mobile.documents.someSavedSettingsAreUnavailable")} />}
       {priceMismatchWarning !== null && <Banner tone="warning" text={priceMismatchWarning} />}
     </>
   );

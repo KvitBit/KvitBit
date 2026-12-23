@@ -1,19 +1,21 @@
 import { expect, test } from "bun:test";
 import { RecurringIssuance } from "@kvitbit/core/runtime";
-import { IsoDate, TemplateId, Templates } from "@kvitbit/domain/contract";
-import * as Effect from "effect/Effect";
-import * as TestClock from "effect/testing/TestClock";
-import { member, WORKSPACE_A } from "../../../core/test/helpers";
 import {
   as,
   DocumentsStub,
   job,
+  member,
   ok,
   scenario,
   templateInput,
   templateView,
-} from "../../../core/test/modules/recurring/fixtures";
-import { LocalEngine, type LocalRemoteShape } from "../../src/local";
+  WORKSPACE_A,
+} from "@kvitbit/core/testing/scenarios";
+import { IsoDate, TemplateId, Templates } from "@kvitbit/domain/contract";
+import * as Effect from "effect/Effect";
+import * as TestClock from "effect/testing/TestClock";
+import type { LocalRemoteService } from "../../src/local";
+import { LocalEngineTesting } from "../../src/testing";
 import { setup } from "./support";
 
 const due = IsoDate.make("2026-11-23");
@@ -49,7 +51,7 @@ for (const timing of ["before", "after"] as const) {
           return issuance.run(caller, scheduleId, date).pipe(as(caller));
         };
 
-        const send: LocalRemoteShape["send"] = (intent, id) => {
+        const send: LocalRemoteService["send"] = (intent, id) => {
           if (!server.up) return tab.engine.remote.send(intent, id);
           if (
             intent.kind !== "templates.removeSchedule" ||
@@ -72,7 +74,7 @@ for (const timing of ["before", "after"] as const) {
           );
         };
         const engine = { ...tab.engine, remote: { ...tab.engine.remote, send } };
-        const store = LocalEngine.makeStore(engine);
+        const store = LocalEngineTesting.makeStore(engine);
         const scope = { _tag: "Workspace", workspaceId: WORKSPACE_A } as const;
         server.up = false;
         const pending = yield* store.write("templates.removeSchedule", {
@@ -86,7 +88,7 @@ for (const timing of ["before", "after"] as const) {
         if (timing === "after") yield* run(due);
         server.up = true;
         yield* clock.advance(60_000);
-        yield* LocalEngine.drainAll(engine);
+        yield* LocalEngineTesting.drainAll(engine);
         const remaining = yield* store.outbox(scope);
         expect(remaining).toEqual([]);
         const detached = yield* templates.get(owner, created.id).pipe(Effect.flatMap(templateView));

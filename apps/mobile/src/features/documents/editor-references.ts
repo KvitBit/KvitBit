@@ -1,23 +1,23 @@
-import type { ContactId, DocumentView, WorkspaceId } from "@kvitbit/domain/contract";
-import type { LocalStoreShape } from "@kvitbit/ui-port/local";
+import type { ContactId, DocumentId, DocumentView, WorkspaceId } from "@kvitbit/domain/contract";
+import type { LocalStoreService } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { useCallback, useMemo, useState } from "react";
-import { type ApiRunner, useApi, useScopedStoreRemote } from "../../runtime/api-runtime";
+import { useCallback, useMemo } from "react";
+import { type RemoteHandle, useScopedStoreRemote } from "../../runtime/api-runtime";
+import { type ScopedEditorHandoff, useEditorHandoff } from "../shared/editor-handoff-context";
+import { workspaceOutbox } from "../shared/use-pending-records";
 import {
   type BankAccountOption,
   type ContactOption,
   type PriceListOption,
   parseBankAccountOption,
   parseContactOption,
-  parseContactSnapshot,
   parsePriceListOption,
   parseWorkspaceDefaults,
   type WorkspaceDefaultsView,
 } from "./codecs";
 import type { DocumentEditorProps } from "./editor-state";
-import type { TemplateSeed } from "./template-import";
 
 export function useEditorReferences({
   issueBase,
@@ -48,7 +48,7 @@ export function useEditorReferences({
 function useWorkspaceEditorQueries(workspaceId: WorkspaceId) {
   const wsRemote = useScopedStoreRemote({
     call: useCallback(
-      (store: LocalStoreShape) => store.lookup({ kind: "workspace", workspaceId }),
+      (store: LocalStoreService) => store.lookup({ kind: "workspace", workspaceId }),
       [workspaceId],
     ),
     workspaceId,
@@ -56,7 +56,7 @@ function useWorkspaceEditorQueries(workspaceId: WorkspaceId) {
   });
   const contactsRemote = useScopedStoreRemote({
     call: useCallback(
-      (store: LocalStoreShape) =>
+      (store: LocalStoreService) =>
         store
           .list({ collection: "contacts", workspaceId, query: { limit: 100 } })
           .pipe(Effect.map((listed) => listed.value)),
@@ -67,7 +67,7 @@ function useWorkspaceEditorQueries(workspaceId: WorkspaceId) {
   });
   const priceListRemote = useScopedStoreRemote({
     call: useCallback(
-      (store: LocalStoreShape) =>
+      (store: LocalStoreService) =>
         store
           .list({ collection: "priceListItems", workspaceId, query: {} })
           .pipe(Effect.map((listed) => listed.value)),
@@ -78,7 +78,7 @@ function useWorkspaceEditorQueries(workspaceId: WorkspaceId) {
   });
   const bankAccountsRemote = useScopedStoreRemote({
     call: useCallback(
-      (store: LocalStoreShape) => store.lookup({ kind: "bankAccounts", workspaceId }),
+      (store: LocalStoreService) => store.lookup({ kind: "bankAccounts", workspaceId }),
       [workspaceId],
     ),
     workspaceId,
@@ -86,7 +86,7 @@ function useWorkspaceEditorQueries(workspaceId: WorkspaceId) {
   });
   const seriesRemote = useScopedStoreRemote({
     call: useCallback(
-      (store: LocalStoreShape) => store.lookup({ kind: "series", workspaceId }),
+      (store: LocalStoreService) => store.lookup({ kind: "series", workspaceId }),
       [workspaceId],
     ),
     workspaceId,
@@ -94,7 +94,7 @@ function useWorkspaceEditorQueries(workspaceId: WorkspaceId) {
   });
   const pendingOutboxRemote = useScopedStoreRemote({
     call: useCallback(
-      (store: LocalStoreShape) => store.outbox({ _tag: "Workspace", workspaceId }),
+      (store: LocalStoreService) => workspaceOutbox({ store, workspaceId }),
       [workspaceId],
     ),
     workspaceId,
@@ -111,16 +111,21 @@ function useWorkspaceEditorQueries(workspaceId: WorkspaceId) {
   };
 }
 
-// The edit route must start from the validated revision even when storage is full.
-// Keep one pending replacement per signed-in API runner, outside route params.
-const replacements = new WeakMap<ApiRunner, { workspaceId: WorkspaceId; document: DocumentView }>();
-
+const resolveOriginalDoc = (
+  mode: DocumentEditorProps["mode"],
+  sourceDocId: DocumentId | null,
+  state: RemoteHandle<DocumentView>["state"],
+  issueBase: DocumentView | null,
+): DocumentView | null => {
+  if (mode !== "edit" || state._tag !== "Ready") return null;
+  return issueBase?.id === sourceDocId ? issueBase : state.value;
+};
 function useEditorSource(
   props: DocumentEditorProps,
   workspaceId: WorkspaceId,
   issueBase: DocumentView | null,
 ) {
-  const api = useApi();
+  const handoff = useEditorHandoff();
   const sourceDocId = props.mode === "edit" ? props.documentId : (props.duplicateId ?? null);
 
   const sourceDocRemote = useScopedStoreRemote({
@@ -128,71 +133,41 @@ function useEditorSource(
       () =>
         sourceDocId === null
           ? null
-          : getDocument(workspaceId, sourceDocId, props.mode === "edit" ? api : null),
-      [workspaceId, sourceDocId, props.mode, api],
+          : getDocument(
+              workspaceId,
+              sourceDocId,
+              props.mode === "edit" ? handoff.consumeValidatedEdit : null,
+            ),
+      [workspaceId, sourceDocId, props.mode, handoff.consumeValidatedEdit],
     ),
     workspaceId,
     collections: ["documents"],
   });
 
-  const originalDoc: DocumentView | null =
-    props.mode === "edit" && sourceDocRemote.state._tag === "Ready"
-      ? issueBase?.id === sourceDocId
-        ? issueBase
-        : sourceDocRemote.state.value
-      : null;
-  const [cachedTemplate, setCachedTemplate] = useState<{
-    readonly revision: number;
-    readonly seed: TemplateSeed | null;
-  } | null>(null);
-  const templateContactId =
-    (cachedTemplate?.seed ?? null) !== null &&
-    originalDoc !== null &&
-    originalDoc.status === "draft"
-      ? parseContactSnapshot(originalDoc.contact).contactId
-      : null;
-  const templateContactRemote = useScopedStoreRemote({
-    call: useMemo(
-      () => (templateContactId === null ? null : getContact(workspaceId, templateContactId)),
-      [workspaceId, templateContactId],
-    ),
-    workspaceId,
-    collections: ["contacts"],
-  });
-  const templateContactArchived =
-    templateContactId !== null &&
-    templateContactRemote.state._tag === "Ready" &&
-    parseContactOption(templateContactRemote.state.value).archived;
+  const originalDoc = resolveOriginalDoc(props.mode, sourceDocId, sourceDocRemote.state, issueBase);
 
   return {
     stageValidatedEdit(document: DocumentView) {
-      replacements.set(api, { workspaceId, document });
+      handoff.stageValidatedEdit({ workspaceId, document });
     },
     sourceDocId,
     sourceDocRemote,
     originalDoc,
-    cachedTemplate,
-    setCachedTemplate,
-    templateContactId,
-    templateContactRemote,
-    templateContactArchived,
   };
 }
 
-function getDocument(workspaceId: WorkspaceId, id: string, api: ApiRunner | null) {
-  const pending = api === null ? undefined : replacements.get(api);
+function getDocument(
+  workspaceId: WorkspaceId,
+  id: string,
+  consumeValidatedEdit: ScopedEditorHandoff["consumeValidatedEdit"] | null,
+) {
   // A cache event can arrive before workspace settings let the editor build its draft.
   // Keep the highest revision seen by this editor across successful refreshes.
   let latest: DocumentView | null = null;
-  return Effect.fn("readEditorDocument")(function* (store: LocalStoreShape) {
-    if (
-      api !== null &&
-      pending?.workspaceId === workspaceId &&
-      pending.document.id === id &&
-      replacements.get(api) === pending
-    ) {
-      replacements.delete(api);
-      latest = pending.document;
+  return Effect.fn("readEditorDocument")(function* (store: LocalStoreService) {
+    const staged = consumeValidatedEdit?.(workspaceId, id) ?? null;
+    if (staged !== null) {
+      latest = staged;
       return latest;
     }
     return yield* store.get({ collection: "documents", workspaceId, id }).pipe(
@@ -208,9 +183,6 @@ function getDocument(workspaceId: WorkspaceId, id: string, api: ApiRunner | null
     );
   });
 }
-
-const getContact = (workspaceId: WorkspaceId, id: string) => (store: LocalStoreShape) =>
-  store.get({ collection: "contacts", workspaceId, id }).pipe(Effect.map((got) => got.value));
 
 function useEditorOptions(
   {
@@ -276,10 +248,6 @@ export function editorReferencesReady(references: EditorReferences) {
     seriesRemote,
     sourceDocId,
     sourceDocRemote,
-    originalDoc,
-    cachedTemplate,
-    templateContactId,
-    templateContactRemote,
   } = references;
   return (
     wsRemote.state._tag === "Ready" &&
@@ -287,9 +255,7 @@ export function editorReferencesReady(references: EditorReferences) {
     bankAccountsRemote.state._tag === "Ready" &&
     seriesRemote.state._tag === "Ready" &&
     (sourceDocId === null ||
-      (sourceDocRemote.state._tag === "Ready" && !sourceDocRemote.state.refreshing)) &&
-    (originalDoc === null || cachedTemplate?.revision === originalDoc.revision) &&
-    (templateContactId === null || templateContactRemote.state._tag === "Ready")
+      (sourceDocRemote.state._tag === "Ready" && !sourceDocRemote.state.refreshing))
   );
 }
 

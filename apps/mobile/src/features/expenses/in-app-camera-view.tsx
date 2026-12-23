@@ -1,12 +1,13 @@
 /** In-app receipt camera for devices whose system camera does not answer IMAGE_CAPTURE. */
 import { CameraView } from "expo-camera";
-import { Camera, X } from "lucide-react-native";
+import Camera from "lucide-react-native/icons/camera";
+import X from "lucide-react-native/icons/x";
 import { useEffect, useRef, useState } from "react";
-import { Modal, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
-import { Button, IconButton } from "../../ui";
-import { FULL_WINDOW_MODAL, useInsetPadding } from "../../ui/safe-area";
-import { runFeatureEffect } from "../ui-effect";
+import { Button, FullScreenModal, IconButton } from "../../ui";
+import { useInsetPadding } from "../../ui/safe-area";
+import { runFeatureEffect } from "../shared/ui-effect";
 import {
   attachCameraHost,
   capturePhoto,
@@ -22,7 +23,7 @@ export function InAppCameraHost() {
 }
 
 export function InAppCameraModal({ request }: { readonly request: PhotoRequest }) {
-  const { local } = useI18n();
+  const { t } = useI18n();
   const camera = useRef<CameraView>(null);
   const [busy, setBusy] = useState(false);
   // The preview stays full-bleed; only the controls row clears the home indicator and side cutouts.
@@ -34,7 +35,7 @@ export function InAppCameraModal({ request }: { readonly request: PhotoRequest }
     runFeatureEffect(capturePhoto(request, camera.current));
   };
   return (
-    <Modal visible animationType="slide" onRequestClose={() => finish(null)} {...FULL_WINDOW_MODAL}>
+    <FullScreenModal visible animationType="slide" onClose={() => finish(null)}>
       <View className="flex-1 bg-black">
         <View className="flex-1">
           <CameraView
@@ -47,32 +48,18 @@ export function InAppCameraModal({ request }: { readonly request: PhotoRequest }
         <View className="flex-row items-center justify-between" style={controls}>
           <IconButton
             icon={X}
-            label={local({
-              cs: "Zavřít fotoaparát",
-              en: "Close camera",
-              pl: "Zamknij aparat",
-              sk: "Zavrieť fotoaparát",
-              uk: "Закрити камеру",
-              vi: "Đóng máy ảnh",
-            })}
+            label={t("mobile.expenses.closeCamera")}
             onPress={() => finish(null)}
           />
           <Button
             icon={Camera}
-            label={local({
-              cs: "Vyfotit",
-              en: "Take photo",
-              pl: "Zrób zdjęcie",
-              sk: "Odfotiť",
-              uk: "Зробити фото",
-              vi: "Chụp ảnh",
-            })}
+            label={t("mobile.expenses.takePhoto")}
             disabled={busy}
             onPress={shoot}
             testID="in-app-camera-shutter"
           />
         </View>
       </View>
-    </Modal>
+    </FullScreenModal>
   );
 }

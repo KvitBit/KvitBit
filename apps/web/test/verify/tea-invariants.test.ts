@@ -12,6 +12,8 @@ import { Router } from "@effect/ui";
 import { DEVELOPER_DOCS } from "@kvitbit/api-contract";
 import {
   AttachmentId,
+  BankAccountId,
+  BankMovementId,
   ContactId,
   DocumentId,
   ExpenseId,
@@ -37,7 +39,7 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as fc from "fast-check";
 import ts from "typescript";
-import type { Failure } from "../../src/app/api";
+import type { Failure, FailureTag } from "../../src/app/api";
 import { Intent_ } from "../../src/app/intent";
 import type { Route } from "../../src/app/page";
 import {
@@ -61,7 +63,7 @@ import {
 } from "../../src/app/routing";
 import type { SessionState } from "../../src/app/session";
 import { DEMO_USER, DEMO_WORKSPACE, DEMO_WORKSPACES, demoId } from "../../src/demo/shell";
-import { init, Message, type Model, Navigate, update } from "../../src/main.etsx";
+import { init, Message, type Model, Navigate, update } from "../../src/main";
 
 const { join, relative, resolve } = Path.Path.pipe(Effect.provide(Path.layer), Effect.runSync);
 const WEB_SRC = resolve(import.meta.dirname, "../../src");
@@ -76,6 +78,8 @@ const arbContactId = arbUuid.map((s) => ContactId.make(s));
 const arbTemplateId = arbUuid.map((s) => TemplateId.make(s));
 const arbExpenseId = arbUuid.map((s) => ExpenseId.make(s));
 const arbAttachmentId = arbUuid.map((s) => AttachmentId.make(s));
+const arbBankAccountId = arbUuid.map((s) => BankAccountId.make(s));
+const arbBankMovementId = arbUuid.map((s) => BankMovementId.make(s));
 
 const arbSafeToken = fc.stringMatching(/^[a-zA-Z0-9._-]{1,24}$/);
 const arbSearchText = fc.stringMatching(/^[a-zA-Z0-9 _.-]{1,24}$/);
@@ -222,9 +226,19 @@ const arbRoute: fc.Arbitrary<Route> = fc.oneof(
     .map((r): Route => ({ _tag: "Document", ...r })),
   arbSlug.map((ws): Route => ({ _tag: "Templates", ws })),
   fc
+    .record(
+      {
+        ws: arbSlug,
+        tab: fc.constantFrom("template" as const, "schedule" as const),
+        from: arbDocId,
+      },
+      { requiredKeys: ["ws", "tab"] },
+    )
+    .map((r): Route => ({ _tag: "TemplateNew", ...r })),
+  fc
     .record({
       ws: arbSlug,
-      id: fc.oneof(arbTemplateId, fc.constant("new" as const)),
+      id: arbTemplateId,
       tab: fc.constantFrom("template" as const, "schedule" as const, "runs" as const),
     })
     .map((r): Route => ({ _tag: "Template", ...r })),
@@ -243,7 +257,17 @@ const arbRoute: fc.Arbitrary<Route> = fc.oneof(
     .record(
       {
         ws: arbSlug,
-        id: fc.oneof(arbExpenseId, fc.constant("new" as const)),
+        attachment: arbAttachmentId,
+        job: arbSafeToken,
+      },
+      { requiredKeys: ["ws"] },
+    )
+    .map((r): Route => ({ _tag: "ExpenseNew", ...r })),
+  fc
+    .record(
+      {
+        ws: arbSlug,
+        id: arbExpenseId,
         mode: fc.constantFrom("view" as const, "edit" as const),
         attachment: arbAttachmentId,
         job: arbSafeToken,
@@ -255,6 +279,24 @@ const arbRoute: fc.Arbitrary<Route> = fc.oneof(
     .record(
       {
         ws: arbSlug,
+        status: fc.constantFrom(
+          "unmatched" as const,
+          "partially_matched" as const,
+          "matched" as const,
+          "ignored" as const,
+        ),
+        direction: fc.constantFrom("in" as const, "out" as const),
+        bankAccountId: arbBankAccountId,
+        search: arbSearchText,
+      },
+      { requiredKeys: ["ws"] },
+    )
+    .map(({ ws, ...query }): Route => ({ _tag: "BankMovements", ws, query })),
+  fc.tuple(arbSlug, arbBankMovementId).map(([ws, id]): Route => ({ _tag: "BankMovement", ws, id })),
+  fc
+    .record(
+      {
+        ws: arbSlug,
         text: arbSearchText,
         role: fc.constantFrom("customer" as const, "supplier" as const),
         archived: fc.boolean(),
@@ -262,10 +304,11 @@ const arbRoute: fc.Arbitrary<Route> = fc.oneof(
       { requiredKeys: ["ws"] },
     )
     .map(({ ws, ...query }): Route => ({ _tag: "Contacts", ws, query })),
+  arbSlug.map((ws): Route => ({ _tag: "ContactNew", ws })),
   fc
     .record({
       ws: arbSlug,
-      id: fc.oneof(arbContactId, fc.constant("new" as const)),
+      id: arbContactId,
       mode: fc.constantFrom("view" as const, "edit" as const),
     })
     .map((r): Route => ({ _tag: "Contact", ...r })),
@@ -317,12 +360,17 @@ const sampleRoutesFor = (ws: WorkspaceSlug): ReadonlyArray<Route> => [
   { _tag: "DocumentEdit", ws, id: DocumentId.make(demoId(10)) },
   { _tag: "Document", ws, id: DocumentId.make(demoId(10)), tab: "preview" },
   { _tag: "Templates", ws },
-  { _tag: "Template", ws, id: "new", tab: "template" },
+  { _tag: "TemplateNew", ws, tab: "template" },
+  { _tag: "Template", ws, id: TemplateId.make(demoId(11)), tab: "template" },
   { _tag: "Expenses", ws, query: {} },
   { _tag: "ExpenseCapture", ws },
-  { _tag: "Expense", ws, id: "new", mode: "view" },
+  { _tag: "ExpenseNew", ws },
+  { _tag: "Expense", ws, id: ExpenseId.make(demoId(12)), mode: "view" },
+  { _tag: "BankMovements", ws, query: {} },
+  { _tag: "BankMovement", ws, id: BankMovementId.make(demoId(15)) },
   { _tag: "Contacts", ws, query: {} },
-  { _tag: "Contact", ws, id: "new", mode: "view" },
+  { _tag: "ContactNew", ws },
+  { _tag: "Contact", ws, id: ContactId.make(demoId(13)), mode: "view" },
   { _tag: "PriceList", ws },
   { _tag: "Reports", ws, report: "revenue", period: "2026" },
   { _tag: "Settings", ws, section: "issuingEntity" },
@@ -354,11 +402,16 @@ const expectedScope = {
   DocumentEdit: "workspace",
   Document: "workspace",
   Templates: "workspace",
+  TemplateNew: "workspace",
   Template: "workspace",
   Expenses: "workspace",
   ExpenseCapture: "workspace",
+  ExpenseNew: "workspace",
   Expense: "workspace",
+  BankMovements: "workspace",
+  BankMovement: "workspace",
   Contacts: "workspace",
+  ContactNew: "workspace",
   Contact: "workspace",
   PriceList: "workspace",
   Reports: "workspace",
@@ -366,7 +419,7 @@ const expectedScope = {
   More: "workspace",
 } satisfies Record<Route["_tag"], "public" | "account" | "workspace">;
 
-const mkFailure = (tag = "Offline"): Failure => ({
+const mkFailure = (tag: FailureTag = "Offline"): Failure => ({
   tag,
   surface: "banner",
   text: { key: "error.offline" },
@@ -487,22 +540,26 @@ describe("route round-trip & Shell access gate invariants", () => {
 
     let checks = 0;
 
+    const expectedMemberGate = (
+      route: (typeof memberRoutes)[number],
+      scope: (typeof expectedScope)[keyof typeof expectedScope],
+      session: SessionState,
+    ): Gate => {
+      if (route._tag === "Landing" && session._tag === "SignedIn") {
+        return { _tag: "Redirect", route: { _tag: "Dashboard", ws: WS_MEMBER } };
+      }
+      if (scope === "public" || session._tag === "SignedIn") return { _tag: "Allow" };
+      if (session._tag === "Unknown") return { _tag: "Wait" };
+      if (session._tag === "Unavailable") return { _tag: "Retry" };
+      return { _tag: "Redirect", route: { _tag: "SignIn", returnTo: href(route) } };
+    };
+
     for (const route of memberRoutes) {
       const scope = expectedScope[route._tag];
       for (const session of sessions) {
         const result = gate(route, session, href(route), null);
         checks += 1;
-        const expected: Gate =
-          route._tag === "Landing" && session._tag === "SignedIn"
-            ? { _tag: "Redirect", route: { _tag: "Dashboard", ws: WS_MEMBER } }
-            : scope === "public" || session._tag === "SignedIn"
-              ? { _tag: "Allow" }
-              : session._tag === "Unknown"
-                ? { _tag: "Wait" }
-                : session._tag === "Unavailable"
-                  ? { _tag: "Retry" }
-                  : { _tag: "Redirect", route: { _tag: "SignIn", returnTo: href(route) } };
-        expect(result).toEqual(expected);
+        expect(result).toEqual(expectedMemberGate(route, scope, session));
       }
     }
 
@@ -511,12 +568,12 @@ describe("route round-trip & Shell access gate invariants", () => {
       const scope = expectedScope[route._tag];
       const result = gate(route, signedInSession, href(route), null);
       checks += 1;
-      const expected: Gate =
-        route._tag === "Landing"
-          ? { _tag: "Redirect", route: { _tag: "Dashboard", ws: WS_MEMBER } }
-          : scope === "workspace"
-            ? { _tag: "Redirect", route: { _tag: "Error", kind: "no_access" } }
-            : { _tag: "Allow" };
+      let expected: Gate = { _tag: "Allow" };
+      if (route._tag === "Landing") {
+        expected = { _tag: "Redirect", route: { _tag: "Dashboard", ws: WS_MEMBER } };
+      } else if (scope === "workspace") {
+        expected = { _tag: "Redirect", route: { _tag: "Error", kind: "no_access" } };
+      }
       expect(result).toEqual(expected);
     }
 
@@ -574,7 +631,7 @@ describe("Remote<A> sequence-guard invariants", () => {
   type Op =
     | { readonly kind: "load" }
     | { readonly kind: "succeed"; readonly seqDelta: -2 | -1 | 0 | 1; readonly value: number }
-    | { readonly kind: "fail"; readonly seqDelta: -2 | -1 | 0 | 1; readonly msg: string };
+    | { readonly kind: "fail"; readonly seqDelta: -2 | -1 | 0 | 1; readonly msg: FailureTag };
 
   const arbOp: fc.Arbitrary<Op> = fc.oneof(
     fc.constant<Op>({ kind: "load" }),
@@ -586,7 +643,7 @@ describe("Remote<A> sequence-guard invariants", () => {
     fc.record({
       kind: fc.constant("fail" as const),
       seqDelta: fc.constantFrom(-2 as const, -1 as const, 0 as const, 1 as const),
-      msg: fc.constantFrom("timeout", "offline", "server"),
+      msg: fc.constantFrom("Timeout" as const, "Offline" as const, "Unexpected" as const),
     }),
   );
 
@@ -1038,13 +1095,8 @@ const effectFactories = new Set(["sync", "promise", "tryPromise", "gen", "suspen
 
 // ADR-0014 layer 4. Keep in step with the transport allowlist in biome.jsonc. Effect
 // callbacks get no exemption here: deferring a fetch does not move it into the adapter.
-const transportAllowlist = [
-  "src/local/",
-  "src/entry.ts",
-  "src/start.ts",
-  "src/entry-server.ts",
-  "src/demo/",
-];
+const transportAllowlist = ["src/local/", "src/entry.ts", "src/start.ts", "src/entry-server.ts"];
+const httpClientDemoFiles = ["src/demo/router.ts", "src/demo/layer.ts"];
 const transportGuarded = (path: string) =>
   Str.startsWith("src/")(path) &&
   !Arr.some(transportAllowlist, (entry) =>
@@ -1086,12 +1138,12 @@ const bindingNames = (name: ts.BindingName): ReadonlyArray<string> =>
 
 const importNames = ({ importClause }: ts.ImportDeclaration): ReadonlyArray<string> => {
   const bindings = importClause?.namedBindings;
-  const named =
-    bindings === undefined
-      ? []
-      : ts.isNamespaceImport(bindings)
-        ? [bindings.name.text]
-        : Arr.map(bindings.elements, (element) => element.name.text);
+  let named: ReadonlyArray<string> = [];
+  if (bindings !== undefined) {
+    named = ts.isNamespaceImport(bindings)
+      ? [bindings.name.text]
+      : Arr.map(bindings.elements, (element) => element.name.text);
+  }
   return importClause?.name === undefined ? named : [importClause.name.text, ...named];
 };
 
@@ -1430,7 +1482,7 @@ describe("static architecture invariants", () => {
     expect(sourceViolations("fixture.tsx", source, true, true)).toEqual([
       "fixture.tsx:3 accesses browser state or mutates DOM outside an Effect",
     ]);
-    expect(transportGuarded("src/page/records/contacts.etsx")).toBe(true);
+    expect(transportGuarded("src/page/records/contacts.tsx")).toBe(true);
     expect(transportGuarded("src/local/idb/database.ts")).toBe(false);
     expect(transportGuarded("src/entry.ts")).toBe(false);
     expect(transportGuarded("src/start.ts")).toBe(false);
@@ -1468,7 +1520,7 @@ describe("static architecture invariants", () => {
       sorted(transportAllowlist),
     );
     expect(sorted(pluginExclusions("./lint/no-transport-lookup.grit"))).toEqual(
-      sorted(["src/local/", "src/entry.ts", "src/start.ts", "src/entry-server.ts"]),
+      sorted([...transportAllowlist, "src/demo/layer.ts"]),
     );
     const guarded = Arr.filter(config.overrides, ({ includes: globs }) =>
       Arr.some(globs ?? [], Str.startsWith("!apps/web/src/")),
@@ -1511,14 +1563,14 @@ describe("static architecture invariants", () => {
       expect(Arr.map(patterns, ({ group }) => group)).toContainEqual(coreGroup);
     }
     expect(sorted(Arr.flatMap(guarded, ({ includes: globs }) => exclusions(globs)))).toEqual(
-      sorted(transportAllowlist),
+      sorted([...transportAllowlist, ...httpClientDemoFiles]),
     );
   });
 
-  test("scans JSX expressions in .etsx files", () => {
+  test("scans JSX expressions in .tsx files", () => {
     const source = 'const view = () => <div>{import("react/dom")}</div>;';
-    expect(sourceViolations("fixture.etsx", source, true)).toEqual([
-      "fixture.etsx:1 imports react/dom",
+    expect(sourceViolations("fixture.tsx", source, true)).toEqual([
+      "fixture.tsx:1 imports react/dom",
     ]);
   });
 
@@ -1553,7 +1605,7 @@ describe("static architecture invariants", () => {
   test("web source and tests use the Effect UI runtime and page effects own DOM access", async () => {
     const webRoot = resolve(WEB_SRC, "..");
     const files = Arr.flatMap(["src", "test"], (dir) =>
-      Arr.flatMap([".ts", ".tsx", ".etsx"], (ext) => walkFiles(join(webRoot, dir), ext)),
+      Arr.flatMap([".ts", ".tsx"], (ext) => walkFiles(join(webRoot, dir), ext)),
     );
     const violations = await Effect.forEach(
       files,

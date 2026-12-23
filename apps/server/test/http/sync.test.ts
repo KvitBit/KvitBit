@@ -14,7 +14,10 @@ import { PrincipalResolver } from "../../src/auth/PrincipalResolver";
 import { as, type Harness, json, makeHarness, type TestUser } from "./harness";
 
 const decodePage = Fn.flow(Schema.decodeUnknownEffect(ChangeFeedPage), Effect.runSync);
-const decodeLookups = Fn.flow(Schema.decodeUnknownEffect(WorkspaceLookups), Effect.runSync);
+const decodeLookups = Fn.flow(
+  Schema.decodeUnknownEffect(Schema.toCodecJson(WorkspaceLookups)),
+  Effect.runSync,
+);
 const decodeRevisioned = Fn.flow(
   Schema.decodeUnknownEffect(Schema.Struct({ id: Schema.String, revision: Schema.Int })),
   Effect.runSync,
@@ -588,10 +591,14 @@ test("an expired session terminates the stream at the next recheck", async () =>
                   _tag: "Session" as const,
                   sessionId: "session",
                   authenticatedAt: "2026-01-01T00:00:00Z",
+                  transport: "bearer" as const,
                 },
               })
             : expired(),
         fromMcpBearer: expired,
+        fromApiKey: expired,
+        fromSessionCookie: () => Effect.succeedNone,
+        fromMcpGrant: () => Effect.succeedNone,
       }),
     ),
   });

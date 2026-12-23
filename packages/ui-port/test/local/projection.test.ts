@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { ContactId, IsoDate } from "@kvitbit/domain/contract";
+import { pragueDate } from "@kvitbit/domain/engines";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import type * as Schema from "effect/Schema";
@@ -16,6 +17,7 @@ const cached = (collection: CachedList["collection"], body: Schema.Json): Cached
       ? CachePlanner.listKey({})
       : CachePlanner.listKey({ limit: 100 }),
   tag: null,
+  validForDate: collection === "documents" ? pragueDate(0) : null,
   body,
   ids: [],
   stale: true,

@@ -23,6 +23,31 @@ export const issues = {
   "issue.attachment.too_large": "Файл завеликий.",
   "issue.attachment.type_rejected": "Цей тип файлу не підтримується.",
   "issue.schedule.cadence_invalid": "Інтервал повторення недійсний.",
+  "issue.schedule.issue_as_invalid":
+    "Регулярний розклад може виставляти лише рахунки або рахунки-проформи.",
+  "issue.schedule.auto_send_invalid": "Виберіть дійсний варіант автоматичного надсилання.",
+  "issue.schedule.template_name_required": "Введіть назву шаблону.",
+  "issue.tax_profile.birth_date_or_number_required":
+    "Введіть дату народження або ідентифікаційний номер.",
+  "issue.tax_profile.birth_date_in_future": "Дата народження не може бути в майбутньому.",
+  "issue.tax_profile.child_id_duplicate": "Кожна дитина повинна мати унікальний ідентифікатор.",
+  "issue.tax_profile.child_unknown": "Ця дитина не зазначена у податковому профілі.",
+  "issue.tax_profile.child_order_months_exceed":
+    "Сума місяців для цієї черговості дитини не може перевищувати 12 на рік.",
+  "issue.tax_profile.ztpp_months_exceed_months":
+    "Місяці ZTP/P не можуть перевищувати загальну кількість місяців.",
+  "issue.tax_profile.spouse_required":
+    "Додайте дані чоловіка або дружини перед зазначенням місяців.",
+  "issue.tax_profile.disability_required": "Виберіть групу інвалідності перед зазначенням місяців.",
+  "issue.address_book.in_use":
+    "Ця адресна книга активна або на неї посилаються синхронізовані контакти.",
+  "issue.address_book.not_remote": "Цей контакт не пов'язаний із віддаленою адресною книгою.",
+  "issue.address_book.url_refused": "URL адресної книги відхилено з міркувань безпеки.",
+  "issue.contact.particulars_read_only":
+    "Дані, синхронізовані з віддаленої адресної книги, тут не можна редагувати.",
+  "issue.report.period_invalid": "Виберіть дійсний період звіту.",
+  "issue.report.export_invalid": "Параметри експорту недійсні.",
+  "issue.expense.vat_invalid": "Дані ПДВ для витрати недійсні.",
   "issue.schedule.missed_occurrences":
     "Розклад призупинено, бо кілька запланованих виставлень було пропущено.",
   "issue.schedule.contact_email_required":
@@ -44,6 +69,26 @@ export const issues = {
   "issue.theme.low_contrast": "Деякі кольори цієї теми мають низький контраст.",
   "issue.reminder.document_settled": "Документ уже оплачено, тому нагадування не надіслано.",
   "issue.expense.incomplete": "У витраті бракує обов’язкових даних.",
+  "issue.expense.variable_symbol_invalid": "Змінний символ має містити від 1 до 10 цифр.",
+  "issue.bank_movement.currency_mismatch":
+    "Валюта розподілу має збігатися з валютою банківської операції.",
+  "issue.bank_movement.direction_mismatch":
+    "Вхідні операції прив’язуються до документів, а вихідні — до витрат.",
+  "issue.bank_movement.amount_exceeds_remaining":
+    "Розподілена сума перевищує залишок нерозподіленої суми.",
+  "issue.bank_movement.allocations_required": "Додайте принаймні один цільовий запис.",
+  "issue.bank_movement.duplicate_target": "Кожен документ або витрату можна вказати лише раз.",
+  "issue.bank_movement.cannot_ignore_allocated":
+    "Операцію з прив’язаними платежами не можна ігнорувати. Проігноруйте залишок або спочатку видаліть платежі.",
+  "issue.bank_movement.no_remainder": "У цієї операції немає нерозподіленого залишку.",
+  "issue.bank_movement.cannot_reopen":
+    "Повторно відкрити можна лише проігноровану операцію або операцію із закритим залишком.",
+  "issue.bank_mail_feed.not_configured":
+    "Поштовий прийом банківських платежів не налаштовано на сервері.",
+  "issue.bank_mail_feed.bank_account_archived":
+    "Архівні банківські рахунки не можуть використовувати поштовий прийом платежів.",
+  "issue.bank_mail_feed.allowed_sender_invalid":
+    "Введіть коректну адресу електронної пошти або домен.",
   "issue.export.not_ready": "Експорт ще готується.",
   "issue.page.cursor_mismatch": "Список змінився. Завантажте його знову з початку.",
   "issue.request.malformed": "Запит не вдалося розпізнати.",

@@ -9,12 +9,14 @@ import {
   claimRequest,
   completeRequest,
   lockCounter,
+  lookupRequest,
   peekCounter,
   setCounter,
+  transactionWithRetry,
   tryReserveNumber,
 } from "@kvitbit/adapters/sql";
-import { DocumentsModule } from "@kvitbit/core";
-import type { CoreStoreShape, RequestLogEntry, RequestScope } from "@kvitbit/core/ports";
+import { DocumentRecord } from "@kvitbit/core";
+import type { CoreStoreService, RequestLogEntry, RequestScope } from "@kvitbit/core/ports";
 import { CoreStore, type StoreUnavailable } from "@kvitbit/core/ports";
 import {
   AuditEntry,
@@ -24,18 +26,19 @@ import {
   DocumentId,
   DocumentKind,
   IsoDate,
+  RedactedChange,
   type RequestKey,
   type WorkspaceId,
 } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Cause from "effect/Cause";
-import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import { witnessCommit } from "../imports/commit";
 import { projectDocumentFromSql } from "../projections/documents";
 import { decodeStored, encodeJson, parseJson, StoredUuid } from "./codec";
 import { isLockConflict, unavailable } from "./errors";
@@ -46,16 +49,6 @@ const LOCK_RETRIES = 3;
 
 /** Request-log entries live 24 hours (C3). */
 const TTL_MS = 24 * 60 * 60 * 1000;
-
-/** An edge check that must run with its idempotent write and result in the same transaction. */
-export class RequestClaimCheck extends Context.Service<
-  RequestClaimCheck,
-  {
-    readonly requestKey: RequestKey;
-    readonly workspaceId: WorkspaceId;
-    readonly check: (replayed: boolean) => Effect.Effect<void, StoreUnavailable>;
-  }
->()("@kvitbit/server/persistence/CoreStoreSql/RequestClaimCheck") {}
 
 const adapterScope = (scope: RequestScope) =>
   scope._tag === "Workspace" ? { workspaceId: scope.workspaceId } : { userId: scope.userId };
@@ -81,13 +74,21 @@ const actorColumns = (actor: AuditEntry["actor"]) =>
         actor_job: encodeJson(actor.job),
       };
 
-// JSON omits undefined change values. Restore them on read, as in the memory store.
-const AuditChangeValue = Schema.Unknown.pipe(Schema.withDecodingDefaultKey(Effect.undefined));
+// Legacy JSON rows could omit undefined change values; decode missing keys as null.
+const AuditChangeValue = Schema.Json.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null)));
 const StoredAudit = Schema.Struct({
   ...AuditEntry.fields,
   id: StoredUuid,
   changes: Schema.Array(
-    Schema.Struct({ path: Schema.String, before: AuditChangeValue, after: AuditChangeValue }),
+    Schema.Union([
+      RedactedChange,
+      Schema.Struct({
+        redacted: Schema.optional(Schema.Literal(false)),
+        path: Schema.String,
+        before: AuditChangeValue,
+        after: AuditChangeValue,
+      }),
+    ]),
   ),
 });
 const decodeAudit = decodeStored(StoredAudit);
@@ -130,7 +131,7 @@ const EncodedView = Schema.Struct({
   kind: DocumentKind,
   status: Schema.Literals(["issued", "draft"]),
   paymentQr: Schema.Null,
-  issuer: DocumentsModule.DocumentRecord.fields.issuer,
+  issuer: DocumentRecord.fields.issuer,
   totals: Schema.Struct({ gross: Schema.Struct({ currency: CurrencyCode }) }),
   dates: Schema.Struct({ dueOn: Schema.optional(Schema.Unknown) }),
   number: Schema.optional(Schema.Unknown),
@@ -165,46 +166,53 @@ const transactionOperations = (sql: SqlClient.SqlClient) => {
         nested
           ? unavailable(sql.withTransaction(effect))
           : unavailable(
-              sql
-                .withTransaction(effect)
-                .pipe(
-                  Effect.provideService(
-                    SqlClient.BeginTransaction,
-                    "BEGIN ISOLATION LEVEL READ COMMITTED",
-                  ),
-                ),
+              transactionWithRetry(effect, { retries: 0 }).pipe(
+                Effect.provideService(SqlClient.SqlClient, sql),
+              ),
             ).pipe(Effect.retry({ while: isLockConflict, times: LOCK_RETRIES })),
     );
 
   return { transaction, requireTransaction };
 };
 
-type RequestLog = CoreStoreShape["requestLog"];
+type RequestLog = CoreStoreService["requestLog"];
+
+const toLogEntry = (
+  scope: RequestScope,
+  key: RequestKey,
+  raw: {
+    readonly method: string;
+    readonly payloadHash: string;
+    readonly result: unknown;
+    readonly createdAt: string;
+  },
+): RequestLogEntry => {
+  const createdAt = DateTime.makeUnsafe(raw.createdAt);
+  return {
+    scope,
+    key,
+    method: raw.method,
+    fingerprint: raw.payloadHash,
+    result: raw.result,
+    createdAt: DateTime.formatIso(createdAt),
+    expiresAt: createdAt.pipe(DateTime.addDuration(TTL_MS), DateTime.formatIso),
+  };
+};
 
 const claimLoggedRequest = (db: ReturnType<typeof withStoreSql>): RequestLog["claim"] =>
-  Effect.fn("claim")(function* (scope, key, now) {
+  Effect.fn("claim")(function* (scope, key, now, onClaim) {
     const outcome = yield* db(claimRequest(adapterScope(scope), key, { now }));
-    const hook = yield* Effect.serviceOption(RequestClaimCheck);
-    if (
-      Option.isSome(hook) &&
-      scope._tag === "Workspace" &&
-      hook.value.workspaceId === scope.workspaceId &&
-      hook.value.requestKey === key
-    ) {
-      yield* hook.value.check(outcome._tag === "Existing");
+    if (onClaim !== undefined) {
+      yield* onClaim(outcome._tag === "Existing");
     }
     if (outcome._tag === "Claimed") return outcome;
-    const createdAt = DateTime.makeUnsafe(outcome.entry.createdAt);
-    const entry: RequestLogEntry = {
-      scope,
-      key,
-      method: outcome.entry.method,
-      fingerprint: outcome.entry.payloadHash,
-      result: outcome.entry.result,
-      createdAt: DateTime.formatIso(createdAt),
-      expiresAt: createdAt.pipe(DateTime.addDuration(TTL_MS), DateTime.formatIso),
-    };
-    return { _tag: "Existing" as const, entry };
+    return { _tag: "Existing" as const, entry: toLogEntry(scope, key, outcome.entry) };
+  });
+
+const lookupLoggedRequest = (db: ReturnType<typeof withStoreSql>): RequestLog["lookup"] =>
+  Effect.fn("lookup")(function* (scope, key, now) {
+    const found = yield* db(lookupRequest(adapterScope(scope), key, { now }));
+    return Option.map(found, (entry) => toLogEntry(scope, key, entry));
   });
 
 const enrichEncodedView = Effect.fn("enrichEncodedView")(function* (
@@ -255,21 +263,9 @@ const makeCoreStoreSql = Effect.gen(function* () {
   const db = withStoreSql(sql);
   const { transaction, requireTransaction } = transactionOperations(sql);
 
-  const store: CoreStoreShape = {
+  const store: CoreStoreService = {
     transaction,
-    afterCommit: (effect) =>
-      Effect.andThen(
-        requireTransaction("afterCommit"),
-        sql.afterCommit(
-          effect.pipe(
-            Effect.catchCause((cause) =>
-              Cause.hasInterruptsOnly(cause)
-                ? Effect.void
-                : Effect.logError("CoreStore.afterCommit failed", cause),
-            ),
-          ),
-        ),
-      ),
+    afterCommit: makeAfterCommit(sql, requireTransaction),
     counters: {
       lock: (key) => db(lockCounter(key)).pipe(Effect.catchTag("RowNotFound", Effect.die)),
       peek: (key) => db(peekCounter(key)),
@@ -281,42 +277,81 @@ const makeCoreStoreSql = Effect.gen(function* () {
         return db(tryReserveNumber(seriesId === null ? required : { ...required, seriesId }));
       },
     },
-    requestLog: { claim: claimLoggedRequest(db), complete: completeLoggedRequest(sql, db) },
+    requestLog: requestLogOperations(sql, db),
     changes: changeLogSql(sql),
-    audit: {
-      append: (workspaceId, entry) =>
-        Effect.andThen(
-          requireTransaction("audit.append"),
-          unavailable(
-            sql`insert into audit_entries ${sql.insert({
-              id: entry.id,
-              workspace_id: workspaceId,
-              at: entry.at,
-              ...actorColumns(entry.actor),
-              subject_entity: entry.subject.entity,
-              subject_id: entry.subject.id,
-              subject_revision: entry.revision,
-              action: entry.action,
-              changes: encodeJson(entry.changes),
-              reason: entry.reason,
-            })}`,
-          ),
-        ),
-      history: (workspaceId: WorkspaceId, subject) =>
-        sql<DbRow>`select id, ${sql.unsafe(col.instant("at"))}, actor_user_id, actor_channel,
-                actor_client_kind, actor_client_id, actor_client_name, actor_system_job, actor_job,
-                subject_entity, subject_id, subject_revision, action, changes, reason
-              from audit_entries
-              where workspace_id = ${workspaceId} and subject_entity = ${subject.entity}
-                and subject_id = ${subject.id}
-              order by at, id`.pipe(
-          unavailable,
-          Effect.map((rows) => Arr.map(rows, toAuditEntry)),
-        ),
-    },
+    audit: auditOperations(sql, requireTransaction),
   };
   return store;
 });
+
+function makeAfterCommit(
+  sql: SqlClient.SqlClient,
+  requireTransaction: (op: string) => Effect.Effect<void>,
+): CoreStoreService["afterCommit"] {
+  return (effect) =>
+    Effect.andThen(
+      requireTransaction("afterCommit"),
+      sql.afterCommit(
+        effect.pipe(
+          Effect.catchCause((cause) =>
+            Cause.hasInterruptsOnly(cause)
+              ? Effect.void
+              : Effect.logError("CoreStore.afterCommit failed", cause),
+          ),
+        ),
+      ),
+    );
+}
+
+function requestLogOperations(
+  sql: SqlClient.SqlClient,
+  db: ReturnType<typeof withStoreSql>,
+): CoreStoreService["requestLog"] {
+  return {
+    claim: claimLoggedRequest(db),
+    lookup: lookupLoggedRequest(db),
+    complete: completeLoggedRequest(sql, db),
+  };
+}
+
+function auditOperations(
+  sql: SqlClient.SqlClient,
+  requireTransaction: (op: string) => Effect.Effect<void>,
+): CoreStoreService["audit"] {
+  return {
+    append: (workspaceId, entry) =>
+      Effect.andThen(
+        requireTransaction("audit.append").pipe(
+          Effect.andThen(witnessCommit(sql, workspaceId, entry.action)),
+        ),
+        unavailable(
+          sql`insert into audit_entries ${sql.insert({
+            id: entry.id,
+            workspace_id: workspaceId,
+            at: entry.at,
+            ...actorColumns(entry.actor),
+            subject_entity: entry.subject.entity,
+            subject_id: entry.subject.id,
+            subject_revision: entry.revision,
+            action: entry.action,
+            changes: encodeJson(entry.changes),
+            reason: entry.reason,
+          })}`,
+        ),
+      ),
+    history: (workspaceId: WorkspaceId, subject) =>
+      sql<DbRow>`select id, ${sql.unsafe(col.instant("at"))}, actor_user_id, actor_channel,
+              actor_client_kind, actor_client_id, actor_client_name, actor_system_job, actor_job,
+              subject_entity, subject_id, subject_revision, action, changes, reason
+            from audit_entries
+            where workspace_id = ${workspaceId} and subject_entity = ${subject.entity}
+              and subject_id = ${subject.id}
+            order by at, id`.pipe(
+        unavailable,
+        Effect.map((rows) => Arr.map(rows, toAuditEntry)),
+      ),
+  };
+}
 
 /** The SQL `CoreStore`. */
 export const CoreStoreSql: Layer.Layer<CoreStore, never, SqlClient.SqlClient> = Layer.effect(
@@ -339,7 +374,7 @@ const toChangeEntry = (row: DbRow): ChangeEntry =>
  * Reads of `sync_changes`, written only by the `sync_record_change` triggers at COMMIT (rule
  * S8). The watermark takes the newest entry per collection through its index.
  */
-const changeLogSql = (sql: SqlClient.SqlClient): CoreStoreShape["changes"] => ({
+const changeLogSql = (sql: SqlClient.SqlClient): CoreStoreService["changes"] => ({
   snapshot: Effect.fn("CoreStoreSql.changes.snapshot")(function* (workspaceId, collections) {
     const rows = yield* unavailable(
       sql<DbRow>`select

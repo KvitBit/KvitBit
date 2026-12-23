@@ -9,10 +9,17 @@ import * as BigDecimal from "effect/BigDecimal";
 import { sumAll, ZERO } from "../../../engines/decimal";
 import { isCorrective, triggerAttrs } from "./correction";
 import { differenceReturn } from "./dphdp3Difference";
-import { CHANNEL_ROWS, previewRows } from "./dphdp3Preview";
+import { CHANNEL_ROWS, type ChannelRowSpec, previewRows } from "./dphdp3Preview";
 import { amountOf, type Pair, type ReturnRows, type Row, record, row } from "./dphdp3Rows";
-import { type Assessment, type EpoPurchase, type EpoSale, total } from "./ledger";
-import { amountLine, type EpoBuilder, type EpoContext } from "./model";
+import {
+  type Assessment,
+  type EpoPurchase,
+  type EpoSale,
+  type SelfAssessedChannel,
+  type SelfAssessedRate,
+  total,
+} from "./ledger";
+import { amountLine, type Dphdp3Query, type EpoBuilder, type EpoContext } from "./model";
 import type { Origin } from "./party";
 import { periodAttrs } from "./period";
 import {
@@ -33,28 +40,22 @@ const PLATCE: Readonly<Record<TaxRegime, string>> = {
   non_vat_payer: "N",
 };
 
-/** Self-assessed purchases by the Veta1 rows they land on. */
-type Channel = (typeof CHANNEL_ROWS)[number][0];
-
-/** Null for a supplier of unknown state: it lands on no row and blocks the export. */
-const channelOf = (p: EpoPurchase, line: Assessment): Channel | null => {
-  const { origin } = p.supplier;
-  if (origin === "unknown") return null;
-  if (origin !== "eu") return origin;
-  if (line.goods) return "eu_goods";
-  return p.supplier.vatId?.country === "XI" ? "third_country" : "eu_services";
-};
+const matchesChannel = (
+  line: Assessment,
+  channel: SelfAssessedChannel,
+  rate?: SelfAssessedRate,
+): boolean =>
+  line.classification._tag === "Classified" &&
+  line.classification.channel === channel &&
+  (rate === undefined || line.classification.rate === rate);
 
 const purchaseContribution = (
   p: EpoPurchase,
-  channel: Channel,
-  reduced: boolean,
+  channel: SelfAssessedChannel,
+  rate: SelfAssessedRate,
   rowNumber: number,
 ) => {
-  const hits = EffectArray.filter(
-    p.assessments,
-    (line) => line.reduced === reduced && channelOf(p, line) === channel,
-  );
+  const hits = EffectArray.filter(p.assessments, (line) => matchesChannel(line, channel, rate));
   if (hits.length === 0) return [];
   const amounts = {
     base: total(hits, (line) => line.base),
@@ -67,39 +68,43 @@ const purchaseContribution = (
 
 const purchaseRows = (purchases: ReadonlyArray<EpoPurchase>) => {
   const assessed = EffectArray.filter(purchases, (p) => p.assessments.length > 0);
-  return EffectArray.flatMap(CHANNEL_ROWS, ([channel, firstRow]) => [
-    ...EffectArray.flatMap(assessed, (p) => purchaseContribution(p, channel, false, firstRow)),
-    ...EffectArray.flatMap(assessed, (p) => purchaseContribution(p, channel, true, firstRow + 1)),
+  return EffectArray.flatMap(CHANNEL_ROWS, (spec) => [
+    ...EffectArray.flatMap(assessed, (p) =>
+      purchaseContribution(p, spec.channel, "standard", spec.standardRow),
+    ),
+    ...EffectArray.flatMap(assessed, (p) =>
+      purchaseContribution(p, spec.channel, "reduced", spec.reducedRow),
+    ),
   ]);
 };
 
 const channelPairs = (
   purchases: ReadonlyArray<EpoPurchase>,
-  [channel, , base23, tax23, base5, tax5]: (typeof CHANNEL_ROWS)[number],
+  spec: ChannelRowSpec,
 ): ReadonlyArray<Pair> => {
   const hits = EffectArray.flatMap(purchases, (p) =>
-    EffectArray.filter(p.assessments, (line) => channelOf(p, line) === channel),
+    EffectArray.filter(p.assessments, (line) => matchesChannel(line, spec.channel)),
   );
-  const standard = EffectArray.filter(hits, (line) => !line.reduced);
-  const reduced = EffectArray.filter(hits, (line) => line.reduced);
+  const standard = EffectArray.filter(hits, (line) => line.rate === "standard");
+  const reduced = EffectArray.filter(hits, (line) => line.rate === "reduced");
   return [
     [
       row(
-        base23,
+        spec.standard.base,
         total(standard, (line) => line.base),
       ),
       row(
-        tax23,
+        spec.standard.tax,
         total(standard, (line) => line.vat),
       ),
     ],
     [
       row(
-        base5,
+        spec.reduced.base,
         total(reduced, (line) => line.base),
       ),
       row(
-        tax5,
+        spec.reduced.tax,
         total(reduced, (line) => line.vat),
       ),
     ],
@@ -107,7 +112,7 @@ const channelPairs = (
 };
 
 /** Veta1 rows ř.1-13 as base/tax pairs. */
-const outputPairs = (ctx: EpoContext): ReadonlyArray<Pair> => [
+const outputPairs = (ctx: EpoContext<Dphdp3Query>): ReadonlyArray<Pair> => [
   [
     row(
       "obrat23",
@@ -215,7 +220,7 @@ const totalsOf = (outputTax: BigDecimal.BigDecimal, deduction: BigDecimal.BigDec
 
 type Totals = ReturnType<typeof totalsOf>;
 
-const header = (ctx: EpoContext, trans: boolean): ReadonlyArray<XmlElement> => [
+const header = (ctx: EpoContext<Dphdp3Query>, trans: boolean): ReadonlyArray<XmlElement> => [
   veta("VetaD", [
     ["dokument", "DP3"],
     ["k_uladis", "DPH"],
@@ -236,7 +241,7 @@ const totalRows = (t: Totals): ReadonlyArray<Row> => [
   ["dano_no", t.excess],
 ];
 
-const returnRows = (ctx: EpoContext): ReturnRows => ({
+const returnRows = (ctx: EpoContext<Dphdp3Query>): ReturnRows => ({
   output: outputPairs(ctx),
   exempt: exemptRows(ctx.sales),
   ...deductionRows(ctx.purchases),
@@ -264,10 +269,11 @@ const regularReturn = (rows: ReturnRows) => {
 };
 
 /** Řádné/opravné returns report the period; dodatečné ones its changes (`dphdp3Difference`). */
-export const dphdp3: EpoBuilder = (ctx) => {
+export const dphdp3: EpoBuilder<"DPHDP3"> = (ctx) => {
   const rows = returnRows(ctx);
   const result = isCorrective(ctx) ? differenceReturn(ctx, rows) : regularReturn(rows);
   return {
+    form: "DPHDP3",
     // `trans` is N only for a return without any row ("neexistují-li údaje").
     vety: [...header(ctx, result.body.length > 0), ...result.body],
     dphdp3Rows: previewRows(result.body),

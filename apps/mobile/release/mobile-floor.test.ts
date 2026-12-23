@@ -4,7 +4,7 @@ import {
   MOBILE_MIN_SUPPORTED_VERSION_CODE,
 } from "@kvitbit/api-contract";
 import appConfig from "../app.json" with { type: "json" };
-import { JS_API_VERSION } from "../src/updates/app-version";
+import { JS_API_VERSION } from "../src/runtime/app-version";
 import { androidVersionCode } from "./storage-layout";
 
 describe("mobile compatibility floor", () => {

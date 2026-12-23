@@ -1,18 +1,27 @@
-import type { PaymentId, PaymentMethod } from "@kvitbit/domain/contract";
+import type { PaymentId, PaymentMethod, PaymentView } from "@kvitbit/domain/contract";
 import { CurrencyCode } from "@kvitbit/domain/contract";
 import { describeError, type Remote, UiError } from "@kvitbit/ui-port/api";
 import { formatDate, formatMoney } from "@kvitbit/ui-port/format";
 import * as Arr from "effect/Array";
-import { Download, Paperclip, Share2, Trash2, Upload } from "lucide-react-native";
+import ArrowUpDown from "lucide-react-native/icons/arrow-up-down";
+import ArrowUpRight from "lucide-react-native/icons/arrow-up-right";
+import Download from "lucide-react-native/icons/download";
+import Paperclip from "lucide-react-native/icons/paperclip";
+import Share2 from "lucide-react-native/icons/share-2";
+import Trash2 from "lucide-react-native/icons/trash";
+import Upload from "lucide-react-native/icons/upload";
 import type { ReactNode } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
+import { navigate } from "../../navigation/routes";
+import { useTheme } from "../../theme/theme-provider";
 import {
   Badge,
   type BadgeTone,
   Banner,
   Button,
   Card,
+  DateField,
   IconButton,
   ListRow,
   ListSkeleton,
@@ -22,6 +31,7 @@ import {
   Text,
   TextField,
 } from "../../ui";
+import { useWorkspace } from "../../workspace/workspace-provider";
 import type { RejectedReceipt } from "./capture-queue";
 import {
   decodeExpenseDetail,
@@ -38,7 +48,7 @@ import {
 interface ExpensePaymentsProps {
   readonly writable: boolean;
   readonly paymentsRemote: {
-    readonly state: Remote<readonly unknown[], UiError>;
+    readonly state: Remote<ReadonlyArray<PaymentView>, UiError>;
     readonly reload: () => void;
   };
   readonly showPaymentForm: boolean;
@@ -113,7 +123,7 @@ const settlementTone = (s: ExpenseSettlement): BadgeTone => {
 };
 
 function ExpenseOverview({ detail }: { readonly detail: ExpenseDetailData }) {
-  const { t, locale, local } = useI18n();
+  const { t, locale } = useI18n();
   const totalLabel =
     detail.total !== null && detail.currency !== null
       ? formatMoney(locale, {
@@ -131,14 +141,7 @@ function ExpenseOverview({ detail }: { readonly detail: ExpenseDetailData }) {
         <Text variant="headlineSmall" className="flex-1">
           {detail.supplier?.name ??
             detail.supplierDocumentNumber ??
-            local({
-              cs: "Neúplný náklad",
-              en: "Incomplete expense",
-              pl: "Niekompletny wydatek",
-              sk: "Neúplný náklad",
-              uk: "Неповна витрата",
-              vi: "Chi phí chưa đầy đủ",
-            })}
+            t("mobile.expenses.incompleteExpense")}
         </Text>
         <Badge
           label={t(`enum.expenseStatus.${detail.status}`)}
@@ -159,7 +162,7 @@ function ExpenseOverview({ detail }: { readonly detail: ExpenseDetailData }) {
           tone={settlementTone(detail.payment.settlement)}
         />
         <Badge
-          label={`${local({ cs: "Odpočet DPH", en: "Deductible", pl: "Odliczenie VAT", sk: "Odpočet DPH", uk: "Податковий кредит з ПДВ", vi: "Khấu trừ thuế GTGT" })}: ${deductibilityPercent(detail.deductibility)} %`}
+          label={`${t("mobile.expenses.deductible")}: ${deductibilityPercent(detail.deductibility)} %`}
           tone="neutral"
         />
       </View>
@@ -175,6 +178,11 @@ function ExpenseMetadata({ detail }: { readonly detail: ExpenseDetailData }) {
       {detail.supplierDocumentNumber !== null && (
         <Text variant="bodyMedium" color="onSurfaceVariant">
           {t("expenses.editor.number")}: {detail.supplierDocumentNumber}
+        </Text>
+      )}
+      {detail.variableSymbol !== null && (
+        <Text variant="bodyMedium" color="onSurfaceVariant" numeric testID="expense-detail-vs">
+          {`${t("expenses.detail.variableSymbol")}: ${detail.variableSymbol}`}
         </Text>
       )}
       <ExpenseDates issuedOn={detail.issuedOn} dueOn={detail.dueOn} />
@@ -307,11 +315,11 @@ function ExpensePaymentForm({
         value={payAmount}
         onChangeText={setPayAmount}
       />
-      <TextField
+      <DateField
         label={t("common.field.date")}
-        placeholder="YYYY-MM-DD"
         value={payDate}
-        onChangeText={setPayDate}
+        onChange={setPayDate}
+        testID="expense-payment-date"
       />
       <SegmentedChoice<PaymentMethod>
         value={payMethod}
@@ -344,7 +352,7 @@ function ExpensePaymentHistory({
   writable,
   handleRemovePayment,
 }: Pick<ExpensePaymentsProps, "writable" | "handleRemovePayment"> & {
-  readonly rawPayments: readonly unknown[];
+  readonly rawPayments: ReadonlyArray<PaymentView>;
 }) {
   const { t } = useI18n();
   const payments = Arr.filter(
@@ -380,6 +388,8 @@ function ExpensePaymentRow({
   readonly p: ExpensePaymentData;
 }) {
   const { t, locale } = useI18n();
+  const theme = useTheme();
+  const { workspace } = useWorkspace();
   return (
     <Card>
       <View className="flex-row items-center gap-2">
@@ -391,6 +401,23 @@ function ExpensePaymentRow({
             {formatDate({ locale, date: p.paidOn })} · {t(`enum.paymentMethod.${p.method}`)}
           </Text>
           {p.note !== null && <Text variant="bodySmall">{p.note}</Text>}
+          {p.bankMovementId !== null && (
+            <Pressable
+              testID={`expense-payment-movement-${p.id}`}
+              accessibilityRole="button"
+              onPress={() => {
+                if (p.bankMovementId === null) return;
+                navigate({ _tag: "BankMovement", ws: workspace.slug, id: p.bankMovementId });
+              }}
+              className="mt-1 flex-row items-center gap-1 self-start rounded-badge bg-secondary-container px-2 py-0.5 active:opacity-75"
+            >
+              <ArrowUpDown size={12} color={theme.colors.onSecondaryContainer} />
+              <Text variant="labelMedium" color="onSecondaryContainer">
+                {t("bankMovements.detail.title")}
+              </Text>
+              <ArrowUpRight size={12} color={theme.colors.onSecondaryContainer} />
+            </Pressable>
+          )}
         </View>
         {writable && (
           <IconButton

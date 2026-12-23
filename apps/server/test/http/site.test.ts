@@ -25,11 +25,12 @@ import * as Str from "effect/String";
 import { validateServerRuntimeEnv } from "../../src/config-contract";
 import { HttpConfigTest } from "../../src/http/config";
 import { obtainiumImportUrl, releaseInfoKey } from "../../src/http/mobile/layout";
-import { MobileStorageLocal } from "../../src/http/mobile/storage";
+import { MobileStorage, MobileStorageLocal } from "../../src/http/mobile/storage";
 import { injectHead } from "../../src/http/site/head";
 import { publicPages, siteImage } from "../../src/http/site/pages";
 import { SiteDiscoveryRoutesLive } from "../../src/http/site/routes";
-import { StaticRoutesLive } from "../../src/http/static";
+import { emptySsrDeps } from "../../src/http/site/ssr";
+import { makeStaticRoutesLayer, StaticRoutesLive } from "../../src/http/static";
 
 const origin = "https://public.example";
 // The old CLI page URL, as a link target or sitemap entry.
@@ -1082,8 +1083,14 @@ test("/android HTML exposes the latest APK link for Obtainium when a release is 
     await files(
       FileSystem.FileSystem.use((fs) => fs.writeFileString(`${directory}/index.html`, fixture)),
     );
+    const staticWithMobile = makeStaticRoutesLayer((config) =>
+      Effect.map(MobileStorage, (mobileStorage) => ({
+        mobileStorage: Option.some(mobileStorage),
+        ssrDeps: emptySsrDeps(config),
+      })),
+    );
     const app = HttpRouter.toWebHandler(
-      Layer.merge(SiteDiscoveryRoutesLive, StaticRoutesLive).pipe(
+      Layer.merge(SiteDiscoveryRoutesLive, staticWithMobile).pipe(
         Layer.provide(
           HttpConfigTest({
             appOrigin: origin,

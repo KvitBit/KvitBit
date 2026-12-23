@@ -9,56 +9,22 @@ import {
   type Localized,
   NotFound,
   PushDeviceId,
-  type PushPlatform,
-  type Unavailable,
+  type PushDeviceRegistration,
+  PushDevices,
+  type PushTestResult,
   type UserId,
 } from "@kvitbit/domain/contract";
 import { PushSender, PushTokenCipher } from "@kvitbit/domain/ports";
-import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import { orUnavailable } from "../../shared/errors";
 import { IdGenerator, newId } from "../../shared/ids";
-import { type PushDeviceRecord, PushDevicesRepo } from "./devices-repo";
+import { PushDevicesRepo } from "./devices-repo";
 
-export interface PushDeviceRegistration {
-  readonly platform: PushPlatform;
-  readonly token: string;
-  readonly deviceLabel: string;
-}
-
-export interface PushTestResult {
-  readonly sent: boolean;
-}
-
-export class PushDevices extends Context.Service<
-  PushDevices,
-  {
-    /** Active devices, newest `lastSeenAt` first. */
-    readonly list: (userId: UserId) => Effect.Effect<ReadonlyArray<PushDeviceRecord>, Unavailable>;
-    /**
-     * Registers or refreshes (same token hash) a device and reactivates it if revoked.
-     * `Invalid` while push is disabled.
-     */
-    readonly register: (
-      userId: UserId,
-      input: PushDeviceRegistration,
-    ) => Effect.Effect<PushDeviceRecord, Invalid | Unavailable>;
-    /** `NotFound` unless the device is the user's own and still active. */
-    readonly revoke: (
-      userId: UserId,
-      id: PushDeviceId,
-    ) => Effect.Effect<void, NotFound | Unavailable>;
-    /** `sent: false` when push is off, the provider refused, or the token was dead (revoked). */
-    readonly sendTest: (
-      userId: UserId,
-      id: PushDeviceId,
-      locale: Locale,
-    ) => Effect.Effect<PushTestResult, NotFound | Unavailable>;
-  }
->()("@kvitbit/core/modules/notifications/devices/PushDevices") {}
+export type { PushDeviceRegistration, PushTestResult };
+export { PushDevices };
 
 const TEST_TEXT: Localized<{ readonly title: string; readonly body: string }> = {
   cs: { title: "Kvitbit", body: "Testovací oznámení dorazilo." },
@@ -71,8 +37,7 @@ const TEST_TEXT: Localized<{ readonly title: string; readonly body: string }> = 
 
 const now = Effect.map(DateTime.now, DateTime.formatIso);
 
-// NotFound has no push-device entity kind yet; Inbox reports missing rows the same way.
-const notFound = (id: PushDeviceId) => NotFound.make({ entity: "Workspace", id });
+const notFound = (id: PushDeviceId) => NotFound.make({ entity: "PushDevice", id });
 
 const pushDisabled = Invalid.make({ issues: [{ path: ["platform"], code: "request.malformed" }] });
 

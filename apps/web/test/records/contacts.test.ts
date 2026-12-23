@@ -9,8 +9,8 @@ import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import { failureFromUnknown } from "../../src/app/api";
 import { definePage } from "../../src/app/page";
-import * as Contacts from "../../src/page/records/contacts.etsx";
-import { type ContactRecord, normalizeContact } from "../../src/page/records/shared.etsx";
+import * as Contacts from "../../src/page/records/contacts";
+import { type ContactRecord, normalizeContact } from "../../src/page/records/shared";
 import { mockWire, run } from "../public/wire";
 import { ctxFor, renderPath, WS } from "../support";
 import { testRunApi } from "../support/local-store";
@@ -46,9 +46,35 @@ const SAMPLE_CONTACT: ContactRecord = {
 
 describe("Contacts page TEA", () => {
   test("normalizes source metadata on adopted and built-in contacts", () => {
-    const contact = { id: SAMPLE_CONTACT.id, name: SAMPLE_CONTACT.name, defaults: {}, revision: 1 };
+    const contact = {
+      id: ContactId.make(SAMPLE_CONTACT.id),
+      roles: ["customer" as const] as const,
+      name: SAMPLE_CONTACT.name,
+      ico: null,
+      dic: null,
+      legalForm: null,
+      address: { street: null, city: null, postalCode: null, country: "CZ" },
+      billingEmails: [],
+      phone: null,
+      note: null,
+      archived: false,
+      registryFetchedAt: null,
+      defaults: {},
+      revision: 1,
+    };
     expect(normalizeContact(contact).sourceBookId).toBeUndefined();
-    expect(normalizeContact({ ...contact, remote: { bookId: "book-a" } })).toMatchObject({
+    expect(
+      normalizeContact({
+        ...contact,
+        remote: {
+          bookId: "book-a",
+          uid: "uid-1",
+          uidSynthetic: false,
+          particularsAt: null,
+          missingAt: null,
+        },
+      }),
+    ).toMatchObject({
       id: contact.id,
       name: contact.name,
       sourceBookId: "book-a",
@@ -145,7 +171,7 @@ describe("Contacts page TEA", () => {
     expect(
       step(Contacts.Message.AdoptedCard({ uid: card.uid, contactId: SAMPLE_CONTACT.id })),
     ).toHaveLength(1);
-    expect(model.addressBook.cards[0]?.contactId).toBe(SAMPLE_CONTACT.id);
+    expect(model.addressBook.cards[0]?.contactId).toBe(ContactId.make(SAMPLE_CONTACT.id));
     expect(model.list._tag).toBe("Loading");
   });
 
@@ -242,7 +268,7 @@ describe("Contacts page TEA", () => {
   });
 
   test("ARES IČO lookup validates checksum and populates contact editor", () => {
-    const route: Contacts.Route = { _tag: "Contact", ws: WS, id: "new", mode: "edit" };
+    const route: Contacts.Route = { _tag: "ContactNew", ws: WS };
     const ctx = ctxFor({ route, locale: "en" });
     let { model } = Contacts.init(route, ctx);
 
@@ -300,7 +326,7 @@ describe("Contacts page TEA", () => {
   test.each(I18n.LOCALES)(
     "saves contact email texts under a %s language override",
     async (language) => {
-      const route: Contacts.Route = { _tag: "Contact", ws: WS, id: "new", mode: "edit" };
+      const route: Contacts.Route = { _tag: "ContactNew", ws: WS };
       const ctx = ctxFor({ route, locale: language });
       let { model } = Contacts.init(route, ctx);
       for (const [field, value] of [
@@ -348,7 +374,7 @@ describe("Contacts page TEA", () => {
   });
 
   test("pasting a full address into the contact editor prefills empty address fields", async () => {
-    const route: Contacts.Route = { _tag: "Contact", ws: WS, id: "new", mode: "edit" };
+    const route: Contacts.Route = { _tag: "ContactNew", ws: WS };
     const ctx = ctxFor({ route, locale: "en" });
     const ContactsPage = definePage("Contacts", Contacts);
     const streetInput = Locator.attr("id", "contact-street");
@@ -556,5 +582,39 @@ describe("Contacts page TEA", () => {
     const readonlyHeader = headerOf(readonlyRendered.html);
     expect(readonlyHeader).toContain("Browse address books");
     expect(readonlyHeader).not.toContain("New contact");
+  });
+
+  test("contact detail requests related expenses filtered by supplierContactId", async () => {
+    const contactId = ContactId.make("0193a000-0000-7000-8000-000000000202");
+    const route: Contacts.Route = { _tag: "Contact", ws: WS, id: contactId, mode: "view" };
+    const ctx = ctxFor({ route, locale: "en" });
+    const initialized = Contacts.init(route, ctx);
+    const expensesCmd = initialized.commands?.[2];
+    if (expensesCmd?._tag !== "Effect") {
+      throw new Error("Expected ContactsRelatedExpenses command");
+    }
+    const queries: Array<unknown> = [];
+    const reply = await Effect.runPromise(
+      expensesCmd.effect.pipe(
+        Effect.provide(
+          testRunApi({
+            store: {
+              list: (req) => {
+                queries.push({ collection: req.collection, query: req.query });
+                return Effect.succeed({
+                  value: { items: [], nextCursor: null },
+                  source: "server",
+                  pending: [],
+                });
+              },
+            },
+          }),
+        ),
+      ),
+    );
+    expect(reply._tag).toBe("LoadedRelatedExpenses");
+    expect(queries).toEqual([
+      { collection: "expenses", query: { supplierContactId: contactId, limit: 25 } },
+    ]);
   });
 });

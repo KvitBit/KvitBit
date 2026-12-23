@@ -19,6 +19,7 @@ export {
   type StoredAssetMeta,
   type StoredRollback,
   type StoredUpdate,
+  stagedPublicationKey,
 } from "./layout";
 export { MobileRoutesLive } from "./routes";
 export {

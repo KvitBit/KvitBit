@@ -82,13 +82,6 @@ describe("PersistenceLive SQL conformance (all 12 CoreRepos over PGlite)", () =>
           name: "Kvitbit SQL Test s.r.o.",
           taxRegime: "vat_payer",
           ico: "25596641",
-          dic: "CZ25596641",
-          address: {
-            street: "Václavská 1",
-            city: "Praha",
-            postalCode: "11000",
-            country: "CZ",
-          },
         });
 
         const bank = yield* workspaces.saveBankAccount(
@@ -104,8 +97,8 @@ describe("PersistenceLive SQL conformance (all 12 CoreRepos over PGlite)", () =>
         const sql = yield* SqlClient.SqlClient;
         const archivedBankId = BankAccountId.make("01900000-0000-7000-8000-0000000000ba");
         yield* sql`insert into bank_accounts
-              (id, workspace_id, label, currency, account_number, bank_code, archived_at)
-              values (${archivedBankId}, ${member.workspaceId}, 'Old bank', 'CZK', '123', '0800', now())`;
+              (id, workspace_id, label, currency, iban, account_number, bank_code, archived_at)
+              values (${archivedBankId}, ${member.workspaceId}, 'Old bank', 'CZK', 'CZ6508000000192000145399', '123', '0800', now())`;
         const current = yield* workspaces.current(member);
         expect(current["name"]).toBe("Kvitbit SQL Test s.r.o.");
         expect(current["bankAccounts"]).toEqual([bank]);
@@ -187,8 +180,14 @@ describe("PersistenceLive SQL conformance (all 12 CoreRepos over PGlite)", () =>
           issuedOn: IsoDate.make("2026-11-20"),
           taxableSupplyOn: IsoDate.make("2026-11-20"),
           currency: CurrencyCode.make("CZK"),
-          total: "2420.00",
-          vat: [{ treatment: "standard", base: "2000.00", vat: "420.00" }],
+          total: BigDecimal.fromStringUnsafe("2420.00"),
+          vat: [
+            {
+              treatment: "standard",
+              base: BigDecimal.fromStringUnsafe("2000.00"),
+              vat: BigDecimal.fromStringUnsafe("420.00"),
+            },
+          ],
           category: "office",
         });
         const expenseId = yield* readExpenseId(expense["id"]);
@@ -284,17 +283,20 @@ describe("PersistenceLive SQL conformance (all 12 CoreRepos over PGlite)", () =>
         yield* sql`update deliveries set status = 'sending', attachment = null,
                 render_model = render_model - '__snapshot'
               where workspace_id = ${member.workspaceId} and id = ${delivery.deliveryId}`;
+        // DeliveriesRepo.get is a pure read: legacy rows missing __snapshot decode with
+        // renderSnapshot: { _tag: "Legacy" } without mutating the row (delivery send fails them explicitly).
         const legacyDelivery = yield* deliveriesRepo.get(member.workspaceId, delivery.deliveryId);
         expect(legacyDelivery).toMatchObject({
-          status: "failed",
-          failure: "delivery.snapshot_missing",
+          status: "sending",
+          renderSnapshot: { _tag: "Legacy" },
         });
 
         const workspacesRepo = yield* WorkspacesRepo;
-        const archivedMissingIban = yield* Effect.flip(
-          workspacesRepo.getBankAccount(member.workspaceId, archivedBankId),
+        const archivedBank = yield* workspacesRepo.getBankAccount(
+          member.workspaceId,
+          archivedBankId,
         );
-        expect(Schema.is(StoreUnavailable)(archivedMissingIban)).toBe(true);
+        expect(archivedBank.archivedAt).not.toBeNull();
         const legacyWorkspaceId = "01900000-0000-4000-8000-0000000000ee";
         const legacySlug = "legacy-workspace";
         yield* sql`insert into workspaces (id, slug, name)
@@ -317,10 +319,11 @@ describe("PersistenceLive SQL conformance (all 12 CoreRepos over PGlite)", () =>
           { id: legacyContactId, workspaceId: storedWorkspaceId },
         ]);
 
-        yield* sql`insert into bank_accounts (id, workspace_id, label, currency, account_number, bank_code)
-              values ('01900000-0000-7000-8000-0000000000ff', ${storedWorkspaceId}, 'Legacy bank', 'CZK', '123', '0800')`;
-        const missingIban = yield* Effect.flip(workspacesRepo.listBankAccounts(storedWorkspaceId));
-        expect(Schema.is(StoreUnavailable)(missingIban)).toBe(true);
+        const missingIbanInsert = yield* Effect.exit(
+          sql`insert into bank_accounts (id, workspace_id, label, currency, account_number, bank_code)
+              values ('01900000-0000-7000-8000-0000000000ff', ${storedWorkspaceId}, 'Legacy bank', 'CZK', '123', '0800')`,
+        );
+        expect(missingIbanInsert._tag).toBe("Failure");
 
         return {
           bankId: (yield* readBank(bank)).id,

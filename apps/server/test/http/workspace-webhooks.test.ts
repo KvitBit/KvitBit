@@ -1,13 +1,22 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { type CaptureWebhookSender, makeCaptureWebhookSender } from "@kvitbit/adapters/webhook";
-import { WebhookCreated, Webhooks, WebhookTestResult, WebhookView } from "@kvitbit/api-contract";
-import { CoreStore, InvitationTokens } from "@kvitbit/core";
+import {
+  WebhookCreated,
+  WebhookDeliveriesPage,
+  WebhookRedeliverResponse,
+  WebhookRotateResponse,
+  Webhooks,
+  WebhookTestResult,
+  WebhookView,
+} from "@kvitbit/api-contract";
+import { CoreStore, InvitationTokens, WebhooksRepo } from "@kvitbit/core";
 import {
   AuditEntry,
   Caller,
   InvitationToken,
   type MemberCaller,
   type Role,
+  WebhookDeliveryId,
   WorkspaceId,
   Workspaces,
 } from "@kvitbit/domain/contract";
@@ -24,6 +33,12 @@ const decodeCreated = Fn.flow(Schema.decodeUnknownEffect(WebhookCreated), Effect
 const decodeView = Fn.flow(Schema.decodeUnknownEffect(WebhookView), Effect.runSync);
 const decodeList = Fn.flow(Schema.decodeUnknownEffect(Webhooks), Effect.runSync);
 const decodeTest = Fn.flow(Schema.decodeUnknownEffect(WebhookTestResult), Effect.runSync);
+const decodeRotated = Fn.flow(Schema.decodeUnknownEffect(WebhookRotateResponse), Effect.runSync);
+const decodeDeliveries = Fn.flow(Schema.decodeUnknownEffect(WebhookDeliveriesPage), Effect.runSync);
+const decodeRedeliver = Fn.flow(
+  Schema.decodeUnknownEffect(WebhookRedeliverResponse),
+  Effect.runSync,
+);
 const Json = Schema.fromJsonString(Schema.Unknown);
 const parseJson = (text: string) => Effect.runSync(Schema.decodeEffect(Json)(text));
 const AuditJson = AuditEntry.pipe(Schema.Array, Schema.fromJsonString);
@@ -91,12 +106,12 @@ const create = async (user: TestUser = owner) => {
   return decodeCreated(await res.json());
 };
 
-const webhookAudit = () =>
+const webhookAudit = (webhookId: string) =>
   h.run(
     Effect.gen(function* () {
       const store = yield* CoreStore;
       const id = WorkspaceId.make(workspaceId);
-      const entries = yield* store.audit.history(id, { entity: "Workspace", id });
+      const entries = yield* store.audit.history(id, { entity: "Webhook", id: webhookId });
       return Arr.filter(entries, (e) => Str.startsWith("webhook.")(e.action));
     }),
   );
@@ -122,7 +137,7 @@ describe("workspace webhooks (owner/admin, session only)", () => {
     expect(patchText).not.toContain(secret);
     expect(decodeView(parseJson(patchText))).toMatchObject({ enabled: false, name: "Ops 2" });
 
-    const audit = await webhookAudit();
+    const audit = await webhookAudit(webhook.id);
     expect(Arr.map(audit, (e) => e.action)).toEqual(["webhook.create", "webhook.update"]);
     expect(stringify(audit)).not.toContain(secret);
   });
@@ -141,7 +156,7 @@ describe("workspace webhooks (owner/admin, session only)", () => {
     expect(del.status).toBe(204);
     expect((await call(owner, `/${webhook.id}`, "DELETE")).status).toBe(404);
     expect((await call(owner, `/${webhook.id}/test`, "POST")).status).toBe(404);
-    const audit = await webhookAudit();
+    const audit = await webhookAudit(webhook.id);
     expect(Arr.map(audit, (e) => e.action)).toEqual([
       "webhook.create",
       "webhook.test",
@@ -171,5 +186,133 @@ describe("workspace webhooks (owner/admin, session only)", () => {
     });
     expect([400, 422]).toContain(bad.status);
     expect((await call(owner, `/${MISSING}`, "PATCH", { enabled: false })).status).toBe(404);
+  });
+
+  test("API keys with webhooks:read / webhooks:write enforce scopes and role caps", async () => {
+    const { webhook } = await create();
+    const callWithKey = (
+      user: TestUser,
+      scopes: ReadonlyArray<string>,
+      path: string,
+      method = "GET",
+      body?: Schema.Json,
+    ) => {
+      if (body === undefined) {
+        return h.fetch(`/api/v1/workspaces/${workspaceId}/webhooks${path}`, {
+          method,
+          headers: as.apiKey(user, workspaceId, scopes),
+        });
+      }
+      return h.fetch(`/api/v1/workspaces/${workspaceId}/webhooks${path}`, {
+        ...json(body),
+        method,
+        headers: {
+          "content-type": "application/json",
+          ...as.apiKey(user, workspaceId, scopes),
+        },
+      });
+    };
+
+    // Owner API key with webhooks:read can list and read deliveries, but not mutate
+    expect((await callWithKey(owner, ["webhooks:read"], "")).status).toBe(200);
+    expect((await callWithKey(owner, ["webhooks:read"], `/${webhook.id}/deliveries`)).status).toBe(
+      200,
+    );
+    expect(
+      (await callWithKey(owner, ["webhooks:read"], `/${webhook.id}`, "PATCH", { enabled: false }))
+        .status,
+    ).toBe(403);
+
+    // Owner API key with webhooks:write can mutate (write implies read)
+    expect(
+      (await callWithKey(owner, ["webhooks:write"], `/${webhook.id}`, "PATCH", { enabled: false }))
+        .status,
+    ).toBe(200);
+
+    // Owner API key without webhooks scope gets 403; member API key with webhooks:write gets 403
+    expect((await callWithKey(owner, ["documents:read"], "")).status).toBe(403);
+    expect((await callWithKey(member, ["webhooks:write"], "")).status).toBe(403);
+  });
+
+  test("secret rotation grace window, expire-previous, delivery log, and manual redeliver", async () => {
+    const { webhook, secret: originalSecret } = await create();
+
+    // Rotate secret with default 24h grace window -> dual signing on test
+    const rotRes = await call(owner, `/${webhook.id}/rotate-secret`, "POST", {});
+    expect(rotRes.status).toBe(200);
+    const rotated = decodeRotated(await rotRes.json());
+    expect(rotated.secret).not.toBe(originalSecret);
+    expect(rotated.previousSecretExpiresAt).not.toBeNull();
+
+    const test1 = await call(owner, `/${webhook.id}/test`, "POST");
+    expect(test1.status).toBe(200);
+    expect(capture.captured()[0]?.secret).toBe(rotated.secret);
+    expect(capture.captured()[0]?.previousSecret).toBe(originalSecret);
+
+    // Expire previous secret -> single signature only
+    const expRes = await call(owner, `/${webhook.id}/expire-previous-secret`, "POST");
+    expect(expRes.status).toBe(200);
+    expect(decodeView(await expRes.json()).previousSecretExpiresAt).toBeNull();
+
+    const test2 = await call(owner, `/${webhook.id}/test`, "POST");
+    expect(test2.status).toBe(200);
+    expect(capture.captured()[1]?.secret).toBe(rotated.secret);
+    expect(capture.captured()[1]?.previousSecret).toBeUndefined();
+
+    // Immediate cutover (gracePeriodSeconds = 0)
+    const immediateRes = await call(owner, `/${webhook.id}/rotate-secret`, "POST", {
+      gracePeriodSeconds: 0,
+    });
+    expect(immediateRes.status).toBe(200);
+    const immediate = decodeRotated(await immediateRes.json());
+    expect(immediate.previousSecretExpiresAt).toBeNull();
+
+    // Seed a failed delivery log row, list it, and manually redeliver
+    const deliveryId = WebhookDeliveryId.make("01900000-0000-7000-8000-000000000d01");
+    await h.run(
+      Effect.gen(function* () {
+        const repo = yield* WebhooksRepo;
+        yield* repo.insertDelivery({
+          id: deliveryId,
+          workspaceId: WorkspaceId.make(workspaceId),
+          webhookId: webhook.id,
+          alertEventId: null,
+          eventId: "01900000-0000-7000-8000-000000000e01",
+          topic: "document.paid",
+          status: "failed",
+          httpStatus: 500,
+          attempt: 1,
+          durationMs: 120,
+          payloadJson: {
+            id: "01900000-0000-7000-8000-000000000e01",
+            topic: "document.paid",
+            workspaceId,
+            occurredAt: "2026-11-23T09:00:00.000Z",
+            data: { number: "FV-2026-001" },
+          },
+          error: "http_500",
+          redeliveredFromId: null,
+          deliveredAt: null,
+          createdAt: "2026-11-23T09:00:00.000Z",
+        });
+      }),
+    );
+
+    const listRes = await call(owner, `/${webhook.id}/deliveries`);
+    expect(listRes.status).toBe(200);
+    const page = decodeDeliveries(await listRes.json());
+    expect(page.items).toHaveLength(3);
+    expect(Arr.some(page.items, (item) => item.id === deliveryId)).toBe(true);
+
+    const redeliverRes = await call(
+      owner,
+      `/${webhook.id}/deliveries/${deliveryId}/redeliver`,
+      "POST",
+    );
+    expect(redeliverRes.status).toBe(200);
+    const redelivered = decodeRedeliver(await redeliverRes.json());
+    expect(redelivered.delivery.status).toBe("delivered");
+    expect(redelivered.delivery.redeliveredFromId).toBe(deliveryId);
+    expect(redelivered.delivery.id).not.toBe(deliveryId);
   });
 });

@@ -20,9 +20,8 @@
 
 import { renderEmail } from "@kvitbit/adapters/templates/email";
 import {
+  exportBlobKey,
   InvitationTokens,
-  NotificationsModule,
-  ReportsModule,
   UserDirectory,
   WorkspacesRepo,
   wakeKey,
@@ -52,17 +51,7 @@ import {
   WebhookId,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
-import {
-  BlobKey,
-  BlobStorage,
-  EmailSender,
-  PushNotAccepted,
-  PushSender,
-  PushTokenCipher,
-  WebhookNotAccepted,
-  WebhookSecretCipher,
-  WebhookSender,
-} from "@kvitbit/domain/ports";
+import { BlobKey, BlobStorage, EmailSender } from "@kvitbit/domain/ports";
 import * as Arr from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -79,7 +68,7 @@ import * as Activity from "effect/workflow/Activity";
 import * as DurableClock from "effect/workflow/DurableClock";
 import * as Workflow from "effect/workflow/Workflow";
 import { loadValidatedAppOrigin } from "../config-contract";
-import { archivePages, withReportArchivePage } from "../persistence/repos/reportArchivePages";
+import { archivePages } from "../persistence/repos/reportArchivePages";
 import { RecurringOutcome, runWake } from "./recurringWake";
 import { retryWakeStep, sleepUntil } from "./sleepUntil";
 import { workspaceLocale } from "./workspaceLocale";
@@ -258,8 +247,8 @@ const csvLine = (fields: ReadonlyArray<string | null | undefined>) =>
 // Personal and health data: archived only when the export's starter held `taxProfile.export`.
 const TAX_PROFILE_TABLE = "workspace_tax_profiles";
 
-// Workspace-owned data only. Auth secrets, request replays, and global cache rows are operational data.
-const EXPORT_TABLES = [
+// Workspace-owned data only. Auth secrets, request replays, webhook secrets/logs, MCP sessions, and global cache rows are operational data.
+export const EXPORT_TABLES = [
   "workspaces",
   "workspace_slug_aliases",
   "issuing_entities",
@@ -278,6 +267,7 @@ const EXPORT_TABLES = [
   "document_lines",
   "document_relations",
   "payments",
+  "bank_movements",
   "deliveries",
   "share_links",
   "share_view_events",
@@ -459,7 +449,7 @@ const deliverWebhookDurably = Effect.fn("deliverWebhookDurably")(function* (
       name: `webhook-${webhookId}-${attempt}`,
       success: WebhookAttempt,
       execute: webhookJob
-        .deliver(workspaceId, alertEventId, webhookId)
+        .deliver(workspaceId, alertEventId, webhookId, attempt + 1)
         .pipe(Effect.catch(retryLater), Effect.catchDefect(retryLater)),
     });
     attempt += 1;
@@ -588,9 +578,7 @@ const getReportingFiles = Effect.fnUntraced(function* (
   const locale = workspaceLocale(wsRows[0]?.default_language);
 
   return yield* exportJob.reportingFiles(workspaceId, locale, (table, read) =>
-    archivePages(sql, workspaceId, table, sql`id`, (rows) =>
-      withReportArchivePage(read, { table, ids: Arr.map(rows, ({ id }) => id) }),
-    ),
+    archivePages(sql, workspaceId, table, sql`id`, (rows) => read(Arr.map(rows, ({ id }) => id))),
   );
 });
 
@@ -727,7 +715,7 @@ const buildExport = Effect.fnUntraced(function* (workspaceId: WorkspaceId, expor
     Stream.concat(pdfs),
   );
   const archive = streamZip(archiveEntries).pipe(Stream.provideContext(services), Stream.orDie);
-  const blobKey = ReportsModule.exportBlobKey(workspaceId, exportId);
+  const blobKey = exportBlobKey(workspaceId, exportId);
   const stored = yield* blobs.put(blobKey, archive, {
     contentType: "application/zip",
     maxBytes: MAX_ZIP_BYTES,
@@ -894,55 +882,8 @@ export const makeWorkflowHandlersLayer = (options: WorkflowHandlerOptions = {}) 
   );
 };
 
-/**
- * Disabled push ports (ADR-0010) for runtime tests: fan-out queues no push rows and the J3
- * re-check skips any existing one as `push_disabled`. Production gets the live ports from
- * `ServerExternalPorts` and the persistence layer.
- */
-export const DisabledPushPortsForTests = Layer.mergeAll(
-  Layer.succeed(
-    PushSender,
-    PushSender.of({
-      enabled: false,
-      transports: { fcm: false, webPush: false },
-      vapidPublicKey: null,
-      send: Effect.fn("PushSender.send")(() => Effect.fail(PushNotAccepted.make({}))),
-    }),
-  ),
-  Layer.succeed(
-    PushTokenCipher,
-    PushTokenCipher.of({
-      encrypt: Effect.fn("PushTokenCipher.encrypt")(() => Effect.die("push disabled")),
-      decrypt: Effect.fn("PushTokenCipher.decrypt")(() => Effect.die("push disabled")),
-      hash: Effect.fn("PushTokenCipher.hash")(() => Effect.die("push disabled")),
-    }),
-  ),
-  NotificationsModule.PushDevicesRepoMemory,
-);
-
 /** Live workflow handlers reading validated `APP_ORIGIN` from environment. */
 export const WorkflowHandlersLive = loadValidatedAppOrigin.pipe(
   Effect.map((appOrigin) => makeWorkflowHandlersLayer({ appOrigin })),
   Layer.unwrap,
-);
-
-/**
- * Disabled webhook ports (ADR-0011) for runtime tests: AlertFanout finds no targets and sends
- * nothing. The `WebhooksRepo` comes from the persistence layer.
- */
-export const DisabledWebhookPortsForTests = Layer.mergeAll(
-  Layer.succeed(
-    WebhookSender,
-    WebhookSender.of({
-      enabled: false,
-      send: Effect.fn("WebhookSender.send")(() => Effect.fail(WebhookNotAccepted.make({}))),
-    }),
-  ),
-  Layer.succeed(
-    WebhookSecretCipher,
-    WebhookSecretCipher.of({
-      encrypt: Effect.fn("WebhookSecretCipher.encrypt")(() => Effect.die("webhooks disabled")),
-      decrypt: Effect.fn("WebhookSecretCipher.decrypt")(() => Effect.die("webhooks disabled")),
-    }),
-  ),
 );

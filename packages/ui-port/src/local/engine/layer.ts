@@ -4,7 +4,6 @@
  * drain and sync of the Workspaces this tab read.
  */
 
-import * as Arr from "effect/Array";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -35,16 +34,22 @@ import {
   type BackfillStatus,
   type LocalChange,
   LocalSession,
-  type LocalSessionShape,
+  type LocalSessionService,
   LocalStore,
-  type LocalStoreShape,
-  type OutboxScope,
+  type LocalStoreService,
   type SyncStatus,
 } from "../store";
 import { Backfill } from "./backfill";
-import { type Engine, EngineContext } from "./context";
+import {
+  type Engine,
+  EngineContext,
+  emptyRecentWrites,
+  type SessionState,
+  sessionUser,
+} from "./context";
 import type { Drained } from "./drain";
 import { Intents } from "./intents";
+import { onlineIntercept } from "./landConfirmed";
 import { Lookups } from "./lookups";
 import { Push } from "./push";
 import { Reads } from "./reads";
@@ -53,7 +58,6 @@ import { Session } from "./session";
 import { snapshot } from "./snapshot";
 import { Sync } from "./sync";
 import { Tracking } from "./tracking";
-import { readView } from "./views";
 import { Writes } from "./writes";
 
 /** How often a tab retries its drains and follows the feed of the Workspaces it read. */
@@ -62,6 +66,7 @@ const SYNC_EVERY = "30 seconds";
 const initialStatus = (locksAvailable: boolean): SyncStatus => ({
   mode: locksAvailable ? "queueing" : "readThrough",
   unsynced: 0,
+  deferred: 0,
   attention: 0,
   updatePending: false,
   needsSession: false,
@@ -81,53 +86,34 @@ const online = Effect.fn("LocalEngine.online")(function* <A, E>(
           if (workspaceId !== null) changed.add(workspaceId);
         }),
       ),
-    readView(engine),
+    onlineIntercept(engine),
   );
   const result = yield* call(client);
   for (const id of changed) yield* Effect.forkIn(Lookups.syncWorkspace(engine, id), engine.fibers);
   return result;
 });
 
-const confirmation = (engine: Engine) =>
-  Effect.fn("LocalEngine.confirmation")(function* (scope: OutboxScope, intentId: string) {
-    if (scope._tag !== "Workspace") return null;
-    const owner = yield* EngineContext.workspaceScope(engine, scope.workspaceId);
-    if (Option.isNone(owner)) return null;
-    const read = Effect.gen(function* () {
-      const current = yield* EngineContext.workspaceScope(engine, scope.workspaceId);
-      if (Option.isNone(current) || current.value.userId !== owner.value.userId) return null;
-      const storage = yield* EngineContext.openStorage(engine, current.value);
-      const confirmations = yield* storage.readConfirmations;
-      const ack = Option.getOrUndefined(
-        Arr.findFirst(confirmations, (row) => row.intentId === intentId),
-      );
-      return ack === undefined ? null : { id: ack.id, revision: ack.revision };
-    });
-    return yield* EngineContext.withAdmission(engine, [owner.value], read).pipe(
-      Effect.orElseSucceed(() => null),
-    );
-  });
-
-const makeStore = (engine: Engine): LocalStoreShape => ({
+const makeStore = (engine: Engine): LocalStoreService => ({
   online: (call) => online(engine, call),
   recordForCapture: Effect.fn("LocalEngine.recordForCapture")(function* (
-    request: Parameters<LocalStoreShape["recordForCapture"]>[0],
+    request: Parameters<LocalStoreService["recordForCapture"]>[0],
   ) {
     const requestKey = request.headers["idempotency-key"];
     if (requestKey === undefined) return yield* Effect.fail(UiError.unexpected());
-    const before = yield* Ref.get(engine.user);
+    const initialState = yield* Ref.get(engine.session);
+    const before = sessionUser(initialState);
     yield* Intents.guard(engine, {
       group: "expenses",
       endpoint: "record",
       method: "POST",
       request,
     });
-    const user = yield* Ref.get(engine.user);
+    const state = yield* Ref.get(engine.session);
     if (
-      Option.isNone(user) ||
+      state._tag !== "Active" ||
       Option.isNone(before) ||
-      before.value !== user.value ||
-      (yield* Ref.get(engine.paused))
+      before.value !== state.userId ||
+      state.paused
     )
       return yield* UiError.signedOut;
     const { workspaceId } = request.params;
@@ -135,7 +121,7 @@ const makeStore = (engine: Engine): LocalStoreShape => ({
       engine,
       "expenses.record",
       { workspaceId, payload: request.payload, requestKey },
-      { _tag: "Workspace", workspaceId, userId: user.value },
+      { _tag: "Workspace", workspaceId, userId: state.userId },
     );
     if (result._tag === "Confirmed") return result.value;
     return yield* Effect.fail(result._tag === "Rejected" ? result.error : UiError.unexpected());
@@ -145,8 +131,8 @@ const makeStore = (engine: Engine): LocalStoreShape => ({
   get: (request) => Reads.getThrough(engine, request),
   snapshot: (workspaceId) => snapshot(engine, workspaceId),
   write: (kind, input) => Writes.write(engine, kind, input),
-  confirmation: confirmation(engine),
   outbox: (scope) => Intents.outbox(engine, scope),
+  awaited: EngineContext.awaitedSet(engine),
   discard: (scope, intentId, previousKey) => Intents.discard(engine, scope, intentId, previousKey),
   resolve: (scope, intentId, revision, edit) =>
     Intents.resolve(engine, scope, intentId, revision, edit),
@@ -157,7 +143,7 @@ const makeStore = (engine: Engine): LocalStoreShape => ({
   deviceUnsynced: Revoke.deviceUnsynced(engine).pipe(Effect.orElseSucceed(() => false)),
 });
 
-const makeSession = (engine: Engine): LocalSessionShape => ({
+const makeSession = (engine: Engine): LocalSessionService => ({
   activate: (userId, options) =>
     engine.activation.withPermits(1)(Session.activate(engine, userId, options)),
   unsynced: Session.unsynced(engine),
@@ -180,7 +166,8 @@ const onEviction = Effect.fn("LocalEngine.onEviction")(function* (
   if (scope._tag !== "Workspace") return;
   // A paused tab may resume the same user before storage recovers.
   if (reason === "quarantine") {
-    const user = yield* Ref.get(engine.user);
+    const state = yield* Ref.get(engine.session);
+    const user = sessionUser(state);
     if (Option.contains(user, scope.userId)) yield* Tracking.rememberRedaction(engine, scope);
   }
   if (!(yield* EngineContext.mayCache(engine, scope))) return;
@@ -241,9 +228,8 @@ const onPersistence = (engine: Engine, event: PersistenceEvent) => {
  */
 const tick = Effect.fn("LocalEngine.tick")(function* (engine: Engine) {
   yield* Sync.retryPending(engine);
-  const paused = yield* Ref.get(engine.paused);
-  const user = yield* Ref.get(engine.user);
-  if (paused || Option.isNone(user)) return yield* Revoke.sweepExpired(engine);
+  const state = yield* Ref.get(engine.session);
+  if (state.paused || state._tag !== "Active") return yield* Revoke.sweepExpired(engine);
   if (!(yield* engine.coordination.online)) return;
   yield* Session.drainAll(engine);
   if (!(yield* Ref.get(engine.push.foreground))) return;
@@ -307,10 +293,11 @@ const makeEngine = Effect.gen(function* () {
     keyValue: yield* KeyValue,
     clock: yield* LocalClock,
     reactivity: yield* Effect.serviceOption(Reactivity.Reactivity),
-    user: yield* Ref.make(Option.none<string>()),
-    ephemeral: yield* Ref.make(false),
-    sessionAt: yield* Ref.make(Number.NEGATIVE_INFINITY),
-    paused: yield* Ref.make(false),
+    session: yield* Ref.make<SessionState>({
+      _tag: "SignedOut",
+      paused: false,
+      sessionAt: Number.NEGATIVE_INFINITY,
+    }),
     readOnly: yield* Ref.make(false),
     updatePending: yield* Ref.make(false),
     persisted: yield* Ref.make(false),
@@ -326,6 +313,8 @@ const makeEngine = Effect.gen(function* () {
     drainGate: yield* Semaphore.make(1),
     syncGate: yield* Semaphore.make(1),
     fibers,
+    awaited: yield* Ref.make<ReadonlyMap<string, number>>(new Map()),
+    recentWrites: yield* Ref.make(emptyRecentWrites),
   };
   return engine;
 });
@@ -345,9 +334,11 @@ const layer: Layer.Layer<
   Layer.effectContext,
 );
 
-/** The engine pieces, for tests and the Phase 3 trace replay (no browser, no fibers needed). */
-export const LocalEngine = {
-  layer,
+/** Production local-store engine layer. */
+export const LocalEngine = { layer } as const;
+
+/** Engine test and trace-replay hooks; exported only via `@kvitbit/ui-port/testing`. */
+export const LocalEngineTesting = {
   makeEngine,
   makeStore,
   makeSession,

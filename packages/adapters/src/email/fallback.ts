@@ -4,152 +4,94 @@ import {
   EmailSender,
   type OutboundEmail,
 } from "@kvitbit/domain/ports";
-import * as Arr from "effect/Array";
-import * as Clock from "effect/Clock";
-import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
 import * as Semaphore from "effect/Semaphore";
 import type { EmailSenderService } from "./shared";
 
 export interface FallbackOptions {
-  /**
-   * How long a delivered key stays pinned to the provider that accepted it, so retries within
-   * this window never reach the other provider, however many other messages are sent. Keys
-   * whose outcome is still unknown are never forgotten. Defaults to 7 days; set it to at least
-   * the caller's retry window.
-   */
-  readonly deliveredRetention?: Duration.Input;
+  /** Provider name matching `primary` for durable `pinnedProvider` routing (L-12). */
+  readonly primaryName?: string;
+  /** Provider name matching `secondary` for durable `pinnedProvider` routing (L-12). */
+  readonly secondaryName?: string;
 }
 
 type Provider = "primary" | "secondary";
 
-/**
- * Where a key's message may already be:
- * - `unknown`: a send to `provider` may have taken it (unknown outcome or interrupted);
- * - `delivered`: `provider` accepted it.
- * A key with no entry is held by no provider, so either may be tried.
- */
-interface Holder {
-  readonly provider: Provider;
-  readonly state: "unknown" | "delivered";
-  readonly at: number;
-}
+type FallbackSendOptions = Parameters<EmailSenderService["send"]>[1];
+
+const resolvePinned = (
+  pinnedProvider: string | null | undefined,
+  primaryName: string,
+  secondaryName: string,
+): Provider | undefined => {
+  if (pinnedProvider === undefined || pinnedProvider === null) return undefined;
+  if (pinnedProvider === "primary" || pinnedProvider === primaryName) return "primary";
+  if (pinnedProvider === "secondary" || pinnedProvider === secondaryName) return "secondary";
+  return undefined;
+};
 
 /**
  * Sends through `primary` and fails over to `secondary`, with the same idempotency key, only
- * when `primary` certainly did not take the message (EmailNotAccepted). EmailOutcomeUnknown
- * and EmailRejected pass through.
- *
- * Once a provider may hold a key (an unknown outcome, an interrupted send, or an accepted
- * send), every later send with that key goes to that provider only, and its EmailNotAccepted
- * is reported as EmailOutcomeUnknown: the retry was refused, but the earlier attempt may still
- * have been delivered, so failing over (by this sender or its caller) is not safe. Sends with
- * the same key run one at a time, so an overlapping send sees the first one's outcome.
- *
- * Limitation: this state lives in the process's memory. A retry in another process or after a
- * restart starts again from `primary`; durable routing needs the delivery record to store the
- * provider.
+ * when `primary` certainly did not take the message (`EmailNotAccepted`). `EmailOutcomeUnknown`
+ * carries the provider name so the caller persists `attemptedProvider` durably in Postgres and
+ * passes `pinnedProvider` on retries (L-12); no process-local provider affinity map is kept.
  */
+export type FallbackEmailSenderService = EmailSenderService;
+
 export function makeFallbackEmailSender({
   primary,
   secondary,
-  deliveredRetention = Duration.days(7),
+  primaryName = "resend",
+  secondaryName = "smtp",
 }: FallbackOptions & {
   readonly primary: EmailSenderService;
   readonly secondary: EmailSenderService;
-}): EmailSenderService {
-  const { holderFor, record } = makeHolderStore(deliveredRetention);
+}): FallbackEmailSenderService {
   const serialized = makeKeyLocks();
+  const providerName = (provider: Provider) =>
+    provider === "primary" ? primaryName : secondaryName;
 
-  type Opts = Parameters<EmailSenderService["send"]>[1];
-
-  /** One send to `provider`, recording what its outcome says about where the message is. */
-  const attempt = (provider: Provider, message: OutboundEmail, opts: Opts) =>
+  const attempt = (provider: Provider, message: OutboundEmail, opts: FallbackSendOptions) =>
     (provider === "primary" ? primary : secondary).send(message, opts).pipe(
-      Effect.onExit((exit) =>
-        Effect.flatMap(Clock.currentTimeMillis, (at) =>
-          Effect.sync(() => {
-            const key = opts.idempotencyKey;
-            const state = holderState(exit);
-            if (state !== undefined) record(key, { provider, state, at });
-          }),
-        ),
-      ),
+      Effect.catchTag("EmailOutcomeUnknown", (error) => {
+        if (error.provider !== undefined) return Effect.fail(error);
+        return Effect.fail(
+          error.cause !== undefined
+            ? EmailOutcomeUnknown.make({ provider: providerName(provider), cause: error.cause })
+            : EmailOutcomeUnknown.make({ provider: providerName(provider) }),
+        );
+      }),
     );
 
-  const stillUnknown = (cause: EmailNotAccepted) =>
-    EmailOutcomeUnknown.make({ cause: { retryRefused: cause, earlierAttemptMayHaveSent: true } });
+  const stillUnknown = (provider: Provider, cause: EmailNotAccepted) =>
+    EmailOutcomeUnknown.make({
+      provider: providerName(provider),
+      cause: { retryRefused: cause, earlierAttemptMayHaveSent: true },
+    });
+
+  const sendPinned = (provider: Provider, message: OutboundEmail, opts: FallbackSendOptions) =>
+    attempt(provider, message, opts).pipe(
+      Effect.catchTag("EmailNotAccepted", (error) => Effect.fail(stillUnknown(provider, error))),
+    );
 
   return EmailSender.of({
-    send: Effect.fn("FallbackEmailSender.send")((message: OutboundEmail, opts: Opts) =>
-      serialized(
-        opts.idempotencyKey,
-        Effect.suspend(() => {
-          const held = holderFor(opts.idempotencyKey);
-          if (held !== undefined) {
-            return attempt(held.provider, message, opts).pipe(
-              Effect.catchTag("EmailNotAccepted", (error) => error.pipe(stillUnknown, Effect.fail)),
-              // Whatever made this send unknown, the caller will retry it: keep the key on its
-              // provider with no expiry, replacing an expiring `delivered` entry.
-              Effect.tapErrorTag("EmailOutcomeUnknown", () =>
-                Clock.currentTimeMillis.pipe(
-                  Effect.flatMap((at) =>
-                    Effect.sync(() =>
-                      record(opts.idempotencyKey, {
-                        provider: held.provider,
-                        state: "unknown",
-                        at,
-                      }),
-                    ),
-                  ),
-                ),
-              ),
+    send: Effect.fn("FallbackEmailSender.send")(
+      (message: OutboundEmail, opts: FallbackSendOptions) =>
+        serialized(
+          opts.idempotencyKey,
+          Effect.suspend(() => {
+            const pinned = resolvePinned(opts.pinnedProvider, primaryName, secondaryName);
+            if (pinned !== undefined) {
+              return sendPinned(pinned, message, opts);
+            }
+            return attempt("primary", message, opts).pipe(
+              Effect.catchTag("EmailNotAccepted", () => attempt("secondary", message, opts)),
             );
-          }
-          return attempt("primary", message, opts).pipe(
-            Effect.catchTag("EmailNotAccepted", () => attempt("secondary", message, opts)),
-          );
-        }),
-      ),
+          }),
+        ),
     ),
   });
 }
-
-const mayHaveSent = new Set(["EmailOutcomeUnknown", "Interrupt", "Die"]);
-
-/** Definite refusals leave an earlier holder in place. */
-const holderState = (
-  exit: Exit.Exit<unknown, { readonly _tag: string }>,
-): Holder["state"] | undefined => {
-  if (Exit.isSuccess(exit)) return "delivered";
-
-  const tags = Arr.map(exit.cause.reasons, (reason) =>
-    "error" in reason ? reason.error._tag : reason._tag,
-  );
-  return Arr.some(tags, (tag) => mayHaveSent.has(tag)) ? "unknown" : undefined;
-};
-
-const makeHolderStore = (deliveredRetention: Duration.Input) => {
-  const retentionMillis = Duration.toMillis(Duration.fromInputUnsafe(deliveredRetention));
-  const holders = new Map<string, Holder>();
-
-  /**
-   * Sets a key's holder and forgets delivered keys older than the retention. Entries are kept
-   * in the order they were recorded, so the sweep stops at the first delivered key that is
-   * still fresh; unknown keys are skipped, never removed.
-   */
-  const record = (key: string, holder: Holder) => {
-    holders.delete(key);
-    holders.set(key, holder);
-    for (const [oldKey, entry] of holders) {
-      if (entry.state !== "delivered") continue;
-      if (holder.at - entry.at < retentionMillis) break;
-      holders.delete(oldKey);
-    }
-  };
-  return { holderFor: (key: string) => holders.get(key), record };
-};
 
 const makeKeyLocks = () => {
   const locks = new Map<string, { readonly semaphore: Semaphore.Semaphore; users: number }>();

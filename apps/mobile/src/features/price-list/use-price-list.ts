@@ -6,7 +6,7 @@ import {
   optimisticList,
   UiError,
 } from "@kvitbit/ui-port/api";
-import type { LocalStoreShape } from "@kvitbit/ui-port/local";
+import type { LocalStoreService } from "@kvitbit/ui-port/local";
 import type { AutosaveInput } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Cause from "effect/Cause";
@@ -24,10 +24,11 @@ import {
   completeRequestKey,
   isRequestIntentExpired,
   requestIntentFailure,
-  requestIntentReconciliationCopy,
+  requestIntentReconciliationKey,
   settlesRequestIntent,
 } from "../../runtime/request-intent";
 import { useOverlay } from "../../ui";
+import { runFeatureEffect } from "../shared/ui-effect";
 import {
   type AutosaveAdapterResult,
   autosaveOutcomeFromError,
@@ -38,11 +39,11 @@ import { useConflictReload } from "../shared/use-conflict-reload";
 import {
   acceptEditorWrite,
   closeStatus,
+  overlayRows,
   resolveEditorTarget,
   usePendingCompletion,
   usePendingRecords,
 } from "../shared/use-pending-records";
-import { runFeatureEffect } from "../ui-effect";
 import {
   buildPriceListInput,
   emptyPriceListForm,
@@ -52,6 +53,7 @@ import {
   parsePriceListItem,
   parsePriceListItems,
   priceListFormFromItem,
+  priceListRows,
   reloadPriceListItem,
   validatePriceListForm,
 } from "./model";
@@ -71,10 +73,7 @@ export function usePriceList({
   readonly searchText: string;
   readonly includeArchived: boolean;
 }) {
-  const { records: pending, ready } = usePendingRecords({
-    workspaceId,
-    collection: "priceListItems",
-  });
+  const pending = usePendingRecords({ workspaceId, collection: "priceListItems" });
   const rows = usePriceListRows(workspaceId, searchText, includeArchived);
   const draft = usePriceListDraft();
   const autosave = usePriceListAutosave({ api, workspaceId, writable, rows, draft });
@@ -110,9 +109,11 @@ export function usePriceList({
   };
   usePendingCompletion({
     workspaceId,
+    collection: "priceListItems",
+    recordId: draft.form?.editingId,
     intentId: draft.form?.queuedIntentId,
-    ready,
-    records: pending,
+    ready: pending.ready,
+    records: pending.records,
     autosave,
     accept: (id, value) => {
       const current = draft.formRef.current;
@@ -135,16 +136,12 @@ export function usePriceList({
 
   return {
     itemsRemote: rows.itemsRemote,
-    pending,
+    pending: pending.records,
     openForm,
-    visibleItems: Arr.filter(
-      rows.optimistic.value,
-      (item) =>
-        !Arr.some(
-          pending,
-          ({ head }) => head.target?._tag === "Server" && head.target.id === item.id,
-        ),
-    ),
+    rows: priceListRows({
+      rows: overlayRows({ records: rows.optimistic.value, pending }),
+      searchText,
+    }),
     draft: { ...draft, handleChangeForm, openEdit, closeEditor },
     autosave,
     handleSave,
@@ -160,7 +157,7 @@ function usePriceListRows(
 ) {
   const itemsRemote = useStoreRemote(
     useCallback(
-      (store: LocalStoreShape) =>
+      (store: LocalStoreService) =>
         Effect.map(
           store.list({
             collection: "priceListItems",
@@ -277,12 +274,12 @@ interface PriceListMutationContext {
 }
 
 const updatePriceListItem = (
-  store: LocalStoreShape,
+  store: LocalStoreService,
   workspaceId: WorkspaceSummary["id"],
   form: PriceListFormState,
   id: NonNullable<PriceListFormState["editingId"]>,
 ) =>
-  resolveEditorTarget(store, workspaceId, {
+  resolveEditorTarget(store, workspaceId, "priceListItems", {
     id,
     revision: form.editingRevision,
     queuedIntentId: form.queuedIntentId,
@@ -292,8 +289,6 @@ const updatePriceListItem = (
         workspaceId,
         itemId: target.id,
         expectedRevision: target.revision,
-        resolvedCreateId: target.resolvedCreateId,
-        afterIntentId: form.queuedIntentId,
         payload: buildPriceListInput(form),
       }),
     ),
@@ -346,7 +341,7 @@ function useSavePriceListItem({
   draft,
 }: PriceListMutationContext & { readonly owner: string | null; readonly writable: boolean }) {
   const overlay = useOverlay();
-  const { t, text, local } = useI18n();
+  const { t, text } = useI18n();
   const { itemsRemote, optimisticRef, setOptimistic } = rows;
   const {
     form,
@@ -389,7 +384,7 @@ function useSavePriceListItem({
               onIntentCleanupError: () => overlay.toast(t("error.unknown")),
             },
             { savingRef, setSaving, setBannerError },
-            { local, t },
+            { t },
           );
           if (result === null) return;
 
@@ -430,7 +425,6 @@ function useSavePriceListItem({
       setSaving,
       setServerIssues,
       setStaleRevision,
-      local,
       overlay,
       owner,
       staleRevision,
@@ -495,11 +489,10 @@ function finishPriceListSave(
 
 const saveFailureMessage = (
   cause: Cause.Cause<never>,
-  local: ReturnType<typeof useI18n>["local"],
   t: ReturnType<typeof useI18n>["t"],
 ): string =>
   cause.pipe(Cause.squash, requestIntentFailure, isRequestIntentExpired)
-    ? local(requestIntentReconciliationCopy)
+    ? t(requestIntentReconciliationKey)
     : t("error.unknown");
 
 function checkedPriceListDraft(
@@ -523,12 +516,12 @@ const savePriceListWithCleanup = (
     setSaving,
     setBannerError,
   }: Pick<PriceListMutationContext["draft"], "savingRef" | "setSaving" | "setBannerError">,
-  { local, t }: Pick<ReturnType<typeof useI18n>, "local" | "t">,
+  { t }: Pick<ReturnType<typeof useI18n>, "t">,
 ) =>
   persistPriceListItem(request).pipe(
     Effect.catchCause((cause) =>
       Effect.sync(() => {
-        setBannerError(saveFailureMessage(cause, local, t));
+        setBannerError(saveFailureMessage(cause, t));
         return null;
       }),
     ),
@@ -561,7 +554,7 @@ function useArchivePriceListItem({
   draft,
 }: PriceListMutationContext & { readonly includeArchived: boolean }) {
   const overlay = useOverlay();
-  const { t, text, local } = useI18n();
+  const { t, text } = useI18n();
   const { optimisticRef, setOptimistic } = rows;
   const { form, closeEditor } = draft;
   const handleArchive = useCallback(
@@ -571,14 +564,7 @@ function useArchivePriceListItem({
           const confirmed = yield* Effect.promise(() =>
             overlay.confirm({
               title: `${t("common.action.archive")} ${item.name}?`,
-              body: local({
-                cs: "Položka se skryje z výběru v editoru dokladů.",
-                en: "The item will be hidden from document line pickers.",
-                pl: "Pozycja zniknie z listy wyboru w edytorze dokumentów.",
-                sk: "Položka sa skryje z výberu v editore dokladov.",
-                uk: "Позицію буде приховано зі списку вибору в редакторі документів.",
-                vi: "Mục này sẽ bị ẩn khỏi danh sách chọn trong trình soạn chứng từ.",
-              }),
+              body: t("mobile.priceList.theItemWillBeHidden"),
               confirmLabel: t("common.action.archive"),
               cancelLabel: t("common.action.cancel"),
               destructive: true,
@@ -615,7 +601,6 @@ function useArchivePriceListItem({
       closeEditor,
       form?.editingId,
       includeArchived,
-      local,
       optimisticRef,
       overlay,
       setOptimistic,

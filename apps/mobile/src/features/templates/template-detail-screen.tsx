@@ -6,12 +6,17 @@ import {
   type WorkspaceId,
 } from "@kvitbit/domain/contract";
 import { type Remote, UiError } from "@kvitbit/ui-port/api";
-import { CachedCollection, type LocalStoreShape, type OnlineClient } from "@kvitbit/ui-port/local";
+import {
+  CachedCollection,
+  type LocalStoreService,
+  type OnlineClient,
+} from "@kvitbit/ui-port/local";
 import type { AutosaveInput } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { Archive, Check } from "lucide-react-native";
+import Archive from "lucide-react-native/icons/archive";
+import Check from "lucide-react-native/icons/check";
 import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
 import { useI18n } from "../../i18n/i18n-provider";
 import { useRemote, useScopedStoreRemote } from "../../runtime/api-runtime";
@@ -73,7 +78,7 @@ function TemplateDetail({
 }) {
   const isNew = templateId === null;
   const { workspace } = useWorkspace();
-  const { t, local } = useI18n();
+  const { t } = useI18n();
   const [tab, setTab] = useState(initialTab);
 
   const { remote, loaded: observed } = useTemplateDetails(workspace.id, templateId);
@@ -113,14 +118,7 @@ function TemplateDetail({
               <IconButton
                 icon={Check}
                 className="mr-2"
-                label={local({
-                  cs: "Použít změny",
-                  en: "Apply changes",
-                  pl: "Zastosuj zmiany",
-                  sk: "Použiť zmeny",
-                  uk: "Застосувати зміни",
-                  vi: "Áp dụng thay đổi",
-                })}
+                label={t("mobile.templates.applyChanges")}
                 disabled={actions.saving}
                 onPress={actions.save}
                 testID="template-apply"
@@ -215,7 +213,7 @@ function TemplateFeedback({
   readonly actions: ReturnType<typeof useTemplateActions>;
   readonly reload: () => void;
 }) {
-  const { t, local } = useI18n();
+  const { t } = useI18n();
   const inlineConflict =
     (tab === "template" && actions.templateAutosave.state.status._tag === "Stale") ||
     (tab === "schedule" && actions.scheduleAutosave.state.status._tag === "Stale");
@@ -233,14 +231,7 @@ function TemplateFeedback({
           tone="warning"
           text={
             actions.removing
-              ? local({
-                  cs: "Zrušení rozvrhu čeká na synchronizaci. Do té doby může rozvrh dál vystavovat doklady.",
-                  en: "Schedule removal is waiting to sync. The schedule can still issue documents until then.",
-                  pl: "Usunięcie harmonogramu czeka na synchronizację. Do tego czasu harmonogram może nadal wystawiać dokumenty.",
-                  sk: "Zrušenie plánu čaká na synchronizáciu. Dovtedy môže plán naďalej vystavovať doklady.",
-                  uk: "Видалення розкладу очікує на синхронізацію. До того часу за розкладом і далі можуть випускатися документи.",
-                  vi: "Thao tác xóa lịch đang chờ đồng bộ. Lịch vẫn có thể phát hành chứng từ cho đến khi đồng bộ xong.",
-                })
+              ? t("mobile.templates.scheduleRemovalIsWaitingTo")
               : t("common.state.waitingToSync")
           }
         />
@@ -321,7 +312,7 @@ function useTemplateScreenHandlers({
 }
 
 const readTemplate = (
-  store: LocalStoreShape,
+  store: LocalStoreService,
   workspaceId: WorkspaceId,
   templateId: TemplateId,
   policy: "cacheFirst" | "serverOnly",
@@ -339,7 +330,7 @@ const readTemplate = (
 function useTemplateDetails(workspaceId: WorkspaceId, templateId: TemplateId | null) {
   const query = useMemo(() => {
     if (templateId === null) return null;
-    return (store: LocalStoreShape) => readTemplate(store, workspaceId, templateId, "cacheFirst");
+    return (store: LocalStoreService) => readTemplate(store, workspaceId, templateId, "cacheFirst");
   }, [workspaceId, templateId]);
   const remote = useScopedStoreRemote({
     call: query,
@@ -394,7 +385,7 @@ const contactChoice = (contact: ContactView): ReadonlyArray<Choice<string>> => {
 function useTemplateContactChoices(workspaceId: WorkspaceId) {
   const remote = useScopedStoreRemote({
     call: useCallback(
-      (store: LocalStoreShape) =>
+      (store: LocalStoreService) =>
         store
           .list({ collection: "contacts", workspaceId, query: { limit: 50 } })
           .pipe(Effect.map((r) => r.value)),

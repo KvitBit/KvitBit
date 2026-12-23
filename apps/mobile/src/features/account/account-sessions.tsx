@@ -3,13 +3,11 @@ import { formatDate } from "@kvitbit/ui-port/format";
 import type { Translator } from "@kvitbit/ui-port/i18n";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
-import {
-  Monitor,
-  MonitorSmartphone,
-  Smartphone,
-  SquareTerminal,
-  Tablet,
-} from "lucide-react-native";
+import Monitor from "lucide-react-native/icons/monitor";
+import MonitorSmartphone from "lucide-react-native/icons/monitor-smartphone";
+import Smartphone from "lucide-react-native/icons/smartphone";
+import SquareTerminal from "lucide-react-native/icons/square-terminal";
+import Tablet from "lucide-react-native/icons/tablet";
 import { useI18n } from "../../i18n/i18n-provider";
 import {
   Badge,
@@ -21,7 +19,7 @@ import {
   ListSkeleton,
   Section,
 } from "../../ui";
-import type { SessionView } from "../auth/auth-port";
+import type { SessionView } from "../shared/auth-port";
 import {
   describeSession,
   lastActiveDate,
@@ -41,9 +39,11 @@ const FORM_ICONS = {
 export interface AccountSessionsProps {
   /** Null while the list loads. */
   readonly sessions: ReadonlyArray<SessionView> | null;
+  readonly failed?: boolean;
   readonly busy: boolean;
   /** Signs out one session by id, or every other session with `"others"`. */
   readonly onRevoke: (id: string) => void;
+  readonly onRetry?: () => void;
 }
 
 export function AccountSessions(props: AccountSessionsProps) {
@@ -62,7 +62,7 @@ export function AccountSessions(props: AccountSessionsProps) {
         />
       }
     >
-      <SessionList sessions={props.sessions} busy={props.busy} onRevoke={props.onRevoke} />
+      <SessionList {...props} />
     </Section>
   );
 }
@@ -70,6 +70,18 @@ export function AccountSessions(props: AccountSessionsProps) {
 function SessionList(props: AccountSessionsProps) {
   const { t } = useI18n();
   if (props.sessions === null) {
+    if (props.failed === true) {
+      return (
+        <Card>
+          <EmptyState
+            title={t("account.security.sessions")}
+            {...(props.onRetry === undefined
+              ? {}
+              : { action: { label: t("common.action.retry"), onPress: props.onRetry } })}
+          />
+        </Card>
+      );
+    }
     return <ListSkeleton rows={2} trailing="action" label={t("common.state.loading")} />;
   }
   if (props.sessions.length === 0) {

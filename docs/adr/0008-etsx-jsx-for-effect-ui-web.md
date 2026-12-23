@@ -1,36 +1,38 @@
-# Use .etsx JSX for Effect UI views
+# Use standard `.tsx` with `@jsxImportSource` for Effect UI views (supersedes `.etsx`)
 
-Accepted 2026-11-28.
+**Status:** Superseded on 2026-12-18 (originally accepted 2026-11-28 as `.etsx` + TypeScript 7.1 content mapper).
 
-[ADR-0006](0006-effect-ui-web-adapter.md) puts rendering and state transitions in Effect UI. Its HTML builder types carry message types, child events, and Effect service requirements through the view. The web app can use JSX syntax and retain those types through a typed JSX runtime that builds Effect UI nodes.
+## Supersession decision
 
-## Compiler and runtime
+Web views now use standard `.tsx` files with TypeScript's automatic JSX transform (`"jsx": "react-jsx"` and `"jsxImportSource": "@kvitbit/effect-ui-jsx"`, plus file-level `/** @jsxImportSource @kvitbit/effect-ui-jsx */` pragmas so Bun resolves JSX identically from any working directory).
 
-Use `.etsx` for web modules that contain Effect UI JSX. The TypeScript 7.1 content mapper in [`@kvitbit/effect-ui-jsx`](../../packages/effect-ui-jsx) lowers markup to typed calls and maps diagnostics back to the original prop or child. Vite, the Bun test preload, and Knip use the same transform.
+### Why `.etsx` was retired
 
-JSX builds markup carrying opaque `Action` values. A root or page view creates a typed `Send<Message>` for its owner and passes it to render functions that need to bind events. Calling `send(message)` constructs an action. Effect UI dispatches the message when the event fires. Function components receive one props object, and nested JSX is supplied as `props.children`. The runtime preserves the full Effect `R` of props and children, including event and lifecycle effects.
+The `.etsx` content mapper existed solely to preserve per-expression Effect service requirements (`R`) through JSX syntax via TypeScript 7.1 beta's `--runExternalCode` content mapper protocol. An audit of `apps/web/src` showed:
 
-Mount a stateful `@effect/ui` Component with an explicit `handle={h}` prop. At the root and page boundaries, `renderActions` converts action markup into the view's message type for Effect UI. Use explicit extensions in relative imports and re-exports, for example `./view.etsx`.
+- Every `Mount.make` in `apps/web/src` has `R = never`.
+- Every `PageDefinition.view` returns `Markup` (`R = never`).
+- Stateful `@effect/ui` components with `handle={h}` are never rendered through JSX in production web code.
+- The only `R !== never` flowing through a view tree is the single `RoutePage -> Shell` boundary (`RunApi | PageServices`).
 
-Keep each `send` local to its render path. [`lint/no-leaked-send.grit`](../../lint/no-leaked-send.grit) rejects source patterns that let it escape. [`send-leaks.test.ts`](../../apps/web/test/verify/send-leaks.test.ts) checks the web source for additional escape patterns. At runtime, `assertActionOwner` rejects object messages stamped by a different owner. Primitive messages pass through.
+Maintaining a custom `.etsx` extension required shims across seven tools: `ts-content-mapper` and `tsc@7.1.0-beta --runExternalCode`, a custom Vite transform plugin, a Bun test preload (`bunfig.toml`), a Biome temporary `.tsx` mirror (`scripts/biome-etsx.mjs`), a Knip compiler hook, LCOV line remapping (`scripts/coverage.ts`), and a Crapload parser patch.
 
-Keep Bun test entry points in `.test.ts` and import `.etsx` modules from them. The root, web workspace, and JSX workspace each have a `bunfig.toml` that registers the test preload. Bun reads the local config when tests run from a workspace directory. The browser smoke suite passes `--preload @kvitbit/effect-ui-jsx/preload` to its separate Bun renderer.
+### Current contract
 
-Keep custom element bindings in a TypeScript module such as `kit.ts`. When a binding needs initial properties represented in server-rendered markup, call `reflectCustomAttributes` on it once and list the HTML attribute name for each scalar property to reflect. For example, `decorative: true` produces a presence attribute and `aria-hidden: false` produces the string `"false"`. The runtime also preserves the declared property values for hydration.
+- [`@kvitbit/effect-ui-jsx`](../../packages/effect-ui-jsx) exports standard `./jsx-runtime` (`jsx`, `jsxs`, `Fragment`, `namespace JSX`) and `./jsx-dev-runtime` (`jsxDEV`, `Fragment`, `namespace JSX`). Both delegate to `./runtime` and re-merge `react-jsx`'s third `key` argument back into `props`.
+- `JSX.Element` is `View.Content<Action>` (`R = never`). Intrinsic `onMount` and `use` props also require `R = never`, so Effect service requirements can never be silently erased by JSX.
+- The single `RoutePage -> Shell` `R` boundary is isolated in [`apps/web/src/app/shell-frame.ts`](../../apps/web/src/app/shell-frame.ts), which composes the `RunApi | PageServices` containers through `tag(...)` from `@kvitbit/effect-ui-jsx/runtime`.
+- Custom element bindings in [`apps/web/src/ui/sdk.ts`](../../apps/web/src/ui/sdk.ts) are wrapped with `wrapCustomElement(...)` into callable JSX components that retain `.binding` for typed test helpers (`fireElement`).
+- `apps/web` uses standard `effect-tsgo tsc`, native Biome linting/formatting, native Vite/Rolldown JSX compilation, native Bun test loading and coverage, native Knip discovery, and unpatched Crapload.
+- `apps/mobile/tsconfig.json` declares `"jsxImportSource": "react"` explicitly to stay isolated from the web JSX runtime.
 
-Web typechecking selects `tsc@7.1.0-beta` explicitly because the default compiler in the pinned Effect wrapper is 7.0.2. `--runExternalCode` allows the workspace mapper to run through Bun. Tests exercise the mapped TypeScript and Effect diagnostics against the production compiler settings.
+### Preserved invariants and `Send<Message>` envelope
 
-## Lint and formatting
-
-Biome 2.6.8 uses a fixed extension list. [`biome-etsx.mjs`](../../scripts/biome-etsx.mjs) copies `.etsx` content to matching `.tsx` paths in a temporary directory and runs Biome with the repository's config and GritQL rules. It disables VCS in the mirror, reports diagnostics under the real filenames, and copies formatter changes back on `format --write`. A real sibling `.tsx` file with the same stem would make the mirror ambiguous and is rejected.
-
-Biome's cross-file rules have limited visibility through explicit `.etsx` imports. We accept that limitation and keep those rules enabled for the source Biome can resolve. [`check-import-cycles.mjs`](../../scripts/check-import-cycles.mjs) covers cycles across TypeScript and `.etsx` through relative runtime imports and re-exports. It skips type-only edges.
-
-Root lint, formatting, and changed-file checks include the new extension. The pre-commit hook checks the staged snapshot, including any formatting it will write back to the index. Tailwind scans `.etsx` for classes, and the TEA syntax scan parses it as JSX.
-
-Biome applies `lint/no-non-jsx-effect-ui.grit` throughout `apps/web/src`,
-including mirrored `.etsx` files. It rejects builder member access on `h`
-and `_h`, including literal keys and destructuring, and direct calls to
-PascalCase components with either helper as the first argument. Helper
-operations and bound-query state remain available. The PDF preview uses the shared `AttachmentObject` JSX component
-because Effect UI's intrinsic vocabulary omits the HTML `object` element.
+- JSX builds markup carrying opaque `Action` envelopes created by `createSend(owner)(message)`: `{ readonly [ActionEnvelope]: true; readonly owner: symbol; readonly message: unknown }`. Because ownership lives on the value envelope rather than a `WeakMap<object, symbol>`, primitives, `null`/`undefined`, and frozen singleton messages are owned without mutating the payload or colliding across components.
+- Roots and pages create a typed `Send<Message>` via `createSend`, adapt views at boundaries with `renderActions`, and verify/unwrap incoming messages synchronously at the `update` boundary with `unwrapActionFor(owner, message)` (passing unstamped command/subscription messages through unchanged while rejecting foreign-owner envelopes).
+- `lint/no-leaked-send.grit`, [`send-leaks.test.ts`](../../apps/web/test/verify/send-leaks.test.ts), and runtime `unwrapActionFor` / `assertActionOwner` keep `Send` local to rendering.
+- `lint/no-non-jsx-effect-ui.grit` rejects raw `h` builder access in `apps/web/src`.
+- `reflectCustomAttributes` attaches scalar HTML attribute reflection metadata directly onto the custom-element binding descriptor via `ReflectedAttributes` (no module-global `WeakMap`) so SSR reflects initial attributes alongside custom-element properties for hydration.
+- Child component framework options (`handle`, `key`, `onEmit`, `onFailure`, `fallback`, `slots`) are separated at the type level from component `props`, preventing silent collisions when a child component declares props with those names.
+- `<style>` and `<object>` are declared as native JSX intrinsic tags in `@kvitbit/effect-ui-jsx/runtime`.
+- Relative imports in `apps/web` use standard extensionless specifiers (`moduleResolution: "bundler"`).

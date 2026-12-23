@@ -1,6 +1,8 @@
 import * as Arr from "effect/Array";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schedule from "effect/Schedule";
@@ -9,7 +11,16 @@ import * as Str from "effect/String";
 import { releaseEdgeProvider } from "./alchemy";
 import type { ReleaseError, ReleaseManifest } from "./ledger";
 import type { HealthProbePort } from "./orchestrator";
-import { command, config, decode, failure, json, request, responseJson } from "./support";
+import {
+  type CommandRunner,
+  config,
+  decode,
+  failure,
+  json,
+  makeCommand,
+  request,
+  responseJson,
+} from "./support";
 
 const Traffic = Schema.Struct({
   revisionName: Schema.optionalKey(Schema.String),
@@ -53,15 +64,13 @@ export interface CloudRunTarget {
   readonly region: string;
 }
 
-export function makeCloudRun(options: {
+export const makeCloudRun = Effect.fn(function* (options: {
   readonly target: CloudRunTarget;
-  readonly shell?: typeof command;
-  readonly fetcher?: Fetcher;
-}): HealthProbePort & {
-  readonly check: HealthProbePort["active"];
-  readonly observeActive: HealthProbePort["active"];
-} {
-  const { target, shell = command } = options;
+  readonly shell?: CommandRunner;
+}) {
+  const http = yield* HttpClient.HttpClient;
+  const shell = options.shell ?? (yield* makeCommand());
+  const { target } = options;
   const flags = ["--project", target.project, "--region", target.region, "--format=json"] as const;
   const service = shell([
     "gcloud",
@@ -108,25 +117,30 @@ export function makeCloudRun(options: {
     return internalOnly ? undefined : tagged.url;
   });
 
-  return {
+  const withHttp = Effect.provideService(HttpClient.HttpClient, http);
+  const port: HealthProbePort & {
+    readonly check: HealthProbePort["active"];
+    readonly observeActive: HealthProbePort["active"];
+  } = {
     candidate: Effect.fn(function* (release, serving) {
       const transport = yield* config(
         Config.String("KVITBIT_CANDIDATE_PROBE_COMMAND").pipe(Config.withDefault("")),
       );
       yield* probe(candidate(release, serving, transport), (url) =>
-        smokeCandidate({ url, release, transport, fetcher: options.fetcher }),
+        smokeCandidate({ url, release, transport, shell }).pipe(withHttp),
       );
     }),
-    active: (release) => smokeActive(release, active(release, true), options.fetcher),
-    observeActive: (release) => smokeActive(release, active(release, false), options.fetcher),
+    active: (release) => smokeActive(release, active(release, true), shell).pipe(withHttp),
+    observeActive: (release) => smokeActive(release, active(release, false), shell).pipe(withHttp),
     check: (release) => active(release, true).pipe(Effect.asVoid),
   };
-}
+  return port;
+});
 
 const smokeActive = Effect.fn(function* (
   release: ReleaseManifest,
   active: Effect.Effect<string, ReleaseError>,
-  fetcher?: Fetcher,
+  shell: CommandRunner,
 ) {
   const origin =
     release.inputs["KVITBIT_APP_ORIGIN"] ??
@@ -136,9 +150,9 @@ const smokeActive = Effect.fn(function* (
   );
   const resolveActive = active.pipe(Effect.map((url) => (origin === "" ? url : origin)));
   const verifyPublic = Effect.fn(function* (url: string) {
-    yield* ready(url, "", fetcher);
-    yield* staticMount(url, "/", "text/html", fetcher);
-    yield* staticMount(url, "/app/manifest.webmanifest", "application/manifest+json", fetcher);
+    yield* ready(url, "", shell);
+    yield* staticMount(url, "/", "text/html");
+    yield* staticMount(url, "/app/manifest.webmanifest", "application/manifest+json");
   });
   if (!edgeCutover) return yield* probe(resolveActive, verifyPublic);
   const publicUrl = yield* resolveActive.pipe(
@@ -158,16 +172,16 @@ const smokeCandidate = Effect.fn(function* ({
   url,
   release,
   transport,
-  fetcher,
+  shell,
 }: {
   url: string | undefined;
   release: ReleaseManifest;
   transport: string;
-  fetcher: Fetcher | undefined;
+  shell: CommandRunner;
 }) {
   if (url === undefined) return;
   if (releaseEdgeProvider(release) !== "cloudflare" || transport !== "") {
-    return yield* ready(url, transport, fetcher);
+    return yield* ready(url, transport, shell);
   }
   if (!isCloudRunHttpsUrl(url)) {
     return yield* failure("Cloudflare candidate readiness requires an HTTPS Cloud Run URL");
@@ -175,7 +189,7 @@ const smokeCandidate = Effect.fn(function* ({
   const secret = yield* config(
     Config.schema(Schema.Redacted(Schema.NonEmptyString), "KVITBIT_EDGE_ORIGIN_SECRET"),
   );
-  yield* ready(url, transport, fetcher, secret);
+  yield* ready(url, transport, shell, secret);
 });
 
 const assertUntaggedCandidate = (traffic: readonly (typeof Traffic.Type)[], revision: string) =>
@@ -202,7 +216,7 @@ const assertServingTraffic = Effect.fn(function* (
 const verifyImage = Effect.fn(function* (
   release: ReleaseManifest,
   flags: readonly string[],
-  shell: typeof command,
+  shell: CommandRunner,
   requireReady: boolean,
 ) {
   const revision = yield* shell([
@@ -229,23 +243,23 @@ const isCloudRunHttpsUrl = (value: string) => {
   return url?.protocol === "https:" && Str.endsWith(".run.app")(url.hostname);
 };
 
-type Fetcher = (url: string, init: RequestInit) => Promise<Response>;
-
 const ready = Effect.fn(function* (
   origin: string,
   transport: string,
-  fetcher?: Fetcher,
+  shell: CommandRunner,
   secret?: Redacted.Redacted<string>,
 ) {
   const url = new URL("/readyz", origin).href;
+  const req =
+    secret === undefined
+      ? HttpClientRequest.get(url)
+      : HttpClientRequest.get(url).pipe(
+          HttpClientRequest.setHeader("X-Origin-Secret", Redacted.value(secret)),
+        );
   const body =
     transport !== ""
-      ? command([transport, url]).pipe(Effect.flatMap(json))
-      : request(
-          url,
-          secret === undefined ? {} : { headers: { "X-Origin-Secret": Redacted.value(secret) } },
-          fetcher,
-        ).pipe(Effect.flatMap(responseJson));
+      ? shell([transport, url]).pipe(Effect.flatMap(json))
+      : request(req).pipe(Effect.flatMap(responseJson));
   const readiness = yield* body.pipe(
     Effect.flatMap(
       decode(Schema.Struct({ status: Schema.Literal("ok") }), "Release readiness is unhealthy"),
@@ -254,23 +268,18 @@ const ready = Effect.fn(function* (
   return readiness.status;
 });
 
-const staticMount = Effect.fn(function* (
-  origin: string,
-  path: string,
-  mediaType: string,
-  fetcher?: Fetcher,
-) {
-  const response = yield* request(new URL(path, origin).href, {}, fetcher);
-  const [mediaTypeHeader] = Str.split(response.headers.get("content-type") ?? "", ";");
+const staticMount = Effect.fn(function* (origin: string, path: string, mediaType: string) {
+  const response = yield* request(HttpClientRequest.get(new URL(path, origin).href));
+  const [mediaTypeHeader] = Str.split(response.headers["content-type"] ?? "", ";");
   const actual = Str.toLowerCase(Str.trim(mediaTypeHeader));
   if (response.status !== 200 || actual !== mediaType) {
     return yield* failure(`Release smoke expected HTTP 200 and ${mediaType} on ${path}`);
   }
 });
 
-const probe = <A>(
+const probe = <A, R = never>(
   check: Effect.Effect<A, ReleaseError>,
-  smoke: (origin: A) => Effect.Effect<unknown, ReleaseError>,
+  smoke: (origin: A) => Effect.Effect<unknown, ReleaseError, R>,
   times = 12,
   interval: "5 seconds" | "10 seconds" = "5 seconds",
 ) =>

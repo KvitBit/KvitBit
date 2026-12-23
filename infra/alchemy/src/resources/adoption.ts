@@ -1,4 +1,4 @@
-import type { SecretManager } from "@alchemy.run/gcp";
+import { DATABASE_ROLE_ENV_VARS } from "@kvitbit/config-contract";
 import type { Input } from "alchemy/Input";
 import * as Output from "alchemy/Output";
 import * as Arr from "effect/Array";
@@ -103,22 +103,30 @@ export const deriveNeonRuntimeUrl = Effect.fn(function* (options: {
 
 const declareManagedDatabases = Effect.fn(function* (
   config: KvitbitStackConfig,
-  secrets: ReadonlyMap<string, SecretManager.Secret>,
+  secretNames: Readonly<Record<string, Output.Output<string>>>,
 ) {
   if (config.manageNeonProject !== true) return;
   yield* statePassphrase;
   const pooled = Option.getOrUndefined(
-    Arr.findFirst(config.secrets, (binding) => binding.environmentVariable === "DATABASE_URL"),
+    Arr.findFirst(
+      config.secrets,
+      (binding) =>
+        binding.environmentVariable === DATABASE_ROLE_ENV_VARS.APP_POOL ||
+        binding.environmentVariable === "DATABASE_URL",
+    ),
   );
   const direct = Option.getOrUndefined(
     Arr.findFirst(
       config.secrets,
-      (binding) => binding.environmentVariable === "DATABASE_URL_UNPOOLED",
+      (binding) =>
+        binding.environmentVariable === DATABASE_ROLE_ENV_VARS.RUNNER_DIRECT ||
+        binding.environmentVariable === DATABASE_ROLE_ENV_VARS.APP_DIRECT_LISTEN ||
+        binding.environmentVariable === "DATABASE_URL_UNPOOLED",
     ),
   );
-  const pooledSecret = pooled === undefined ? undefined : secrets.get(pooled.secretId);
-  const directSecret = direct === undefined ? undefined : secrets.get(direct.secretId);
-  if (pooledSecret === undefined || directSecret === undefined) {
+  const pooledSecretName = pooled === undefined ? undefined : secretNames[pooled.secretId];
+  const directSecretName = direct === undefined ? undefined : secretNames[direct.secretId];
+  if (pooledSecretName === undefined || directSecretName === undefined) {
     return yield* AdoptionConfigError.make({
       message: "Managed Neon requires pooled and direct database secret bindings",
     });
@@ -132,11 +140,11 @@ const declareManagedDatabases = Effect.fn(function* (
     Output.mapEffect((owner) => deriveNeonRuntimeUrl({ owner, runtime }).pipe(Effect.orDie)),
   );
   const pooledVersion = yield* declareSecretVersion("NeonDatabaseUrlVersion")({
-    secretName: pooledSecret.name,
+    secretName: pooledSecretName,
     value: pooledRuntime,
   });
   const directVersion = yield* declareSecretVersion("NeonDirectDatabaseUrlVersion")({
-    secretName: directSecret.name,
+    secretName: directSecretName,
     value: directRuntime,
   });
   return {
@@ -148,10 +156,10 @@ const declareManagedDatabases = Effect.fn(function* (
 
 export const declareReleaseAdoption = Effect.fn(function* (
   config: KvitbitStackConfig,
-  secrets: ReadonlyMap<string, SecretManager.Secret>,
+  secretNames: Readonly<Record<string, Output.Output<string>>>,
 ) {
   if (config.stage !== "prod") return { resend: undefined, secretDependencies: [] };
-  const databases = yield* declareManagedDatabases(config, secrets);
+  const databases = yield* declareManagedDatabases(config, secretNames);
   const resend = yield* declareManagedResend(config);
   yield* declareManagedGitHub(
     config,

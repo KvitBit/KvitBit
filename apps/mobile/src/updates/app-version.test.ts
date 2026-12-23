@@ -3,13 +3,14 @@ import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { NativeModules } from "react-native";
 import {
-  checkMobileConfig,
   getUpgradeRequired,
+  JS_API_VERSION,
   mobileApiFetch,
   reportUpgradeRequired,
   subscribeUpgradeRequired,
   type UpgradeRequired,
-} from "./app-version";
+} from "../runtime/app-version";
+import { checkMobileConfig, fetchPublicConfig } from "../runtime/public-api";
 
 test("mobile transport checks versioned API responses and preserves their body", async () => {
   const requestHeaders: Headers[] = [];
@@ -52,7 +53,7 @@ test("mobile transport checks versioned API responses and preserves their body",
     const original = await fetchApi(configUrl, { headers: { authorization: "Bearer token" } });
     expect(original).toBe(response);
     expect(await original.json()).toEqual(wireBody);
-    expect(requestHeaders[2]?.get("X-Kvitbit-App-Version")).toBe("15/6");
+    expect(requestHeaders[2]?.get("X-Kvitbit-App-Version")).toBe(`15/${JS_API_VERSION}`);
     expect(requestHeaders[2]?.get("authorization")).toBe("Bearer token");
     expect(observed).toEqual([required]);
 
@@ -83,6 +84,20 @@ test("mobile transport checks versioned API responses and preserves their body",
       reason: "native",
     });
     expect(observed).toHaveLength(2);
+
+    response = Response.json({
+      googleSignInEnabled: true,
+      oauthProviders: ["google", "github"],
+      analytics: { posthog: { apiKey: "phc_123", host: "/_kvb" } },
+    });
+    const publicConfig = await Effect.runPromise(
+      fetchPublicConfig({ origin }).pipe(Effect.provideService(FetchHttpClient.Fetch, send)),
+    );
+    expect(publicConfig).toEqual({
+      googleSignInEnabled: true,
+      oauthProviders: ["google", "github"],
+      analytics: { posthog: { apiKey: "phc_123", host: "/_kvb" } },
+    });
   } finally {
     unsubscribe();
     NativeModules[appInfoModule] = initialAppInfo;

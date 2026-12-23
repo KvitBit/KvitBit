@@ -4,8 +4,8 @@ import { HtmlServer } from "@effect/ui/html";
 import { HtmlScene } from "@effect/ui/html/testing";
 import { Locator } from "@effect/ui/testing";
 import { PreconditionFailed } from "@kvitbit/api-contract";
-import { ExpenseId, type ExpensePatch } from "@kvitbit/domain";
-import type { LocalStoreShape } from "@kvitbit/ui-port/local";
+import { ExpenseId, type ExpensePatch, ExpenseView } from "@kvitbit/domain";
+import type { LocalStoreService } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { failureFromUnknown } from "../../src/app/api";
@@ -13,13 +13,13 @@ import { definePage } from "../../src/app/page";
 import { routes } from "../../src/demo/records";
 import { isStatus, match } from "../../src/demo/router";
 import { demoId } from "../../src/demo/shell";
-import * as Expenses from "../../src/page/records/expenses.etsx";
+import * as Expenses from "../../src/page/records/expenses";
 import {
   computeExpensePreview,
   type ExpenseSummaryRecord,
   type ExpenseViewRecord,
   normalizeExpenseView,
-} from "../../src/page/records/shared.etsx";
+} from "../../src/page/records/shared";
 import { queuedIntent, queuingStore, type RecordedWrite, runCommand } from "../documents/fixtures";
 import { ctxFor, renderPath, WS } from "../support";
 import { testRunApi } from "../support/local-store";
@@ -188,7 +188,7 @@ describe("Expenses page TEA", () => {
       sha256: "abc",
       createdAt: SAMPLE_VIEW.createdAt,
     };
-    let server = { ...SAMPLE_VIEW, attachments: [receipt] };
+    let server = { ...SAMPLE_VIEW, variableSymbol: null, attachments: [receipt] };
     const sent: string[] = [];
     const matchHeaders: Array<string | null> = [];
     const fetch = (request: Request) => {
@@ -371,7 +371,7 @@ describe("Expenses page TEA", () => {
       reload.model,
     );
     const requestedPolicies: Array<string | undefined> = [];
-    const store: Partial<LocalStoreShape> = {
+    const store: Partial<LocalStoreService> = {
       get: (request) => {
         requestedPolicies.push(request.policy);
         return Effect.fail({ _tag: "Offline" });
@@ -468,7 +468,7 @@ describe("Expenses page TEA", () => {
   });
 
   test("editor validates supplier IČO before calling ARES and fills supplier on success", () => {
-    const route: Expenses.Route = { _tag: "Expense", ws: WS, id: "new", mode: "edit" };
+    const route: Expenses.Route = { _tag: "ExpenseNew", ws: WS };
     const ctx = ctxFor({ route });
     let { model } = Expenses.init(route, ctx);
     model = Expenses.update(
@@ -523,7 +523,7 @@ describe("Expenses page TEA", () => {
   });
 
   test("currency change to EUR fetches CNB FX rate and updates preview", () => {
-    const route: Expenses.Route = { _tag: "Expense", ws: WS, id: "new", mode: "edit" };
+    const route: Expenses.Route = { _tag: "ExpenseNew", ws: WS };
     const ctx = ctxFor({ route });
     const { model } = Expenses.init(route, ctx);
     const changed = Expenses.update(
@@ -569,14 +569,15 @@ describe("Expenses page TEA", () => {
       ctx,
     ).model;
     const sent = Expenses.update(reason, confirm, ctx);
-    expect(sent.model.removingPayment).toBe(true);
+    expect(sent.model.dialog).toEqual({
+      _tag: "ConfirmRemovePayment",
+      paymentId: id,
+      reason: "Duplicate",
+      busy: true,
+    });
     expect(sent.commands).toHaveLength(1);
     const removed = Expenses.update(sent.model, Expenses.Message.RemovedPayment({ id }), ctx);
-    expect(removed.model).toMatchObject({
-      removingPayment: false,
-      confirmRemovePaymentId: null,
-      removePaymentReason: "",
-    });
+    expect(removed.model.dialog).toEqual({ _tag: "Closed" });
     expect(removed.commands).toHaveLength(1);
   });
 
@@ -599,15 +600,15 @@ describe("Expenses page TEA", () => {
       Expenses.Message.OpenedPaymentDialog({ presetFull: true }),
       ctx,
     );
-    expect(opened.model.paymentDialog?.amount).toBe("24200.00");
+    expect(opened.model.dialog).toMatchObject({ _tag: "RecordPayment", amount: "24200.00" });
     const submitted = Expenses.update(opened.model, Expenses.Message.SubmittedPayment(), ctx);
     expect(submitted.commands?.length).toBe(1);
-    expect(submitted.model.paymentDialog?.submitting).toBe(true);
+    expect(submitted.model.dialog).toMatchObject({ _tag: "RecordPayment", submitting: true });
   });
 
   // biome-ignore lint/suspicious/useExpect: HtmlScene asserts the rendered input value.
   test("expense editor dispatches supplier name and country input", async () => {
-    const route: Expenses.Route = { _tag: "Expense", ws: WS, id: "new", mode: "edit" };
+    const route: Expenses.Route = { _tag: "ExpenseNew", ws: WS };
     const ctx = ctxFor({ route });
     const page = definePage("ExpenseEditorFixture", Expenses);
     const countryInput = Locator.attr("id", "exp-supplier-country");
@@ -639,10 +640,14 @@ describe("Expenses page TEA", () => {
       mode: "edit",
     };
     const ctx = ctxFor({ route, locale: "en" });
-    const expense = normalizeExpenseView({
-      ...SAMPLE_VIEW,
-      supplier: { ...SAMPLE_VIEW.supplier, country: "DE" },
-    });
+    const rawExpense = Effect.runSync(
+      Schema.decodeEffect(Schema.toCodecJson(ExpenseView))({
+        ...SAMPLE_VIEW,
+        variableSymbol: null,
+        supplier: { ...SAMPLE_VIEW.supplier, country: "DE" },
+      }),
+    );
+    const expense = normalizeExpenseView(rawExpense);
     const loaded = Expenses.update(
       Expenses.init(route, ctx).model,
       Expenses.Message.LoadedDetail({ seq: 1, expense }),
@@ -702,7 +707,7 @@ describe("Expenses page TEA", () => {
   });
 
   test("auto-create navigation keeps the same instanceKey and preserves trailing edits in place", () => {
-    const newRoute: Expenses.Route = { _tag: "Expense", ws: WS, id: "new", mode: "edit" };
+    const newRoute: Expenses.Route = { _tag: "ExpenseNew", ws: WS };
     const savedRoute: Expenses.Route = {
       _tag: "Expense",
       ws: WS,
@@ -1133,7 +1138,7 @@ describe("Expenses page TEA", () => {
   });
 
   test("new complete expense keeps ARES error visible and allows non-Czech manual IČO once complete", () => {
-    const newRoute: Expenses.Route = { _tag: "Expense", ws: WS, id: "new", mode: "edit" };
+    const newRoute: Expenses.Route = { _tag: "ExpenseNew", ws: WS };
     const ctx = ctxFor({ route: newRoute, locale: "en" });
     let model = Expenses.init(newRoute, ctx).model;
     model = Expenses.update(
@@ -1166,7 +1171,7 @@ describe("Expenses page TEA", () => {
   });
 
   test("AddedVatRow uses text debounce and editor view renders error banner without dropping form sections", () => {
-    const newRoute: Expenses.Route = { _tag: "Expense", ws: WS, id: "new", mode: "edit" };
+    const newRoute: Expenses.Route = { _tag: "ExpenseNew", ws: WS };
     const ctx = ctxFor({ route: newRoute, locale: "en" });
     let model = Expenses.init(newRoute, ctx).model;
     model = Expenses.update(
@@ -1226,15 +1231,16 @@ const pendingSave = () => {
     Expenses.update(model, message, ctx);
   const pending = [
     {
-      id: "create",
+      id: SAMPLE_VIEW.id,
       revision: null,
       intentIds: ["create"],
       attention: false,
+      sync: "deferred" as const,
       payload: { ...SAMPLE_VIEW, supplier: null, vat: null, status: "incomplete" },
     },
   ];
   const loaded = update(Expenses.init(route, ctx).model, msg.PendingChanged({ pending }));
-  const opened = update(loaded.model, msg.EditPending({ id: "create" }));
+  const opened = update(loaded.model, msg.EditPending({ id: SAMPLE_VIEW.id }));
   const change = (value: string) => msg.ChangedEditorField({ field: "note", value });
   const edited = update(opened.model, change("Edited"));
   const save = update(edited.model, msg.BlurredEditor());
@@ -1298,10 +1304,17 @@ test("expenses retains an interactive conflict in the outbox", async () => {
 test("expenses uses its own replayed revision even if blur beats the outbox reply", async () => {
   const { update, save, change, drained } = pendingSave();
   const writes: RecordedWrite[] = [];
-  const store: Partial<LocalStoreShape> = {
+  const store: Partial<LocalStoreService> = {
     ...queuingStore({ writes, id: "edit" }),
-    confirmation: (_scope, id) =>
-      Effect.succeed(id === "edit" ? { id: SAMPLE_VIEW.id, revision: 4 } : null),
+    get: () =>
+      Schema.decodeEffect(Schema.toCodecJson(ExpenseView))({
+        ...SAMPLE_VIEW,
+        variableSymbol: null,
+        revision: 4,
+      }).pipe(
+        Effect.orDie,
+        Effect.map((value) => ({ value, source: "cache" as const, pending: [] })),
+      ),
   };
   const queued = update(
     save.model,
@@ -1322,6 +1335,109 @@ test("expenses uses its own replayed revision even if blur beats the outbox repl
     expect(writes.at(-1)?.input).toMatchObject({ expenseId: SAMPLE_VIEW.id, expectedRevision: 4 });
   };
   await assertBlur(changed);
-  expect(writes.at(-1)?.input).toMatchObject({ resolvedCreateId: "create" });
   await assertBlur(adopted);
+});
+
+describe("Expense variableSymbol & Bank Movement chip (ADR-0015)", () => {
+  test("validates variableSymbol (1-10 digits) and includes it in payload", async () => {
+    const route: Expenses.Route = { _tag: "ExpenseNew", ws: WS };
+    const ctx = ctxFor({ route, locale: "en" });
+    let model = Expenses.init(route, ctx).model;
+    model = Expenses.update(
+      model,
+      Expenses.Message.ChangedEditorField({ field: "supplierName", value: "Alza.cz a.s." }),
+      ctx,
+    ).model;
+    model = Expenses.update(
+      model,
+      Expenses.Message.ChangedEditorField({ field: "total", value: "1000" }),
+      ctx,
+    ).model;
+    model = Expenses.update(
+      model,
+      Expenses.Message.ChangedVatRow({ index: 0, field: "base", value: "1000" }),
+      ctx,
+    ).model;
+    model = Expenses.update(
+      model,
+      Expenses.Message.ChangedVatRow({ index: 0, field: "vat", value: "0" }),
+      ctx,
+    ).model;
+
+    // Non-numeric or >10 digits fails validation
+    const invalidVs = Expenses.update(
+      model,
+      Expenses.Message.ChangedEditorField({ field: "variableSymbol", value: "12345678901" }),
+      ctx,
+    ).model;
+    const blocked = Expenses.update(invalidVs, Expenses.Message.SubmittedEditor(), ctx);
+    expect(blocked.model.editor?.error).toContain("1 to 10 digits");
+    expect(blocked.commands).toBeUndefined();
+
+    // Valid 10-digit VS submits in payload
+    const validVs = Expenses.update(
+      invalidVs,
+      Expenses.Message.ChangedEditorField({ field: "variableSymbol", value: "2026120441" }),
+      ctx,
+    ).model;
+    const writes: RecordedWrite[] = [];
+    const submitted = Expenses.update(validVs, Expenses.Message.SubmittedEditor(), ctx);
+    expect(submitted.commands?.length).toBe(1);
+    await runCommand({ commands: submitted.commands, store: queuingStore({ writes, id: "vs" }) });
+    expect(writes.at(-1)?.input).toMatchObject({
+      payload: { variableSymbol: "2026120441" },
+    });
+  });
+
+  test("renders variableSymbol and linked Bank Movement chip on Expense detail", async () => {
+    const expenseId = ExpenseId.make(SAMPLE_VIEW.id);
+    const route: Expenses.Route = { _tag: "Expense", ws: WS, id: expenseId, mode: "view" };
+    const ctx = ctxFor({ route, locale: "en" });
+    const started = Expenses.init(route, ctx);
+    const movementId = "0190a0a0-0000-7000-8000-000000000501";
+    let model = Expenses.update(
+      started.model,
+      Expenses.Message.LoadedDetail({
+        seq: 1,
+        expense: { ...SAMPLE_VIEW, variableSymbol: "2026120441" },
+      }),
+      ctx,
+    ).model;
+    model = Expenses.update(
+      model,
+      Expenses.Message.LoadedPayments({
+        seq: 1,
+        payments: [
+          {
+            id: "0190a0a0-0000-7000-8000-000000000701",
+            revision: 1,
+            amount: { amount: "24200.00", currency: "CZK" },
+            paidOn: "2026-12-15",
+            method: "bank_transfer",
+            note: null,
+            bankMovementId: movementId,
+            createdAt: "2026-12-15T10:00:00Z",
+          },
+        ],
+      }),
+      ctx,
+    ).model;
+
+    const Page = definePage("ExpenseVsDetail", {
+      Route: Expenses.Route,
+      Model: Expenses.Model,
+      Message: Expenses.Message,
+      init: () => ({ model }),
+      update: () => ({ model }),
+      view: Expenses.view,
+      title: Expenses.title,
+    });
+    const html = (
+      await Effect.runPromise(HtmlServer.renderToHtml(Page, ctx).pipe(Effect.provide(testRunApi())))
+    ).html;
+    expect(html).toContain("Variable symbol");
+    expect(html).toContain("2026120441");
+    expect(html).toContain(`/w/${WS}/bank-movements/${movementId}`);
+    expect(html).toContain("expense-payment-movement-0190a0a0-0000-7000-8000-000000000701");
+  });
 });

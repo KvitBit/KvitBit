@@ -2,6 +2,7 @@
 
 import { PaymentsRepo } from "@kvitbit/core";
 import {
+  BankMovementId,
   CurrencyCode,
   DocumentId,
   ExpenseId,
@@ -16,9 +17,8 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { decodeWorkspaceId, formatDecimal, parseDecimal, StoredUuid, toPgDate } from "../codec";
+import { decodeWorkspaceId, formatDecimal, parseDecimal, StoredUuid } from "../codec";
 import { col, decodeEach, makeTable, type TableSpec } from "../table";
-import { selectReportRows } from "./reportArchivePages";
 
 type PaymentRecord = Effect.Success<ReturnType<PaymentsRepo["Service"]["get"]>>;
 
@@ -34,6 +34,7 @@ const decodeRow = Schema.decodeUnknownOption(
     method: PaymentMethod,
     note: OptionalText,
     tax_document_id: OptionalText,
+    bank_movement_id: OptionalText,
     removed_at: OptionalText,
     created_at: Schema.String,
     updated_at: Schema.String,
@@ -57,6 +58,7 @@ const spec: TableSpec<PaymentRecord> = {
       "method",
       "note",
       "tax_document_id",
+      "bank_movement_id",
       col.instant("removed_at"),
       col.instant("created_at"),
       col.instant("updated_at"),
@@ -83,6 +85,9 @@ const spec: TableSpec<PaymentRecord> = {
       taxDocumentId: Predicate.isNotNullish(stored.tax_document_id)
         ? DocumentId.make(stored.tax_document_id)
         : null,
+      bankMovementId: Predicate.isNotNullish(stored.bank_movement_id)
+        ? BankMovementId.make(stored.bank_movement_id)
+        : null,
       removedAt: stored.removed_at ?? null,
       createdAt: stored.created_at,
       updatedAt: stored.updated_at,
@@ -99,6 +104,7 @@ const spec: TableSpec<PaymentRecord> = {
     method: row.method,
     note: row.note,
     tax_document_id: row.taxDocumentId,
+    bank_movement_id: row.bankMovementId,
     removed_at: row.removedAt,
     created_at: row.createdAt,
     updated_at: row.updatedAt,
@@ -124,6 +130,13 @@ export const PaymentsRepoSql: Layer.Layer<PaymentsRepo, never, SqlClient.SqlClie
           sql`order by paid_on asc, id asc`,
         ),
       ),
+      liveForMovement: Effect.fn("PaymentsRepo.liveForMovement")((workspaceId, movementId) =>
+        table.select(
+          workspaceId,
+          sql`bank_movement_id = ${movementId} and removed_at is null`,
+          sql`order by paid_on asc, id asc`,
+        ),
+      ),
       latestDocumentActivity: Effect.fn("PaymentsRepo.latestDocumentActivity")(
         (workspaceId, through, limit) =>
           table.select(
@@ -132,14 +145,13 @@ export const PaymentsRepoSql: Layer.Layer<PaymentsRepo, never, SqlClient.SqlClie
             sql`order by payments.created_at desc, id desc limit ${limit}`,
           ),
       ),
-      paidBetween: Effect.fn("PaymentsRepo.paidBetween")((workspaceId, range) =>
-        selectReportRows(
-          sql,
-          "payments",
-          sql`removed_at is null and paid_on >= ${toPgDate(range.from)} and paid_on <= ${toPgDate(range.to)}`,
-          (where) => table.select(workspaceId, where, sql`order by paid_on asc, id asc`),
-        ),
-      ),
+      paidBetween: Effect.fn("PaymentsRepo.paidBetween")((workspaceId, range) => {
+        const filters = [sql`removed_at is null`];
+        if (range.from !== undefined) filters.push(sql`paid_on >= ${range.from}`);
+        if (range.to !== undefined) filters.push(sql`paid_on <= ${range.to}`);
+        if (range.ids !== undefined) filters.push(sql`id = any(${range.ids}::uuid[])`);
+        return table.select(workspaceId, sql.and(filters), sql`order by paid_on asc, id asc`);
+      }),
     });
   }),
 );

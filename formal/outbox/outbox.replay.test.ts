@@ -51,6 +51,7 @@ import {
   Caller,
   ContactId,
   Contacts,
+  CurrencyCode,
   type DeliveryId,
   Documents,
   IsoDate,
@@ -61,7 +62,7 @@ import {
   Workspaces,
 } from "../../packages/domain/src/contract";
 import type {
-  EmailSender as EmailSenderShape,
+  EmailSender as EmailSenderService,
   RegistryRecord,
 } from "../../packages/domain/src/ports";
 import { EmailSender } from "../../packages/domain/src/ports";
@@ -190,7 +191,10 @@ const scenario = <A, E>(
       yield* Effect.flatMap(Workspaces, (ws) =>
         ws.saveBankAccount(
           owner,
-          BankAccountInput.make({ iban: "CZ65 0800 0000 1920 0014 5399", currency: "CZK" }),
+          BankAccountInput.make({
+            iban: "CZ65 0800 0000 1920 0014 5399",
+            currency: CurrencyCode.make("CZK"),
+          }),
         ),
       );
       const customer = yield* Effect.flatMap(Contacts, (c) =>
@@ -203,9 +207,7 @@ const scenario = <A, E>(
           billingEmails: ["fakturace@odberatel.cz"],
         }),
       );
-      const contactId = yield* Schema.decodeUnknownEffect(ContactId)(customer["id"]).pipe(
-        Effect.orDie,
-      );
+      const contactId = yield* Schema.decodeEffect(ContactId)(customer.id).pipe(Effect.orDie);
       const t = yield* Templates;
       const created = yield* t.save(owner, {
         name: "Monthly hosting",
@@ -220,9 +222,7 @@ const scenario = <A, E>(
         ],
         due: { inDays: 14 },
       });
-      const templateId = yield* Schema.decodeUnknownEffect(TemplateId)(created["id"]).pipe(
-        Effect.orDie,
-      );
+      const templateId = yield* Schema.decodeEffect(TemplateId)(created.id).pipe(Effect.orDie);
       const scheduled = yield* t.schedule(
         owner,
         templateId,
@@ -230,9 +230,9 @@ const scenario = <A, E>(
         created.revision,
       );
       if (scheduled.schedule === null) return yield* Effect.die("expected a recurring schedule");
-      const scheduleId = yield* Schema.decodeUnknownEffect(ScheduleId)(
-        scheduled.schedule["id"],
-      ).pipe(Effect.orDie);
+      const scheduleId = yield* Schema.decodeEffect(ScheduleId)(scheduled.schedule.id).pipe(
+        Effect.orDie,
+      );
       const job = yield* captureJobCaller;
       return yield* body({ workspaceId: owner.workspaceId, owner, templateId, scheduleId, job });
     }).pipe(Effect.provide(Layer.merge(layer, TestClock.layer()))),
@@ -267,9 +267,9 @@ const nextOccurrence = (w: World) =>
     const templates = yield* Templates;
     const view = yield* templates.get(w.owner, w.templateId);
     if (view.schedule === null) return yield* Effect.die("expected a recurring schedule");
-    return yield* Schema.decodeUnknownEffect(Schema.NullOr(IsoDate))(
-      view.schedule["nextOccurrence"],
-    ).pipe(Effect.orDie);
+    return yield* Schema.decodeEffect(Schema.NullOr(IsoDate))(view.schedule.nextOccurrence).pipe(
+      Effect.orDie,
+    );
   });
 
 const started = Effect.flatMap(StartedDeliveries, Ref.get);
@@ -604,7 +604,7 @@ test("CrashDelivery(record): the provider accepted, the process died; the resend
       const deliveryId = yield* queuedDelivery(w);
       yield* claim(w.workspaceId, deliveryId);
       const real = yield* EmailSender;
-      const diesAfterAccept: EmailSenderShape["Service"] = {
+      const diesAfterAccept: EmailSenderService["Service"] = {
         ...real,
         send: (message, opts) =>
           Effect.andThen(
@@ -637,12 +637,13 @@ test("Dispatch failures, Record, GiveUp: not accepted retries then gives up, rej
         yield* CaptureEmailSender.failNext(kind);
         const first = yield* Effect.exit(deliver(w.workspaceId, deliveryId));
         const afterFirst = yield* status(w, deliveryId);
-        const second =
-          afterFirst !== "sending"
-            ? null
-            : kind === "not_accepted"
+        let second: string | null = null;
+        if (afterFirst === "sending") {
+          second =
+            kind === "not_accepted"
               ? yield* giveUp(w.workspaceId, deliveryId)
               : yield* dispatch(w.workspaceId, deliveryId);
+        }
         return { first, afterFirst, second, provider: yield* provider };
       }),
     );

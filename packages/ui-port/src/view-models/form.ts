@@ -25,7 +25,7 @@ import * as SchemaTransformation from "effect/SchemaTransformation";
 import type * as StandardSchema from "effect/StandardSchema";
 import * as Str from "effect/String";
 
-import { isMessageKey } from "../i18n";
+import type { AnyIssueCode } from "../i18n/issues";
 
 const DECIMAL_TEXT = /^-?\d+(?:[.,]\d+)?$/;
 const DECIMAL_SEPARATOR = /[.,]/;
@@ -97,24 +97,66 @@ export interface FormSpec<Draft, Input, Ctx extends FormContext = FormContext> {
 }
 
 /**
- * The issue code of a failed leaf: its `message` annotation (`messageMissingKey` for a missing
- * key), else `form.required` for a missing key and `form.invalid` for anything else.
+ * Typed Schema annotation key for a field issue code (`IssueCode` or `form.*`). Prefer
+ * `withIssueCode(code)` on Schema filters/annotations so codes are carried explicitly instead
+ * of inferred from error text.
  */
-const issueCode: SchemaIssue.LeafHook = (issue) => {
+const issueCodeAnnotation: unique symbol = Symbol.for("@kvitbit/ui-port/issueCode");
+
+/** Builds Schema annotations carrying a typed issue code for `Schema.annotate` / `Schema.makeFilter`. */
+export const withIssueCode = <Code extends AnyIssueCode>(
+  code: Code,
+): { readonly [issueCodeAnnotation]: Code; readonly message: Code } => ({
+  [issueCodeAnnotation]: code,
+  message: code,
+});
+
+const readIssueCode = (annotations: object | undefined, missingKey = false): string | undefined => {
+  if (annotations === undefined) return undefined;
+  const annotated: unknown = Reflect.get(annotations, issueCodeAnnotation);
+  if (Predicate.isString(annotated)) return annotated;
+  const message: unknown = Reflect.get(annotations, missingKey ? "messageMissingKey" : "message");
+  return Predicate.isString(message) ? message : undefined;
+};
+
+const leafIssueCode = (issue: SchemaIssue.Leaf): string => {
   const annotations = "annotations" in issue ? issue.annotations : issue.ast.annotations;
-  const message: unknown =
-    annotations?.[issue._tag === "MissingKey" ? "messageMissingKey" : "message"];
-  if (Predicate.isString(message)) return message;
-  return issue._tag === "MissingKey" ? "form.required" : "form.invalid";
+  const missingKey = issue._tag === "MissingKey";
+  return readIssueCode(annotations, missingKey) ?? (missingKey ? "form.required" : "form.invalid");
 };
 
 /**
- * A message that is not a known issue code becomes `form.invalid` (F1). Effect bypasses the leaf
- * hook for some failures (an unannotated filter check, a literal choice), which then carry
- * English "Expected ..." text; annotated codes pass through.
+ * Walks Effect's `SchemaIssue` tree into Standard Schema issues whose `message` is always an
+ * explicit `issueCodeAnnotation` / `message` annotation, else `form.required` (MissingKey) or
+ * `form.invalid` (F1) — including empty `AnyOf` / literal unions that `makeFormatterStandardSchemaV1`
+ * otherwise renders as English `"Expected ..."`.
  */
-const toIssueCode = (message: string): string =>
-  isMessageKey(`issue.${message}`) ? message : "form.invalid";
+const collectSchemaIssues = (
+  issue: SchemaIssue.Issue,
+  path: ReadonlyArray<PropertyKey>,
+  override: string | undefined,
+): ReadonlyArray<StandardSchema.StandardSchemaV1.Issue> => {
+  switch (issue._tag) {
+    case "Filter":
+      return collectSchemaIssues(
+        issue.issue,
+        path,
+        override ?? readIssueCode(issue.filter.annotations) ?? "form.invalid",
+      );
+    case "Encoding":
+      return collectSchemaIssues(issue.issue, path, override);
+    case "Pointer":
+      return collectSchemaIssues(issue.issue, [...path, ...issue.path], override);
+    case "Composite":
+      return Arr.flatMap(issue.issues, (child) => collectSchemaIssues(child, path, override));
+    case "AnyOf":
+      return issue.issues.length > 0
+        ? Arr.flatMap(issue.issues, (child) => collectSchemaIssues(child, path, override))
+        : [{ path, message: override ?? readIssueCode(issue.ast.annotations) ?? "form.invalid" }];
+    default:
+      return [{ path, message: override ?? leafIssueCode(issue) }];
+  }
+};
 
 const toFieldPath = (
   path: ReadonlyArray<PropertyKey | StandardSchema.StandardSchemaV1.PathSegment> | undefined,
@@ -132,7 +174,6 @@ export const FormSpec = {
   }): FormSpec<Draft, Input, Ctx> => {
     const standard = (locale: Locale): FormValidator<Draft, Input> => {
       const decode = Schema.decodeUnknownExit(options.schema(locale), { errors: "all" });
-      const format = SchemaIssue.makeFormatterStandardSchemaV1({ leafHook: issueCode });
       return {
         "~standard": {
           version: 1,
@@ -147,12 +188,7 @@ export const FormSpec = {
             ) {
               return { issues: [{ message: "form.validation_unavailable" }] };
             }
-            return {
-              issues: Arr.map(format(failure.value.issue).issues, (entry) => ({
-                ...entry,
-                message: toIssueCode(entry.message),
-              })),
-            };
+            return { issues: collectSchemaIssues(failure.value.issue, [], undefined) };
           }),
         },
       };
@@ -424,7 +460,7 @@ const decimalIssue = (
   code: "form.decimal_invalid" | "form.required",
   input: string,
   options: SchemaAST.ParseOptions,
-) => new SchemaIssue.InvalidValue({ message: code }, input, options);
+) => new SchemaIssue.InvalidValue(withIssueCode(code), input, options);
 
 /**
  * `DecimalText(locale)` (F5) as a codec: decodes with `parseDecimalText` (either separator) and

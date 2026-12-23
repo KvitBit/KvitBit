@@ -15,18 +15,17 @@ import * as Ref from "effect/Ref";
 import * as Str from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
 import {
-  StartedAlertJobs,
   WebhookSecretGenerator,
   Webhooks,
   WebhooksLive,
   WebhooksRepo,
-  WebhooksRepoMemory,
 } from "../../../src/modules/notifications";
 import { NotificationsRepo } from "../../../src/modules/notifications/repo";
 import { isHttpsUrl } from "../../../src/modules/notifications/webhooks-live";
 import { webhookJob } from "../../../src/runtime";
 import { CoreStore, StoreUnavailable } from "../../../src/store/CoreStore";
-import { type Env, failure, history, scenario, seed } from "../workspaces/harness";
+import { StartedAlertJobs, WebhooksRepoMemory } from "../../../src/testing";
+import { type Env, failure, historyOf, scenario, seed } from "../workspaces/harness";
 
 type Failure = "rejected" | "not_accepted" | "network";
 
@@ -140,7 +139,10 @@ describe("Webhooks", () => {
         expect(rows[0]?.secretCiphertext).toBe("enc:s3cret");
         const listed = yield* hooks.list(s.admin);
         expect(JSON.stringify(listed)).not.toContain("s3cret");
-        const entries = yield* history(s.workspaceId);
+        const entries = yield* historyOf({
+          entity: "Webhook",
+          id: created.webhook.id,
+        })(s.workspaceId);
         const audit = EffectArray.filter(entries, (e) => Str.startsWith("webhook.")(e.action));
         expect(EffectArray.map(audit, (e) => e.action)).toEqual(["webhook.create"]);
         expect(JSON.stringify(audit)).not.toContain("s3cret");
@@ -185,7 +187,7 @@ describe("Webhooks", () => {
         const gone = WebhookId.make("01900000-0000-7000-8000-0000000000ff");
         expect((yield* failure(hooks.test(s.owner, gone)))._tag).toBe("NotFound");
         expect((yield* failure(hooks.update(s.owner, gone, {})))._tag).toBe("NotFound");
-        const entries = yield* history(s.workspaceId);
+        const entries = yield* historyOf({ entity: "Webhook", id: webhook.id })(s.workspaceId);
         const actions = EffectArray.filter(
           EffectArray.map(entries, (e) => e.action),
           Str.startsWith("webhook."),
@@ -303,7 +305,7 @@ test("webhook updates audit changed fields and omit unchanged topics and secrets
         enabled: false,
         topics: [...input.topics],
       });
-      const entries = yield* history(workspaceId);
+      const entries = yield* historyOf({ entity: "Webhook", id: webhook.id })(workspaceId);
       const updates = EffectArray.filter(entries, (e) => e.action === "webhook.update");
       expect(EffectArray.map(updates, (e) => e.changes)).toEqual([
         [

@@ -1,5 +1,7 @@
 import * as Arr from "effect/Array";
-import { Check, Search, X } from "lucide-react-native";
+import Check from "lucide-react-native/icons/check";
+import Search from "lucide-react-native/icons/search";
+import X from "lucide-react-native/icons/x";
 import { type ComponentRef, type ReactNode, useRef, useState } from "react";
 import { Pressable, ScrollView, TextInput, View } from "react-native";
 import type { EdgeInsets } from "react-native-safe-area-context";
@@ -10,6 +12,7 @@ import type { Choice } from "./controls";
 import { Icon, type IconComponent } from "./icon";
 import { useKeyboardFocus, useKeyboardInset, withKeyboardBottomPadding } from "./keyboard";
 import { KeyboardAwareScrollView } from "./keyboard-scroll-view";
+import { useMeasureSheet } from "./motion";
 import { insetPadding, useWindowInsets } from "./safe-area";
 import { cn, cva, fieldBoxVariants } from "./styles";
 import { Text, textStyle } from "./text";
@@ -144,17 +147,72 @@ const backdropPadding = (insets: EdgeInsets, bottom: boolean) =>
     ? insetPadding({ insets, base: 0, edges: ["top", "left", "right"] })
     : insetPadding({ insets, base: 16 });
 
+function FilterSheetPanel(props: {
+  readonly bottom: boolean;
+  readonly radius: number;
+  readonly bottomInset: number;
+  readonly keyboardInset: number;
+  readonly title: string;
+  readonly closeLabel: string;
+  readonly onClose: () => void;
+  readonly headerAction?: ReactNode;
+  readonly footer?: ReactNode;
+  readonly children: ReactNode;
+  readonly testID?: string | undefined;
+}) {
+  const measureSheet = useMeasureSheet();
+  return (
+    <View
+      testID={props.testID}
+      onLayout={props.bottom ? measureSheet : undefined}
+      className={cn(
+        "max-h-[85%] w-full bg-surface-container-low",
+        props.bottom ? "max-w-xl self-center" : "max-w-sm py-2",
+      )}
+      style={
+        props.bottom
+          ? {
+              borderTopLeftRadius: props.radius,
+              borderTopRightRadius: props.radius,
+              paddingBottom: (props.keyboardInset > 0 ? 0 : props.bottomInset) + 8,
+            }
+          : { borderRadius: props.radius }
+      }
+    >
+      {props.bottom && <View className="mt-3 h-1 w-8 self-center rounded-full bg-outline" />}
+      <View className="min-h-14 flex-row items-center gap-1 pr-2 pl-6">
+        <Text variant="titleLarge" accessibilityRole="header" className="flex-1 text-on-surface">
+          {props.title}
+        </Text>
+        {props.headerAction}
+        <IconButton icon={X} label={props.closeLabel} onPress={props.onClose} />
+      </View>
+      <KeyboardAwareScrollView
+        keyboardInset={props.keyboardInset}
+        keyboardShouldPersistTaps="handled"
+        contentContainerClassName="gap-4 px-6 pb-4"
+      >
+        {props.children}
+      </KeyboardAwareScrollView>
+      {props.footer !== undefined && (
+        <View className="border-outline-variant border-t px-6 pt-3 pb-4">{props.footer}</View>
+      )}
+    </View>
+  );
+}
+
 /** Modal filter surface: a bottom sheet on phones, a centred dialog for wide pickers. */
 export function FilterSheet(props: {
   readonly visible: boolean;
   readonly title: string;
   readonly closeLabel: string;
   readonly onClose: () => void;
+  readonly onDismissed?: (() => void) | undefined;
   readonly placement?: "bottom" | "center";
   readonly headerAction?: ReactNode;
   readonly footer?: ReactNode;
   readonly children: ReactNode;
-  readonly testID?: string;
+  readonly testID?: string | undefined;
 }) {
   const theme = useTheme();
   const insets = useWindowInsets();
@@ -162,58 +220,38 @@ export function FilterSheet(props: {
   const bottom = props.placement !== "center";
   const radius = theme.shape.panel + 12;
   const bottomBackdrop = backdropPadding(insets, true);
-  const backdropPad = bottom
-    ? keyboardInset > 0
-      ? { ...bottomBackdrop, paddingBottom: keyboardInset }
-      : bottomBackdrop
-    : withKeyboardBottomPadding({
-        padding: backdropPadding(insets, false),
-        keyboardInset,
-        base: 16,
-      });
+  let backdropPad = withKeyboardBottomPadding({
+    padding: backdropPadding(insets, false),
+    keyboardInset,
+    base: 16,
+  });
+  if (bottom) {
+    backdropPad =
+      keyboardInset > 0 ? { ...bottomBackdrop, paddingBottom: keyboardInset } : bottomBackdrop;
+  }
   return (
     <BackdropModal
       visible={props.visible}
       animationType={bottom ? "slide" : "fade"}
       onClose={props.onClose}
+      onDismissed={props.onDismissed}
       backdropClassName={bottom ? "justify-end" : "items-center justify-center"}
       backdropStyle={backdropPad}
     >
-      <View
+      <FilterSheetPanel
+        bottom={bottom}
+        radius={radius}
+        bottomInset={insets.bottom}
+        keyboardInset={keyboardInset}
+        title={props.title}
+        closeLabel={props.closeLabel}
+        onClose={props.onClose}
+        headerAction={props.headerAction}
+        footer={props.footer}
         testID={props.testID}
-        className={cn(
-          "max-h-[85%] w-full bg-surface-container-low",
-          bottom ? "max-w-xl self-center" : "max-w-sm py-2",
-        )}
-        style={
-          bottom
-            ? {
-                borderTopLeftRadius: radius,
-                borderTopRightRadius: radius,
-                paddingBottom: (keyboardInset > 0 ? 0 : insets.bottom) + 8,
-              }
-            : { borderRadius: radius }
-        }
       >
-        {bottom && <View className="mt-3 h-1 w-8 self-center rounded-full bg-outline" />}
-        <View className="min-h-14 flex-row items-center gap-1 pr-2 pl-6">
-          <Text variant="titleLarge" accessibilityRole="header" className="flex-1 text-on-surface">
-            {props.title}
-          </Text>
-          {props.headerAction}
-          <IconButton icon={X} label={props.closeLabel} onPress={props.onClose} />
-        </View>
-        <KeyboardAwareScrollView
-          keyboardInset={keyboardInset}
-          keyboardShouldPersistTaps="handled"
-          contentContainerClassName="gap-4 px-6 pb-4"
-        >
-          {props.children}
-        </KeyboardAwareScrollView>
-        {props.footer !== undefined && (
-          <View className="border-outline-variant border-t px-6 pt-3 pb-4">{props.footer}</View>
-        )}
-      </View>
+        {props.children}
+      </FilterSheetPanel>
     </BackdropModal>
   );
 }

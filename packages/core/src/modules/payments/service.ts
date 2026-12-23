@@ -6,6 +6,7 @@
 
 import type {
   AuditEntry,
+  BankMovementId,
   Caller,
   CurrencyCode,
   DocumentId,
@@ -42,8 +43,9 @@ import { withIdempotency } from "../../shared/idempotency";
 import { IdGenerator, newId } from "../../shared/ids";
 import { CoreStore } from "../../store/CoreStore";
 import { DocumentPayments, DocumentSender, now } from "../documents";
+import { Alerts } from "../notifications/emit";
 import { PaymentDocuments } from "./documentReads";
-import { ExpensePayables, PaymentSettings } from "./ports";
+import { BankMovementPayments, ExpensePayables, PaymentSettings } from "./ports";
 import type { PaymentRecord } from "./record";
 import { RecordPaymentInputSchema, RecordResultCodec, toView } from "./record";
 import { PaymentsRepo } from "./repo";
@@ -57,7 +59,9 @@ export type PaymentsDeps =
   | PaymentDocuments
   | DocumentSender
   | ExpensePayables
-  | PaymentSettings;
+  | PaymentSettings
+  | BankMovementPayments
+  | Alerts;
 
 type Settled = "partially_paid" | "paid" | "overpaid";
 const SettledSchema = Schema.Literals(["partially_paid", "paid", "overpaid"]);
@@ -138,6 +142,7 @@ const newRow = Effect.fn("newRow")(function* (
   currency: CurrencyCode,
   input: RecordPaymentInput,
   defaultMethod: PaymentMethod,
+  bankMovementId: BankMovementId | null,
 ) {
   const { today, at } = yield* now;
   const row: PaymentRecord = {
@@ -151,6 +156,7 @@ const newRow = Effect.fn("newRow")(function* (
     method: input.method ?? defaultMethod,
     note: input.note ?? null,
     taxDocumentId: null,
+    bankMovementId,
     removedAt: null,
     createdAt: at,
     updatedAt: at,
@@ -258,6 +264,7 @@ const recordOnDocument = Effect.fn("recordOnDocument")(function* (
   workspaceId: WorkspaceId,
   id: DocumentId,
   input: RecordPaymentInput,
+  bankMovementId: BankMovementId | null = null,
 ) {
   const seam = yield* DocumentPayments;
   const repo = yield* PaymentsRepo;
@@ -284,6 +291,7 @@ const recordOnDocument = Effect.fn("recordOnDocument")(function* (
     on.currency,
     input,
     printed,
+    bankMovementId,
   );
   const details: AuditEntry["changes"] = [
     { path: "payment", before: null, after: particulars(inserted) },
@@ -298,6 +306,14 @@ const recordOnDocument = Effect.fn("recordOnDocument")(function* (
     on.kind === "proforma"
       ? yield* taxDocumentFor(caller, workspaceId, on.id, inserted)
       : { row: inserted, issued: [] };
+  yield* emitPaymentRecorded({
+    caller,
+    workspaceId,
+    payment: row,
+    targetKind: "document",
+    targetId: on.id,
+    documentNumber: on.number,
+  });
   return { payment: toView(row), settlement: yield* asSettled(settled.settlement), issued };
 });
 
@@ -307,12 +323,12 @@ const auditExpense = (
   workspaceId: WorkspaceId,
   id: ExpenseId,
   before: {
-    readonly revision: number;
     readonly paid: BigDecimal.BigDecimal;
     readonly payments: number;
     readonly settlement: string;
   },
   after: {
+    readonly revision: number;
     readonly paid: BigDecimal.BigDecimal;
     readonly payments: number;
     readonly settlement: string;
@@ -325,7 +341,7 @@ const auditExpense = (
     workspaceId,
     subject: { entity: "Expense", id },
     action,
-    revision: before.revision + 1,
+    revision: after.revision,
     changes: [
       {
         path: "paidAmount",
@@ -344,6 +360,7 @@ const recordOnExpense = Effect.fn("recordOnExpense")(function* (
   workspaceId: WorkspaceId,
   id: ExpenseId,
   input: RecordPaymentInput,
+  bankMovementId: BankMovementId | null = null,
 ) {
   const expenses = yield* ExpensePayables;
   const repo = yield* PaymentsRepo;
@@ -364,10 +381,11 @@ const recordOnExpense = Effect.fn("recordOnExpense")(function* (
     expense.currency,
     input,
     "bank_transfer",
+    bankMovementId,
   );
   const value_1 = yield* repo.liveFor(workspaceId, { expense: id });
   const paid = paidOf(value_1);
-  const settlement = yield* expenses.settle(workspaceId, id, {
+  const settled = yield* expenses.settle(workspaceId, id, {
     amount: MoneyMath.make(paid.amount, expense.currency),
     payments: paid.payments,
   });
@@ -376,14 +394,27 @@ const recordOnExpense = Effect.fn("recordOnExpense")(function* (
     workspaceId,
     id,
     { ...expense, paid: paidBefore },
-    { ...paid, paid: paid.amount, settlement },
+    {
+      revision: settled.revision,
+      paid: paid.amount,
+      payments: paid.payments,
+      settlement: settled.settlement,
+    },
     "payment.record",
     { path: "payment", before: null, after: particulars(inserted) },
     null,
   );
+  yield* emitPaymentRecorded({
+    caller,
+    workspaceId,
+    payment: inserted,
+    targetKind: "expense",
+    targetId: id,
+    documentNumber: null,
+  });
   return {
     payment: toView(inserted),
-    settlement: yield* asSettled(settlement),
+    settlement: yield* asSettled(settled.settlement),
     issued: [],
   };
 });
@@ -398,6 +429,7 @@ export const record = Effect.fn("record")(
       {
         scope: { _tag: "Workspace", workspaceId },
         key: opts?.requestKey,
+        onClaim: opts?.onClaim,
         method: "Payments.record",
         payload: { schema: RecordPaymentInputSchema, value: input },
         result: RecordResultCodec,
@@ -414,8 +446,142 @@ export const record = Effect.fn("record")(
 );
 
 /**
- * Soft-deletes a payment (idempotent by state, C6). Locks the target first (S4), then the row;
- * P3: blocked while a Final Invoice deducts the advance or its PTD is not fully credited.
+ * Internal movement-linked payment recording (ADR-0015). Runs inside the caller's existing
+ * `BankMovements` transaction (no nested `withIdempotency`); `bankMovementId` never crosses
+ * the public `Payments.record` contract.
+ */
+export const recordForBankMovement = Effect.fn("recordForBankMovement")(function* (
+  caller: Caller,
+  workspaceId: WorkspaceId,
+  input: RecordPaymentInput,
+  bankMovementId: BankMovementId,
+) {
+  const target = input.target;
+  return "document" in target
+    ? yield* recordOnDocument(caller, workspaceId, target.document, input, bankMovementId)
+    : yield* recordOnExpense(caller, workspaceId, target.expense, input, bankMovementId);
+});
+
+const lockLinkedMovement = Effect.fn("lockLinkedMovement")(function* (
+  movementSeam: BankMovementPayments["Service"],
+  workspaceId: WorkspaceId,
+  movementId: BankMovementId | null,
+) {
+  if (movementId === null) return;
+  yield* movementSeam.lock(workspaceId, movementId);
+});
+
+const notifyLinkedMovementRemoved = Effect.fn("notifyLinkedMovementRemoved")(function* (
+  movementSeam: BankMovementPayments["Service"],
+  caller: Caller,
+  workspaceId: WorkspaceId,
+  row: PaymentRecord,
+) {
+  if (row.bankMovementId === null) return;
+  yield* movementSeam.onPaymentRemoved(caller, workspaceId, row.bankMovementId, row.amount);
+});
+
+const removeDocumentPayment = Effect.fn("removeDocumentPayment")(function* (
+  workspaceCaller: Caller,
+  workspaceId: WorkspaceId,
+  documentId: DocumentId,
+  id: PaymentId,
+  at: string,
+  why: string,
+  movementSeam: BankMovementPayments["Service"],
+) {
+  const repo = yield* PaymentsRepo;
+  const seam = yield* DocumentPayments;
+  const lockedDoc = yield* seam.lock(workspaceId, documentId);
+  const row = yield* repo.lock(workspaceId, id);
+  if (row.removedAt !== null) return;
+  const block = yield* seam.removalBlocked(workspaceId, documentId, row.taxDocumentId);
+  if (block !== null) {
+    return yield* Conflict.make({
+      reason: "illegal_transition",
+      detail: "payment.has_tax_document",
+    });
+  }
+  yield* repo
+    .update({ ...row, removedAt: at, updatedAt: at }, row.revision)
+    .pipe(Effect.catchTags({ Conflict: Effect.die, UniqueViolation: Effect.die }));
+  const liveRows = yield* repo.liveFor(workspaceId, { document: documentId });
+  yield* seam.settle(workspaceCaller, workspaceId, documentId, paidOf(liveRows), {
+    action: "payment.remove",
+    reason: why,
+    details: [
+      {
+        path: "payment",
+        before: { ...particulars(row), taxDocument: row.taxDocumentId },
+        after: null,
+      },
+    ],
+  });
+  yield* notifyLinkedMovementRemoved(movementSeam, workspaceCaller, workspaceId, row);
+  yield* emitPaymentRemoved({
+    caller: workspaceCaller,
+    workspaceId,
+    payment: row,
+    targetKind: "document",
+    targetId: documentId,
+    documentNumber: lockedDoc.requested.number,
+  });
+});
+
+const removeExpensePayment = Effect.fn("removeExpensePayment")(function* (
+  caller: Caller,
+  workspaceCaller: Caller,
+  workspaceId: WorkspaceId,
+  expenseId: ExpenseId,
+  id: PaymentId,
+  at: string,
+  why: string,
+  movementSeam: BankMovementPayments["Service"],
+) {
+  const repo = yield* PaymentsRepo;
+  const expenses = yield* ExpensePayables;
+  const expense = yield* expenses.lock(workspaceId, expenseId);
+  const row = yield* repo.lock(workspaceId, id);
+  if (row.removedAt !== null) return;
+  yield* repo
+    .update({ ...row, removedAt: at, updatedAt: at }, row.revision)
+    .pipe(Effect.catchTags({ Conflict: Effect.die, UniqueViolation: Effect.die }));
+  const liveRows = yield* repo.liveFor(workspaceId, { expense: expenseId });
+  const paid = paidOf(liveRows);
+  const settled = yield* expenses.settle(workspaceId, expenseId, {
+    amount: MoneyMath.make(paid.amount, row.currency),
+    payments: paid.payments,
+  });
+  yield* auditExpense(
+    caller,
+    workspaceId,
+    expenseId,
+    { ...expense, paid: expense.paid?.amount ?? ZERO },
+    {
+      revision: settled.revision,
+      paid: paid.amount,
+      payments: paid.payments,
+      settlement: settled.settlement,
+    },
+    "payment.remove",
+    { path: "payment", before: { ...particulars(row), taxDocument: null }, after: null },
+    why,
+  );
+  yield* notifyLinkedMovementRemoved(movementSeam, workspaceCaller, workspaceId, row);
+  yield* emitPaymentRemoved({
+    caller: workspaceCaller,
+    workspaceId,
+    payment: row,
+    targetKind: "expense",
+    targetId: expenseId,
+    documentNumber: null,
+  });
+});
+
+/**
+ * Soft-deletes a payment (idempotent by state, C6). S4 lock order: linked Bank Movement first
+ * (when present), then target, then the payment row. P3: blocked while a Final Invoice deducts
+ * the advance or its PTD is not fully credited.
  */
 export const remove = Effect.fn("remove")(
   function* (caller: Caller, id: PaymentId, reason: string) {
@@ -427,64 +593,36 @@ export const remove = Effect.fn("remove")(
     if (why === "") return yield* malformed("reason", "required");
     const store = yield* CoreStore;
     const repo = yield* PaymentsRepo;
+    const movementSeam = yield* BankMovementPayments;
     return yield* store.transaction(
       Effect.gen(function* () {
         const peek = yield* repo.get(workspaceId, id);
         if (peek.removedAt !== null) return;
+        // S4 lock order: lock bank_movements BEFORE locking the Document or Expense.
+        yield* lockLinkedMovement(movementSeam, workspaceId, peek.bankMovementId);
         const { at } = yield* now;
         if (peek.documentId !== null) {
-          const documentId = peek.documentId;
-          const seam = yield* DocumentPayments;
-          yield* seam.lock(workspaceId, documentId);
-          const row = yield* repo.lock(workspaceId, id);
-          if (row.removedAt !== null) return;
-          const block = yield* seam.removalBlocked(workspaceId, documentId, row.taxDocumentId);
-          if (block !== null) {
-            return yield* Conflict.make({
-              reason: "illegal_transition",
-              detail: "payment.has_tax_document",
-            });
-          }
-          yield* repo
-            .update({ ...row, removedAt: at, updatedAt: at }, row.revision)
-            .pipe(Effect.catchTags({ Conflict: Effect.die, UniqueViolation: Effect.die }));
-          const value_1 = yield* repo.liveFor(workspaceId, { document: documentId });
-          yield* seam.settle(workspaceCaller, workspaceId, documentId, paidOf(value_1), {
-            action: "payment.remove",
-            reason: why,
-            details: [
-              {
-                path: "payment",
-                before: { ...particulars(row), taxDocument: row.taxDocumentId },
-                after: null,
-              },
-            ],
-          });
+          yield* removeDocumentPayment(
+            workspaceCaller,
+            workspaceId,
+            peek.documentId,
+            id,
+            at,
+            why,
+            movementSeam,
+          );
           return;
         }
         const expenseId = Option.getOrThrow(Option.fromNullOr(peek.expenseId));
-        const expenses = yield* ExpensePayables;
-        const expense = yield* expenses.lock(workspaceId, expenseId);
-        const row = yield* repo.lock(workspaceId, id);
-        if (row.removedAt !== null) return;
-        yield* repo
-          .update({ ...row, removedAt: at, updatedAt: at }, row.revision)
-          .pipe(Effect.catchTags({ Conflict: Effect.die, UniqueViolation: Effect.die }));
-        const value_1 = yield* repo.liveFor(workspaceId, { expense: expenseId });
-        const paid = paidOf(value_1);
-        const settlement = yield* expenses.settle(workspaceId, expenseId, {
-          amount: MoneyMath.make(paid.amount, row.currency),
-          payments: paid.payments,
-        });
-        yield* auditExpense(
+        yield* removeExpensePayment(
           caller,
+          workspaceCaller,
           workspaceId,
           expenseId,
-          { ...expense, paid: expense.paid?.amount ?? ZERO },
-          { ...paid, paid: paid.amount, settlement },
-          "payment.remove",
-          { path: "payment", before: { ...particulars(row), taxDocument: null }, after: null },
+          id,
+          at,
           why,
+          movementSeam,
         );
       }),
     );
@@ -505,8 +643,7 @@ export const listFor = Effect.fn("listFor")(
           const value_2 = yield* repo.liveFor(workspaceId, target);
           return EffectArray.map(value_2, toView);
         }
-        // ExpensePayables exposes no plain read; its row lock is the existence check.
-        yield* (yield* ExpensePayables).lock(workspaceId, target.expense);
+        yield* (yield* ExpensePayables).get(workspaceId, target.expense);
         const value_2 = yield* repo.liveFor(workspaceId, target);
         return EffectArray.map(value_2, toView);
       }),
@@ -528,6 +665,8 @@ const make = Effect.gen(function* () {
     DocumentSender,
     ExpensePayables,
     PaymentSettings,
+    BankMovementPayments,
+    Alerts,
   )(buildContext);
   // The call site's context wins: its caller, RequestOutcome and CoreStore transaction frame.
   const run = <A, E>(effect: Effect.Effect<A, E, PaymentsDeps>) =>
@@ -545,3 +684,62 @@ export const PaymentsLive: Layer.Layer<Payments, never, PaymentsDeps> = Layer.ef
   Payments,
   make,
 );
+
+function emitPaymentRecorded(input: {
+  readonly caller: Caller;
+  readonly workspaceId: WorkspaceId;
+  readonly payment: PaymentRecord;
+  readonly targetKind: "document" | "expense";
+  readonly targetId: string;
+  readonly documentNumber: string | null;
+}) {
+  return Effect.gen(function* () {
+    const alerts = yield* Alerts;
+    yield* alerts.emit({
+      workspaceId: input.workspaceId,
+      actorUserId: input.caller._tag === "Member" ? input.caller.userId : null,
+      resource: { type: "Payment", id: input.payment.id },
+      dedupeKey: `payment.recorded:${input.payment.id}`,
+      params: {
+        topic: "payment.recorded",
+        version: 1,
+        paymentId: input.payment.id,
+        targetKind: input.targetKind,
+        targetId: input.targetId,
+        documentNumber: input.documentNumber,
+        currency: input.payment.currency,
+        amount: BigDecimal.format(input.payment.amount),
+        method: input.payment.method,
+      },
+    });
+  });
+}
+
+function emitPaymentRemoved(input: {
+  readonly caller: Caller;
+  readonly workspaceId: WorkspaceId;
+  readonly payment: PaymentRecord;
+  readonly targetKind: "document" | "expense";
+  readonly targetId: string;
+  readonly documentNumber: string | null;
+}) {
+  return Effect.gen(function* () {
+    const alerts = yield* Alerts;
+    yield* alerts.emit({
+      workspaceId: input.workspaceId,
+      actorUserId: input.caller._tag === "Member" ? input.caller.userId : null,
+      resource: { type: "Payment", id: input.payment.id },
+      dedupeKey: `payment.removed:${input.payment.id}`,
+      params: {
+        topic: "payment.removed",
+        version: 1,
+        paymentId: input.payment.id,
+        targetKind: input.targetKind,
+        targetId: input.targetId,
+        documentNumber: input.documentNumber,
+        currency: input.payment.currency,
+        amount: BigDecimal.format(input.payment.amount),
+      },
+    });
+  });
+}

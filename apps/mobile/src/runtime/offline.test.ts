@@ -11,8 +11,18 @@ const workspaceId = WorkspaceId.make("01930000-0000-7000-8000-000000000716");
 const scope = { _tag: "Workspace", workspaceId } as const;
 const recent = {
   id: "01930000-0000-7000-8000-000000000101",
+  roles: ["customer"],
   name: "Recent",
+  ico: null,
+  dic: null,
+  legalForm: null,
+  address: { street: null, city: null, postalCode: null, country: "CZ" },
+  billingEmails: [],
+  phone: null,
+  note: null,
   defaults: {},
+  registryFetchedAt: null,
+  archived: false,
   revision: 1,
 };
 const older = { ...recent, id: "01930000-0000-7000-8000-000000000102", name: "Older" };

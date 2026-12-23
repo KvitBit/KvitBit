@@ -13,10 +13,12 @@ cliAuth.poll | POST | write | server — Device approval requires a live authori
 cliAuth.getSession | GET | read | server — Device approval requires a live authorization session
 cliAuth.decide | POST | write | server — Device approval requires a live authorization session
 cliAuth.whoami | GET | read | server — Device approval requires a live authorization session
+cliAuth.revoke | POST | write | server — API key revocation is authoritative on the server
 me.getPreferences | GET | lookup preferences | store
 me.updatePreferences | PATCH | queue account.updatePreferences | store
 myWorkspaces.listMine | GET | read | server — The session needs current workspace membership
 myWorkspaces.create | POST | write | server — Membership and workspace creation are authoritative
+myWorkspaces.provision | POST | write | server — Atomic workspace provisioning is authoritative on the server
 oauthConsent.getConsent | GET | read | server — Consent applies to a pending authorization
 oauthConsent.decide | POST | write | server — Consent applies to a pending authorization
 registry.lookupCompany | GET | read | server — Company data comes from the live registry
@@ -26,20 +28,24 @@ notifications.unreadCount | GET | read | server — Account notification state s
 notifications.markRead | POST | queue notifications.markRead | store
 notifications.markAllRead | POST | write | server — Delayed bulk acknowledgement would hide notifications received after the decision
 notifications.getPreferences | GET | read | server — Account notification state spans workspaces and has no account change feed
-notifications.updatePreferences | PATCH | write | server — Delivery and device subscriptions belong to the notification service
+notifications.updatePreferences | PATCH | queue notifications.updatePreferences | store
 notifications.systemNotices | GET | read | server — Delivery and device subscriptions belong to the notification service
 notifications.listPushDevices | GET | read | server — Delivery and device subscriptions belong to the notification service
 notifications.registerPushDevice | POST | write | server — Delivery and device subscriptions belong to the notification service
 notifications.revokePushDevice | DELETE | write | server — Delivery and device subscriptions belong to the notification service
 notifications.testPushDevice | POST | write | server — Delivery and device subscriptions belong to the notification service
 notifications.vapidPublicKey | GET | read | server — Delivery and device subscriptions belong to the notification service
+notifications.listPersonalWebhooks | GET | read | server — Webhook delivery and notification routing run on the server
+notifications.createPersonalWebhook | POST | write | server — Webhook delivery and notification routing run on the server
+notifications.updatePersonalWebhook | PATCH | write | server — Webhook delivery and notification routing run on the server
+notifications.deletePersonalWebhook | DELETE | write | server — Webhook delivery and notification routing run on the server
+notifications.testPersonalWebhook | POST | write | server — Webhook delivery and notification routing run on the server
+notifications.rotatePersonalWebhookSecret | POST | write | server — Webhook delivery and notification routing run on the server
+notifications.expirePersonalWebhookPreviousSecret | POST | write | server — Webhook delivery and notification routing run on the server
+notifications.listPersonalWebhookDeliveries | GET | read | server — Webhook delivery and notification routing run on the server
+notifications.redeliverPersonalWebhookDelivery | POST | write | server — Webhook delivery and notification routing run on the server
 workspaceNotifications.getPreferences | GET | read | server — Exact workspace snapshot on connection loss, invalidated by the change feed
-workspaceNotifications.updatePreferences | PATCH | write | server — Webhook delivery and notification routing run on the server
-workspaceNotifications.listWebhooks | GET | read | server — Webhook delivery and notification routing run on the server
-workspaceNotifications.createWebhook | POST | write | server — Webhook delivery and notification routing run on the server
-workspaceNotifications.updateWebhook | PATCH | write | server — Webhook delivery and notification routing run on the server
-workspaceNotifications.deleteWebhook | DELETE | write | server — Webhook delivery and notification routing run on the server
-workspaceNotifications.testWebhook | POST | write | server — Webhook delivery and notification routing run on the server
+workspaceNotifications.updatePreferences | PATCH | queue workspaceNotifications.updatePreferences | store
 workspace.current | GET | lookup workspace | store
 workspace.updateIssuingEntity | PATCH | write | server — Issuing identity, numbering and banking affect financial output
 workspace.updateSettings | PATCH | queue workspace.updateSettings | store
@@ -55,7 +61,7 @@ team.listMembers | GET | read | server — Exact workspace snapshot on connectio
 team.setRole | PUT | write | server — Membership and role policy must be current
 team.removeMember | DELETE | write | server — Membership and role policy must be current
 team.leave | POST | write | server — Membership and role policy must be current
-team.listInvitations | GET | read | server — Membership and role policy must be current
+team.listInvitations | GET | read | server — Exact workspace snapshot on connection loss, invalidated by the change feed
 team.invite | POST | write | server — Membership and role policy must be current
 team.revokeInvitation | DELETE | write | server — Membership and role policy must be current
 team.resendInvitation | POST | write | server — Membership and role policy must be current
@@ -71,11 +77,20 @@ apiKeys.createApiKey | POST | write | server — Key issuance and revocation req
 apiKeys.revokeApiKey | DELETE | write | server — Key issuance and revocation require current access
 connectedApps.listConnectedApps | GET | read | server — Grant revocation is immediate
 connectedApps.revokeConnectedApp | DELETE | write | server — Grant revocation is immediate
+workspaceWebhooks.listWebhooks | GET | read | server — Exact workspace snapshot on connection loss, invalidated by the change feed
+workspaceWebhooks.createWebhook | POST | write | server — Webhook delivery and notification routing run on the server
+workspaceWebhooks.updateWebhook | PATCH | queue workspaceWebhooks.updateWebhook | store
+workspaceWebhooks.deleteWebhook | DELETE | write | server — Webhook delivery and notification routing run on the server
+workspaceWebhooks.testWebhook | POST | write | server — Webhook delivery and notification routing run on the server
+workspaceWebhooks.rotateWebhookSecret | POST | write | server — Webhook delivery and notification routing run on the server
+workspaceWebhooks.expireWebhookPreviousSecret | POST | write | server — Webhook delivery and notification routing run on the server
+workspaceWebhooks.listWebhookDeliveries | GET | read | server — Webhook delivery and notification routing run on the server
+workspaceWebhooks.redeliverWebhookDelivery | POST | write | server — Webhook delivery and notification routing run on the server
 contacts.search | GET | list contacts | store
 contacts.get | GET | get contacts | store
 contacts.create | POST | queue contacts.create | store
 contacts.update | PUT | queue contacts.update | store
-contacts.fromIco | POST | write | server — Archival and registry import check live references
+contacts.fromIco | POST | write | server — Archival and registry import check live references | confirms contacts
 contacts.archive | POST | write | server — Archival and registry import check live references
 priceList.list | GET | list priceListItems | store
 priceList.create | POST | queue priceList.create | store
@@ -84,16 +99,16 @@ priceList.archive | POST | write | server — Archiving has no revision precondi
 documents.list | GET | list documents | store
 documents.preview | POST | read | server — The server renders the draft with current settings
 documents.createDraft | POST | queue documents.createDraft | store
-documents.issueFromInput | POST | write | server — Numbering, lifecycle and delivery require current document state
+documents.issueFromInput | POST | write | server — Numbering, lifecycle and delivery require current document state | confirms documents
 documents.get | GET | get documents | store
-documents.edit | PATCH | issued documents.editDraft | server — Issued edits may override a number and refresh parties
+documents.edit | PATCH | issued documents.editDraft | server — Issued edits may override a number and refresh parties | confirms documents
 documents.discardDraft | DELETE | queue documents.discardDraft | store
-documents.issueDraft | POST | write | server — Numbering, lifecycle and delivery require current document state
-documents.lock | POST | write | server — Numbering, lifecycle and delivery require current document state
-documents.unlock | POST | write | server — Numbering, lifecycle and delivery require current document state
-documents.cancel | POST | write | server — Numbering, lifecycle and delivery require current document state
-documents.correct | POST | write | server — Numbering, lifecycle and delivery require current document state
-documents.issueFinalInvoice | POST | write | server — Numbering, lifecycle and delivery require current document state
+documents.issueDraft | POST | write | server — Numbering, lifecycle and delivery require current document state | confirms documents
+documents.lock | POST | write | server — Numbering, lifecycle and delivery require current document state | confirms documents
+documents.unlock | POST | write | server — Numbering, lifecycle and delivery require current document state | confirms documents
+documents.cancel | POST | write | server — Numbering, lifecycle and delivery require current document state | confirms documents.{document,creditNote}
+documents.correct | POST | write | server — Numbering, lifecycle and delivery require current document state | confirms documents
+documents.issueFinalInvoice | POST | write | server — Numbering, lifecycle and delivery require current document state | confirms documents
 documents.previewSend | POST | read | server — Numbering, lifecycle and delivery require current document state
 documents.previewFinalInvoice | POST | read | server — Numbering, lifecycle and delivery require current document state
 documents.previewCorrection | POST | read | server — Numbering, lifecycle and delivery require current document state
@@ -103,10 +118,21 @@ documents.history | GET | read | server — Exact workspace snapshot on connecti
 shareLinks.create | PUT | write | server — Sharing requires current access and revocation state
 shareLinks.revoke | DELETE | write | server — Sharing requires current access and revocation state
 shareLinks.views | GET | read | server — Sharing requires current access and revocation state
-payments.record | POST | write | server — Settlement depends on current balances and locks
+payments.record | POST | write | server — Settlement depends on current balances and locks | confirms documents.{issued}
 payments.remove | POST | paymentRemoval | server — Removal must guard the parent record before changing its balance
 payments.listForDocument | GET | read | server — Exact workspace snapshot on connection loss, invalidated by the change feed
 payments.listForExpense | GET | read | server — Exact workspace snapshot on connection loss, invalidated by the change feed
+bankMovements.listFeeds | GET | read | server — Exact workspace snapshot on connection loss, invalidated by the change feed
+bankMovements.getFeed | GET | read | server — Exact workspace snapshot on connection loss, invalidated by the change feed
+bankMovements.updateFeed | PATCH | queue bankMovements.updateFeed | store
+bankMovements.rotateFeed | POST | write | server — Rotating a bank mail feed token invalidates the previous address immediately
+bankMovements.listInboundLogs | GET | read | server — Exact workspace snapshot on connection loss, invalidated by the change feed
+bankMovements.list | GET | list bankMovements | store
+bankMovements.get | GET | get bankMovements | store
+bankMovements.allocate | POST | bankMovementAllocate | server — Allocation records payments and must guard target documents and expenses | confirms bankMovements
+bankMovements.ignore | POST | write | server — Reconciliation status changes require current movement state | confirms bankMovements
+bankMovements.ignoreRemainder | POST | write | server — Reconciliation status changes require current movement state | confirms bankMovements
+bankMovements.reopen | POST | write | server — Reopening a movement requires current movement and payment state | confirms bankMovements
 expenses.list | GET | list expenses | store
 expenses.record | POST | queue expenses.record | store
 expenses.get | GET | get expenses | store
@@ -124,34 +150,84 @@ templates.setSchedule | PUT | write | server — Setting a schedule activates is
 templates.removeSchedule | DELETE | queue templates.removeSchedule | store
 templates.resume | POST | write | server — Resume can issue and send overdue occurrences
 templates.runs | GET | read | server — Exact workspace snapshot on connection loss, invalidated by the change feed
-templates.use | POST | write | server — Instantiation resolves current template and document defaults
+templates.previewUse | POST | read | server — Template preview resolves current template defaults on the server
+templates.use | POST | write | server — Instantiation resolves current template and document defaults | confirms documents
 reports.dashboard | GET | read | server — Exact workspace snapshot on connection loss, invalidated by the change feed
 reports.run | GET | read | server — Exact workspace snapshot on connection loss, invalidated by the change feed
 reports.export | GET | download | server — Exports and exchange rates use authoritative financial data
 reports.taxExportPreview | POST | read | server — Exports and exchange rates use authoritative financial data
 reports.taxExport | POST | download | server — Exports and exchange rates use authoritative financial data
-reports.legacyTaxExportPreview | GET | read | server — Exports and exchange rates use authoritative financial data
-reports.legacyTaxExport | GET | download | server — Exports and exchange rates use authoritative financial data
 reports.fxRate | GET | read | server — Exports and exchange rates use authoritative financial data
 reports.startExport | POST | write | server — Exports and exchange rates use authoritative financial data
 reports.getExport | GET | read | server — Exports and exchange rates use authoritative financial data
 reports.exportFile | GET | download | server — Exports and exchange rates use authoritative financial data
 imports.inspect | POST | read | server — The server previews the uploaded bundle against existing records without committing it
+imports.prepare | POST | write | server — Reserving an import recovery handle creates workspace-scoped server evidence
+imports.status | POST | read | server — Reading import evidence checks current authorization and committed state
 imports.execute | POST | write | server — Bulk import checks existing records and commits as a batch
-addressBooks.list | GET | read | server — External address book configuration requires live backend and credential checks
-addressBooks.get | GET | read | server — External address book configuration requires live backend and credential checks
+addressBooks.list | GET | read | server — Exact workspace snapshot on connection loss, invalidated by the change feed
+addressBooks.get | GET | read | server — Exact workspace snapshot on connection loss, invalidated by the change feed
 addressBooks.create | POST | write | server — Connecting an external backend requires live credential validation
 addressBooks.update | PUT | write | server — Updating a live external address book changes delivery configuration
 addressBooks.remove | DELETE | write | server — Removal disconnects an external contact source and must check current dependencies
-addressBooks.getBackend | GET | read | server — External address book configuration requires live backend and credential checks
+addressBooks.getBackend | GET | read | server — Exact workspace snapshot on connection loss, invalidated by the change feed
 addressBooks.setBackend | PUT | write | server — External address book access requires server credentials
 addressBooks.browse | GET | read | server — External address book access requires server credentials
-addressBooks.adopt | POST | write | server — External address book access requires server credentials
-addressBooks.refresh | POST | write | server — External address book access requires server credentials
+addressBooks.adopt | POST | write | server — External address book access requires server credentials | confirms contacts
+addressBooks.refresh | POST | write | server — External address book access requires server credentials | confirms contacts.{contact}
 sync.lookups | GET | lookupSync | store
 sync.changes | GET | feed | store
 sync.subscribeChanges | GET | stream | store
 taxProfile.defaults | GET | lookup taxDefaults | store
 taxProfile.get | GET | lookup taxProfile | store
 taxProfile.save | PUT | write | server — Tax rules affect statutory output"
+`;
+
+
+exports[`ADR-0018 write-through confirmations confirmations and intent surfaces are reviewed 2`] = `
+{
+  "account.updatePreferences": "setting",
+  "bankMovements.updateFeed": "setting",
+  "branding.updateBranding": "setting",
+  "contacts.create": "record",
+  "contacts.update": "record",
+  "documents.createDraft": "record",
+  "documents.discardDraft": "record",
+  "documents.editDraft": "record",
+  "expenses.edit": "record",
+  "expenses.record": "record",
+  "notifications.markRead": "ack",
+  "notifications.updatePreferences": "setting",
+  "priceList.create": "record",
+  "priceList.update": "record",
+  "templates.create": "record",
+  "templates.removeSchedule": "record",
+  "templates.update": "record",
+  "workspace.updateSettings": "setting",
+  "workspaceNotifications.updatePreferences": "setting",
+  "workspaceWebhooks.updateWebhook": "setting",
+}
+`;
+
+exports[`ADR-0018 write-through confirmations confirmations and intent surfaces are reviewed 1`] = `
+"contacts.fromIco | reply contacts | confirms contacts
+documents.preview | reply documents | confirms -
+documents.issueFromInput | reply documents | confirms documents
+documents.edit | reply documents | confirms documents
+documents.issueDraft | reply documents | confirms documents
+documents.lock | reply documents | confirms documents
+documents.unlock | reply documents | confirms documents
+documents.cancel | reply documents.{creditNote,document} | confirms documents.{creditNote,document}
+documents.correct | reply documents | confirms documents
+documents.issueFinalInvoice | reply documents | confirms documents
+documents.previewFinalInvoice | reply documents | confirms -
+documents.previewCorrection | reply documents | confirms -
+payments.record | reply documents.{issued} | confirms documents.{issued}
+bankMovements.allocate | reply bankMovements | confirms bankMovements
+bankMovements.ignore | reply bankMovements | confirms bankMovements
+bankMovements.ignoreRemainder | reply bankMovements | confirms bankMovements
+bankMovements.reopen | reply bankMovements | confirms bankMovements
+templates.use | reply documents | confirms documents
+addressBooks.adopt | reply contacts | confirms contacts
+addressBooks.refresh | reply contacts.{contact} | confirms contacts.{contact}"
 `;

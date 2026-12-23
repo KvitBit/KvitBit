@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type BrandingView, Hex } from "@kvitbit/api-contract";
 import { WorkspaceId, WorkspaceSlug, type WorkspaceSummary } from "@kvitbit/domain/contract";
 import { UiError } from "@kvitbit/ui-port/api";
@@ -6,18 +6,19 @@ import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import { act } from "react";
+import { fileUriRef } from "../../platform/transfer";
 import {
   fakeTransfer,
   useFakeTransfer as installFakeTransfer,
 } from "../../platform/transfer/testing";
 import { ApiProvider } from "../../runtime/api-provider-view";
 import { clientRoot, waitForRender } from "../../testing/client-root";
-import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { lookupResponse } from "../../testing/lookups";
-import { TestProviders } from "../../testing/providers";
+import { SignedInTestSession, TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
+import { installPartialUiShim, restoreRealUi, uiShim } from "../../testing/ui-stand-in";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
-import { uiShim } from "../documents/test-ui-shim";
 
 const WS = WorkspaceId.make("0193a1a2-b3c4-7d5e-8f90-1234567890ac");
 const WORKSPACE: WorkspaceSummary = {
@@ -56,7 +57,7 @@ const transfer = fakeTransfer({
       : {
           _tag: "Ok",
           value: {
-            ref: `file:///cache/${req.filename}`,
+            ref: fileUriRef(`file:///cache/${req.filename}`),
             name: req.filename,
             contentType: req.contentType ?? "image/png",
             size: 1,
@@ -64,29 +65,40 @@ const transfer = fakeTransfer({
         },
 });
 
-mock.module("expo-router", () => expoRouterStandIn());
+installExpoRouterStandIn();
 installFakeTransfer(transfer);
-const realUi = { ...(await import("../../ui")) };
 
 const { BrandingSection } = await import("./branding-section");
 
 describe("BrandingSection saved images and PDF preview", () => {
   const root = clientRoot();
+  const save = Promise.withResolvers<void>();
+  const slowPreview = Promise.withResolvers<void>();
+  const previews: unknown[] = [];
   let server: ReturnType<typeof Bun.serve>;
 
   beforeAll(() => {
     // Swapped only while this file runs; a load-time mock leaks into other files' screens.
-    mock.module("../../ui", () => ({ ...realUi, ...uiShim }));
+    installPartialUiShim(uiShim);
     server = Bun.serve({
       port: 0,
-      fetch: (req) => {
+      fetch: async (req) => {
         const path = new URL(req.url).pathname;
         if (path === `/api/v1/workspaces/${WS}/lookups` && req.method === "GET") {
           return lookupResponse({ branding });
         }
+        if (path === `/api/v1/workspaces/${WS}/branding/preview-pdf`) {
+          previews.push(await req.json());
+          const number = previews.length;
+          if (number === 2) await slowPreview.promise;
+          return new Response(`sample-${number}`, {
+            headers: { "content-type": "application/pdf" },
+          });
+        }
         if (path === `/api/v1/workspaces/${WS}/branding`) {
           // A save stands in for an upload elsewhere: the response carries a new stamp, no logo.
           if (req.method === "PATCH" || req.method === "PUT") {
+            await save.promise;
             branding = { ...branding, logo: null, stamp: logoRef("s2"), revision: 3 };
           }
           return Response.json(branding);
@@ -110,7 +122,7 @@ describe("BrandingSection saved images and PDF preview", () => {
   });
   afterAll(() => {
     server.stop(true);
-    mock.module("../../ui", () => realUi);
+    restoreRealUi();
   });
 
   // React Native host components render as raw tags here; testID is not forwarded to the DOM.
@@ -123,18 +135,20 @@ describe("BrandingSection saved images and PDF preview", () => {
       ),
     );
 
-  test("reads each saved image, shows failures per image and opens the saved-branding PDF", async () => {
+  test("reads each saved image, shows failures per image and renders the live PDF inline", async () => {
     await root.render(
       <TestProviders locale="en" overlay={recordedOverlay()}>
-        <ApiProvider token="tok" origin={server.url.origin}>
-          <WorkspaceProvider
-            workspace={WORKSPACE}
-            workspaces={[WORKSPACE]}
-            reload={() => undefined}
-          >
-            <BrandingSection />
-          </WorkspaceProvider>
-        </ApiProvider>
+        <SignedInTestSession origin={server.url.origin}>
+          <ApiProvider token="tok" origin={server.url.origin}>
+            <WorkspaceProvider
+              workspace={WORKSPACE}
+              workspaces={[WORKSPACE]}
+              reload={() => undefined}
+            >
+              <BrandingSection />
+            </WorkspaceProvider>
+          </ApiProvider>
+        </SignedInTestSession>
       </TestProviders>,
     );
 
@@ -150,29 +164,19 @@ describe("BrandingSection saved images and PDF preview", () => {
     expect(images()[0]?.getAttribute("accessibilitylabel")).toBe("Logo");
     expect(Str.split("You are offline.")(text())).toHaveLength(2);
 
-    await waitForRender({
-      check: () => button("Preview")?.disabled === false,
-      attempts: 200,
-      label: "preview button",
-    });
-    await act(() => button("Preview")?.click());
-    await waitForRender({
-      check: () => transfer.opened.length === 1,
-      attempts: 200,
-      label: "pdf opened",
-    });
-    const preview = Arr.findFirst(transfer.downloads, (d) => d.json !== undefined);
-    expect(Option.map(preview, (d) => [d.path, d.json])).toEqual(
-      Option.some([
-        `/workspaces/${WS}/branding/preview-pdf`,
-        {
-          branding: { pdfTemplate: "classic", accentColor: "#1F5FAF", footerText: "Thank you" },
-          kind: "invoice",
-          language: "en",
-        },
-      ]),
-    );
-    expect(transfer.opened[0]?.contentType).toBe("application/pdf");
+    const page = () => root.container().querySelector("pdf-page");
+    await waitForRender({ check: () => page() !== null, attempts: 200, label: "inline PDF" });
+    expect(button("Preview")).toBeNull();
+    expect(transfer.opened).toHaveLength(0);
+    expect(previews).toEqual([
+      {
+        branding: { pdfTemplate: "classic", accentColor: "#1F5FAF", footerText: "Thank you" },
+        kind: "invoice",
+        language: "en",
+      },
+    ]);
+    const original = page();
+    expect(original?.getAttribute("pdf")).toBe(btoa("sample-1"));
 
     // Retrying a failed image re-reads only that image.
     transfer.downloads.length = 0;
@@ -190,13 +194,33 @@ describe("BrandingSection saved images and PDF preview", () => {
     expect(button("Save changes")).toBeNull();
     await act(() => button("Modern")?.click());
     await waitForRender({
+      check: () => previews.length === 2,
+      attempts: 200,
+      label: "draft before save",
+    });
+    expect(previews[1]).toMatchObject({ branding: { pdfTemplate: "modern_minimal" } });
+    expect(page()?.getAttribute("pdf")).toBe(btoa("sample-1"));
+    expect(text()).not.toContain("Saving");
+    save.resolve();
+    await waitForRender({
       check: () => images().length === 0 && transfer.downloads.length === 1,
       attempts: 200,
       label: "saved branding refresh",
     });
     expect(transfer.downloads[0]?.filename).toContain("s2");
-    await act(() => button("Preview")?.click());
-    await waitForRender({ check: () => transfer.opened.length === 1, attempts: 200 });
-    expect(transfer.downloads[1]?.filename).toBe("branding-preview-3-en.pdf");
+    await waitForRender({
+      check: () =>
+        previews.length === 3 && page()?.getAttribute("pdf") === btoa(`sample-${previews.length}`),
+      attempts: 200,
+    });
+    await act(async () => {
+      slowPreview.resolve();
+      await Bun.sleep(50);
+    });
+    expect(page()?.getAttribute("pdf")).toBe(btoa("sample-3"));
+    expect(page()).toBe(original);
+    expect(previews.at(-1)).toMatchObject({ branding: { pdfTemplate: "modern_minimal" } });
+    expect(text()).not.toContain("Saved");
+    expect(text()).not.toContain("Saving");
   });
 });

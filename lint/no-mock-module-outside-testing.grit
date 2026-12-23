@@ -1,0 +1,10 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// Keep Bun module mocks centralized in apps/mobile/src/testing/** and *-stand-in.{ts,tsx}.
+or {
+  JsStaticMemberExpression(object=r"^(?:mock|[A-Za-z_$][\w$]*\.mock)$", member=r"^module$"),
+  JsComputedMemberExpression(object=r"^(?:mock|[A-Za-z_$][\w$]*\.mock)$", member=r"^[\x22'\x60]module[\x22'\x60]$")
+} as $use where {
+  register_diagnostic(span=$use, message="[no-mock-module-outside-testing] Centralize mock.module(...) in apps/mobile/src/testing/** or a *-stand-in module instead of mocking modules directly in tests.", severity="error")
+}

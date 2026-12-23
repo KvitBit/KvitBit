@@ -1,0 +1,33 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// Mobile port of `design-system-icon-button-label`: a `<Pressable>` or
+// `<Touchable*>` holds only an icon (an element named `Icon`, `*Icon`, `Icon*`,
+// or one imported from `lucide-react-native`) and has no `accessibilityLabel`,
+// `accessibilityLabelledBy`, `aria-label`, or `aria-labelledby`.
+// Partial: Grit can't walk a JSX element's children, so this reads the element
+// text for a single self-closing icon child; an element with another closing
+// tag or visible text passes. A spread may carry the label and passes.
+file($name, $body) where {
+  $body <: r"(?s).*<(?:Pressable|Touchable).*",
+  $body <: contains bubble JsxElement(opening_element=JsxOpeningElement(name=r"^(?:Pressable|TouchableOpacity|TouchableHighlight|TouchableWithoutFeedback)$", attributes=$attributes) as $opening) as $element where {
+    $element <: r"(?s)^<\w+\b.*?>\s*<([\w$.]+)\b[^<]*?/>\s*</\w+>$"($icon),
+    not $element <: r"(?s).*</.*</.*",
+    not $element <: contains JsxText() as $text where { $text <: r"(?s).*\S.*" },
+    not $attributes <: some JsxSpreadAttribute(),
+    not $attributes <: some JsxAttribute(name=r"^(?:accessibilityLabel|accessibilityLabelledBy|aria-label|aria-labelledby)$"),
+    or {
+      $icon <: r"^(?:Icon.*|.*Icon)$",
+      $element <: within JsModule() as $module where {
+        $icon <: r"^([\w$]+)"($root),
+        $module <: contains JsImport() as $import where {
+          $import <: contains JsModuleSource() as $library where {
+            $library <: r"^[\"']lucide-react-native(?:/[^\"']*)?[\"']$"
+          },
+          $import <: contains JsIdentifierBinding() as $binding where { $binding <: $root }
+        }
+      }
+    },
+    register_diagnostic(span=$opening, message="[mobile-design-system-icon-button-label] This pressable holds only an icon, so a screen reader has nothing to announce. Add an accessibilityLabel that names the action, or use IconButton.", severity="error")
+  }
+}

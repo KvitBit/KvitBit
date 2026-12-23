@@ -1,9 +1,11 @@
 import type { TemplateId, TemplateView } from "@kvitbit/domain/contract";
 import { Remote } from "@kvitbit/ui-port/api";
 import { formatDate } from "@kvitbit/ui-port/format";
-import type { LocalStoreShape } from "@kvitbit/ui-port/local";
+import type { LocalStoreService } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
-import { CalendarClock, FileText, Plus } from "lucide-react-native";
+import CalendarClock from "lucide-react-native/icons/calendar-clock";
+import FileText from "lucide-react-native/icons/file-text";
+import Plus from "lucide-react-native/icons/plus";
 import { useCallback, useMemo, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
@@ -23,7 +25,6 @@ import {
   SegmentedChoice,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
-import { PendingWrites } from "../shared/pending-writes";
 import {
   cadenceParts,
   decodeTemplate,
@@ -53,23 +54,11 @@ const decodeListItem = (raw: TemplateView): ReadonlyArray<TemplateViewData> => {
 };
 
 function TemplateBadge({ template }: { readonly template: TemplateViewData }) {
-  const { t, local } = useI18n();
+  const { t } = useI18n();
   if (template.archived) return <Badge label={t("enum.badge.archived")} tone="neutral" />;
   const state = scheduleStateOf(template.schedule);
   if (state === "none") {
-    return (
-      <Badge
-        label={local({
-          cs: "Šablona",
-          en: "Template",
-          pl: "Szablon",
-          sk: "Šablóna",
-          uk: "Шаблон",
-          vi: "Mẫu",
-        })}
-        tone="draft"
-      />
-    );
+    return <Badge label={t("mobile.templates.template")} tone="draft" />;
   }
   return <Badge label={t(`enum.scheduleState.${state}`)} tone={scheduleTone(state)} />;
 }
@@ -149,12 +138,12 @@ function TemplateListResults(props: {
 
 export function TemplatesListScreen() {
   const { workspace } = useWorkspace();
-  const { t, local } = useI18n();
+  const { t } = useI18n();
   const [filter, setFilter] = useState<TemplateFilter>("all");
 
   const remote = useScopedStoreRemote({
     call: useCallback(
-      (store: LocalStoreShape) => store.lookup({ kind: "templates", workspaceId: workspace.id }),
+      (store: LocalStoreService) => store.lookup({ kind: "templates", workspaceId: workspace.id }),
       [workspace.id],
     ),
     workspaceId: workspace.id,
@@ -162,7 +151,7 @@ export function TemplatesListScreen() {
   });
 
   const openNew = useCallback(() => {
-    navigate({ _tag: "Template", ws: workspace.slug, id: "new", tab: "template" });
+    navigate({ _tag: "TemplateNew", ws: workspace.slug, tab: "template" });
   }, [workspace.slug]);
 
   const openDetail = useCallback(
@@ -179,17 +168,10 @@ export function TemplatesListScreen() {
       { value: "paused", label: t("enum.scheduleState.paused") },
       {
         value: "one_off",
-        label: local({
-          cs: "Jednorázové",
-          en: "One-off",
-          pl: "Jednorazowe",
-          sk: "Jednorazové",
-          uk: "Разові",
-          vi: "Một lần",
-        }),
+        label: t("mobile.templates.oneOff"),
       },
     ],
-    [local, t],
+    [t],
   );
 
   return (
@@ -204,7 +186,6 @@ export function TemplatesListScreen() {
         <SegmentedChoice value={filter} choices={filterChoices} onChange={setFilter} />
       </View>
 
-      <PendingWrites workspaceId={workspace.id} />
       <RemoteView
         state={remote.state}
         onRetry={remote.reload}

@@ -15,11 +15,13 @@ import * as Rec from "effect/Record";
 import type * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { VERSION } from "./api";
+import { bankMovements } from "./commands/bankMovements";
 import { config } from "./commands/config";
 import { contacts } from "./commands/contacts";
 import { documents } from "./commands/documents";
 import { expenses } from "./commands/expenses";
 import { login, logout } from "./commands/login";
+import { webhooks } from "./commands/webhooks";
 import { registry, workspaces } from "./commands/workspaces";
 import { type CliFailure, describeFailure, usageError } from "./errors";
 import { jsonLine } from "./output";
@@ -35,6 +37,8 @@ export const command = root.pipe(
     contacts,
     documents,
     expenses,
+    webhooks,
+    bankMovements,
   ]),
 );
 

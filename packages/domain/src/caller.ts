@@ -1,7 +1,7 @@
 /** Caller context (core-ports section 2.1). */
 import * as Schema from "effect/Schema";
 import type { InvitationToken, ShareToken, UserId, VisitorHash, WorkspaceId } from "./ids";
-import { DeliveryId, DocumentId, ExportId, ScheduleId } from "./ids";
+import { AddressBookId, BankAccountId, DeliveryId, DocumentId, ExportId, ScheduleId } from "./ids";
 import type { Scope } from "./scope";
 import type { ClientRef, Locale, Role } from "./vocabulary";
 import { IsoDate } from "./vocabulary";
@@ -64,6 +64,8 @@ export const SystemJob = Schema.Union([
   Schema.TaggedStruct("PaymentReminders", { documentId: DocumentId }),
   Schema.TaggedStruct("DocumentDelivery", { deliveryId: DeliveryId }),
   Schema.TaggedStruct("DataExport", { exportId: ExportId }),
+  Schema.TaggedStruct("BankMailFeed", { bankAccountId: BankAccountId }),
+  Schema.TaggedStruct("AddressBookHealth", { addressBookId: AddressBookId }),
 ]);
 export type SystemJob = typeof SystemJob.Type;
 

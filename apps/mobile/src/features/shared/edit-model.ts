@@ -3,10 +3,7 @@ import { Remote } from "@kvitbit/ui-port/api";
 import {
   EditConflicts,
   type EditReview,
-  type Intent,
-  isReviewKind,
-  type LocalStoreShape,
-  OutboxReducer,
+  type LocalStoreService,
   type UnavailableEdit,
 } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
@@ -18,9 +15,7 @@ import * as Str from "effect/String";
 import { useCallback, useEffect, useState } from "react";
 import { type ApiRunner, useApi, useManualStoreRemote } from "../../runtime/api-runtime";
 import { useSession } from "../../session/session-provider";
-
-// Only an explicit inbox navigation moves focus. An arriving 412 must not steal it from typing.
-export const requestedReview = new WeakMap<ApiRunner, string>();
+import { workspaceOutbox } from "./use-pending-records";
 
 export function useEditReview({
   workspaceId,
@@ -38,7 +33,7 @@ export function useEditReview({
   const { subscribe } = useApi();
   const [submitted, setSubmitted] = useState<Submission | null>(null);
   const read = useCallback(
-    (store: LocalStoreShape) => readReview({ store, workspaceId, kind, id, userId, submitted }),
+    (store: LocalStoreService) => readReview({ store, workspaceId, kind, id, userId, submitted }),
     [workspaceId, kind, id, userId, submitted],
   );
   const { state, reload } = useManualStoreRemote(read);
@@ -105,34 +100,6 @@ export function candidate({
   return result;
 }
 
-export function editReminders({
-  rows,
-  workspaceId,
-  userId,
-}: {
-  readonly rows: readonly Intent[];
-  readonly workspaceId: string;
-  readonly userId: string;
-}) {
-  const seen = new Set<string>();
-  return Arr.flatMap(OutboxReducer.heads(rows), (row) => {
-    if (
-      row.scope._tag !== "Workspace" ||
-      row.scope.workspaceId !== workspaceId ||
-      row.scope.userId !== userId ||
-      row.state._tag !== "Stale" ||
-      row.target?._tag !== "Server"
-    )
-      return [];
-    const { kind, target } = row;
-    if (!isReviewKind(kind)) return [];
-    const key = kind + target.id;
-    if (seen.has(key)) return [];
-    seen.add(key);
-    return [{ key, kind, id: target.id, intentId: row.id, requestKey: row.requestKey } as const];
-  });
-}
-
 interface Submission {
   readonly review: EditReview;
   readonly draft: object | null;
@@ -167,14 +134,14 @@ function readReview({
   workspaceId,
   kind,
   submitted,
-}: Target & { readonly store: LocalStoreShape; readonly submitted: Submission | null }) {
+}: Target & { readonly store: LocalStoreService; readonly submitted: Submission | null }) {
   return id === null || userId === null
     ? Effect.succeed(null)
     : EditConflicts.forEditor(store, workspaceId, kind, id).pipe(
         Effect.flatMap((found) => {
           if (submitted === null || found.review !== null || found.unavailable !== null)
             return Effect.succeed({ ...found, waiting: false });
-          return store.outbox({ _tag: "Workspace", workspaceId }).pipe(
+          return workspaceOutbox({ store, workspaceId }).pipe(
             Effect.map((rows) => ({
               ...found,
               waiting: Arr.some(rows, (row) => row.id === submitted.review.intentId),

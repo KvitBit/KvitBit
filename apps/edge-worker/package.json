@@ -1,0 +1,19 @@
+{
+  "name": "@kvitbit/edge-worker",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/worker.ts"
+  },
+  "scripts": {
+    "lint": "biome check --error-on-warnings .",
+    "typecheck": "effect-tsgo tsc -p tsconfig.json",
+    "test": "bun test --pass-with-no-tests",
+    "test:suite": "bun test --pass-with-no-tests",
+    "coverage": "bun ../../scripts/coverage.ts --workspace apps/edge-worker"
+  },
+  "dependencies": {
+    "effect": "4.2.1"
+  }
+}

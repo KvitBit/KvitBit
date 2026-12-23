@@ -1,20 +1,23 @@
 import { describe, expect, test } from "bun:test";
-import { KeyValue, type KeyValueShape } from "@kvitbit/ui-port/local";
+import {
+  type KeyValueEnvironment,
+  keyValueLayer,
+  WEB_NAMESPACE,
+} from "@kvitbit/local-adapters/browser";
+import { KeyValue, type KeyValueService } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-
-import { type KeyValueEnvironment, layer } from "../../src/local/key-value";
 import { MemoryStorage } from "./fixtures";
 
 const run = <A>(
   environment: KeyValueEnvironment,
-  program: (kv: KeyValueShape) => Effect.Effect<A>,
+  program: (kv: KeyValueService) => Effect.Effect<A>,
 ) =>
   Effect.runPromise(
     Effect.gen(function* () {
       const kv = yield* KeyValue;
       return yield* program(kv);
-    }).pipe(Effect.provide(layer(environment))),
+    }).pipe(Effect.provide(keyValueLayer({ namespace: WEB_NAMESPACE, environment }))),
   );
 
 describe("browser key-value", () => {

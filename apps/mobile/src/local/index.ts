@@ -1,2 +1,1 @@
-export { type MobileLocalLayer, makeMobileLocalLayer } from "./layers";
-export { SiteOrigin } from "./remote";
+export { makeMobileLocalLayer } from "./layers";

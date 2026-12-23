@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { Html, HtmlServer } from "@effect/ui/html";
 import { InvitationPeek } from "@kvitbit/domain";
 import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
-import type { LocalStoreShape } from "@kvitbit/ui-port/local";
+import type { LocalStoreService } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -12,8 +12,8 @@ import { SHARED_DEVICE_HEADER } from "../../src/app/api";
 import type { PageCommand } from "../../src/app/commands";
 import { routes as publicDemoRoutes } from "../../src/demo/public";
 import { match } from "../../src/demo/router";
-import * as Auth from "../../src/page/public/auth.etsx";
-import * as Invitation from "../../src/page/public/invitation.etsx";
+import * as Auth from "../../src/page/public/auth";
+import * as Invitation from "../../src/page/public/invitation";
 import { anonymous, ctxFor } from "../support";
 import { testRunApi } from "../support/local-store";
 import { mockWire } from "./wire";
@@ -34,7 +34,7 @@ const commandNamed = (
   return found.value;
 };
 
-const runWith = (command: PageCommand<Auth.Message>, store: Partial<LocalStoreShape> = {}) => {
+const runWith = (command: PageCommand<Auth.Message>, store: Partial<LocalStoreService> = {}) => {
   if (command._tag !== "Effect") throw new Error("Expected a page effect command");
   return Effect.runPromise(
     command.effect.pipe(
@@ -227,7 +227,7 @@ describe("shared-device sign-in header", () => {
 describe("shared-device choice and the unsynced warning", () => {
   const memoryKeyValue = (initial: ReadonlyArray<readonly [string, string]>) => {
     const entries = new Map(initial);
-    const keyValue: LocalStoreShape["keyValue"] = {
+    const keyValue: LocalStoreService["keyValue"] = {
       localPresence: (key) => Effect.sync(() => Option.some(entries.has(`local:${key}`))),
       get: (area, key) => Effect.sync(() => Option.fromNullishOr(entries.get(`${area}:${key}`))),
       set: (area, key, value) =>
@@ -384,7 +384,7 @@ describe("shared-device choice and the unsynced warning", () => {
 describe("sign-ins that finish elsewhere", () => {
   const remembered = (value: boolean) => {
     const entries = new Map(value ? [[`local:${KEY}`, "1"]] : []);
-    const keyValue: LocalStoreShape["keyValue"] = {
+    const keyValue: LocalStoreService["keyValue"] = {
       localPresence: (key) => Effect.sync(() => Option.some(entries.has(`local:${key}`))),
       get: (area, key) => Effect.sync(() => Option.fromNullishOr(entries.get(`${area}:${key}`))),
       set: () => Effect.void,
@@ -395,7 +395,7 @@ describe("sign-ins that finish elsewhere", () => {
 
   const headersWith = async (
     command: PageCommand<Auth.Message>,
-    store: Partial<LocalStoreShape>,
+    store: Partial<LocalStoreService>,
   ) => {
     const seen: Array<string | null> = [];
     const wire = mockWire((request) => {

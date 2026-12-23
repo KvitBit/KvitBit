@@ -13,10 +13,13 @@
  *
  * Not wired yet: the `expo` plugin of section 2.7 (`@better-auth/expo` is not a dependency).
  */
-import { apiKey } from "@better-auth/api-key";
 import { cimd } from "@better-auth/cimd";
 import { fetchClientMetadataResource } from "@better-auth/cimd/node";
-import { type ClientMetadataResourceFetch, oauthProvider } from "@better-auth/oauth-provider";
+import {
+  type ClientMetadataResourceFetch,
+  type OAuthOptions,
+  oauthProvider,
+} from "@better-auth/oauth-provider";
 import { passkey } from "@better-auth/passkey";
 import {
   type BotScope,
@@ -31,7 +34,6 @@ import {
 } from "@kvitbit/api-contract";
 import {
   account,
-  apikey,
   oauthAccessToken,
   oauthClient,
   oauthClientAssertion,
@@ -49,11 +51,14 @@ import { type BetterAuthOptions, type BetterAuthPlugin, betterAuth, type User } 
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import {
   APIError,
+  createAuthEndpoint,
   createAuthMiddleware,
   getAuthoritativeSessionFromCtx,
   getOAuthState,
+  sensitiveSessionMiddleware,
 } from "better-auth/api";
 import { setSessionCookie } from "better-auth/cookies";
+import { parseSessionOutput } from "better-auth/db";
 import { bearer, genericOAuth, magicLink } from "better-auth/plugins";
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
@@ -66,19 +71,17 @@ import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type { BotProtection } from "../altcha";
-import { API_KEY_PREFIX } from "./api-key";
 import type { EmailRateLimiter } from "./email-rate-limit";
 import { googleEmailAllowed } from "./google-email";
 import { generateId } from "./ids";
 
 /** The Better Auth tables of `@kvitbit/db`, keyed by the model names the adapter looks up. */
-export const authTables = {
+const authTables = {
   user,
   session,
   account,
   verification,
   rateLimit,
-  apikey,
   passkey: passkeyTable,
   oauthClient,
   oauthConsent,
@@ -90,7 +93,7 @@ export const authTables = {
 } as const;
 
 /** Better Auth paths that need a bot proof, and the scope each one signs (section 2.6). */
-export const BOT_PROTECTED_PATHS: Readonly<Record<string, BotScope>> = {
+const BOT_PROTECTED_PATHS: Readonly<Record<string, BotScope>> = {
   "/sign-up/email": "sign_up",
   "/sign-in/email": "sign_in",
   "/sign-in/magic-link": "magic_link",
@@ -107,7 +110,7 @@ interface LinkData {
 }
 
 /** A before hook in Better Auth's native plugin form: dispatch keeps its return value. */
-export type BeforeHook = NonNullable<NonNullable<BetterAuthPlugin["hooks"]>["before"]>[number];
+type BeforeHook = NonNullable<NonNullable<BetterAuthPlugin["hooks"]>["before"]>[number];
 
 type AfterHook = NonNullable<NonNullable<BetterAuthPlugin["hooks"]>["after"]>[number];
 
@@ -118,12 +121,12 @@ export interface SecurityNotice {
   readonly user: { readonly id: string; readonly email: string };
 }
 
-export interface OAuthPairCredentials {
+interface OAuthPairCredentials {
   readonly clientId: string;
   readonly clientSecret: Redacted.Redacted<string>;
 }
 
-export interface ChatGptOAuthCredentials extends OAuthPairCredentials {
+interface ChatGptOAuthCredentials extends OAuthPairCredentials {
   /** Override for OpenAI's OIDC discovery URL (defaults to `https://auth.openai.com/.well-known/openid-configuration`). */
   readonly discoveryUrl?: string | undefined;
 }
@@ -169,6 +172,8 @@ export interface AuthConfig {
   /** OAuth sign-in and consent pages of the web app (flow 10.8). */
   readonly oauthLoginPage: string;
   readonly oauthConsentPage: string;
+  /** Optional OAuth provider `postLogin` binding (workspace grant referenceId). */
+  readonly oauthPostLogin?: OAuthOptions<string[]>["postLogin"] | undefined;
   /** The MCP resource URL (`https://<host>/mcp`) every token is bound to (RFC 8707). */
   readonly mcpResource: string;
   /**
@@ -185,39 +190,16 @@ export interface AuthConfig {
 }
 
 /**
- * The `apiKey` plugin with the Kvitbit columns of `auth.apikey` (Workspace binding, creator,
- * access mode, scopes) added to its schema. The plugin never writes them, and its routes are
- * disabled, so declaring them only keeps Better Auth's schema check (`validateSchema`) on.
+ * Stock Better Auth OAuth consent management paths disabled so Kvitbit's Core `Credentials`
+ * module and `/api/v1/workspaces/:workspaceId/connected-apps` remain the sole authority over
+ * Workspace MCP grants (ADR-0017).
  */
-const apiKeyPlugin = () => {
-  const plugin = apiKey({ defaultPrefix: API_KEY_PREFIX, enableMetadata: true });
-  return {
-    ...plugin,
-    schema: {
-      ...plugin.schema,
-      apikey: {
-        ...plugin.schema.apikey,
-        fields: {
-          ...plugin.schema.apikey.fields,
-          workspaceId: { type: "string", required: true, input: false } as const,
-          createdBy: { type: "string", required: true, input: false } as const,
-          access: { type: "string", required: true, input: false } as const,
-          scopes: { type: "string[]", required: true, input: false } as const,
-        },
-      },
-    },
-  };
-};
-
-/**
- * Every route the `apiKey` plugin registers. Better Auth has no switch for them, so they are
- * all disabled: apps/server issues and checks keys itself (`./api-key`), and the plugin only
- * contributes its schema.
- */
-export const API_KEY_PLUGIN_PATHS: ReadonlyArray<string> = Arr.map(
-  Rec.values(apiKeyPlugin().endpoints),
-  (endpoint) => endpoint.path,
-);
+export const OAUTH_CONSENT_DISABLED_PATHS = [
+  "/oauth2/get-consent",
+  "/oauth2/get-consents",
+  "/oauth2/update-consent",
+  "/oauth2/delete-consent",
+] as const;
 
 const failureOf = <E>(exit: Exit.Exit<unknown, E>): E | undefined => {
   if (Exit.isSuccess(exit)) return undefined;
@@ -243,14 +225,16 @@ const runAuthPromise = <A, E>(effect: Effect.Effect<A, E>): Promise<A> => Effect
 const isNonEmptyString = Schema.is(Schema.NonEmptyString);
 const isString = Schema.is(Schema.String);
 
-const metadataUrl = (input: string | URL | Request): string =>
-  isString(input) ? input : input instanceof URL ? input.href : input.url;
+const metadataUrl = (input: string | URL | Request): string => {
+  if (isString(input)) return input;
+  return input instanceof URL ? input.href : input.url;
+};
 
 /**
  * 5 per minute per email across the bot-protected paths, after the proof passed; 429
  * `RateLimited` with `Retry-After`.
  */
-export const emailRateLimitHook = (limiter: EmailRateLimiter): BeforeHook => ({
+const emailRateLimitHook = (limiter: EmailRateLimiter): BeforeHook => ({
   matcher: isBotProtected,
   handler: createAuthMiddleware((ctx) =>
     runAuthPromise(
@@ -278,7 +262,7 @@ export const emailRateLimitHook = (limiter: EmailRateLimiter): BeforeHook => ({
  * effect. A bad proof answers 400 `InvalidBotProof`; a store outage answers 503 with
  * `Retry-After: 5` and never fails open (rules B2, B3, B6).
  */
-export const botProtectionHook = (botProtection: BotProtection["Service"]): BeforeHook => ({
+const botProtectionHook = (botProtection: BotProtection["Service"]): BeforeHook => ({
   matcher: isBotProtected,
   handler: createAuthMiddleware((ctx) =>
     runAuthPromise(
@@ -322,12 +306,15 @@ const clientAuthDescription = `token_endpoint_auth_method must be one of ${Arr.j
  * Section 6.2 step 5: an authorization request needs a non-empty `state` and
  * `resource=<mcpResource>`. The provider treats both as optional, so this hook enforces them.
  */
-export const oauthAuthorizeHook = (mcpResource: string): BeforeHook => ({
+const oauthAuthorizeHook = (mcpResource: string): BeforeHook => ({
   matcher: (ctx) => ctx.path === "/oauth2/authorize",
   handler: createAuthMiddleware((ctx) =>
     runAuthPromise(
       Effect.gen(function* () {
-        const raw = ctx.method === "POST" && isObject(ctx.body) ? ctx.body : ctx.query;
+        // Provider continuations carry authorization params in `query` even on POST.
+        const isContinuation = "authorizeSettings" in ctx;
+        const raw =
+          !isContinuation && ctx.method === "POST" && isObject(ctx.body) ? ctx.body : ctx.query;
         const params = decodeAuthorizeParams(raw).pipe(Option.getOrUndefined);
         if (!isNonEmptyString(params?.state)) {
           return yield* Effect.fail(invalidRequest("state is required"));
@@ -343,7 +330,7 @@ export const oauthAuthorizeHook = (mcpResource: string): BeforeHook => ({
 });
 
 /** Dynamic registration may only ask for the advertised client authentication methods. */
-export const oauthRegisterHook: BeforeHook = {
+const oauthRegisterHook: BeforeHook = {
   matcher: (ctx) => ctx.path === "/oauth2/register",
   handler: createAuthMiddleware((ctx) => {
     const method: unknown = ctx.body?.token_endpoint_auth_method;
@@ -361,7 +348,7 @@ export const oauthRegisterHook: BeforeHook = {
 };
 
 /** The cimd plugin's metadata document size limit (`MAX_RESPONSE_BYTES` in @better-auth/cimd). */
-export const CLIENT_METADATA_MAX_BYTES = 5120;
+const CLIENT_METADATA_MAX_BYTES = 5120;
 
 /**
  * Most the metadata guard reads of a body without `Content-Length`: the larger of the cimd
@@ -626,7 +613,7 @@ const startResetSession = Effect.fn("startResetSession")(function* (
  * failure here is logged and leaves the plain `{ status: true }` response, as the reset itself
  * already committed.
  */
-export const resetSignInHook = (resets: CommittedResets): AfterHook => ({
+const resetSignInHook = (resets: CommittedResets): AfterHook => ({
   matcher: (ctx) => ctx.path === "/reset-password",
   handler: createAuthMiddleware((ctx) => {
     const { request } = ctx;
@@ -1171,6 +1158,22 @@ const makeSharedDevicePlugin = () => {
 /** Set by the HTTP adapter after resolving the client IP. */
 export const AUTH_CLIENT_IP_HEADER = "x-kvitbit-client-ip";
 
+/**
+ * Shared freshness window (5 minutes, rule A6). Drives Better Auth's `session.freshAge` for
+ * sensitive account operations and Kvitbit's `/api/v1` danger-action middleware.
+ */
+export const FRESH_SESSION_MAX_AGE_SECONDS = 5 * 60;
+
+/** Matches Better Auth's `freshSessionMiddleware` check (`freshAgeSeconds === 0` disables it). */
+export const isSessionFresh = (input: {
+  readonly authenticatedAtMs: number;
+  readonly nowMs: number;
+  readonly freshAgeSeconds?: number;
+}): boolean => {
+  const freshAgeSeconds = input.freshAgeSeconds ?? FRESH_SESSION_MAX_AGE_SECONDS;
+  return freshAgeSeconds === 0 || input.nowMs - input.authenticatedAtMs < freshAgeSeconds * 1000;
+};
+
 /** The Better Auth options `makeAuth` passes; exported for inspection in tests. */
 export const authOptions = (config: AuthConfig) => {
   const guards = makeEdgeGuards(config);
@@ -1190,6 +1193,7 @@ export const authOptions = (config: AuthConfig) => {
     },
     socialProviders: configuredSocialProviders(config),
     session: {
+      freshAge: FRESH_SESSION_MAX_AGE_SECONDS,
       additionalFields: {
         // Signed in with "This is a shared device": session-only cookie, reported to the client.
         sharedDevice: { type: "boolean", required: false, defaultValue: false, input: false },
@@ -1198,7 +1202,7 @@ export const authOptions = (config: AuthConfig) => {
     account: {
       accountLinking: { allowUnlinkingAll: true },
     },
-    disabledPaths: [...API_KEY_PLUGIN_PATHS],
+    disabledPaths: [...OAUTH_CONSENT_DISABLED_PATHS],
     emailAndPassword: {
       enabled: true,
       // No session until the address is verified (rule A7).
@@ -1254,7 +1258,6 @@ export const authOptions = (config: AuthConfig) => {
         },
       }),
       sessionBearer,
-      apiKeyPlugin(),
       oauthProvider({
         scopes: [...OAUTH_SCOPES_SUPPORTED],
         clientRegistrationDefaultScopes: [OAUTH_DEFAULT_SCOPE],
@@ -1267,6 +1270,7 @@ export const authOptions = (config: AuthConfig) => {
         },
         loginPage: config.oauthLoginPage,
         consentPage: config.oauthConsentPage,
+        ...(config.oauthPostLogin === undefined ? undefined : { postLogin: config.oauthPostLogin }),
         // Opaque access tokens checked against their row on every MCP call (section 6.2).
         disableJwtPlugin: true,
         // MCP clients register themselves (RFC 7591); they are public clients with PKCE.
@@ -1284,6 +1288,7 @@ export const authOptions = (config: AuthConfig) => {
         metadataProfile: "mcp-2026-07-28",
       }),
       extraHooks,
+      activeSessionsListPlugin(),
       // After `extraHooks`, so it sees every session cookie queued before it.
       makeSharedDevicePlugin(),
     ],
@@ -1294,3 +1299,47 @@ export const authOptions = (config: AuthConfig) => {
 export const makeAuth = (config: AuthConfig) => betterAuth(authOptions(config));
 
 export type Auth = ReturnType<typeof makeAuth>;
+
+/**
+ * Overrides Better Auth's `GET /list-sessions` so viewing active sessions works on any valid
+ * session (matching `/revoke-session` and `/revoke-other-sessions`), instead of rejecting
+ * sessions older than `freshAge` with 403 `SESSION_NOT_FRESH`.
+ */
+function activeSessionsListPlugin() {
+  return {
+    id: "kvitbit-active-sessions",
+    endpoints: {
+      listSessions: createAuthEndpoint(
+        "/list-sessions",
+        {
+          method: "GET",
+          use: [sensitiveSessionMiddleware],
+          requireHeaders: true,
+        },
+        (ctx) =>
+          runAuthPromise(
+            Effect.gen(function* () {
+              const now = yield* DateTime.now;
+              const nowMs = DateTime.toEpochMillis(now);
+              const sessions = yield* Effect.tryPromise({
+                try: () =>
+                  ctx.context.internalAdapter.listSessions(ctx.context.session.user.id, {
+                    onlyActiveSessions: true,
+                  }),
+                catch: (cause) => ({ cause }),
+              }).pipe(
+                Effect.catch(({ cause }) =>
+                  Effect.andThen(
+                    Effect.logError("auth list-sessions failed", { cause }),
+                    Effect.fail(new APIError("INTERNAL_SERVER_ERROR")),
+                  ),
+                ),
+              );
+              const active = Arr.filter(sessions, (entry) => entry.expiresAt.getTime() > nowMs);
+              return Arr.map(active, (entry) => parseSessionOutput(ctx.context.options, entry));
+            }),
+          ),
+      ),
+    },
+  } satisfies BetterAuthPlugin;
+}

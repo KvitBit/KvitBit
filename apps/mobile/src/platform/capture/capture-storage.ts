@@ -3,9 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
 import { fromMobilePromise, runMobileEffect } from "../../runtime/request-intent";
 import { PlatformOperationFailed } from "../platform-effect";
-import { currentBinding } from "./capture-binding";
 import { prefix as PREFIX } from "./capture-keys";
-import { legacyCapture } from "./capture-legacy";
 import { isCaptureEphemeral, registerCapturePurgeHook } from "./capture-session";
 import type { CaptureStorage } from "./capture-storage-port";
 
@@ -59,7 +57,8 @@ const save = Effect.fn("CaptureStorage.save")(function* (
   yield* fromMobilePromise(() => store.setItem(key, value));
 });
 
-const legacy: CaptureStorage = {
+/** Fallback storage used by non-native test runners; native runtimes supply SQLite via CaptureRuntime. */
+export const captureStorage: CaptureStorage = {
   load: (scope) =>
     runMobileEffect(
       storage.pipe(
@@ -75,20 +74,9 @@ const legacy: CaptureStorage = {
       if (locks.get(scope) === next) locks.delete(scope);
     });
     const next: ReturnType<typeof work> = runMobileEffect(
-      wait.pipe(Effect.andThen(legacyCapture(fromMobilePromise(work))), Effect.ensuring(clear)),
+      wait.pipe(Effect.andThen(fromMobilePromise(work)), Effect.ensuring(clear)),
     );
     locks.set(scope, next);
     return next;
   },
-};
-
-const selected = () => currentBinding()?.storage ?? legacy;
-export const captureStorage: CaptureStorage = {
-  select: selected,
-  get rows() {
-    return selected().rows;
-  },
-  load: (slot) => selected().load(slot),
-  save: (slot, value, previous) => selected().save(slot, value, previous),
-  lock: (slot, work) => selected().lock(slot, work),
 };

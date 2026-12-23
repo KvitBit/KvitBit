@@ -19,15 +19,14 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
-import {
-  CaptureInvitationDelivery,
-  type DirectoryUser,
-  InvitationTokens,
-  WorkspacesTestLayer,
-} from "../../../src/modules/workspaces";
+import { type DirectoryUser, InvitationTokens } from "../../../src/modules/workspaces";
 import { BankAccountViewFields, WorkspaceViewFields } from "../../../src/modules/workspaces/model";
 import { CoreStore } from "../../../src/store/CoreStore";
-import { InMemoryPortsLive } from "../../../src/testing";
+import {
+  CaptureInvitationDelivery,
+  InMemoryPortsLive,
+  WorkspacesTestLayer,
+} from "../../../src/testing";
 import { account, TEST_NOW } from "../../helpers";
 
 const user = (n: number) => UserId.make(`01900000-0000-7000-8000-00000000c00${n}`);

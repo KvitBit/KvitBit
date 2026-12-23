@@ -3,9 +3,14 @@ import { type FieldIssue, issuesAt, partitionIssues, Remote } from "@kvitbit/ui-
 import { formatMoney } from "@kvitbit/ui-port/format";
 import { enumKey } from "@kvitbit/ui-port/i18n";
 import type { AutosaveInput } from "@kvitbit/ui-port/view-models";
+import { canWriteWorkspace } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Str from "effect/String";
-import { Archive, Pencil, Plus, Tag, X } from "lucide-react-native";
+import Archive from "lucide-react-native/icons/archive";
+import Pencil from "lucide-react-native/icons/pencil";
+import Plus from "lucide-react-native/icons/plus";
+import Tag from "lucide-react-native/icons/tag";
+import X from "lucide-react-native/icons/x";
 import { useMemo, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
@@ -32,16 +37,15 @@ import {
   useWindowSizeClass,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
-import { canWriteWorkspace } from "../dashboard/model";
-import { requestOwner } from "../request-owner";
 import { AutosaveStatus } from "../shared/autosave-status";
-import { PendingRecordRow } from "../shared/pending-records";
+import { requestOwner } from "../shared/request-owner";
+import { SyncGlyph } from "../shared/sync-glyph";
 import type { UseAutosaveResult } from "../shared/use-autosave";
 import {
   type PriceListFormErrorCode,
   type PriceListFormState,
   type PriceListItemRecord,
-  pendingPriceListForm,
+  type PriceListRowModel,
   VAT_TREATMENTS,
 } from "./model";
 import { usePriceList } from "./use-price-list";
@@ -67,43 +71,22 @@ interface PriceListEditorProps {
 }
 
 const clientErrorMessage = (
-  local: ReturnType<typeof useI18n>["local"],
+  t: ReturnType<typeof useI18n>["t"],
   code: PriceListFormErrorCode | undefined,
 ): string | null => {
   if (code === undefined) return null;
   switch (code) {
     case "name_required":
-      return local({
-        cs: "Zadejte název položky.",
-        en: "Enter an item name.",
-        pl: "Wpisz nazwę pozycji.",
-        sk: "Zadajte názov položky.",
-        uk: "Введіть назву позиції.",
-        vi: "Nhập tên mục.",
-      });
+      return t("mobile.priceList.enterAnItemName");
     case "price_invalid":
-      return local({
-        cs: "Zadejte platnou cenu (např. 1500 nebo 49.90).",
-        en: "Enter a valid unit price (e.g. 1500 or 49.90).",
-        pl: "Wpisz prawidłową cenę jednostkową (np. 1500 lub 49.90).",
-        sk: "Zadajte platnú cenu za jednotku (napr. 1500 alebo 49.90).",
-        uk: "Введіть коректну ціну за одиницю (наприклад, 1500 або 49.90).",
-        vi: "Nhập đơn giá hợp lệ (ví dụ: 1500 hoặc 49.90).",
-      });
+      return t("mobile.priceList.enterAValidUnitPrice");
     case "currency_invalid":
-      return local({
-        cs: "Vyberte platnou měnu.",
-        en: "Select a valid currency.",
-        pl: "Wybierz prawidłową walutę.",
-        sk: "Vyberte platnú menu.",
-        uk: "Виберіть коректну валюту.",
-        vi: "Chọn loại tiền tệ hợp lệ.",
-      });
+      return t("mobile.priceList.selectAValidCurrency");
   }
 };
 
 function PriceListEditor(props: PriceListEditorProps) {
-  const { t, text, local } = useI18n();
+  const { t, text } = useI18n();
   const { form, onChangeForm } = props;
 
   const ownedPaths = useMemo(
@@ -119,7 +102,7 @@ function PriceListEditor(props: PriceListEditorProps) {
   );
 
   const fieldError = (path: ReadonlyArray<string>): string | null => {
-    const localMsg = clientErrorMessage(local, props.clientErrors[Arr.join(path, ".")]);
+    const localMsg = clientErrorMessage(t, props.clientErrors[Arr.join(path, ".")]);
     if (localMsg !== null) return localMsg;
     const server = issuesAt(props.serverIssues, path)[0];
     return server !== undefined ? text(server.text) : null;
@@ -255,27 +238,35 @@ export interface PriceListContentProps {
   readonly includeArchived: boolean;
   readonly onChangeIncludeArchived: (value: boolean) => void;
   readonly itemsRemote: Remote<ReadonlyArray<PriceListItemRecord>>;
-  readonly visibleItems: ReadonlyArray<PriceListItemRecord>;
+  readonly rows: ReadonlyArray<PriceListRowModel>;
   readonly onRetry: () => void;
   readonly editor: PriceListEditorProps | null;
   readonly onStartCreate: () => void;
   readonly onStartEdit: (item: PriceListItemRecord) => void;
+  readonly onContinuePending: (form: PriceListFormState) => void;
   readonly onArchive: (item: PriceListItemRecord) => void;
   readonly onClearFilters: () => void;
 }
 
 function PriceListRow({
-  item,
+  row,
   writable,
   ...props
 }: {
-  readonly item: PriceListItemRecord;
+  readonly row: PriceListRowModel;
   readonly writable: boolean;
   readonly onStartEdit: PriceListContentProps["onStartEdit"];
+  readonly onContinuePending: PriceListContentProps["onContinuePending"];
   readonly onArchive: PriceListContentProps["onArchive"];
 }) {
   const { t, locale } = useI18n();
+  const { item, pendingForm } = row;
   const editable = writable && !item.archived;
+  // A queued intent keeps its input: editing continues its chain, archive waits for the server.
+  // An ordinary online send stays enabled, so a save never flickers the button (ADR-0018 L1).
+  const waiting = pendingForm !== null && row.sync !== "sending";
+  const startEdit = () =>
+    pendingForm === null ? props.onStartEdit(item) : props.onContinuePending(pendingForm);
   const vatLabel =
     item.vat !== null
       ? t(enumKey({ name: "vatTreatment", value: item.vat }))
@@ -300,20 +291,17 @@ function PriceListRow({
         badge={
           item.archived ? <Badge tone="draft" label={t("common.action.archive")} /> : undefined
         }
-        {...(editable ? { onPress: () => props.onStartEdit(item) } : {})}
+        action={<SyncGlyph state={row.sync} testID={`price-list-sync-${row.id}`} />}
+        {...(editable ? { onPress: startEdit } : {})}
       />
       {editable && (
         <View className="flex-row justify-end gap-1 px-1">
-          <Button
-            kind="text"
-            icon={Pencil}
-            label={t("common.action.edit")}
-            onPress={() => props.onStartEdit(item)}
-          />
+          <Button kind="text" icon={Pencil} label={t("common.action.edit")} onPress={startEdit} />
           <Button
             kind="text"
             icon={Archive}
             label={t("common.action.archive")}
+            disabled={waiting}
             onPress={() => props.onArchive(item)}
           />
         </View>
@@ -359,7 +347,7 @@ export function PriceListContent(props: PriceListContentProps) {
         loading={<ListSkeleton rows={5} label={t("common.state.loading")} />}
       >
         {() =>
-          props.visibleItems.length === 0 ? (
+          props.rows.length === 0 ? (
             <Card>
               {hasFilters ? (
                 <EmptyState
@@ -378,12 +366,13 @@ export function PriceListContent(props: PriceListContentProps) {
             </Card>
           ) : (
             <Card density="list">
-              {Arr.map(props.visibleItems, (item) => (
+              {Arr.map(props.rows, (row) => (
                 <PriceListRow
-                  key={item.id}
-                  item={item}
+                  key={row.id}
+                  row={row}
                   writable={writable}
                   onStartEdit={props.onStartEdit}
+                  onContinuePending={props.onContinuePending}
                   onArchive={props.onArchive}
                 />
               ))}
@@ -460,24 +449,15 @@ export function PriceListScreen() {
   const [searchText, setSearchText] = useState("");
   const [includeArchived, setIncludeArchived] = useState<boolean>(false);
 
-  const {
-    pending,
-    openForm,
-    itemsRemote,
-    visibleItems,
-    draft,
-    autosave,
-    handleSave,
-    handleArchive,
-    handleReload,
-  } = usePriceList({
-    api,
-    workspaceId: workspace.id,
-    owner,
-    writable,
-    searchText,
-    includeArchived,
-  });
+  const { openForm, itemsRemote, rows, draft, autosave, handleSave, handleArchive, handleReload } =
+    usePriceList({
+      api,
+      workspaceId: workspace.id,
+      owner,
+      writable,
+      searchText,
+      includeArchived,
+    });
   const { openCreate, openEdit } = draft;
 
   return (
@@ -492,21 +472,6 @@ export function PriceListScreen() {
         ) : undefined
       }
     >
-      {Arr.map(pending, (record) => {
-        const form = pendingPriceListForm(record);
-        return (
-          <PendingRecordRow
-            key={record.head.id}
-            record={record}
-            title={
-              form === null
-                ? t("priceList.new")
-                : `${form.name} · ${form.unitPrice} ${form.currency}`
-            }
-            onOpen={writable && form !== null ? () => openForm(form) : undefined}
-          />
-        );
-      })}
       <PriceListContent
         workspace={workspace}
         searchText={searchText}
@@ -514,11 +479,12 @@ export function PriceListScreen() {
         includeArchived={includeArchived}
         onChangeIncludeArchived={setIncludeArchived}
         itemsRemote={itemsRemote.state}
-        visibleItems={visibleItems}
+        rows={rows}
         onRetry={itemsRemote.reload}
         editor={priceListEditorProps(draft, autosave, handleSave, handleReload)}
         onStartCreate={openCreate}
         onStartEdit={openEdit}
+        onContinuePending={openForm}
         onArchive={handleArchive}
         onClearFilters={() => {
           setSearchText("");

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { BRANDING_IMAGE_MAX_BYTES, BrandingView } from "@kvitbit/api-contract";
-import { ImageRef, Invalid, OpenStruct } from "@kvitbit/domain/contract";
+import { ImageRef, Invalid } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
@@ -19,7 +19,11 @@ const decodeBranding = Fn.flow(
     Schema.toEncoded(
       Schema.Struct({
         ...BrandingView.fields,
-        resolvedTheme: Schema.NullOr(OpenStruct({ schemes: Schema.JsonObject })),
+        resolvedTheme: Schema.NullOr(
+          Schema.StructWithRest(Schema.Struct({ schemes: Schema.JsonObject }), [
+            Schema.Record(Schema.String, Schema.Json),
+          ]),
+        ),
       }),
     ),
   ),

@@ -3,15 +3,16 @@
  * `removeBankAccount` and a currency change in `saveBankAccount`) over the documents and
  * recurring repos.
  *
- * A draft uses an account when it chose it (`given.bankAccount`) or when the account was
- * resolved into its issuer snapshot (the currency default); issued and cancelled documents keep
- * their snapshot (rule D10) and are never counted or changed. A Template uses an account when
- * its saved input names it; archived Templates cannot be used again and are left out.
+ * A draft uses an account when it explicitly chose it (`given.bankAccount`); drafts that rely
+ * on the Workspace currency default resolve fresh on edit/issue and keep no premature issuer
+ * snapshot mutation. Issued and cancelled documents keep their snapshot (rule D10) and are
+ * never counted or changed. A Template uses an account when its saved input names it; archived
+ * Templates cannot be used again and are left out.
  *
  * Both methods run inside the caller's CoreStore transaction (Workspaces locks the Workspace
  * row first), never authorize and never audit: Workspaces audits the removal.
  *
- * Requires DocumentsRepo | RecurringRepo | WorkspacesRepo.
+ * Requires DocumentsRepo | RecurringRepo.
  */
 import type { BankAccountId, TemplateId, WorkspaceId } from "@kvitbit/domain/contract";
 import type * as Context from "effect/Context";
@@ -21,7 +22,7 @@ import * as Layer from "effect/Layer";
 import type { DocumentRecord } from "../modules/documents";
 import { DocumentsRepo } from "../modules/documents";
 import { RecurringRepo } from "../modules/recurring";
-import { BankAccountReferences, czechAccountNumber, WorkspacesRepo } from "../modules/workspaces";
+import { BankAccountReferences } from "../modules/workspaces";
 
 const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
 
@@ -45,17 +46,10 @@ const locked = <A, E extends { readonly _tag: string }, R>(effect: Effect.Effect
     (error) => Effect.die(error),
   );
 
-/** The draft with `to` in place of `from`, the issuer snapshot taken from `to` as of now. */
-const moved = (
-  row: DocumentRecord,
-  from: BankAccountId,
-  snapshot: NonNullable<DocumentRecord["issuer"]["bankAccount"]>,
-  at: string,
-): DocumentRecord => ({
+/** Moves the draft's explicit bank account selection (`given.bankAccount`) without mutating `issuer`. */
+const moved = (row: DocumentRecord, to: BankAccountId, at: string): DocumentRecord => ({
   ...row,
-  given: row.given.bankAccount === from ? { ...row.given, bankAccount: snapshot.id } : row.given,
-  issuer:
-    row.issuer.bankAccount?.id === from ? { ...row.issuer, bankAccount: snapshot } : row.issuer,
+  given: { ...row.given, bankAccount: to },
   updatedAt: at,
 });
 
@@ -64,15 +58,15 @@ const reassignDrafts = Effect.fnUntraced(function* (
   workspaceId: WorkspaceId,
   drafts: ReadonlyArray<Pick<DocumentRecord, "id">>,
   from: BankAccountId,
-  snapshot: NonNullable<DocumentRecord["issuer"]["bankAccount"]>,
+  to: BankAccountId,
   at: string,
 ) {
   for (const draft of drafts) {
     const row = yield* relock(documents.lock(workspaceId, draft.id));
     // A draft may be discarded, issued, or moved off the account before its lock.
     if (row === null || row.status !== "draft") continue;
-    if (row.given.bankAccount !== from && row.issuer.bankAccount?.id !== from) continue;
-    yield* locked(documents.update(moved(row, from, snapshot, at), row.revision));
+    if (row.given.bankAccount !== from) continue;
+    yield* locked(documents.update(moved(row, to, at), row.revision));
   }
 });
 
@@ -100,13 +94,12 @@ const reassignTemplates = Effect.fnUntraced(function* (
 export const BankAccountReferencesLive: Layer.Layer<
   BankAccountReferences,
   never,
-  DocumentsRepo | RecurringRepo | WorkspacesRepo
+  DocumentsRepo | RecurringRepo
 > = Layer.effect(
   BankAccountReferences,
   Effect.gen(function* () {
     const documents = yield* DocumentsRepo;
     const recurring = yield* RecurringRepo;
-    const workspaces = yield* WorkspacesRepo;
 
     const uses = (workspaceId: WorkspaceId, id: BankAccountId) =>
       Effect.all(
@@ -130,17 +123,7 @@ export const BankAccountReferencesLive: Layer.Layer<
         const [drafts, templates] = yield* uses(workspaceId, from);
         if (drafts.length === 0 && templates.length === 0) return;
         const at = yield* nowIso;
-        // Workspaces validated the replacement (active, same currency, same Workspace).
-        const account = yield* locked(workspaces.getBankAccount(workspaceId, to));
-        const snapshot = {
-          id: account.id,
-          name: account.name,
-          currency: account.currency,
-          accountNumber: czechAccountNumber(account.iban),
-          iban: account.iban,
-          bic: account.bic,
-        };
-        yield* reassignDrafts(documents, workspaceId, drafts, from, snapshot, at);
+        yield* reassignDrafts(documents, workspaceId, drafts, from, to, at);
         yield* reassignTemplates(recurring, workspaceId, templates, from, to, at);
       }),
     });

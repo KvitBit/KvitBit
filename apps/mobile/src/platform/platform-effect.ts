@@ -8,3 +8,6 @@ export class PlatformOperationFailed extends Schema.TaggedError<
 
 export const tryPlatform = <A>(run: () => A) =>
   Effect.try({ try: run, catch: (cause) => PlatformOperationFailed.make({ cause }) });
+
+export const tryPlatformPromise = <A>(run: () => Promise<A>) =>
+  Effect.tryPromise({ try: run, catch: (cause) => PlatformOperationFailed.make({ cause }) });

@@ -15,21 +15,19 @@ import {
 import { enumKey } from "@kvitbit/ui-port/i18n";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
-import {
-  Ban,
-  Copy,
-  CreditCard,
-  Download,
-  Edit3,
-  FileCheck2,
-  FileMinus2,
-  Lock,
-  Mail,
-  Send,
-  Share2,
-  Trash2,
-  Unlock,
-} from "lucide-react-native";
+import Ban from "lucide-react-native/icons/ban";
+import Copy from "lucide-react-native/icons/copy";
+import CreditCard from "lucide-react-native/icons/credit-card";
+import Download from "lucide-react-native/icons/download";
+import FileCheck2 from "lucide-react-native/icons/file-check-corner";
+import FileMinus2 from "lucide-react-native/icons/file-minus-corner";
+import Lock from "lucide-react-native/icons/lock";
+import Unlock from "lucide-react-native/icons/lock-open";
+import Mail from "lucide-react-native/icons/mail";
+import Edit3 from "lucide-react-native/icons/pen-line";
+import Send from "lucide-react-native/icons/send";
+import Share2 from "lucide-react-native/icons/share-2";
+import Trash2 from "lucide-react-native/icons/trash";
 import type { ComponentProps } from "react";
 import { View } from "react-native";
 import type { I18n } from "../../i18n/i18n-context";
@@ -113,7 +111,7 @@ type LifecycleProps = Omit<OverviewProps, "contact" | "lines" | "pdf">;
 
 function LifecycleActions({
   doc,
-  i18n: { t, local },
+  i18n: { t },
   workspaceSlug,
   flags,
   handlers,
@@ -122,16 +120,7 @@ function LifecycleActions({
 }: LifecycleProps) {
   const { handleIssue, handleIssueFinalInvoice, handleLock, handleDiscard } = handlers;
   return (
-    <Section
-      title={local({
-        cs: "Akce",
-        en: "Actions",
-        pl: "Akcje",
-        sk: "Akcie",
-        uk: "Дії",
-        vi: "Thao tác",
-      })}
-    >
+    <Section title={t("mobile.documents.actions")}>
       <Card>
         <View className="flex-row flex-wrap gap-2">
           <AvailableAction
@@ -300,11 +289,12 @@ function LineItems({
   const showVat =
     issuer.regime === "vat_payer" || Arr.some(lines, (l) => l.treatment !== "outside_scope");
   const inclVat = doc.pricesIncludeVat ?? doc.kind === "payment_tax_document";
-  const totalLabel = !showVat
-    ? t("documents.editor.line.total")
-    : inclVat
+  let totalLabel = t("documents.editor.line.total");
+  if (showVat) {
+    totalLabel = inclVat
       ? t("documents.editor.line.totalInclVat")
       : t("documents.editor.line.totalExclVat");
+  }
   return (
     <Section
       title={t("documents.editor.section.lines")}
@@ -319,7 +309,7 @@ function LineItems({
           <ListRow
             key={line.id}
             title={line.description}
-            subtitle={`${formatQuantity({ locale, value: line.quantity })}${(line.unit ?? "") !== "" ? ` ${line.unit}` : ""} × ${formatMoney(
+            subtitle={`${formatQuantity({ locale, value: line.quantity ?? BigDecimal.fromBigInt(1n) })}${(line.unit ?? "") !== "" ? ` ${line.unit}` : ""} × ${formatMoney(
               locale,
               MoneyMath.make(line.unitPrice, currency),
             )} · ${t("common.field.vat")} ${formatVatRate(locale, Number(BigDecimal.format(line.ratePercent)))}`}

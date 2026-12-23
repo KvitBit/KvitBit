@@ -23,6 +23,7 @@ import {
   IsoDate as IsoDateSchema,
   Locale,
   NotFound,
+  RecurringOrigin,
   VatBreakdown,
 } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
@@ -33,13 +34,14 @@ import * as EffectRecord from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as EffectString from "effect/String";
 import { addDaysWithinRange, daysBetween, isCalendarDate } from "../../engines/calendar";
-import { authorizeInWorkspace } from "../../policy/Policy";
+import { authorizeInWorkspace, type WorkspaceCaller } from "../../policy/Policy";
 import { appendAudit } from "../../shared/audit";
 import { orUnavailable } from "../../shared/errors";
 import { withIdempotency } from "../../shared/idempotency";
 import { newId } from "../../shared/ids";
 import { CoreStore } from "../../store/CoreStore";
 import { NumberingSeries } from "../numbering";
+import { emitDocumentCancelled, emitDocumentIssued, emitDocumentPaidIfEntered } from "./alerts";
 import type { Composed } from "./compose";
 import { applyPatch, compose, specFromInput, specFromRecord } from "./compose";
 import { loadForCredit } from "./corrections";
@@ -49,7 +51,7 @@ import type { DocumentRecord, GivenFields } from "./record";
 import { DocumentRecord as DocumentRecordSchema } from "./record";
 import { DocumentsRepo } from "./repo";
 import { DocumentSender } from "./sender";
-import { insertNumbered, newDraftRecord, now, viewOf } from "./support";
+import { insertIssued, newDraftRecord, now, viewOf } from "./support";
 import { guard, hasDependents, hasFinalInvoice, paymentsBlockCancel } from "./transitions";
 import { DocumentViewCodec } from "./view";
 
@@ -133,14 +135,15 @@ const SendOptionsSchema = Schema.Struct({
 const IssuePayload = Schema.Struct({
   from: Schema.Union([
     Schema.Struct({ draft: DocumentIdSchema, expectedRevision: Schema.Finite }),
-    Schema.Struct({ input: DocumentInput }),
+    Schema.Struct({ input: DocumentInput, importNumber: Schema.optionalKey(Schema.String) }),
   ]),
   send: Schema.optional(SendOptionsSchema),
+  origin: Schema.optional(RecurringOrigin),
 });
 
 export type IssueFrom =
   | { readonly draft: DocumentId; readonly expectedRevision: number }
-  | { readonly input: DocumentInput };
+  | { readonly input: DocumentInput; readonly importNumber?: string };
 
 const numberTaken = () => Conflict.make({ reason: "duplicate" });
 
@@ -176,20 +179,83 @@ const issueFromInput = Effect.fn("issueFromInput")(function* (
   workspaceId: WorkspaceId,
   input: DocumentInput,
   { today, at }: IssueTime,
+  origin?: RecurringOrigin,
 ) {
   const id = yield* newId(DocumentIdSchema.make);
   const spec = yield* specFromInput(workspaceId, input);
   const composed = yield* compose(caller, workspaceId, spec, { today });
   const draft = newDraftRecord(id, workspaceId, composed, at);
-  return yield* insertNumbered(
-    draft,
-    Effect.map(numbered(workspaceId, id, composed), (next) => ({
-      ...draft,
-      ...next,
-      status: "issued" as const,
-      issuedAt: at,
-    })),
-  );
+  const next = yield* numbered(workspaceId, id, composed);
+  return yield* insertIssued({
+    ...draft,
+    ...next,
+    status: "issued",
+    issuedAt: at,
+    scheduleId: origin?.scheduleId ?? null,
+    occurrence: origin?.occurrence ?? null,
+  });
+});
+
+const issuePayloadValue = (
+  from: IssueFrom,
+  opts?: { readonly send?: SendOptions; readonly origin?: RecurringOrigin },
+) => ({
+  from,
+  ...(opts?.send === undefined ? undefined : { send: opts.send }),
+  ...(opts?.origin === undefined ? undefined : { origin: opts.origin }),
+});
+
+const commitIssue = Effect.fnUntraced(function* (
+  caller: Caller,
+  workspaceCaller: WorkspaceCaller,
+  workspaceId: WorkspaceId,
+  from: IssueFrom,
+  opts: { readonly send?: SendOptions; readonly origin?: RecurringOrigin } | undefined,
+  importNumber: string | undefined,
+) {
+  const repo = yield* DocumentsRepo;
+  const time = yield* now;
+  const row =
+    "draft" in from
+      ? yield* issueDraft(repo, caller, workspaceId, from, time)
+      : yield* issueFromInput(caller, workspaceId, from.input, time, opts?.origin);
+  yield* appendAudit(workspaceCaller, {
+    workspaceId,
+    subject: { entity: "Document", id: row.id },
+    action: "document.issue",
+    revision: row.revision,
+    changes: [{ path: "number", before: null, after: row.number }],
+  });
+  const issued = yield* applyImportNumber(workspaceCaller, row, importNumber);
+  yield* emitDocumentIssued(workspaceCaller, issued);
+  if (opts?.send === undefined) return yield* viewOf(issued);
+  yield* (yield* DocumentSender).send(workspaceCaller, issued.id, opts.send);
+  // The sender may have written the document (reminder choice, revision).
+  const sent = yield* repo.get(workspaceId, issued.id);
+  return yield* viewOf(sent);
+});
+
+// Keep D1 allocation and D4 audit in the issue transaction. A rejected
+// source number must also roll back the generated number and document.
+const applyImportNumber = Effect.fn("applyImportNumber")(function* (
+  caller: Caller,
+  row: DocumentRecord,
+  number: string | undefined,
+) {
+  if (number === undefined || EffectString.trim(number) === row.number) return row;
+  yield* guard(row, "edit");
+  yield* editIssued(caller, row, { number });
+  return yield* (yield* DocumentsRepo).get(row.workspaceId, row.id);
+});
+
+const authorizeImportNumber = Effect.fn("authorizeImportNumber")(function* (
+  caller: Caller,
+  from: IssueFrom,
+) {
+  if (!("input" in from) || from.importNumber === undefined) return;
+  yield* authorizeInWorkspace(caller, "document.edit");
+  yield* authorizeInWorkspace(caller, "document.overrideNumber");
+  return from.importNumber;
 });
 
 /**
@@ -203,47 +269,31 @@ export const issue = Effect.fn("issue")(
   function* (
     caller: Caller,
     from: IssueFrom,
-    opts?: RequestOptions & { readonly send?: SendOptions },
+    opts?: RequestOptions & {
+      readonly send?: SendOptions;
+      readonly origin?: RecurringOrigin;
+    },
   ) {
     const { caller: workspaceCaller, workspaceId } = yield* authorizeInWorkspace(
       caller,
       "document.issue",
     );
+    const importNumber = yield* authorizeImportNumber(workspaceCaller, from);
     // R1a: every policy check runs before a replay (`send` queues a delivery).
     if (opts?.send !== undefined) yield* authorizeInWorkspace(workspaceCaller, "document.send");
     return yield* withIdempotency(
       {
         scope: { _tag: "Workspace", workspaceId },
         key: opts?.requestKey,
+        onClaim: opts?.onClaim,
         method: "Documents.issue",
         payload: {
           schema: IssuePayload,
-          value: opts?.send === undefined ? { from } : { from, send: opts.send },
+          value: issuePayloadValue(from, opts),
         },
         result: DocumentViewCodec,
       },
-      Effect.gen(function* () {
-        const repo = yield* DocumentsRepo;
-        const time = yield* now;
-        const row =
-          "draft" in from
-            ? yield* issueDraft(repo, caller, workspaceId, from, time)
-            : yield* issueFromInput(caller, workspaceId, from.input, time);
-        yield* appendAudit(workspaceCaller, {
-          workspaceId,
-          subject: { entity: "Document", id: row.id },
-          action: "document.issue",
-          revision: row.revision,
-          changes: [{ path: "number", before: null, after: row.number }],
-        });
-        if (opts?.send !== undefined) {
-          yield* (yield* DocumentSender).send(workspaceCaller, row.id, opts.send);
-          // The sender may have written the document (reminder choice, revision).
-          const sent = yield* repo.get(workspaceId, row.id);
-          return yield* viewOf(sent);
-        }
-        return yield* viewOf(row);
-      }),
+      commitIssue(caller, workspaceCaller, workspaceId, from, opts, importNumber),
     );
   },
   (_) => orUnavailable(_),
@@ -582,6 +632,7 @@ export const editIssued = Effect.fn("editIssued")(function* (
         ? row.settlement
         : settlementOf(next),
     updatedAt: at,
+    lastEditedAt: at,
   };
 
   const saved = yield* repo
@@ -594,6 +645,7 @@ export const editIssued = Effect.fn("editIssued")(function* (
     revision: saved.revision,
     changes: diffRecords(row, saved),
   });
+  yield* emitDocumentPaidIfEntered(caller, row.settlement, saved);
   return yield* viewOf(saved);
 });
 
@@ -697,6 +749,7 @@ export const cancel = Effect.fn("cancel")(
       {
         scope: { _tag: "Workspace", workspaceId },
         key: opts?.requestKey,
+        onClaim: opts?.onClaim,
         method: "Documents.cancel",
         payload: {
           schema: CancelPayload,
@@ -751,6 +804,7 @@ export const cancel = Effect.fn("cancel")(
             ],
             reason,
           });
+          yield* emitDocumentCancelled(caller, original, creditNote.id);
           return {
             document: yield* viewOf(original),
             creditNote: yield* viewOf(creditNote),
@@ -785,6 +839,7 @@ export const cancel = Effect.fn("cancel")(
           ],
           reason,
         });
+        yield* emitDocumentCancelled(caller, next, null);
         return { document: yield* viewOf(next), creditNote: null } satisfies CancelResult;
       }),
     );

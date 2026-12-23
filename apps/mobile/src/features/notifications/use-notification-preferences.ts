@@ -10,8 +10,8 @@ import {
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useApi } from "../../runtime/api-runtime";
-import { forkFeatureEffect } from "../ui-effect";
+import { editorWrite, useApi } from "../../runtime/api-runtime";
+import { forkFeatureEffect } from "../shared/ui-effect";
 
 export interface PreferenceToggleInput {
   readonly topic: AlertTopic;
@@ -47,10 +47,18 @@ export function useNotificationPreferences({
         forkFeatureEffect(
           Effect.gen(function* () {
             const result = yield* Effect.promise(() =>
-              api.run((client) => client.notifications.updatePreferences({ payload })),
+              api.store((store) =>
+                store
+                  .write("notifications.updatePreferences", { payload })
+                  .pipe(Effect.flatMap(editorWrite({ store, scope: { _tag: "Account" } }))),
+              ),
             );
-            if (result._tag === "Ok")
-              return update(preferenceRowsFor({ prefs: result.value, channels }));
+            if (result._tag === "Ok") {
+              if (result.value._tag === "Confirmed") {
+                update(preferenceRowsFor({ prefs: result.value.value, channels }));
+              }
+              return;
+            }
             // Revert only this toggle; another in-flight toggle keeps its optimistic value.
             update(setPreference({ rows: rowsRef.current, ...input, enabled: !input.enabled }));
             setError(result.error);

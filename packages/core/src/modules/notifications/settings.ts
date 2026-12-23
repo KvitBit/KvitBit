@@ -3,14 +3,14 @@
  * channel resolution order (mandatory rule, Workspace override, user preference, topic default).
  * Pure functions over ISO instants; zone math goes through effect/DateTime (Intl underneath).
  */
-import type { DigestMode, NotificationChannel, UserId } from "@kvitbit/domain/contract";
+import type { DigestMode, PersonalChannel, UserId } from "@kvitbit/domain/contract";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
 
 export const DEFAULT_TIME_ZONE = "Europe/Prague";
 /** Local time of the daily digest and of the Monday weekly one. */
-export const DIGEST_HOUR = 8;
+const DIGEST_HOUR = 8;
 
 export interface QuietHours {
   readonly enabled: boolean;
@@ -27,7 +27,7 @@ export interface NotificationSettings {
   readonly lastWeeklyDigestAt: string | null;
 }
 
-export const DEFAULT_QUIET_HOURS: QuietHours = { enabled: false, start: "22:00", end: "07:00" };
+const DEFAULT_QUIET_HOURS: QuietHours = { enabled: false, start: "22:00", end: "07:00" };
 
 export const defaultSettings = (userId: UserId): NotificationSettings => ({
   userId,
@@ -121,8 +121,9 @@ export const digestSlot = ({
   const beforeHour = parts.hour < DIGEST_HOUR;
   // `weekDay` is 0 on Sunday; days back to the latest Monday on or before today.
   const sinceMonday = (parts.weekDay + 6) % 7;
-  const back =
-    kind === "daily" ? Number(beforeHour) : sinceMonday === 0 && beforeHour ? 7 : sinceMonday;
+  let back: number;
+  if (kind === "daily") back = Number(beforeHour);
+  else back = sinceMonday === 0 && beforeHour ? 7 : sinceMonday;
   return localInstant(localDay(at, timeZone, -back), DIGEST_HOUR * 60, timeZone);
 };
 
@@ -162,7 +163,7 @@ export const dueDigest = ({
 /** One stored preference (user-level or a Workspace override). */
 export interface StoredPreference {
   readonly topic: string;
-  readonly channel: NotificationChannel;
+  readonly channel: PersonalChannel;
   readonly enabled: boolean;
   readonly digestMode: DigestMode;
 }
@@ -172,20 +173,23 @@ export interface EffectivePreference {
   readonly digestMode: DigestMode;
 }
 
-const DEFAULT_PREFERENCE: EffectivePreference = { enabled: true, digestMode: "instant" };
-
 /**
- * Resolution for one recipient, topic and channel (ADR-0011): the mandatory rule, then the
- * Workspace override, then the user preference, then the topic default (enabled, instant).
- * Only email honours a non-instant digest mode.
+ * Resolution for one recipient, topic and channel (ADR-0011, ADR-0016): the mandatory rule, then
+ * the Workspace override, then the user preference, then the topic default (`defaultEnabled`,
+ * instant). Only email honours a non-instant digest mode.
  */
 export const resolvePreference = (input: {
   readonly mandatory: boolean;
-  readonly channel: NotificationChannel;
+  readonly channel: PersonalChannel;
+  readonly defaultEnabled?: boolean | undefined;
   readonly override: StoredPreference | undefined;
   readonly user: StoredPreference | undefined;
 }): EffectivePreference => {
-  const stored = input.override ?? input.user ?? DEFAULT_PREFERENCE;
+  const fallback: EffectivePreference = {
+    enabled: input.defaultEnabled ?? true,
+    digestMode: "instant",
+  };
+  const stored = input.override ?? input.user ?? fallback;
   const digestMode = input.channel === "email" ? stored.digestMode : "instant";
   return { enabled: input.mandatory || stored.enabled, digestMode };
 };
@@ -196,7 +200,7 @@ export const storedDigestMode = ({
   requested,
   previous,
 }: {
-  readonly channel: NotificationChannel;
+  readonly channel: PersonalChannel;
   readonly requested: DigestMode | undefined;
   readonly previous: DigestMode | undefined;
 }): DigestMode => (channel === "email" ? (requested ?? previous ?? "instant") : "instant");

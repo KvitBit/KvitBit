@@ -2,7 +2,7 @@
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { PriceListItemId, RequestKey } from "./ids";
+import { PriceListItemId } from "./ids";
 
 /** URL name of a Workspace: lowercase letters, digits and hyphens, 3 to 40 chars, unique across the install. */
 export const WorkspaceSlug = Schema.String.pipe(
@@ -118,15 +118,6 @@ export const PageRequest = Schema.Struct({
 });
 export type PageRequest = typeof PageRequest.Type;
 
-/**
- * Retry-safety token. HTTP maps the Idempotency-Key header. MCP maps the optional
- * idempotencyKey tool argument (`mcp:<grantId>:<idempotencyKey>`) on single-call writes and the
- * confirmation id (`mcp-confirm:<confirmationId>`) on confirmed two-step calls; it never uses
- * JSON-RPC call ids, which restart per connection. Workflows derive their keys.
- */
-export const RequestOptions = Schema.Struct({ requestKey: Schema.optional(RequestKey) });
-export type RequestOptions = typeof RequestOptions.Type;
-
 /** The API Key or MCP client a Member acts through. Shown in audit as "X via <name>". */
 export const ClientRef = Schema.Struct({
   kind: Schema.Literals(["api_key", "mcp"]),
@@ -159,11 +150,21 @@ export const EntityKind = Schema.Literals([
   "Schedule",
   "NumberingSeries",
   "BankAccount",
+  "BankMailFeed",
+  "BankMovement",
   "ShareLink",
   "BrandingImage",
   "Export",
   "ApiKey",
   "McpGrant",
+  "TaxProfile",
+  "Notification",
+  "PushDevice",
+  "Webhook",
+  "AddressBook",
+  "Delivery",
+  "CliAuthSession",
+  "OAuthConsent",
 ]);
 export type EntityKind = typeof EntityKind.Type;
 
@@ -176,3 +177,12 @@ export type DeliveryPurpose = typeof DeliveryPurpose.Type;
 
 export const BrandingImage = Schema.Literals(["logo", "stamp"]);
 export type BrandingImage = typeof BrandingImage.Type;
+
+export const AddressBookKind = Schema.Literals(["carddav", "vcf_url"]);
+export type AddressBookKind = typeof AddressBookKind.Type;
+
+export const AddressBookHealth = Schema.Literals(["healthy", "unstable", "damaged"]);
+export type AddressBookHealth = typeof AddressBookHealth.Type;
+
+export const ContactsBackend = Schema.Literals(["builtin", "byo"]);
+export type ContactsBackend = typeof ContactsBackend.Type;

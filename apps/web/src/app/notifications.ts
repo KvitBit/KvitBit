@@ -15,7 +15,9 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import { queuedWrite, request, responseText, settle, site } from "./api";
+import { browserServiceWorker, browserUserAgent } from "./browser";
 import { apiCommand, type RunApi } from "./commands";
+import { pendingIntents } from "./pending";
 import * as Remote from "./remote";
 import { Message, type Model, type NotificationsState } from "./root";
 import { href } from "./routing";
@@ -42,7 +44,7 @@ export type NotificationMessage = Extract<
   }
 >;
 
-export const NOTIFICATION_MESSAGES: ReadonlySet<Message["_tag"]> = new Set([
+const NOTIFICATION_MESSAGES: ReadonlySet<Message["_tag"]> = new Set([
   "TickedNotifications",
   "PolledUnread",
   "GotSystemNotices",
@@ -106,7 +108,7 @@ export const fetchUnread = Effect.fn("fetchUnread")(
 const cmdPollUnread = (etag: string | null) =>
   apiCommand(Message, "Notifications.UnreadCount", fetchUnread(etag));
 
-export const dismissedKey = (key: string): string => `kvitbit.systemNotice.dismissed:${key}`;
+const dismissedKey = (key: string): string => `kvitbit.systemNotice.dismissed:${key}`;
 
 const isDismissed = (key: string) =>
   Effect.flatMap(LocalStore, (store) => store.keyValue.get("session", dismissedKey(key))).pipe(
@@ -148,7 +150,9 @@ const cmdLoadInbox = (seq: number, tab: NotificationsState["tab"], today: string
         const page = yield* store.online((c) =>
           c.notifications.list({ query: tab === "unread" ? { unread: "true" } : {} }),
         );
-        const rows = yield* store.outbox({ _tag: "Account" }).pipe(Effect.orElseSucceed(() => []));
+        const rows = yield* pendingIntents({ _tag: "Account" }).pipe(
+          Effect.orElseSucceed(() => []),
+        );
         const pending = new Set(
           Arr.flatMap(rows, (row) =>
             row.kind === "notifications.markRead" && row.state._tag !== "Blocked"
@@ -438,7 +442,7 @@ const tryPush = <A>(evaluate: () => PromiseLike<A>) =>
  */
 export const enrollWebPush = Effect.fn("enrollWebPush")(
   function* (publicKey: string) {
-    const container = globalThis.navigator?.serviceWorker;
+    const container = browserServiceWorker();
     const permission = globalThis.Notification;
     if (container === undefined || permission === undefined || !("PushManager" in globalThis)) {
       return { _tag: "Unsupported" } satisfies WebPushEnrollment;
@@ -463,7 +467,7 @@ export const enrollWebPush = Effect.fn("enrollWebPush")(
     return {
       _tag: "Subscribed",
       token,
-      deviceLabel: webPushDeviceLabel(navigator.userAgent),
+      deviceLabel: webPushDeviceLabel(browserUserAgent()),
     } satisfies WebPushEnrollment;
   },
   (effect): Effect.Effect<WebPushEnrollment> =>

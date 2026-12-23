@@ -123,15 +123,19 @@ describe("purchases", () => {
     ];
     const purchases = purchasesOf(rows, NOV, payer);
     expect(EffectArray.map(purchases, claimsSelfAssessed)).toEqual([true, true, true, true]);
-    expect(EffectArray.map(purchases, (p) => [p.supplier.origin, p.assessments[0]?.goods])).toEqual(
-      [
-        ["eu", false],
-        ["eu", true],
-        ["domestic", false],
-        // No VAT ID and no saved Contact: the state is unknown, not guessed.
-        ["unknown", false],
-      ],
-    );
+    expect(
+      EffectArray.map(purchases, (p) => [
+        p.supplier.origin,
+        p.assessments[0]?.supplyKind,
+        p.assessments[0]?.classification,
+      ]),
+    ).toEqual([
+      ["eu", "services", { _tag: "Classified", channel: "eu_services", rate: "standard" }],
+      ["eu", "goods", { _tag: "Classified", channel: "eu_goods", rate: "standard" }],
+      ["domestic", "services", { _tag: "Classified", channel: "domestic", rate: "standard" }],
+      // No VAT ID and no saved Contact: the state is unknown, not guessed.
+      ["unknown", "services", { _tag: "UnknownOrigin", rate: "standard" }],
+    ]);
     const [cloud] = purchases;
     expect(cloud?.selfAssessedStandard.base.pipe(s)).toBe("1000");
     expect(cloud?.selfAssessedStandard.vat.pipe(s)).toBe("210");

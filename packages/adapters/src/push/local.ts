@@ -7,9 +7,8 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import type { PushSenderService } from "./shared";
 
-export const DISABLED_PUSH_PROVIDER = "disabled";
-export const CONSOLE_PUSH_PROVIDER = "console";
-export const CAPTURE_PUSH_PROVIDER = "capture";
+const CONSOLE_PUSH_PROVIDER = "console";
+const CAPTURE_PUSH_PROVIDER = "capture";
 
 /** Push is off: nothing is queued, and a stray send is refused as transient. */
 export const disabledPushSender: PushSenderService = PushSender.of({

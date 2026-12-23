@@ -185,13 +185,16 @@ describe("sync_record_change triggers", () => {
     expect(Arr.map(triggers, (row) => row.entry)).toEqual(
       Arr.sort(Order.String)([
         `attachments.sync_change:true:true:true:${args("expenses", "expenses", "expense_id", "removed_at")}`,
+        `bank_movements.sync_change:true:true:true:${args("bankMovements", "bank_movements", "id", "")}`,
         `contact_preferred_series.sync_change:true:true:true:${args("contacts", "contacts", "contact_id", "")}`,
+        `contact_sync_state.sync_change:true:true:true:${args("contacts", "contacts", "contact_id", "")}`,
         `contacts.sync_change:true:true:true:${args("contacts", "contacts", "id", "")}`,
         `document_lines.sync_change:true:true:true:${args("documents", "documents", "document_id", "")}`,
         `document_relations.sync_change_from:true:true:true:${args("documents", "documents", "from_document_id", "")}`,
         `document_relations.sync_change_to:true:true:true:${args("documents", "documents", "to_document_id", "")}`,
         `documents.sync_change:true:true:true:${args("documents", "documents", "id", "")}`,
         `expenses.sync_change:true:true:true:${args("expenses", "expenses", "id", "removed_at")}`,
+        `payments.sync_change_bank_movement:true:true:true:${args("bankMovements", "bank_movements", "bank_movement_id", "")}`,
         `payments.sync_change_document:true:true:true:${args("documents", "documents", "document_id", "")}`,
         `payments.sync_change_expense:true:true:true:${args("expenses", "expenses", "expense_id", "removed_at")}`,
         `price_list_items.sync_change:true:true:true:${args("priceListItems", "price_list_items", "id", "")}`,
@@ -212,8 +215,6 @@ describe("sync_record_change triggers", () => {
           name: "Sync s.r.o.",
           taxRegime: "vat_payer",
           ico: "25596641",
-          dic: "CZ25596641",
-          address: { street: "Václavská 1", city: "Praha", postalCode: "11000", country: "CZ" },
         });
         const ws = member.workspaceId;
 
@@ -277,8 +278,14 @@ describe("sync_record_change triggers", () => {
               issuedOn: IsoDate.make("2026-11-20"),
               taxableSupplyOn: IsoDate.make("2026-11-20"),
               currency: CurrencyCode.make("CZK"),
-              total: "2420.00",
-              vat: [{ treatment: "standard", base: "2000.00", vat: "420.00" }],
+              total: BigDecimal.fromStringUnsafe("2420.00"),
+              vat: [
+                {
+                  treatment: "standard",
+                  base: BigDecimal.fromStringUnsafe("2000.00"),
+                  vat: BigDecimal.fromStringUnsafe("420.00"),
+                },
+              ],
               category: "office",
             }),
             readRef,
@@ -334,7 +341,7 @@ describe("sync_record_change triggers", () => {
             status: "incomplete",
             issuedOn: IsoDate.make("2026-11-21"),
             currency: CurrencyCode.make("CZK"),
-            total: "100.00",
+            total: BigDecimal.fromStringUnsafe("100.00"),
           }),
           readRef,
         );

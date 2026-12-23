@@ -1,6 +1,6 @@
 /**
- * The shell's side of the local-first store (ADR-0014): activates the signed-in user's
- * databases, shows the unsynced and attention counts, lists intents that wait on the user
+ * The shell's side of the local-first store (ADR-0014, ADR-0018): activates the signed-in user's
+ * databases, shows the deferred and attention counts, lists deferred and attention intents
  * (discard or resolve), and signs out only after the user agreed to drop unsynced edits.
  */
 
@@ -8,10 +8,11 @@ import { Command, type Component, Subscription } from "@effect/ui";
 import { WorkspaceId } from "@kvitbit/domain/contract";
 import {
   type Intent,
+  isSyncSurfaceIntent,
   isTemplateConflict,
   LocalSession,
   LocalStore,
-  type LocalStoreShape,
+  type LocalStoreService,
   type OutboxScope,
   TemplateConflicts,
 } from "@kvitbit/ui-port/local";
@@ -29,6 +30,7 @@ export const initialSync: SyncState = {
   status: {
     mode: "queueing",
     unsynced: 0,
+    deferred: 0,
     attention: 0,
     updatePending: false,
     needsSession: false,
@@ -145,20 +147,24 @@ const activationChanged = (previous: SessionState, next: SignedIn): boolean =>
   previous.user.id !== next.user.id ||
   (previous.sharedDevice === true) !== (next.sharedDevice === true);
 
-const panelRows = Effect.fn("Sync.panelRows")(function* (store: LocalStoreShape, scope: SyncScope) {
-  const rows = yield* store.outbox(toScope(scope));
+const panelRows = Effect.fn("Sync.panelRows")(function* (
+  store: LocalStoreService,
+  scope: SyncScope,
+) {
+  // The sync surface is one of the few raw outbox readers (see outbox-readers.test.ts).
+  const awaited = yield* store.awaited;
+  const outbox = yield* store.outbox(toScope(scope));
+  const rows = Arr.filter(outbox, isSyncSurfaceIntent(awaited));
   const templates =
     scope._tag === "Workspace" && Arr.some(rows, isTemplateConflict)
       ? yield* TemplateConflicts.read(store, scope.workspaceId)
       : [];
-  return Arr.map(
-    Arr.filter(rows, (intent) => intent.state._tag !== "InFlight"),
-    (intent) => {
-      const row = syncIntent(scope, intent);
-      const comparison = TemplateConflicts.compare(intent, templates);
-      return comparison === undefined ? row : { ...row, comparison };
-    },
-  );
+  // `InFlight` rows stay listed (their Discard is disabled) so a row never vanishes mid-send.
+  return Arr.map(rows, (intent) => {
+    const row = syncIntent(scope, intent);
+    const comparison = TemplateConflicts.compare(intent, templates);
+    return comparison === undefined ? row : { ...row, comparison };
+  });
 });
 
 const loadIntents = ({ session, sessionSeq }: Model): SyncCommand =>
@@ -205,7 +211,7 @@ const serverSignOut = sendAuthRequest({ path: "/sign-out", method: "POST", body:
  * non-empty outbox so the shell can ask; a storage failure still signs out (ADR-0014
  * invariant 5 drops this user's cache at the next user's activation).
  */
-export const signOutCommand = (mode: "keepUnsynced" | "discardUnsynced"): SyncCommand =>
+const signOutCommand = (mode: "keepUnsynced" | "discardUnsynced"): SyncCommand =>
   shellCommand(
     Message,
     "SignOut",

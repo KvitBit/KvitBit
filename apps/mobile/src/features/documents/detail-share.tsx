@@ -2,7 +2,9 @@ import type { DocumentView } from "@kvitbit/domain/contract";
 import { formatDateTime } from "@kvitbit/ui-port/format";
 import { enumKey } from "@kvitbit/ui-port/i18n";
 import * as Arr from "effect/Array";
-import { Copy, Link2, Share2 } from "lucide-react-native";
+import Copy from "lucide-react-native/icons/copy";
+import Link2 from "lucide-react-native/icons/link-2";
+import Share2 from "lucide-react-native/icons/share-2";
 import { View } from "react-native";
 import type { I18n } from "../../i18n/i18n-context";
 import {
@@ -58,7 +60,7 @@ function ShareLink({
   handlers,
   busyAction,
 }: ShareLinkProps) {
-  const { t, local } = i18n;
+  const { t } = i18n;
   const { handleCreateShareLink } = handlers;
   if (doc.share !== null) {
     return (
@@ -84,14 +86,7 @@ function ShareLink({
     />
   ) : (
     <Text variant="meta" color="onSurfaceVariant">
-      {local({
-        cs: "Odkaz pro sdílení je k dispozici po vystavení dokladu.",
-        en: "Share links are available once the document is issued.",
-        pl: "Linki do udostępnienia są dostępne po wystawieniu dokumentu.",
-        sk: "Zdieľané odkazy sú k dispozícii po vystavení dokladu.",
-        uk: "Посилання для доступу стануть доступні після виставлення документа.",
-        vi: "Liên kết chia sẻ sẽ khả dụng sau khi chứng từ được phát hành.",
-      })}
+      {t("mobile.documents.shareLinksAreAvailableOnce")}
     </Text>
   );
 }

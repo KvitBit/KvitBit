@@ -118,6 +118,7 @@ mock.module("react-native", () => ({
   },
   Linking: {
     addEventListener: () => ({ remove: () => undefined }),
+    openURL: () => resolve(() => undefined),
   },
   BackHandler: {
     addEventListener: () => ({ remove: () => undefined }),
@@ -322,6 +323,7 @@ mock.module("expo-secure-store", () => ({
 }));
 
 // Better Auth's Expo online manager loads this when a session atom mounts.
+mock.module("../platform/pdf-page", () => ({ PdfPage: "pdf-page" }));
 mock.module("expo/fetch", () => ({ fetch: globalThis.fetch }));
 mock.module("expo-network", () => ({
   getNetworkStateAsync: () => resolve(() => ({ isConnected: true, isInternetReachable: true })),
@@ -372,6 +374,9 @@ mock.module("expo-file-system/legacy", () => ({
 }));
 mock.module("expo-document-picker", () => ({
   getDocumentAsync: () => resolve(() => ({ canceled: true, assets: null })),
+}));
+mock.module("expo-clipboard", () => ({
+  setStringAsync: () => resolve(() => true),
 }));
 mock.module("expo-sharing", () => ({ shareAsync: unavailable }));
 mock.module("expo-updates", () => ({

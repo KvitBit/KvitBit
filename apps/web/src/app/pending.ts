@@ -4,12 +4,29 @@
  * merges a queued payload into the confirmed value.
  */
 
-import { type Intent, IntentKind } from "@kvitbit/ui-port/local";
+import type { I18n } from "@kvitbit/ui-port";
+import {
+  type Intent,
+  IntentKind,
+  LocalStore,
+  type OutboxScope,
+  recordIdOf,
+} from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Schema from "effect/Schema";
 import { copy } from "./i18n";
-import type { Locale } from "./prefs";
+
+type Locale = I18n.Locale;
+
+/**
+ * The one page-side reader of raw outbox rows (ADR-0018): overlays, save guards and draft
+ * restores read pending intents here, never through `store.outbox`, so presentation rules stay
+ * in one seam. `test/verify/outbox-readers.test.ts` holds the allowlist of direct readers.
+ */
+export const pendingIntents = (scope: OutboxScope) =>
+  Effect.flatMap(LocalStore, (store) => store.outbox(scope));
 
 /** Intent states that wait on the user (Stale, Blocked, Unconfirmed, NeedsSignIn). */
 const ATTENTION = new Set(["Stale", "Blocked", "Unconfirmed", "NeedsSignIn"]);
@@ -19,6 +36,8 @@ export const PendingEdit = Schema.Struct({
   kind: IntentKind,
   /** The confirmed record it edits; `null` for a queued create or a Workspace/account edit. */
   targetId: Schema.NullOr(Schema.String),
+  /** Client-minted or server canonical record id for record intents, when known. */
+  recordId: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
   /** The intent waits on the user (see the shell's sync panel), not on the network. */
   attention: Schema.Boolean,
 });
@@ -28,6 +47,7 @@ export const pendingEdit = (intent: Intent): PendingEdit => ({
   intentId: intent.id,
   kind: intent.kind,
   targetId: intent.target?._tag === "Server" ? intent.target.id : null,
+  recordId: recordIdOf(intent),
   attention: ATTENTION.has(intent.state._tag),
 });
 

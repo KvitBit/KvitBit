@@ -16,7 +16,13 @@ import { OutboxReducer } from "../outbox";
 import type { StoreNotice } from "../ports";
 import { Intent, type StorageScope, scopeFromDatabase } from "../schema";
 import type { ActivateOptions, UnsyncedIntents } from "../store";
-import { type Engine, EngineContext } from "./context";
+import {
+  type Engine,
+  EngineContext,
+  isEphemeralSession,
+  type SessionState,
+  sessionUser,
+} from "./context";
 import { Drainer } from "./drain";
 import { Revoke } from "./revoke";
 import { Sync } from "./sync";
@@ -107,18 +113,29 @@ const resumeUser = Effect.fn("LocalEngine.resumeUser")(function* (engine: Engine
   });
 });
 
-/** This tab no longer holds a user: nothing it shows or sends belongs to the current cookie. */
-const forgetUser = (engine: Engine) =>
+/** Clears per-user derived state (indexes, coverage, active workspaces) without touching session. */
+const clearUserState = (engine: Engine) =>
   Effect.all(
     [
-      Ref.set(engine.user, Option.none()),
-      Ref.set(engine.ephemeral, false),
       Effect.sync(() => engine.queryIndexes.clear()),
       Ref.set(engine.coverage, new Map()),
       Ref.set(engine.active, new Set<string>()),
+      EngineContext.clearAwaited(engine),
+      EngineContext.clearWrites(engine),
     ],
     { concurrency: 1, discard: true },
   );
+
+/** This tab no longer holds a user: nothing it shows or sends belongs to the current cookie. */
+const forgetUser = (engine: Engine) =>
+  Ref.update(
+    engine.session,
+    (state): SessionState => ({
+      _tag: "SignedOut",
+      paused: state.paused,
+      sessionAt: state.sessionAt,
+    }),
+  ).pipe(Effect.andThen(clearUserState(engine)));
 
 /**
  * Starts the retention clock of `userId`'s databases, as a lost session would: a shared-device
@@ -139,14 +156,17 @@ const adopt = Effect.fn("LocalEngine.adopt")(function* (
   userId: string,
   ephemeral: boolean,
 ) {
-  yield* Ref.set(engine.paused, true);
+  yield* Ref.update(engine.session, (state) => ({ ...state, paused: true }));
+  yield* EngineContext.clearAwaited(engine);
   yield* Tracking.restart(engine);
   const epoch = yield* markBoundary(engine);
   yield* ephemeral ? clearResumed(engine) : markResumed(engine, userId, epoch);
-  const previous = yield* Ref.get(engine.user);
-  if (!Option.contains(previous, userId)) yield* forgetUser(engine);
-  yield* Ref.set(engine.user, Option.some(userId));
-  yield* Ref.set(engine.ephemeral, ephemeral);
+  const mode = ephemeral ? ("ephemeral" as const) : ("stored" as const);
+  const switched = yield* Ref.modify(engine.session, (state): readonly [boolean, SessionState] => [
+    !Option.contains(sessionUser(state), userId),
+    { _tag: "Active", userId, mode, paused: true, sessionAt: state.sessionAt },
+  ]);
+  if (switched) yield* clearUserState(engine);
 });
 
 /**
@@ -181,7 +201,7 @@ const resumeSession = Effect.fn("LocalEngine.resumeSession")(function* (
   ephemeral: boolean,
   noticeEpoch?: number,
 ) {
-  yield* Ref.set(engine.paused, false);
+  yield* Ref.update(engine.session, (state) => ({ ...state, paused: false }));
   yield* Tracking.resume(engine, noticeEpoch);
   yield* refreshStatus(engine);
   if (!ephemeral) yield* Effect.forkIn(drainAll(engine), engine.fibers);
@@ -210,35 +230,51 @@ const activate = Effect.fn("LocalEngine.activate")(function* (
  * holding that
  * user takes the session's shared-device flag and resumes; it drains unless shared.
  */
+const forgetOtherUser = Effect.fn("LocalEngine.forgetOtherUser")(function* (
+  engine: Engine,
+  otherUserId: string,
+  noticeEpoch?: number,
+) {
+  yield* Ref.update(
+    engine.session,
+    (state): SessionState => ({ _tag: "SignedOut", paused: true, sessionAt: state.sessionAt }),
+  );
+  yield* Tracking.restart(engine);
+  yield* clearUserState(engine);
+  if (yield* isCurrentForUser(engine, otherUserId, noticeEpoch)) {
+    yield* stampUser(engine, otherUserId);
+  }
+  return yield* refreshStatus(engine);
+});
+
 const onActivated = Effect.fn("LocalEngine.onActivated")(function* (
   engine: Engine,
   userId: string,
   ephemeral: boolean,
   noticeEpoch?: number,
 ) {
-  const user = yield* Ref.get(engine.user);
+  const current = yield* Ref.get(engine.session);
+  const user = sessionUser(current);
   if (Option.isSome(user) && user.value !== userId) {
-    yield* Ref.set(engine.paused, true);
-    yield* Tracking.restart(engine);
-    yield* forgetUser(engine);
-    if (yield* isCurrentForUser(engine, user.value, noticeEpoch)) {
-      yield* stampUser(engine, user.value);
-    }
-    return yield* refreshStatus(engine);
+    return yield* forgetOtherUser(engine, user.value, noticeEpoch);
   }
   const ok = ephemeral
     ? yield* isCurrentForUser(engine, userId, noticeEpoch)
     : yield* isLiveForUser(engine, userId, noticeEpoch);
   if (!ok) return;
-  if (Option.isSome(user)) {
-    yield* Ref.set(engine.paused, true);
-    yield* Tracking.restart(engine);
-    yield* Ref.set(engine.ephemeral, ephemeral);
+  if (Option.isNone(user)) {
+    return yield* ephemeral ? wipeUserCaches(engine, userId) : resumeUser(engine, userId);
   }
+  const mode = ephemeral ? ("ephemeral" as const) : ("stored" as const);
+  yield* Ref.update(
+    engine.session,
+    (state): SessionState =>
+      state._tag === "Active" ? { ...state, mode, paused: true } : { ...state, paused: true },
+  );
+  yield* Tracking.restart(engine);
   // a shared-device session keeps no cache, including one this tab wrote before it heard; a
   // stored one is live again, so a stamp this tab set while paused must not outlive it
   yield* ephemeral ? wipeUserCaches(engine, userId) : resumeUser(engine, userId);
-  if (Option.isNone(user)) return;
   yield* resumeSession(engine, ephemeral, noticeEpoch);
 });
 
@@ -263,14 +299,19 @@ const dropHeld = Effect.fn("LocalEngine.signOutHeld")(function* (
     return yield* Effect.fail<UnsyncedIntents>({ _tag: "UnsyncedIntents", count });
   }
   // a failed drop leaves the user signed in: give back the pause it took, not a 401's
-  const before = yield* Ref.getAndSet(engine.paused, true);
+  const before = yield* Ref.modify(engine.session, (state) => [
+    state.paused,
+    { ...state, paused: true },
+  ]);
   yield* Tracking.restart(engine);
   yield* Effect.forEach(scopes, (scope) => engine.persistence.drop(scope), {
     concurrency: 1,
     discard: true,
   }).pipe(
     Effect.tapError(() =>
-      engine.paused.pipe(Ref.set(before), Effect.andThen(Tracking.restart(engine))),
+      Ref.update(engine.session, (state) => ({ ...state, paused: before })).pipe(
+        Effect.andThen(Tracking.restart(engine)),
+      ),
     ),
     Effect.mapError(storageFailure),
   );
@@ -280,13 +321,13 @@ const signOut = Effect.fn("LocalEngine.signOut")(function* (
   engine: Engine,
   mode: "keepUnsynced" | "discardUnsynced",
 ) {
-  const user = yield* Ref.get(engine.user);
+  const before = yield* Ref.get(engine.session);
+  const user = sessionUser(before);
   const scopes = yield* userScopes(engine).pipe(Effect.mapError(storageFailure));
   yield* withAdmission(engine, scopes, dropHeld(engine, mode, scopes));
   yield* markBoundary(engine);
   yield* clearResumed(engine);
-  if (Option.isSome(user) && (yield* Ref.get(engine.ephemeral)))
-    yield* stampUser(engine, user.value);
+  if (Option.isSome(user) && isEphemeralSession(before)) yield* stampUser(engine, user.value);
   yield* forgetUser(engine);
   if (Option.isSome(user)) yield* noticeSession(engine, user.value, "signedOut");
   yield* refreshStatus(engine);
@@ -298,9 +339,12 @@ const signOut = Effect.fn("LocalEngine.signOut")(function* (
  */
 const pause = Effect.fn("LocalEngine.pause")(
   function* (engine: Engine, noticeEpoch?: number) {
-    yield* Ref.set(engine.paused, true);
+    const user = yield* Ref.modify(engine.session, (state) => [
+      sessionUser(state),
+      { ...state, paused: true },
+    ]);
+    yield* EngineContext.clearAwaited(engine);
     yield* Tracking.restart(engine);
-    const user = yield* Ref.get(engine.user);
     if (Option.isNone(user) || (yield* isCurrentForUser(engine, user.value, noticeEpoch))) {
       yield* wipeCaches(engine);
       // an intent this tab queued before hearing it created a database the loss never stamped
@@ -318,10 +362,16 @@ const pause = Effect.fn("LocalEngine.pause")(
  */
 const onSignedOut = Effect.fn("LocalEngine.onSignedOut")(
   function* (engine: Engine, noticeEpoch?: number) {
-    yield* Ref.set(engine.paused, true);
+    const user = yield* Ref.modify(
+      engine.session,
+      (state): readonly [Option.Option<string>, SessionState] => [
+        sessionUser(state),
+        { _tag: "SignedOut", paused: true, sessionAt: state.sessionAt },
+      ],
+    );
+    yield* EngineContext.clearAwaited(engine);
     yield* Tracking.restart(engine);
-    const user = yield* Ref.get(engine.user);
-    yield* forgetUser(engine);
+    yield* clearUserState(engine);
     if (Option.isNone(user) || (yield* isCurrentForUser(engine, user.value, noticeEpoch))) {
       yield* wipeCaches(engine);
       if (Option.isSome(user)) yield* stampUser(engine, user.value);
@@ -347,16 +397,13 @@ const isSessionNotice = (notice: StoreNotice): notice is SessionNotice =>
  * pause, forget or stamp a session that replaced it. A loss marks no boundary: a sign-out posted
  * before it must still make this tab forget the user. Older bundles send no `epoch`.
  */
-const freshNotice = Effect.fn("LocalEngine.freshNotice")(function* (
-  engine: Engine,
-  notice: SessionNotice,
-) {
-  if (notice.epoch === undefined) return true;
-  const since = yield* Ref.get(engine.sessionAt);
-  if (notice.epoch < since) return false;
-  yield* Ref.set(engine.sessionAt, notice.epoch);
-  return true;
-});
+const freshNotice = (engine: Engine, notice: SessionNotice): Effect.Effect<boolean> => {
+  const epoch = notice.epoch;
+  if (epoch === undefined) return Effect.succeed(true);
+  return Ref.modify(engine.session, (state) =>
+    epoch < state.sessionAt ? [false, state] : [true, { ...state, sessionAt: epoch }],
+  );
+};
 
 const applyNotice = (engine: Engine, notice: SessionNotice) => {
   if (notice.store === "session") return pause(engine, notice.epoch);

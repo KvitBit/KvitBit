@@ -167,16 +167,13 @@ const outputVatByMonth = (c: Calendar): Record<string, VatMonth> => {
   return rows;
 };
 
-const agingBucket = (daysOverdue: number): string =>
-  daysOverdue <= 0
-    ? "not_due"
-    : daysOverdue <= 30
-      ? "1_30"
-      : daysOverdue <= 60
-        ? "31_60"
-        : daysOverdue <= 90
-          ? "61_90"
-          : "over_90";
+const agingBucket = (daysOverdue: number): string => {
+  if (daysOverdue <= 0) return "not_due";
+  if (daysOverdue <= 30) return "1_30";
+  if (daysOverdue <= 60) return "31_60";
+  if (daysOverdue <= 90) return "61_90";
+  return "over_90";
+};
 
 // --- API shapes -------------------------------------------------------------------------------
 

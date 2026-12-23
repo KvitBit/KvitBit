@@ -9,6 +9,7 @@ export const app = {
   "shell.nav.invoices": "Hóa đơn",
   "shell.nav.templates": "Mẫu",
   "shell.nav.expenses": "Chi phí",
+  "shell.nav.bankMovements": "Giao dịch ngân hàng",
   "shell.nav.contacts": "Liên hệ",
   "shell.nav.priceList": "Bảng giá",
   "shell.nav.reports": "Báo cáo",
@@ -74,8 +75,7 @@ export const app = {
   "onboarding.wizard.bank.optional": "Bạn có thể thêm tài khoản sau.",
   "onboarding.wizard.bank.noQrWarning":
     "Nếu không có tài khoản ngân hàng, hóa đơn sẽ không có mã QR thanh toán.",
-  "onboarding.wizard.numbering.intro":
-    "Số chứng từ của bạn sẽ có dạng như sau. Bạn có thể thay đổi sau.",
+  "onboarding.wizard.numbering.intro": "Bạn có thể thay đổi sau.",
   "onboarding.wizard.numbering.preview": "Các số tiếp theo: {numbers}",
   "onboarding.wizard.submit": "Tạo không gian làm việc",
   "onboarding.wizard.creating": "Đang tạo không gian làm việc…",

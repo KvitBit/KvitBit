@@ -1,15 +1,21 @@
 /**
- * The public outbound webhook contract (ADR-0011). The payload schemas live in
- * `@kvitbit/domain` (core encodes with them); this module adds the signing and delivery
- * constants the webhook adapter uses, the retry policy apps/server's schedule is parity-tested
- * against, and the JSON Schema served at `WEBHOOKS_SCHEMA_PATH`.
+ * The public outbound webhook contract (ADR-0011, ADR-0016). The payload schemas live in
+ * `@kvitbit/domain` (core encodes with them); this module adds the signing, rotation and delivery
+ * constants the webhook adapter uses, management/delivery/personal webhook schemas, the retry
+ * policy apps/server's schedule is parity-tested against, and the JSON Schema served at
+ * `WEBHOOKS_SCHEMA_PATH`.
  */
 import {
   AlertTopic,
+  Page,
+  PersonalWebhookId,
   WEBHOOK_TEST_TOPIC,
   WEBHOOK_TOPIC_EVENTS,
+  WebhookDeliveryId,
+  WebhookId,
   WebhookPayload,
   WebhookTestEvent,
+  WorkspaceId,
 } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import type * as Context from "effect/Context";
@@ -17,7 +23,7 @@ import type * as OpenApi from "effect/http-api/OpenApi";
 import * as JsonSchema from "effect/JsonSchema";
 import * as Option from "effect/Option";
 import * as Rec from "effect/Record";
-import type * as Schema from "effect/Schema";
+import * as Schema from "effect/Schema";
 import * as SchemaRepresentation from "effect/SchemaRepresentation";
 
 // Signing -------------------------------------------------------------------------------------
@@ -35,12 +41,166 @@ export const WEBHOOK_SIGNATURE_PREFIX = "sha256=";
 export const WEBHOOK_SIGNATURE_ALGORITHM = "HMAC-SHA256";
 /** Random bytes in a signing secret; the secret is their base64url text without padding. */
 export const WEBHOOK_SECRET_BYTES = 32;
+/** Maximum comma-separated signatures accepted in `x-kvitbit-signature` (ADR-0016). */
+export const WEBHOOK_SIGNATURE_MAX_CANDIDATES = 8;
+/** Default replay window tolerance in seconds (±5 minutes). */
+export const WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS = 300;
+/** Default grace period for dual-signature secret rotation (24 hours, matches retry window). */
+export const WEBHOOK_ROTATE_GRACE_DEFAULT_SECONDS = 86_400;
+/** Maximum grace period for dual-signature secret rotation (7 days). */
+export const WEBHOOK_ROTATE_GRACE_MAX_SECONDS = 604_800;
 
 /** The signed message: the timestamp header, a dot, then the raw request body. */
 export const webhookSignedMessage = (input: {
   readonly timestamp: string;
   readonly body: string;
 }): string => `${input.timestamp}.${input.body}`;
+
+// Management, rotation, delivery log and personal webhook schemas -----------------------------
+
+const WebhookName = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120));
+const WebhookUrl = Schema.String.check(
+  Schema.isMaxLength(2048),
+  Schema.isPattern(/^https:\/\/[^\s]+$/),
+);
+
+/** A signed outbound workspace webhook (ADR-0011, ADR-0016). The secret is returned once. */
+export const WebhookView = Schema.Struct({
+  id: WebhookId,
+  name: Schema.String,
+  url: Schema.String,
+  topics: Schema.Array(AlertTopic),
+  enabled: Schema.Boolean,
+  previousSecretExpiresAt: Schema.NullOr(Schema.String),
+  lastDeliveredAt: Schema.NullOr(Schema.String),
+  lastError: Schema.NullOr(Schema.String),
+  createdAt: Schema.String,
+});
+export type WebhookView = typeof WebhookView.Type;
+
+export const Webhooks = Schema.Struct({ webhooks: Schema.Array(WebhookView) });
+export type Webhooks = typeof Webhooks.Type;
+
+export const WebhookCreate = Schema.Struct({
+  name: WebhookName,
+  url: WebhookUrl,
+  topics: Schema.NonEmptyArray(AlertTopic),
+});
+export type WebhookCreate = typeof WebhookCreate.Type;
+
+/** Shown once; store it to verify `X-Kvitbit-Signature`. */
+export const WebhookCreated = Schema.Struct({ webhook: WebhookView, secret: Schema.String });
+export type WebhookCreated = typeof WebhookCreated.Type;
+
+export const WebhookPatch = Schema.Struct({
+  name: Schema.optional(WebhookName),
+  url: Schema.optional(WebhookUrl),
+  topics: AlertTopic.pipe(Schema.NonEmptyArray, Schema.optional),
+  enabled: Schema.optional(Schema.Boolean),
+});
+export type WebhookPatch = typeof WebhookPatch.Type;
+
+export const WebhookTestResult = Schema.Struct({
+  delivered: Schema.Boolean,
+  status: Schema.NullOr(Schema.Int),
+  error: Schema.NullOr(Schema.String),
+});
+export type WebhookTestResult = typeof WebhookTestResult.Type;
+
+/** Input to rotate a webhook signing secret with an optional grace window (0 = immediate). */
+export const WebhookRotateInput = Schema.Struct({
+  gracePeriodSeconds: Schema.optional(
+    Schema.Int.pipe(
+      Schema.check(Schema.isBetween({ minimum: 0, maximum: WEBHOOK_ROTATE_GRACE_MAX_SECONDS })),
+    ),
+  ),
+});
+export type WebhookRotateInput = typeof WebhookRotateInput.Type;
+
+/** Shown once on rotation; `previousSecretExpiresAt` is `null` when expired immediately. */
+export const WebhookRotateResponse = Schema.Struct({
+  webhook: WebhookView,
+  secret: Schema.String,
+  previousSecretExpiresAt: Schema.NullOr(Schema.String),
+});
+export type WebhookRotateResponse = typeof WebhookRotateResponse.Type;
+
+/** Terminal status recorded for each outbound webhook delivery attempt (ADR-0016 §3.2). */
+export const WebhookDeliveryStatus = Schema.Literals(["delivered", "failed", "rejected"]);
+export type WebhookDeliveryStatus = typeof WebhookDeliveryStatus.Type;
+
+/** One delivery attempt from the 30-day workspace log or 90-day personal delivery log. */
+export const WebhookDeliveryView = Schema.Struct({
+  id: WebhookDeliveryId,
+  eventId: Schema.String,
+  topic: Schema.String,
+  status: WebhookDeliveryStatus,
+  httpStatus: Schema.NullOr(Schema.Int),
+  attempt: Schema.Int,
+  durationMs: Schema.NullOr(Schema.Int),
+  error: Schema.NullOr(Schema.String),
+  redeliveredFromId: Schema.NullOr(WebhookDeliveryId),
+  deliveredAt: Schema.NullOr(Schema.String),
+  createdAt: Schema.String,
+});
+export type WebhookDeliveryView = typeof WebhookDeliveryView.Type;
+
+export const WebhookDeliveriesPage = Page(WebhookDeliveryView);
+export type WebhookDeliveriesPage = typeof WebhookDeliveriesPage.Type;
+
+export const WebhookRedeliverResponse = Schema.Struct({
+  delivery: WebhookDeliveryView,
+});
+export type WebhookRedeliverResponse = typeof WebhookRedeliverResponse.Type;
+
+/** An account-wide personal webhook owned by the signed-in member (ADR-0016 §4). */
+export const PersonalWebhookView = Schema.Struct({
+  id: PersonalWebhookId,
+  name: Schema.String,
+  url: Schema.String,
+  workspaceFilterIds: WorkspaceId.pipe(Schema.Array, Schema.NullOr),
+  topics: Schema.Array(AlertTopic),
+  enabled: Schema.Boolean,
+  previousSecretExpiresAt: Schema.NullOr(Schema.String),
+  lastDeliveredAt: Schema.NullOr(Schema.String),
+  lastError: Schema.NullOr(Schema.String),
+  createdAt: Schema.String,
+  updatedAt: Schema.String,
+});
+export type PersonalWebhookView = typeof PersonalWebhookView.Type;
+
+export const PersonalWebhooks = Schema.Struct({ webhooks: Schema.Array(PersonalWebhookView) });
+export type PersonalWebhooks = typeof PersonalWebhooks.Type;
+
+export const PersonalWebhookCreateInput = Schema.Struct({
+  name: WebhookName,
+  url: WebhookUrl,
+  workspaceFilterIds: WorkspaceId.pipe(Schema.Array, Schema.NullOr, Schema.optional),
+  topics: Schema.NonEmptyArray(AlertTopic),
+});
+export type PersonalWebhookCreateInput = typeof PersonalWebhookCreateInput.Type;
+
+export const PersonalWebhookPatchInput = Schema.Struct({
+  name: Schema.optional(WebhookName),
+  url: Schema.optional(WebhookUrl),
+  workspaceFilterIds: WorkspaceId.pipe(Schema.Array, Schema.NullOr, Schema.optional),
+  topics: AlertTopic.pipe(Schema.NonEmptyArray, Schema.optional),
+  enabled: Schema.optional(Schema.Boolean),
+});
+export type PersonalWebhookPatchInput = typeof PersonalWebhookPatchInput.Type;
+
+export const PersonalWebhookCreated = Schema.Struct({
+  webhook: PersonalWebhookView,
+  secret: Schema.String,
+});
+export type PersonalWebhookCreated = typeof PersonalWebhookCreated.Type;
+
+export const PersonalWebhookRotateResponse = Schema.Struct({
+  webhook: PersonalWebhookView,
+  secret: Schema.String,
+  previousSecretExpiresAt: Schema.NullOr(Schema.String),
+});
+export type PersonalWebhookRotateResponse = typeof PersonalWebhookRotateResponse.Type;
 
 // Delivery ------------------------------------------------------------------------------------
 
@@ -75,7 +235,7 @@ export const webhookRetryDelays = (): ReadonlyArray<number> =>
 
 export const WEBHOOKS_SCHEMA_PATH = "/api/v1/webhooks.schema.json";
 
-/** Every body Kvitbit can POST, keyed by topic: the seven Alert topics, then the test event. */
+/** Every body Kvitbit can POST, keyed by topic: all sixteen Alert topics, then the test event. */
 const WEBHOOK_DELIVERIES: ReadonlyArray<{
   readonly topic: string;
   readonly schema: Schema.Top;

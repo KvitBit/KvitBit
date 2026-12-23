@@ -1,17 +1,10 @@
+import type { documentKindValues } from "@kvitbit/db/schema";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
-import { NumberingExhausted, NumberTaken, RowNotFound } from "./errors";
-import type { DocumentKind } from "./tables";
+import { RowNotFound } from "./errors";
 
-/** Runs `self` in a transaction, or in a savepoint when the caller already opened one. */
-const withSavepoint = <A, E, R>(
-  self: Effect.Effect<A, E, R>,
-): Effect.Effect<A, E | SqlError.SqlError, R | SqlClient.SqlClient> =>
-  Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    return yield* sql.withTransaction(self);
-  });
+type DocumentKind = (typeof documentKindValues)[number];
 
 /** One counter: a series and its period key (`YYYY`, `YYYY-MM` or `all`). */
 export interface CounterKey {
@@ -114,109 +107,3 @@ export const tryReserveNumber = (
       returning number`;
     return inserted.length > 0;
   });
-
-/** `tryReserveNumber` for a hand-picked number (an override): a taken number is `NumberTaken`. */
-export const reserveNumber = (
-  reservation: Reservation,
-): Effect.Effect<void, NumberTaken | SqlError.SqlError, SqlClient.SqlClient> =>
-  Effect.flatMap(tryReserveNumber(reservation), (reserved) =>
-    reserved
-      ? Effect.void
-      : Effect.fail(
-          NumberTaken.make({
-            workspaceId: reservation.workspaceId,
-            kind: reservation.kind,
-            number: reservation.number,
-          }),
-        ),
-  );
-
-/** The series as `allocateNumber` read it. */
-export interface SeriesSnapshot {
-  readonly kind: DocumentKind;
-  /** `numbering_series.pattern`. */
-  readonly pattern: string;
-}
-
-/** What the formatter sees for one candidate number. */
-export interface NumberCandidate extends SeriesSnapshot {
-  readonly period: string;
-  readonly counter: number;
-}
-
-export interface AllocateNumberInput {
-  readonly workspaceId: string;
-  readonly seriesId: string;
-  /**
-   * Counter period for the series as read, e.g. from the issue date and the pattern's reset
-   * cadence. Taking the pattern from the same locked read keeps period and format consistent.
-   */
-  readonly period: (series: SeriesSnapshot) => string;
-  /** Pure formatter, normally core's `Numbering.format`. */
-  readonly format: (candidate: NumberCandidate) => string;
-  readonly documentId?: string;
-  /** Reserved candidates to skip before failing with `NumberingExhausted`. Default 10000. */
-  readonly maxSkips?: number;
-}
-
-export interface AllocatedNumber {
-  readonly number: string;
-  readonly counter: number;
-  readonly period: string;
-  readonly kind: DocumentKind;
-}
-
-/**
- * Allocates the next number of a series (core-ports.md S3): reads the series `FOR SHARE` (its
- * pattern cannot change until the caller commits), locks the period's counter, skips numbers
- * already reserved, reserves the first free one and moves the counter past it.
- *
- * Run it inside the issue transaction, after locking the document (S4). It opens a savepoint of
- * its own, so its failures leave nothing behind, and a rollback of the caller's transaction
- * reverts counter and reservation together: allocation never leaves a gap.
- */
-export const allocateNumber = (
-  input: AllocateNumberInput,
-): Effect.Effect<
-  AllocatedNumber,
-  RowNotFound | NumberingExhausted | SqlError.SqlError,
-  SqlClient.SqlClient
-> =>
-  Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    const { workspaceId, seriesId } = input;
-    const maxSkips = input.maxSkips ?? 10_000;
-
-    const rows = yield* sql<SeriesSnapshot>`
-      select kind, pattern from numbering_series
-      where workspace_id = ${workspaceId} and id = ${seriesId}
-      for share`;
-    const row = rows[0];
-    if (row === undefined) {
-      return yield* RowNotFound.make({ table: "numbering_series", workspaceId, id: seriesId });
-    }
-    const series: SeriesSnapshot = { kind: row.kind, pattern: row.pattern };
-    const period = input.period(series);
-    const key = { workspaceId, seriesId, period };
-    const firstCounter = yield* lockCounter(key);
-
-    for (let attempt = 0; attempt <= maxSkips; attempt++) {
-      const counter = firstCounter + attempt;
-      const number = input.format({ ...series, period, counter });
-      const reservation = { workspaceId, kind: series.kind, number, seriesId };
-      const { documentId } = input;
-      const reserved = yield* tryReserveNumber(
-        documentId === undefined ? reservation : { ...reservation, documentId },
-      );
-      if (reserved) {
-        yield* setCounter(key, counter + 1);
-        return { number, counter, period, kind: series.kind };
-      }
-    }
-    return yield* NumberingExhausted.make({
-      seriesId,
-      period,
-      firstCounter,
-      attempts: maxSkips + 1,
-    });
-  }).pipe(withSavepoint);

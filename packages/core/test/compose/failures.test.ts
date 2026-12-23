@@ -18,7 +18,6 @@ import {
   ContactSeriesLookupLive,
   ExpenseSuppliersLive,
   PaymentSettingsLive,
-  RecurringDocumentLinkLive,
 } from "../../src/compose/bindings";
 import { DocumentActivityLive } from "../../src/compose/documentActivity";
 import { ShareWorkspacesLive } from "../../src/compose/shareWorkspaces";
@@ -27,7 +26,6 @@ import { DocumentActivity, DocumentsRepo } from "../../src/modules/documents";
 import { ExpenseSuppliers } from "../../src/modules/expenses";
 import { NumberingSeries, NumberingSeriesRepo } from "../../src/modules/numbering";
 import { PaymentSettings } from "../../src/modules/payments";
-import { RecurringDocumentLink } from "../../src/modules/recurring";
 import { ShareLinksRepo, ShareWorkspaces } from "../../src/modules/sharelinks";
 import { WorkspaceSnapshots, WorkspacesRepo } from "../../src/modules/workspaces";
 import { CoreStore, StoreUnavailable } from "../../src/store/CoreStore";
@@ -137,43 +135,27 @@ test("unavailable share data is distinct from an absent link or logo", async () 
   expect(exit).toEqual(Exit.succeed({ link: outage, logo: outage, branding: outage }));
 });
 
-test("the recurring document binding writes the occurrence and rejects a duplicate", async () => {
+test("Documents.issue writes the recurring origin in one insert at revision 1 and rejects a duplicate", async () => {
   const exit = await scenario(
     Effect.gen(function* () {
       const docs = yield* Documents;
       const repo = yield* DocumentsRepo;
       const store = yield* CoreStore;
-      const links = yield* RecurringDocumentLink;
       const numbering = yield* NumberingSeries;
       yield* store.transaction(numbering.ensureDefaults(WORKSPACE_A, ["invoice"]));
-      const first = yield* docs.issue(owner, { input: invoiceInput() });
-      const second = yield* docs.issue(owner, { input: invoiceInput() });
-      yield* store.transaction(links.link(WORKSPACE_A, first.id, occurrence));
-      const duplicate = yield* links
-        .link(WORKSPACE_A, second.id, occurrence)
-        .pipe(store.transaction, Effect.flip);
+      const first = yield* docs.issue(owner, { input: invoiceInput() }, { origin: occurrence });
+      const duplicateExit = yield* Effect.exit(
+        docs.issue(owner, { input: invoiceInput() }, { origin: occurrence }),
+      );
       const row = yield* repo.get(WORKSPACE_A, first.id);
-      return { scheduleId: row.scheduleId, occurrence: row.occurrence, duplicate: duplicate._tag };
-    }).pipe(Effect.provide(RecurringDocumentLinkLive)),
+      return {
+        scheduleId: row.scheduleId,
+        occurrence: row.occurrence,
+        revision: row.revision,
+        duplicateFailed: Exit.isFailure(duplicateExit),
+      };
+    }),
     { billingA: { seriesByKind: {} } },
   );
-  expect(exit).toEqual(Exit.succeed({ ...occurrence, duplicate: "UniqueViolation" }));
-});
-
-test("the recurring document binding propagates a failed link write", async () => {
-  const exit = await runCore(
-    owner,
-    Effect.gen(function* () {
-      const repo = yield* DocumentsRepo;
-      const store = yield* CoreStore;
-      const links = yield* RecurringDocumentLink.pipe(
-        Effect.provide(Layer.fresh(RecurringDocumentLinkLive)),
-        Effect.provideService(DocumentsRepo, { ...repo, linkSchedule: fail }),
-      );
-      return yield* links
-        .link(WORKSPACE_A, documentId, occurrence)
-        .pipe(store.transaction, Effect.flip);
-    }),
-  );
-  expect(exit).toEqual(Exit.succeed(outage));
+  expect(exit).toEqual(Exit.succeed({ ...occurrence, revision: 1, duplicateFailed: true }));
 });

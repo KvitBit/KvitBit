@@ -20,6 +20,7 @@ import {
   deliveryStatus,
   digestMode,
   notificationChannel,
+  notificationDeliveryStatus,
   pushPlatform,
 } from "./enums";
 import { memberships, workspaces } from "./workspaces";
@@ -73,12 +74,19 @@ export const notifications = pgTable(
     resourceId: text("resource_id"),
     readAt: instant("read_at"),
     archivedAt: instant("archived_at"),
+    /** Explicit in-app visibility separate from user archival (`archived_at`). */
+    inAppVisible: boolean("in_app_visible").notNull().default(true),
+    /** Explicit digest inclusion stamp (replaces legacy `"digest"` sentinel delivery rows). */
+    digestedAt: instant("digested_at"),
     createdAt: createdAt(),
   },
   (t) => [
     unique("notifications_workspace_id_id_unique").on(t.workspaceId, t.id),
     unique("notifications_user_event_unique").on(t.userId, t.alertEventId),
     index("notifications_inbox_idx").on(t.userId, t.archivedAt, t.createdAt),
+    index("notifications_inbox_visible_idx")
+      .on(t.userId, t.createdAt, t.id)
+      .where(sql`${t.inAppVisible} = true and ${t.archivedAt} is null`),
     index("notifications_created_idx").on(t.createdAt),
     foreignKey({
       name: "notifications_alert_event_fk",
@@ -96,8 +104,18 @@ export const notificationDeliveries = pgTable(
     workspaceId: workspaceIdColumn().references(() => workspaces.id, { onDelete: "cascade" }),
     notificationId: uuid("notification_id").notNull(),
     channel: notificationChannel("channel").notNull(),
+    /** Legacy polymorphic target column; dual-written during ADR-0013 expand phase. */
     targetAddress: text("target_address").notNull(),
+    /** Typed email target when `channel = 'email'`. */
+    targetEmail: text("target_email"),
+    /** Typed push device target when `channel = 'push'`. */
+    targetDeviceId: uuid("target_device_id"),
+    /** Typed personal webhook target when `channel = 'webhook'`. */
+    targetPersonalWebhookId: uuid("target_personal_webhook_id"),
+    /** Legacy shared delivery status enum; dual-written during ADR-0013 expand phase. */
     status: deliveryStatus("status").notNull().default("queued"),
+    /** Dedicated notification delivery status enum split from document deliveries. */
+    deliveryStatus: notificationDeliveryStatus("delivery_status").notNull().default("queued"),
     revision: revision(),
     workflowAttempt: integer("workflow_attempt").notNull().default(0),
     idempotencyKey: text("idempotency_key").notNull(),
@@ -137,6 +155,10 @@ export const notificationDeliveries = pgTable(
     ),
     check("notification_deliveries_attempts_nonnegative", sql`${t.attempts} >= 0`),
     check("notification_deliveries_workflow_attempt_nonnegative", sql`${t.workflowAttempt} >= 0`),
+    check(
+      "notification_deliveries_typed_target_consistent",
+      sql`(${t.targetEmail} is null and ${t.targetDeviceId} is null and ${t.targetPersonalWebhookId} is null) or (${t.targetEmail} is not null and ${t.targetDeviceId} is null and ${t.targetPersonalWebhookId} is null and ${t.channel} = 'email') or (${t.targetEmail} is null and ${t.targetDeviceId} is not null and ${t.targetPersonalWebhookId} is null and ${t.channel} = 'push') or (${t.targetEmail} is null and ${t.targetDeviceId} is null and ${t.targetPersonalWebhookId} is not null and ${t.channel} = 'webhook')`,
+    ),
   ],
 );
 
@@ -225,8 +247,9 @@ export const notificationSettings = pgTable(
 );
 
 /**
- * Signed outbound Workspace webhooks (ADR-0011). `secret_ciphertext` is AES-256-GCM under
- * KVITBIT_WEBHOOK_SECRET_ENCRYPTION_KEY; the raw secret is shown once. Not in EXPORT_TABLES.
+ * Signed outbound Workspace webhooks (ADR-0011, ADR-0016). `secret_ciphertext` and optional
+ * grace-window `previous_secret_ciphertext` are AES-256-GCM under
+ * KVITBIT_WEBHOOK_SECRET_ENCRYPTION_KEY; raw secrets are shown once. Not in EXPORT_TABLES.
  */
 export const workspaceWebhooks = pgTable(
   "workspace_webhooks",
@@ -236,6 +259,8 @@ export const workspaceWebhooks = pgTable(
     name: text("name").notNull(),
     url: text("url").notNull(),
     secretCiphertext: text("secret_ciphertext").notNull(),
+    previousSecretCiphertext: text("previous_secret_ciphertext"),
+    previousSecretExpiresAt: instant("previous_secret_expires_at"),
     topics: text("topics").array().notNull(),
     enabled: boolean("enabled").notNull().default(true),
     lastDeliveredAt: instant("last_delivered_at"),
@@ -247,6 +272,94 @@ export const workspaceWebhooks = pgTable(
     unique("workspace_webhooks_workspace_id_id_unique").on(t.workspaceId, t.id),
     index("workspace_webhooks_workspace_idx").on(t.workspaceId),
     check("workspace_webhooks_https", sql`${t.url} like 'https://%'`),
+    check(
+      "workspace_webhooks_previous_secret_pair",
+      sql`(${t.previousSecretCiphertext} is null) = (${t.previousSecretExpiresAt} is null)`,
+    ),
+  ],
+);
+
+/**
+ * 30-day delivery attempt log for Workspace webhooks (ADR-0016). Purged by housekeeping;
+ * excluded from EXPORT_TABLES. Stores `payload_json` so owners/admins can trigger manual redeliver.
+ */
+export const workspaceWebhookDeliveries = pgTable(
+  "workspace_webhook_deliveries",
+  {
+    id: id(),
+    workspaceId: workspaceIdColumn().references(() => workspaces.id, { onDelete: "cascade" }),
+    webhookId: uuid("webhook_id").notNull(),
+    alertEventId: uuid("alert_event_id"),
+    eventId: text("event_id").notNull(),
+    topic: text("topic").notNull(),
+    status: text("status").notNull(),
+    httpStatus: integer("http_status"),
+    attempt: integer("attempt").notNull().default(1),
+    durationMs: integer("duration_ms"),
+    payloadJson: jsonb("payload_json").notNull(),
+    error: text("error"),
+    redeliveredFromId: uuid("redelivered_from_id"),
+    deliveredAt: instant("delivered_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("workspace_webhook_deliveries_workspace_id_id_unique").on(t.workspaceId, t.id),
+    foreignKey({
+      name: "workspace_webhook_deliveries_webhook_fk",
+      columns: [t.workspaceId, t.webhookId],
+      foreignColumns: [workspaceWebhooks.workspaceId, workspaceWebhooks.id],
+    }).onDelete("cascade"),
+    index("workspace_webhook_deliveries_webhook_created_idx").on(
+      t.workspaceId,
+      t.webhookId,
+      t.createdAt,
+    ),
+    index("workspace_webhook_deliveries_created_idx").on(t.createdAt),
+    check(
+      "workspace_webhook_deliveries_status",
+      sql`${t.status} in ('delivered', 'failed', 'rejected')`,
+    ),
+    check("workspace_webhook_deliveries_attempt_positive", sql`${t.attempt} >= 1`),
+    check(
+      "workspace_webhook_deliveries_duration_nonnegative",
+      sql`${t.durationMs} is null or ${t.durationMs} >= 0`,
+    ),
+  ],
+);
+
+/**
+ * Account-wide Personal Webhooks (ADR-0016). Hard-purged on account deletion via FK cascade;
+ * global/account-scoped like `push_devices`, excluded from EXPORT_TABLES. Deliveries flow through
+ * `notification_deliveries` (`channel = 'webhook'`) for quiet-hours deferral and J3 re-checks.
+ */
+export const personalWebhooks = pgTable(
+  "personal_webhooks",
+  {
+    id: id(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    url: text("url").notNull(),
+    secretCiphertext: text("secret_ciphertext").notNull(),
+    previousSecretCiphertext: text("previous_secret_ciphertext"),
+    previousSecretExpiresAt: instant("previous_secret_expires_at"),
+    /** NULL matches all Workspaces the user is a live Member of; non-null restricts to those IDs. */
+    workspaceFilterIds: uuid("workspace_filter_ids").array(),
+    topics: text("topics").array().notNull(),
+    enabled: boolean("enabled").notNull().default(true),
+    lastDeliveredAt: instant("last_delivered_at"),
+    lastError: text("last_error"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("personal_webhooks_user_idx").on(t.userId),
+    check("personal_webhooks_https", sql`${t.url} like 'https://%'`),
+    check(
+      "personal_webhooks_previous_secret_pair",
+      sql`(${t.previousSecretCiphertext} is null) = (${t.previousSecretExpiresAt} is null)`,
+    ),
   ],
 );
 
@@ -261,6 +374,8 @@ export const systemNotices = pgTable(
     severity: alertSeverity("severity").notNull(),
     bodyCs: text("body_cs").notNull(),
     bodyEn: text("body_en").notNull(),
+    /** Additive 6-locale JSONB bodies map; dual-writes legacy `body_cs`/`body_en` per ADR-0013. */
+    bodies: jsonb("bodies"),
     startsAt: instant("starts_at").notNull().defaultNow(),
     endsAt: instant("ends_at"),
     dismissible: boolean("dismissible").notNull().default(true),

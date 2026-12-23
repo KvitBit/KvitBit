@@ -4,7 +4,8 @@ import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { type PageServices, StartupConfig } from "./api";
+import { type PageServices, RecoveryLocks, StartupConfig } from "./api";
+import { ViewerPreferences } from "./viewer-preferences";
 
 class ApiOperation {
   readonly effect: Effect.Effect<unknown, never, PageServices>;
@@ -15,8 +16,8 @@ class ApiOperation {
 }
 
 /**
- * Runs page operations with `LocalStore` (and the startup config when the app has one) and
- * nothing else: a page cannot reach the transport (ADR-0014 guarding layer 1).
+ * Runs page operations with `LocalStore` (and the startup config / recovery locks when the app has
+ * them) and nothing else: a page cannot reach the transport (ADR-0014 guarding layer 1).
  */
 export class RunApi extends Command.Service<RunApi>()("@kvitbit/web/RunApi", {
   args: { name: Schema.String, operation: Schema.instanceOf(ApiOperation) },
@@ -26,12 +27,20 @@ export class RunApi extends Command.Service<RunApi>()("@kvitbit/web/RunApi", {
   static readonly fromClient = this.toLayer(
     Effect.gen(function* () {
       const store = yield* LocalStore;
+      const prefs = yield* ViewerPreferences;
       const config = yield* Effect.serviceOption(StartupConfig);
+      const recoveryLocks = yield* Effect.serviceOption(RecoveryLocks);
       return ({ operation }) => {
-        const effect = Effect.provideService(operation.effect, LocalStore, store);
-        return Option.isSome(config)
-          ? Effect.provideService(effect, StartupConfig, config.value)
-          : effect;
+        const withBase = operation.effect.pipe(
+          Effect.provideService(LocalStore, store),
+          Effect.provideService(ViewerPreferences, prefs),
+        );
+        const withConfig = Option.isSome(config)
+          ? Effect.provideService(withBase, StartupConfig, config.value)
+          : withBase;
+        return Option.isSome(recoveryLocks)
+          ? Effect.provideService(withConfig, RecoveryLocks, recoveryLocks.value)
+          : withConfig;
       };
     }),
   );

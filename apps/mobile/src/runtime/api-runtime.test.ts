@@ -6,8 +6,8 @@ import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
 import * as Network from "expo-network";
 import { NativeModules } from "react-native";
-import { JS_API_VERSION } from "../updates/app-version";
 import { credentialsFor, makeApiRunner, makeSessionApiRunner } from "./api-client-runtime";
+import { JS_API_VERSION } from "./app-version";
 
 test("disposing a session runtime resolves an in-flight call as cancelled", async () => {
   const runtime = makeApiRunner("https://kvitbit.test", credentialsFor(null), () => "en");
@@ -81,17 +81,14 @@ test("LocalStore sends If-None-Match for 304 list caching after sync and wipes c
           [
             {
               id: "01930000-0000-7000-8000-000000000101",
-              workspaceId,
               revision: 1,
               name: "Consulting",
               description: null,
-              sku: null,
               unit: "hod",
-              unitPrice: { amount: 150000, currency: "CZK" },
-              vatTreatment: "standard",
+              unitPrice: "1500",
+              currency: "CZK",
+              vat: "standard",
               archived: false,
-              createdAt: "2026-01-01T00:00:00.000Z",
-              updatedAt: "2026-01-01T00:00:00.000Z",
             },
           ],
           { headers: { etag: '"pl-v1"' } },

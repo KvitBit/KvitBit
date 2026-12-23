@@ -14,9 +14,9 @@ import { defaultPrefs } from "../../src/app/prefs";
 import { Message, type Model } from "../../src/app/root";
 import { BrowserRoutes } from "../../src/app/routing";
 import { fetchSession } from "../../src/app/session";
-import { Shell } from "../../src/app/shell.etsx";
-import { init, Navigate, update } from "../../src/main.etsx";
-import * as Account from "../../src/page/settings/account.etsx";
+import { Shell } from "../../src/app/shell";
+import { init, Navigate, update } from "../../src/main";
+import * as Account from "../../src/page/settings/account";
 import { ctxFor, DEMO_USER, signedIn, testRunApi } from "../support";
 
 const path = "/account/danger";

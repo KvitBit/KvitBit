@@ -43,7 +43,7 @@ describe("scope wire codec (kvitbit:<area>:<level> <-> <area>:<level>)", () => {
     }
   });
 
-  test("scopes_supported lists the two presets, all twenty area scopes and offline_access", () => {
+  test("scopes_supported lists the two presets, all twenty-four area scopes and offline_access", () => {
     expect(OAUTH_SCOPES_SUPPORTED).toEqual([
       "kvitbit:read",
       "kvitbit:write",
@@ -67,6 +67,10 @@ describe("scope wire codec (kvitbit:<area>:<level> <-> <area>:<level>)", () => {
       "kvitbit:reports:write",
       "kvitbit:share:read",
       "kvitbit:share:write",
+      "kvitbit:notifications:read",
+      "kvitbit:notifications:write",
+      "kvitbit:webhooks:read",
+      "kvitbit:webhooks:write",
       "offline_access",
     ]);
     for (const token of OAUTH_SCOPES_SUPPORTED) {
@@ -92,10 +96,10 @@ describe("access requests", () => {
     expect(() => decode({ access: "admin" })).toThrow();
   });
 
-  test("presets expand to ten reads or all twenty scopes", () => {
+  test("presets expand to twelve reads or all twenty-four scopes", () => {
     expect(expandAccess({ access: "read" })).toEqual({ access: "read", scopes: READ_SCOPES });
-    expect(READ_SCOPES).toHaveLength(10);
-    expect(expandAccess({ access: "read_write" }).scopes).toHaveLength(20);
+    expect(READ_SCOPES).toHaveLength(12);
+    expect(expandAccess({ access: "read_write" }).scopes).toHaveLength(24);
   });
 
   test("custom write adds read, de-duplicates and orders canonically", () => {
@@ -138,7 +142,7 @@ describe("OAuth scope parameter", () => {
     expect(accessFromOAuthScopes(all)?.access).toEqual({ access: "custom", scopes: ALL_SCOPES });
   });
 
-  test("kvitbit:read plus per-area scopes is custom on top of the ten reads", () => {
+  test("kvitbit:read plus per-area scopes is custom on top of the twelve reads", () => {
     expect(accessFromOAuthScopes(["kvitbit:read", "kvitbit:documents:write"])?.access).toEqual({
       access: "custom",
       scopes: normalizeScopes([...READ_SCOPES, "documents:write"]),
@@ -182,7 +186,7 @@ describe("GrantedAccess consistency", () => {
     expect(is({ access: "read_write", scopes: [...ALL_SCOPES].reverse() })).toBe(true);
   });
 
-  test("read must carry exactly the ten reads", () => {
+  test("read must carry exactly the twelve reads", () => {
     expect(is({ access: "read", scopes: READ_SCOPES.slice(1) })).toBe(false);
     const [first, ...rest] = READ_SCOPES;
     if (first === undefined) throw new Error("no read scopes");
@@ -191,7 +195,7 @@ describe("GrantedAccess consistency", () => {
     expect(is({ access: "read", scopes: ALL_SCOPES })).toBe(false);
   });
 
-  test("read_write must carry all twenty", () => {
+  test("read_write must carry all twenty-four", () => {
     expect(is({ access: "read_write", scopes: READ_SCOPES })).toBe(false);
     expect(is({ access: "read_write", scopes: ALL_SCOPES.slice(1) })).toBe(false);
   });
@@ -206,7 +210,7 @@ describe("GrantedAccess consistency", () => {
 
 describe("domain scope re-exports", () => {
   test("are the core schemas", () => {
-    expect(SCOPE_AREAS).toHaveLength(10);
+    expect(SCOPE_AREAS).toHaveLength(12);
     expect(Schema.is(Scope)("documents:read")).toBe(true);
     expect(Schema.is(ScopeArea)("documents")).toBe(true);
     expect(Schema.is(ScopeLevel)("write")).toBe(true);

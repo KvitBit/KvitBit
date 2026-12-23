@@ -1,9 +1,10 @@
+import * as Arr from "effect/Array";
 import { router } from "expo-router";
-import { ArrowLeft } from "lucide-react-native";
-import { type ReactNode, useContext, useState } from "react";
+import ArrowLeft from "lucide-react-native/icons/arrow-left";
+import * as React from "react";
+import { type ReactNode, useContext, useState, useSyncExternalStore } from "react";
 import { RefreshControl, View } from "react-native";
-import { SafeAreaView as RNSafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
-import { withUniwind } from "uniwind";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useI18n } from "../i18n/i18n-provider";
 import { WorkspaceContext } from "../workspace/workspace-context";
 import { IconButton } from "./button";
@@ -11,15 +12,21 @@ import { useKeyboardInset } from "./keyboard";
 import { KeyboardAwareScrollView } from "./keyboard-scroll-view";
 import { useWindowSizeClass } from "./layout";
 import { useOverlayObstruction } from "./overlay-obstruction";
-import { ScreenTitleContext } from "./screen-title-context";
+import { SafeAreaView } from "./safe-area";
+import {
+  createScreenHeaderActionsSlot,
+  hasActionNode,
+  type ScreenHeaderActionEntry,
+  ScreenHeaderActionsContext,
+  type ScreenHeaderActionsSlot,
+  ScreenTitleContext,
+} from "./screen-title-context";
 import { cn } from "./styles";
 import { Banner } from "./surface";
 import { useTabBarClearance } from "./tab-bar-clearance";
 import { Text } from "./text";
 import { space } from "./tokens";
 import { usePullRefresh } from "./use-pull-refresh";
-
-const SafeAreaView = withUniwind(RNSafeAreaView);
 
 export interface ScreenProps {
   readonly title?: string;
@@ -58,34 +65,77 @@ const SCROLL_CONTENT_CLASS = {
   fill: "grow items-center p-4",
 } as const;
 
+const resolveBackHandler = (
+  back: ScreenProps["back"] | undefined,
+  isWide: boolean,
+): (() => void) | undefined => {
+  const resolved = back === "compact-only" ? !isWide : back;
+  if (resolved === undefined || resolved === false) return undefined;
+  if (resolved === true) return () => (router.canGoBack() ? router.back() : router.replace("/"));
+  return resolved;
+};
+
+const EMPTY_HEADER_ACTIONS: ReadonlyArray<ScreenHeaderActionEntry> = [];
+const noopSubscribe = () => () => undefined;
+const emptySnapshot = () => EMPTY_HEADER_ACTIONS;
+
+function AppBarActions(props: {
+  readonly actions?: ReactNode;
+  readonly slot?: ScreenHeaderActionsSlot | undefined;
+}) {
+  const hoisted = useSyncExternalStore(
+    props.slot?.subscribe ?? noopSubscribe,
+    props.slot?.getSnapshot ?? emptySnapshot,
+    props.slot?.getSnapshot ?? emptySnapshot,
+  );
+  const hasStatic = hasActionNode(props.actions);
+  const hasHoisted = hoisted.length > 0;
+  if (!(hasStatic || hasHoisted)) return null;
+  // Hoisted actions are labeled buttons; pr-3 (12dp) + AppBar px-1 (4dp) aligns them with ScreenBody p-4 (16dp).
+  return (
+    <View
+      testID="app-bar-actions"
+      className={cn(
+        "ml-auto flex-row items-center",
+        hasHoisted && (hasStatic ? "gap-1" : "gap-2 pr-3"),
+      )}
+    >
+      {Arr.map(hoisted, (entry) => (
+        <React.Fragment key={entry.id}>{entry.node}</React.Fragment>
+      ))}
+      {props.actions}
+    </View>
+  );
+}
+
 export function AppBar(props: {
   readonly title?: string | undefined;
   readonly back?: ScreenProps["back"] | undefined;
   readonly actions?: ReactNode;
+  readonly slot?: ScreenHeaderActionsSlot | undefined;
 }) {
   const { t } = useI18n();
   const { isWide } = useWindowSizeClass();
-  const resolvedBack = props.back === "compact-only" ? !isWide : props.back;
-  const onBack =
-    resolvedBack === undefined || resolvedBack === false
-      ? undefined
-      : resolvedBack === true
-        ? () => (router.canGoBack() ? router.back() : router.replace("/"))
-        : resolvedBack;
+  const onBack = resolveBackHandler(props.back, isWide);
   return (
-    <View className="min-h-16 flex-row items-center bg-surface px-1">
-      {onBack !== undefined && (
-        <IconButton icon={ArrowLeft} label={t("common.action.back")} onPress={onBack} />
-      )}
-      <Text
-        variant="titleLarge"
-        accessibilityRole="header"
-        numberOfLines={1}
-        className={cn("flex-1", onBack !== undefined ? "ml-1 mr-3" : "mx-3")}
-      >
-        {props.title ?? ""}
-      </Text>
-      <View className="flex-row items-center">{props.actions}</View>
+    <View
+      testID="app-bar"
+      className="min-h-16 flex-row flex-wrap content-center items-center justify-between gap-x-2 gap-y-1 bg-surface px-1 py-1"
+    >
+      <View className="min-w-36 flex-1 flex-row items-center">
+        {onBack !== undefined && (
+          <IconButton icon={ArrowLeft} label={t("common.action.back")} onPress={onBack} />
+        )}
+        <Text
+          variant="titleLarge"
+          accessibilityRole="header"
+          numberOfLines={1}
+          className={cn("flex-1", onBack !== undefined ? "ml-1 mr-2" : "mx-3")}
+        >
+          {props.title ?? ""}
+        </Text>
+      </View>
+      <AppBarActions actions={props.actions} slot={props.slot} />
     </View>
   );
 }
@@ -117,6 +167,8 @@ export function Screen(props: ScreenProps) {
     workspaceCtx?.workspace.closed === true ? (
       <Banner tone="warning" text={t("shell.closedWorkspace")} />
     ) : null;
+  const [headerActions] = useState(createScreenHeaderActionsSlot);
+  const hasAppBar = !(props.title === undefined && props.back === undefined);
   const verticalAlign = props.verticalAlign ?? "top";
   const tabBar = useTabBarClearance();
   const inset = useSafeAreaInsets().bottom;
@@ -131,21 +183,28 @@ export function Screen(props: ScreenProps) {
       style={keyboardInset > 0 ? { paddingBottom: keyboardInset } : undefined}
     >
       {props.background ?? null}
-      {!(props.title === undefined && props.back === undefined) && (
-        <AppBar title={props.title} back={props.back} actions={props.actions} />
+      {hasAppBar && (
+        <AppBar
+          title={props.title}
+          back={props.back}
+          actions={props.actions}
+          slot={headerActions}
+        />
       )}
       <ScreenTitleContext value={props.title}>
-        <ScreenBody
-          {...props}
-          closedBanner={closedBanner}
-          verticalAlign={verticalAlign}
-          keyboardInset={keyboardInset}
-          pad={
-            props.footer === undefined
-              ? contentBottomPad(tabBar.content, effectiveInset, contentBase)
-              : undefined
-          }
-        />
+        <ScreenHeaderActionsContext value={hasAppBar ? headerActions : undefined}>
+          <ScreenBody
+            {...props}
+            closedBanner={closedBanner}
+            verticalAlign={verticalAlign}
+            keyboardInset={keyboardInset}
+            pad={
+              props.footer === undefined
+                ? contentBottomPad(tabBar.content, effectiveInset, contentBase)
+                : undefined
+            }
+          />
+        </ScreenHeaderActionsContext>
       </ScreenTitleContext>
       {props.footer !== undefined && (
         <ScreenFooter pad={footerBottomPad(tabBar.dockTop, effectiveInset)}>

@@ -20,7 +20,6 @@
  */
 
 import type {
-  ContactId,
   DashboardActivity,
   DocumentId,
   DocumentKind,
@@ -33,7 +32,6 @@ import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import { ContactsRepo } from "../modules/contacts/repo";
 import { outstandingOf } from "../modules/documents/credit";
 import { DeliveriesRepo } from "../modules/documents/deliveries/repo";
 import type { DocumentRecord } from "../modules/documents/record";
@@ -48,7 +46,7 @@ import type {
   ReportDocument,
   ReportExpense,
   ReportPayment,
-  ReportsSourceShape,
+  ReportsSourceService,
   StoredFx,
 } from "../modules/reports/source";
 import { compareActivity, ReportsSource } from "../modules/reports/source";
@@ -148,11 +146,7 @@ const toReportDocument = (
     };
   });
 
-const toReportExpense = (
-  workspaceId: WorkspaceId,
-  e: ExpenseRecord,
-  countries: ReadonlyMap<ContactId, string>,
-): ReportExpense => ({
+const toReportExpense = (workspaceId: WorkspaceId, e: ExpenseRecord): ReportExpense => ({
   id: e.id,
   workspaceId,
   supplierDocumentNumber: e.supplierDocumentNumber,
@@ -163,10 +157,7 @@ const toReportExpense = (
           contactId: e.supplier.contactId,
           name: e.supplier.name,
           dic: e.supplier.dic,
-          country:
-            e.supplier.contactId === null
-              ? (e.supplier.country ?? null)
-              : (countries.get(e.supplier.contactId) ?? null),
+          country: e.supplier.country ?? null,
         },
   category: e.category,
   tags: e.tags,
@@ -201,12 +192,9 @@ const paymentWithFx = (
   documents: ReadonlyMap<DocumentId, StoredFx | null>,
   expenses: ReadonlyMap<ExpenseId, StoredFx | null>,
 ) => {
-  const fx =
-    row.documentId !== null
-      ? documents.get(row.documentId)
-      : row.expenseId !== null
-        ? expenses.get(row.expenseId)
-        : undefined;
+  let fx: StoredFx | null | undefined;
+  if (row.documentId !== null) fx = documents.get(row.documentId);
+  else if (row.expenseId !== null) fx = expenses.get(row.expenseId);
   if (fx === undefined) return Effect.die(new Error(`payment ${row.id}: target not found`));
   return Effect.succeed<ReportPayment>({ ...reportPayment(row, fx), workspaceId });
 };
@@ -215,7 +203,7 @@ const makePayments = (
   payments: Context.Service.Shape<typeof PaymentsRepo>,
   documents: Context.Service.Shape<typeof DocumentsRepo>,
   expenses: Context.Service.Shape<typeof ExpensesRepo>,
-): ReportsSourceShape["payments"] =>
+): ReportsSourceService["payments"] =>
   Effect.fn("payments")(function* (workspaceId, range) {
     const rows = yield* payments.paidBetween(workspaceId, range);
     const documentIds = unique(
@@ -273,7 +261,7 @@ const makeRecentActivity = (
   deliveries: Context.Service.Shape<typeof DeliveriesRepo>,
   shareLinks: Context.Service.Shape<typeof ShareLinksRepo>,
   payments: Context.Service.Shape<typeof PaymentsRepo>,
-): ReportsSourceShape["recentActivity"] =>
+): ReportsSourceService["recentActivity"] =>
   Effect.fn("ReportsSource.recentActivity")(function* (workspaceId, kinds, through, limit) {
     const sent = yield* readActivityKind(kinds.has("sent"), () =>
       deliveries.latestDocumentActivity(workspaceId, through, limit),
@@ -344,7 +332,6 @@ export const ReportsSourceLive: Layer.Layer<
   | WorkspacesRepo
   | DeliveriesRepo
   | ShareLinksRepo
-  | ContactsRepo
   | TaxProfilesRepo
 > = Layer.effect(
   ReportsSource,
@@ -356,26 +343,26 @@ export const ReportsSourceLive: Layer.Layer<
     const expensesRepo = yield* ExpensesRepo;
     const expenseRecords = yield* ExpenseRecords;
     const workspacesRepo = yield* WorkspacesRepo;
-    const contactsRepo = yield* ContactsRepo;
     const taxProfilesRepo = yield* TaxProfilesRepo;
 
-    const documents: ReportsSourceShape["documents"] = (workspaceId, range) =>
+    const documents: ReportsSourceService["documents"] = (workspaceId, range) =>
       Effect.flatMap(
         documentsRepo.reportable(workspaceId, {
           field: range.field,
           from: range.from,
           to: range.to,
+          ids: range.ids,
         }),
         (rows) => toReportDocuments(documentsRepo, workspaceId, rows),
       );
 
-    const openReceivables: ReportsSourceShape["openReceivables"] = (workspaceId) =>
+    const openReceivables: ReportsSourceService["openReceivables"] = (workspaceId) =>
       documentsRepo.receivable(workspaceId).pipe(
         Effect.flatMap((rows) => toReportDocuments(documentsRepo, workspaceId, rows)),
         Effect.map((docs) => EffectArray.filter(docs, (d) => BigDecimal.isPositive(d.outstanding))),
       );
 
-    const taxRegimes: ReportsSourceShape["taxRegimes"] = (workspaceId) =>
+    const taxRegimes: ReportsSourceService["taxRegimes"] = (workspaceId) =>
       workspacesRepo.getWorkspace(workspaceId).pipe(
         Effect.map((row) =>
           EffectArray.map(row.taxRegimes, ({ effectiveFrom, regime }) => ({
@@ -396,7 +383,7 @@ export const ReportsSourceLive: Layer.Layer<
       documents,
       openReceivables,
       payments: makePayments(paymentsRepo, documentsRepo, expensesRepo),
-      expenses: makeExpenses(expenseRecords, contactsRepo),
+      expenses: makeExpenses(expenseRecords),
       incompleteExpenses: Effect.fn("ReportsSource.incompleteExpenses")((workspaceId) =>
         expenseRecords.incompleteCount(workspaceId),
       ),
@@ -410,7 +397,9 @@ export const ReportsSourceLive: Layer.Layer<
 );
 
 const makeTaxpayer =
-  (workspacesRepo: Context.Service.Shape<typeof WorkspacesRepo>): ReportsSourceShape["taxpayer"] =>
+  (
+    workspacesRepo: Context.Service.Shape<typeof WorkspacesRepo>,
+  ): ReportsSourceService["taxpayer"] =>
   (workspaceId) =>
     workspacesRepo.getWorkspace(workspaceId).pipe(
       Effect.map(({ issuingEntity: e }) => ({
@@ -428,38 +417,15 @@ const makeTaxpayer =
       Effect.catchTag("NotFound", () => Effect.succeed(null)),
     );
 
-/** Each saved supplier Contact's country, read once per Contact; a missing Contact has none. */
-const supplierCountries = Effect.fnUntraced(function* (
-  contacts: Context.Service.Shape<typeof ContactsRepo>,
-  workspaceId: WorkspaceId,
-  rows: ReadonlyArray<ExpenseRecord>,
-) {
-  const countries = new Map<ContactId, string>();
-  const ids = new Set(
-    EffectArray.flatMap(rows, (e) => {
-      const id = e.supplier?.contactId ?? null;
-      return id === null ? [] : [id];
-    }),
-  );
-  for (const id of ids) {
-    const contact = yield* contacts
-      .get(workspaceId, id)
-      .pipe(Effect.catchTag("NotFound", () => Effect.succeed(null)));
-    if (contact !== null) countries.set(id, contact.address.country);
-  }
-  return countries;
-});
-
 const makeExpenses = (
   expenseRecords: Context.Service.Shape<typeof ExpenseRecords>,
-  contactsRepo: Context.Service.Shape<typeof ContactsRepo>,
-): ReportsSourceShape["expenses"] =>
+): ReportsSourceService["expenses"] =>
   Effect.fn("ReportsSource.expenses")(function* (workspaceId, range) {
     const rows = yield* expenseRecords.complete(workspaceId, {
       field: range.field,
       from: range.from,
       to: range.to,
+      ids: range.ids,
     });
-    const countries = yield* supplierCountries(contactsRepo, workspaceId, rows);
-    return EffectArray.map(rows, (e) => toReportExpense(workspaceId, e, countries));
+    return EffectArray.map(rows, (e) => toReportExpense(workspaceId, e));
   });

@@ -10,6 +10,10 @@
  * the event the model chose (Land(t, e)). A send applies on the server when it goes out and its
  * reply waits for DrainLand. A sign-out waits at its first database drop until SignOutDrop.
  * The other tab's "session" or "signedOut" notice is delivered when the model hears it (Hear).
+ * An online write-through (ADR-0018) is a real `LocalStore.online` call to `contacts.fromIco` on
+ * the typed contract client: it applies on the server when it goes out (OnlineWriteStart) and its
+ * reply waits for OnlineWriteLand. The two-step collection read (ReadBegin, ReadEnd) changes no
+ * state; the comparison after each of its steps checks that.
  */
 
 import { expect, test } from "bun:test";
@@ -18,6 +22,9 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as HttpApiClient from "effect/http-api/HttpApiClient";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
@@ -26,10 +33,13 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import * as Str from "effect/String";
 import * as VirtualClock from "effect/testing/TestClock";
+import { Api } from "../../packages/api-contract/src/index";
 import { NotFound } from "../../packages/domain/src/contract";
 
 import { UiError } from "../../packages/ui-port/src/api/errors";
+import { stringifyJson } from "../../packages/ui-port/src/json";
 import {
   type CachedList,
   CachePlanner,
@@ -41,28 +51,31 @@ import {
   type ListReply,
   LocalClock,
   LocalCoordination,
-  LocalEngine,
   LocalMemory,
   LocalPersistence,
-  type LocalPersistenceShape,
+  type LocalPersistenceService,
   LocalRemote,
+  type LocalRemoteService,
   type Origin,
+  onlineClient,
   type RemotePushEvent,
   type Reply,
   type SendResult,
   type StoreNotice,
-  type TestClock,
 } from "../../packages/ui-port/src/local";
 import { Backfill } from "../../packages/ui-port/src/local/engine/backfill";
 import {
   Fake,
+  LocalEngineTesting,
+  clock as makeTestClock,
   remoteOf,
   setup,
   makeServer as supportServer,
+  type TestClock,
   USER,
   WS,
   WS2,
-} from "../../packages/ui-port/test/local/support";
+} from "../../packages/ui-port/src/testing";
 import { ToolchainServicesLive } from "../toolchain/toolchain";
 import {
   bool,
@@ -77,8 +90,11 @@ import {
 
 const SPEC = Bun.fileURLToPath(new URL("./LocalCache.tla", import.meta.url));
 const CONFIG = Bun.fileURLToPath(new URL("./LocalCache_witness.cfg", import.meta.url));
+const READER_CONFIG = Bun.fileURLToPath(
+  new URL("./LocalCache_reader_witness.cfg", import.meta.url),
+);
 const T0 = 1_700_000_000_000;
-const X = "c-1";
+const X = "01932f5e-7b6a-7c3d-8e9f-000000000001";
 const TABS = ["a", "b"] as const;
 const SCOPE = { _tag: "Workspace", userId: USER, workspaceId: WS } as const;
 
@@ -107,6 +123,12 @@ interface Sent {
   readonly answer: Deferred.Deferred<SendResult>;
 }
 
+/** An online write-through the server already applied; its reply waits for OnlineWriteLand. */
+interface Online {
+  readonly tab: TabName;
+  readonly answer: Deferred.Deferred<void>;
+}
+
 /** The server as the model's variables describe it: x at revision 1 before the first change. */
 interface Server {
   clock: number;
@@ -126,9 +148,14 @@ interface DropGate {
 
 interface Tab {
   readonly name: TabName;
-  readonly engine: Effect.Success<typeof LocalEngine.makeEngine>;
-  readonly store: ReturnType<typeof LocalEngine.makeStore>;
-  readonly session: ReturnType<typeof LocalEngine.makeSession>;
+  readonly engine: Effect.Success<typeof LocalEngineTesting.makeEngine>;
+  readonly store: ReturnType<typeof LocalEngineTesting.makeStore>;
+  /**
+   * The same engine for `LocalStore.online`, without the reconciliation sync it forks afterwards
+   * (its background scope is closed): the model's SyncStart stands for that sync.
+   */
+  readonly onlineStore: ReturnType<typeof LocalEngineTesting.makeStore>;
+  readonly session: ReturnType<typeof LocalEngineTesting.makeSession>;
   readonly scope: Scope.Closeable;
   readonly calls: Queue.Queue<Call>;
   /** Notices other tabs published through the origin, delivered at the model's Hear. */
@@ -148,6 +175,9 @@ interface World {
   readonly sends: Queue.Queue<Sent>;
   sent: Sent | null;
   drain: Fiber.Fiber<void> | null;
+  readonly onlines: Queue.Queue<Online>;
+  /** The write-through waiting for its reply, and the `LocalStore.online` call awaiting it. */
+  online: { readonly sent: Online; readonly fiber: Fiber.Fiber<unknown, unknown> } | null;
   /** Model intent names (i1, i2, in queue order) by real intent id. */
   readonly names: Map<string, string>;
 }
@@ -243,6 +273,46 @@ const apply = (s: Server): SendResult => {
   return { reply: { _tag: "Ok", id: X, revision: rev + 1, body: body(rev + 1) }, error: null };
 };
 
+/** OnlineWriteStart: the write-through applies on the server when it goes out. */
+const applyOnline = (s: Server) => {
+  const rev = srvAt(s, s.clock) + 1;
+  s.clock += 1;
+  s.feed.push({ op: "upsert", rev, at: s.clock });
+  return rev;
+};
+
+const jsonReply = (
+  request: Parameters<Parameters<typeof HttpClient.make>[0]>[0],
+  status: number,
+  value: Schema.Json,
+) =>
+  HttpClientResponse.fromWeb(
+    request,
+    new Response(stringifyJson(value), {
+      status,
+      headers: { "content-type": "application/json" },
+    }),
+  );
+
+/** The typed contract client of tab `name`: only `contacts.fromIco` answers, and only at OnlineWriteLand. */
+const contractClient = (world: World, name: TabName) =>
+  HttpApiClient.make(Api, { baseUrl: "http://replay" }).pipe(
+    Effect.provideService(
+      HttpClient.HttpClient,
+      HttpClient.make((request) =>
+        Effect.gen(function* () {
+          if (!Str.endsWith("/contacts/from-ico")(new URL(request.url).pathname))
+            return jsonReply(request, 404, {});
+          const rev = applyOnline(world.server);
+          const answer = yield* Deferred.make<void>();
+          yield* Queue.offer(world.onlines, { tab: name, answer });
+          yield* Deferred.await(answer);
+          return jsonReply(request, 200, body(rev));
+        }),
+      ),
+    ),
+  );
+
 /** A read the model lands later: queued on the tab, answered from the server at event e. */
 const held = <A>(
   calls: Queue.Queue<Call>,
@@ -261,7 +331,7 @@ const held = <A>(
   });
 
 /** The first drop of a sign-out waits while a gate is armed (SignOutCount .. SignOutDrop). */
-const gatedDrop = (inner: LocalPersistenceShape, tab: () => Tab): LocalPersistenceShape => ({
+const gatedDrop = (inner: LocalPersistenceService, tab: () => Tab): LocalPersistenceService => ({
   ...inner,
   drop: (scope) =>
     Effect.suspend(() => {
@@ -282,7 +352,8 @@ const makeTab = (world: World, name: TabName, clock: TestClock) =>
     const inner = yield* LocalPersistence.pipe(Effect.service, Effect.provide(ports));
     const base = yield* remoteOf(supportServer());
     const s = world.server;
-    const remote = {
+    const client = yield* contractClient(world, name);
+    const remote: LocalRemoteService = {
       ...base,
       changes: (_ws: string, cursor: string | null) =>
         held(calls, cursor === null ? "head" : "feed", cursor, (e) => changesAt(s, cursor, e)),
@@ -297,6 +368,7 @@ const makeTab = (world: World, name: TabName, clock: TestClock) =>
           yield* Queue.offer(world.sends, { tab: name, result: apply(s), answer });
           return yield* Deferred.await(answer);
         }),
+      online: (guard, intercept) => onlineClient(guard)(client, intercept),
     };
     const lookup = () => world.tabs.get(name) ?? tab;
     const layer = Layer.mergeAll(
@@ -306,7 +378,7 @@ const makeTab = (world: World, name: TabName, clock: TestClock) =>
       Layer.succeed(LocalRemote, remote),
     );
     const scope = yield* Scope.make();
-    const engine = yield* LocalEngine.makeEngine.pipe(
+    const engine = yield* LocalEngineTesting.makeEngine.pipe(
       Effect.provide(layer),
       Effect.provideService(Scope.Scope, scope),
     );
@@ -316,11 +388,14 @@ const makeTab = (world: World, name: TabName, clock: TestClock) =>
       Stream.runForEach((notice) => Queue.offer(inbox, notice)),
       Effect.forkIn(scope),
     );
+    const closed = yield* Scope.make();
+    yield* Scope.close(closed, Exit.void);
     const tab: Tab = {
       name,
       engine,
-      store: LocalEngine.makeStore(engine),
-      session: LocalEngine.makeSession(engine),
+      store: LocalEngineTesting.makeStore(engine),
+      onlineStore: LocalEngineTesting.makeStore({ ...engine, fibers: closed }),
+      session: LocalEngineTesting.makeSession(engine),
       scope,
       calls,
       inbox,
@@ -343,7 +418,7 @@ const makeWorld = Effect.gen(function* () {
   );
   // writes queue and drain only when the model sends them
   yield* Ref.set(origin.online, false);
-  const clock = yield* LocalMemory.clock(T0);
+  const clock = yield* makeTestClock(T0);
   const world: World = {
     origin,
     server: { clock: 0, feed: [], forgot: { at: 0, below: 0 }, lostAt: 0 },
@@ -351,6 +426,8 @@ const makeWorld = Effect.gen(function* () {
     sends: yield* Queue.unbounded<Sent>(),
     sent: null,
     drain: null,
+    onlines: yield* Queue.unbounded<Online>(),
+    online: null,
     names: new Map(),
   };
   for (const name of TABS) {
@@ -433,7 +510,7 @@ const enqueue = (world: World, tab: Tab) =>
 
 const drainSend = (world: World, tab: Tab) =>
   Effect.gen(function* () {
-    world.drain = yield* Effect.forkChild(LocalEngine.drainAll(tab.engine));
+    world.drain = yield* Effect.forkChild(LocalEngineTesting.drainAll(tab.engine));
     yield* settleDrain(world);
   });
 
@@ -444,6 +521,30 @@ const drainLand = (world: World) =>
     world.sent = null;
     yield* Deferred.succeed(sent.answer, sent.result);
     yield* settleDrain(world);
+  });
+
+const onlineWriteStart = (world: World, tab: Tab) =>
+  Effect.gen(function* () {
+    const fiber = yield* Effect.forkChild(
+      tab.onlineStore.online((api) =>
+        api.contacts.fromIco({ params: { workspaceId: WS }, payload: { ico: "12345678" } }),
+      ),
+    );
+    const sent = yield* settle(world.onlines, fiber);
+    if (Option.isNone(sent))
+      return yield* diverged(`${tab.name}: the write-through never went out`);
+    world.online = { sent: sent.value, fiber };
+  });
+
+const onlineWriteLand = (world: World) =>
+  Effect.gen(function* () {
+    const waiting = world.online;
+    if (waiting === null) return yield* diverged("OnlineWriteLand with no write-through in flight");
+    world.online = null;
+    yield* Deferred.succeed(waiting.sent.answer, undefined);
+    const exit = yield* Fiber.await(waiting.fiber);
+    if (Exit.isFailure(exit))
+      return yield* diverged(`${waiting.sent.tab}: the write-through failed: ${exit.cause}`);
   });
 
 const signOutCount = (tab: Tab, mode: string) =>
@@ -492,12 +593,14 @@ const hear = (tab: Tab) =>
       Arr.findLast(notices, (notice) => SESSION_NOTICES.has(notice.store)),
       {
         onNone: () => diverged(`tab ${tab.name} heard no session notice`),
-        onSome: (notice) => LocalEngine.onNotice(tab.engine, notice),
+        onSome: (notice) => LocalEngineTesting.onNotice(tab.engine, notice),
       },
     ),
   );
 
 const SERVER_STEPS = new Set(["OtherUpsert", "OtherDelete", "Compact", "LoseCookie"]);
+/** The two steps of a collection read, which commit nothing (ADR-0018 OverlayMonotone). */
+const READ_STEPS = new Set(["ReadBegin", "ReadEnd"]);
 
 /** Plays one model step (act = <<step, tab, detail, event>>) on the real engine. */
 const play = (world: World, act: ReadonlyArray<TlaValue>) =>
@@ -505,7 +608,9 @@ const play = (world: World, act: ReadonlyArray<TlaValue>) =>
     const step = text(act[0]) ?? "";
     yield* Ref.set(world.origin.online, step === "DrainSend" || step === "DrainLand");
     if (SERVER_STEPS.has(step)) return yield* serverEvent(world.server, step);
+    if (READ_STEPS.has(step)) return;
     if (step === "DrainLand") return yield* drainLand(world);
+    if (step === "OnlineWriteLand") return yield* onlineWriteLand(world);
     const tab = yield* tabOf(world, text(act[1]));
     if (step in LAND_KIND) return yield* land(tab, step, int(act[3]) ?? -1);
     switch (step) {
@@ -515,6 +620,8 @@ const play = (world: World, act: ReadonlyArray<TlaValue>) =>
         return yield* enqueue(world, tab);
       case "DrainSend":
         return yield* drainSend(world, tab);
+      case "OnlineWriteStart":
+        return yield* onlineWriteStart(world, tab);
       case "SessionLost":
         return yield* tab.session.onSessionLost;
       case "Hear":
@@ -534,6 +641,7 @@ interface Observed {
   readonly cache: {
     readonly rec: number;
     readonly stale: boolean;
+    readonly raced: boolean;
     readonly list: number;
     readonly cp: number;
   };
@@ -543,6 +651,7 @@ interface Observed {
   readonly paused: ReadonlyArray<boolean>;
   readonly sy: ReadonlyArray<string>;
   readonly dr: string;
+  readonly ow: string;
   readonly so: string;
   readonly server: {
     readonly clock: number;
@@ -554,14 +663,19 @@ interface Observed {
 
 const BLOCKED = new Set(["Blocked", "NeedsSignIn"]);
 
+const syncLabel = (call: Tab["pending"]) => {
+  if (call === null) return "idle";
+  return call.kind === "feed" ? `feed:${call.cursor}` : call.kind;
+};
+
 const observeTab = (tab: Tab) =>
   Effect.gen(function* () {
     const call = tab.pending;
-    const user = yield* Ref.get(tab.engine.user);
+    const state = yield* Ref.get(tab.engine.session);
     return {
-      user: Option.isSome(user),
-      paused: yield* Ref.get(tab.engine.paused),
-      sy: call === null ? "idle" : call.kind === "feed" ? `feed:${call.cursor}` : call.kind,
+      user: state._tag === "Active",
+      paused: state.paused,
+      sy: syncLabel(call),
     };
   });
 
@@ -593,6 +707,7 @@ const observe = (world: World) =>
       cache: {
         rec: record?.revision ?? 0,
         stale: record?.stale ?? false,
+        raced: record?.raced === true,
         list: listRevision(lists),
         cp: Option.match(cache.checkpoint, { onNone: () => -1, onSome: (c) => Number(c.cursor) }),
       },
@@ -608,6 +723,7 @@ const observe = (world: World) =>
       paused: Arr.map(tabs, (t) => t.paused),
       sy: Arr.map(tabs, (t) => t.sy),
       dr: world.sent === null ? "idle" : `sent:${world.sent.tab}`,
+      ow: world.online === null ? "idle" : `sent:${world.online.sent.tab}`,
       so: Option.match(waiting, { onNone: () => "idle", onSome: (t) => `drop:${t.name}` }),
       server: {
         clock: s.clock,
@@ -634,12 +750,14 @@ const expected = (vars: ReadonlyMap<string, TlaValue>): Observed => {
   const outbox = names(vars.get("outbox"));
   const blocked = new Set(names(vars.get("blocked")));
   const dr = vars.get("dr");
+  const ow = vars.get("ow");
   const so = vars.get("so");
   const forgot = vars.get("forgot");
   return {
     cache: {
       rec: int(field(cache, "rec")) ?? -9,
       stale: bool(field(cache, "stale")) ?? false,
+      raced: bool(field(cache, "raced")) ?? false,
       list: int(field(cache, "list")) ?? -9,
       cp: int(field(cache, "cp")) ?? -9,
     },
@@ -652,6 +770,7 @@ const expected = (vars: ReadonlyMap<string, TlaValue>): Observed => {
     paused: Arr.map(modelFn(vars, "paused"), (v) => bool(v) ?? false),
     sy: Arr.map(modelFn(vars, "sy"), modelSy),
     dr: text(field(dr, "pc")) === "sent" ? `sent:${text(field(dr, "tab"))}` : "idle",
+    ow: text(field(ow, "pc")) === "sent" ? `sent:${text(field(ow, "tab"))}` : "idle",
     so: text(field(so, "pc")) === "drop" ? `drop:${text(field(so, "tab"))}` : "idle",
     server: {
       clock: int(vars.get("clock")) ?? -9,
@@ -702,9 +821,9 @@ const replay = (states: ReadonlyArray<TraceState>) =>
   });
 
 /** The steps played, or the divergence. */
-const witness = (name: string) =>
+const witness = (name: string, config = CONFIG) =>
   Effect.runPromise(
-    witnessTrace(SPEC, CONFIG, `NotW_${name}`).pipe(
+    witnessTrace(SPEC, config, `NotW_${name}`).pipe(
       Effect.flatMap(replay),
       Effect.match({
         onSuccess: (steps) => ({ steps, divergence: null }),
@@ -730,6 +849,9 @@ const WITNESSES: ReadonlyArray<readonly [string, string]> = [
   ["SignOutDiscard", "a discarding sign-out drops the outbox it counted"],
   ["EnqueueAfterSignOut", "the other tab still queues once the first tab signed out"],
   ["HearSignedOut", "the other tab hears the sign-out, pauses, wipes and forgets the user"],
+  ["WriteThroughFresh", "a LocalStore.online write-through lands its confirmed record fresh"],
+  ["WriteThroughStale", "a write-through overtaken by a feed page since its sentAt lands stale"],
+  ["WriteThroughDropped", "a write-through reply after the session was lost writes no cache"],
 ];
 
 for (const [name, what] of WITNESSES) {
@@ -739,6 +861,13 @@ for (const [name, what] of WITNESSES) {
     expect(result.steps.length).toBeGreaterThan(0);
   }, 120_000);
 }
+
+test("W_OutboxFirstRead: outbox-first two-step read (ReadBegin -> ReadEnd) is reachable and holds OverlayMonotone", async () => {
+  const result = await witness("OutboxFirstRead", READER_CONFIG);
+  expect(result).toEqual({ steps: expect.any(Array), divergence: null });
+  expect(Arr.some(result.steps, (step) => Str.startsWith("ReadBegin")(step))).toBe(true);
+  expect(Arr.some(result.steps, (step) => Str.startsWith("ReadEnd")(step))).toBe(true);
+}, 120_000);
 
 // Exhaust every placement of one external change relative to one foreground HTTP read.
 // The later offline read must not expose a tombstone or a row from a lost session.
@@ -759,7 +888,7 @@ for (const event of ["edit", "delete", "expire"] as const) {
             });
             const remote = tab.engine.remote;
             const during = phase === "during" ? change : Effect.void;
-            const store = LocalEngine.makeStore({
+            const store = LocalEngineTesting.makeStore({
               ...tab.engine,
               remote: {
                 ...remote,
@@ -815,14 +944,14 @@ for (const kind of ["list", "get"] as const) {
         const storage = yield* tab.engine.persistence.open(SCOPE);
         yield* storage.commitCache(CachePlanner.planRecord("contacts", "other", 1, {}, 0));
         const remote = tab.engine.remote;
-        const denied = LocalEngine.makeSession({
+        const denied = LocalEngineTesting.makeSession({
           ...tab.engine,
           remote: {
             ...remote,
             changes: () => Effect.fail(NotFound.make({ entity: "Workspace", id: WS })),
           },
         });
-        const store = LocalEngine.makeStore({
+        const store = LocalEngineTesting.makeStore({
           ...tab.engine,
           remote: {
             ...remote,
@@ -855,7 +984,7 @@ for (const kind of ["create", "conflict"] as const) {
         // Let activation finish its initial drain before opening the workspace.
         yield* quiesce;
         const remote = tab.engine.remote;
-        const denied = LocalEngine.makeSession({
+        const denied = LocalEngineTesting.makeSession({
           ...tab.engine,
           remote: {
             ...remote,
@@ -871,7 +1000,7 @@ for (const kind of ["create", "conflict"] as const) {
               }),
             ),
           );
-        const store = LocalEngine.makeStore({
+        const store = LocalEngineTesting.makeStore({
           ...tab.engine,
           remote: {
             ...remote,
@@ -922,7 +1051,7 @@ for (const path of ["recovery401", "recovery404", "direct404"] as const) {
         Fake.serverPut(server, X, "newer");
         const denied = NotFound.make({ entity: "Workspace", id: WS });
         const remote = tab.engine.remote;
-        const store = LocalEngine.makeStore({
+        const store = LocalEngineTesting.makeStore({
           ...tab.engine,
           remote: {
             ...remote,
@@ -963,7 +1092,7 @@ test("lookup reply after workspace revocation is neither returned nor stored", a
       yield* quiesce;
       yield* tab.session.sync(WS);
       const remote = tab.engine.remote;
-      const revoked = LocalEngine.makeSession({
+      const revoked = LocalEngineTesting.makeSession({
         ...tab.engine,
         remote: {
           ...remote,
@@ -971,7 +1100,7 @@ test("lookup reply after workspace revocation is neither returned nor stored", a
         },
       });
       const denied = { _tag: "Denied" } as const;
-      const store = LocalEngine.makeStore({
+      const store = LocalEngineTesting.makeStore({
         ...tab.engine,
         remote: {
           ...remote,
@@ -991,7 +1120,7 @@ test("lookup reply after workspace revocation is neither returned nor stored", a
       const result = yield* Effect.flip(store.lookup({ workspaceId: WS, kind: "templates" }));
       expect(result._tag).toBe("Forbidden");
       const storage = yield* tab.engine.persistence.open(SCOPE);
-      const row = yield* storage.readRecord("lookups", "v1");
+      const row = yield* storage.readLookup("v1");
       expect(Option.isNone(row)).toBe(true);
     }),
   );
@@ -1033,9 +1162,9 @@ const pushWorld = Effect.gen(function* () {
     };
     yield* Ref.set(engine.push.foreground, false);
     yield* Ref.set(engine.active, new Set([WS]));
-    yield* Effect.forkScoped(LocalEngine.background(engine));
+    yield* Effect.forkScoped(LocalEngineTesting.background(engine));
     yield* quiesce;
-    return { events, visible, store: LocalEngine.makeStore(engine), engine };
+    return { events, visible, store: LocalEngineTesting.makeStore(engine), engine };
   });
   const a = yield* open("a", tab);
   const b = yield* open("b", other);
@@ -1098,7 +1227,7 @@ const checkPush = Effect.fn("Replay.checkPush")(function* (world: PushWorld, sta
     const record = yield* world.storage.readRecord("contacts", X);
     const sibling = yield* world.sibling.readCheckpoint;
     const active = yield* Ref.get(tab.engine.active);
-    const paused = yield* Ref.get(tab.engine.paused);
+    const paused = (yield* Ref.get(tab.engine.session)).paused;
     const outbox = yield* world.storage.readOutbox;
     yield* checkObservation(
       state,
@@ -1185,14 +1314,19 @@ for (const event of ["delete", "edit", "expire"] as const) {
               ...tab.engine.remote,
               list: (
                 ws: string,
-                collection: "contacts" | "documents" | "expenses" | "priceListItems",
+                collection:
+                  | "contacts"
+                  | "documents"
+                  | "expenses"
+                  | "priceListItems"
+                  | "bankMovements",
               ) =>
                 collection === "expenses"
                   ? tab.engine.remote.list(ws, collection, {}, null)
                   : Effect.succeed(emptyList),
             },
           };
-          yield* LocalEngine.makeSession(engine).sync(WS);
+          yield* LocalEngineTesting.makeSession(engine).sync(WS);
           const change = Effect.suspend(() => {
             if (event === "expire") return tab.session.onSessionLost;
             return storage.commitCache(
@@ -1249,9 +1383,7 @@ for (const invalidation of ["advance", "partial", "wipe", "deny"] as const) {
       const view = { cursor: "a", tag: "1", value: { key: "roster", savedAt: 1, body: [] } };
       const save = { ...emptyPlan, view };
       const before = order === "before" ? commitPlan(start, save) : start;
-      expect(Option.getOrThrow(before.checkpoint).views).toEqual(
-        order === "before" ? [view.value] : undefined,
-      );
+      expect([...before.views.values()]).toEqual(order === "before" ? [view.value] : []);
       const advance = CachePlanner.planChanges(
         {
           _tag: "Page",
@@ -1271,11 +1403,12 @@ for (const invalidation of ["advance", "partial", "wipe", "deny"] as const) {
           : commitPlan(before, invalidation === "deny" ? deny : advance);
       const result = order === "before" ? after : commitPlan(after, save);
       const cp = Option.getOrNull(result.checkpoint);
-      expect(cp?.views).toBeUndefined();
+      expect(result.views.size).toBe(0);
       expect(cp?.viewTag).toBe(invalidation === "advance" ? "2" : undefined);
-      expect(cp?.cursor).toBe(
-        invalidation === "wipe" ? undefined : invalidation === "deny" ? "a" : "b",
-      );
+      let expectedCursor: string | undefined = "b";
+      if (invalidation === "wipe") expectedCursor = undefined;
+      else if (invalidation === "deny") expectedCursor = "a";
+      expect(cp?.cursor).toBe(expectedCursor);
     });
   }
 }
@@ -1337,11 +1470,10 @@ for (const phase of ["before", "after"] as const) {
         );
         expect(repairs).toBe(1);
         expect(retry).toBe(true);
-        for (const page of [key, CachePlanner.backfillKey]) {
-          const found = yield* storage.readList("contacts", page);
-          const saved = Option.getOrThrow(found);
-          expect(saved.stale).toBe(true);
-        }
+        const foundList = yield* storage.readList("contacts", key);
+        expect(Option.getOrThrow(foundList).stale).toBe(true);
+        const foundProgress = yield* storage.readProgress("contacts");
+        expect(Option.getOrThrow(foundProgress).stale).toBe(true);
       }),
     );
   });

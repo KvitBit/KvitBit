@@ -3,10 +3,14 @@ import type { AccountPreferences, WorkspaceLookups } from "@kvitbit/api-contract
 import {
   BankAccountId,
   ContactId,
+  IsoDate,
   NumberingSeriesId,
+  ScheduleId,
+  TemplateId,
   TemplateView,
 } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
+import * as BigDecimal from "effect/BigDecimal";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -15,16 +19,16 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { UiError } from "../../src/api/errors";
 import {
+  CachedCollection,
   CachePlanner,
   emptyCache,
-  LocalEngine,
-  LocalMemory,
-  type LocalPersistenceShape,
-  type LocalRemoteShape,
+  type LocalPersistenceService,
+  type LocalRemoteService,
   pendingDraftInput,
   StorageQuota,
   TemplateConflicts,
 } from "../../src/local";
+import { LocalEngineTesting, clock as makeTestClock } from "../../src/testing";
 import { Fake, run, setup, USER, WS, WS2 } from "./support";
 
 const preferences = (revision: number): AccountPreferences => ({
@@ -40,7 +44,25 @@ const preferences = (revision: number): AccountPreferences => ({
   },
 });
 const denied = { _tag: "Denied" } as const;
-const template = TemplateView.make({ id: WS2, name: "Saved", revision: 1, schedule: null });
+const template = TemplateView.make({
+  id: TemplateId.make(WS2),
+  name: "Saved",
+  revision: 1,
+  archived: false,
+  input: {
+    name: "Saved",
+    kind: "invoice",
+    contact: ContactId.make(WS2),
+    lines: [
+      {
+        description: "Work",
+        quantity: BigDecimal.fromBigInt(1n),
+        unitPrice: BigDecimal.fromBigInt(100n),
+      },
+    ],
+  },
+  schedule: null,
+});
 const request = { kind: "templates", workspaceId: WS } as const;
 const fixture = Effect.gen(function* () {
   const { tab, server, origin, clock } = yield* setup();
@@ -53,7 +75,7 @@ const fixture = Effect.gen(function* () {
     tags: Arr.empty<string | undefined>(),
     delay: Effect.void,
   };
-  const remote: LocalRemoteShape = {
+  const remote: LocalRemoteService = {
     ...tab.engine.remote,
     preferences: Effect.suspend(() =>
       server.up ? Effect.succeed(preferences(state.revision)) : Effect.fail(UiError.offline),
@@ -65,33 +87,28 @@ const fixture = Effect.gen(function* () {
         state.tags.push(tags.templates);
         state.profiles.push(tags.taxProfile);
         const tag = String(state.revision);
-        const templates: WorkspaceLookups["templates"] = state.denied
-          ? denied
-          : tags.templates === tag
-            ? { _tag: "Current" }
-            : {
-                _tag: "Fresh",
-                tag,
-                value:
-                  id === WS
-                    ? state.revision === 1
-                      ? [template]
-                      : Option.toArray(state.current)
-                    : [],
-              };
+        const templateItems = () => {
+          if (id !== WS) return [];
+          return state.revision === 1 ? [template] : Option.toArray(state.current);
+        };
+        const templates: WorkspaceLookups["templates"] = (() => {
+          if (state.denied) return denied;
+          if (tags.templates === tag) return { _tag: "Current" };
+          return { _tag: "Fresh", tag, value: templateItems() };
+        })();
+        const taxProfile = (() => {
+          if (tags.taxProfile === undefined) return undefined;
+          if (state.denied) return denied;
+          return {
+            _tag: "Fresh" as const,
+            tag: "profile",
+            value: { profile: { firstName: "Test" }, revision: 1, updatedAt: null },
+          };
+        })();
         yield* state.delay;
         return {
           taxDefaults: denied,
-          taxProfile:
-            tags.taxProfile === undefined
-              ? undefined
-              : state.denied
-                ? denied
-                : {
-                    _tag: "Fresh" as const,
-                    tag: "profile",
-                    value: { profile: { firstName: "Test" }, revision: 1, updatedAt: null },
-                  },
+          taxProfile,
           workspace: denied,
           series: denied,
           bankAccounts: denied,
@@ -107,24 +124,22 @@ const fixture = Effect.gen(function* () {
     clock,
     state,
     engine,
-    session: LocalEngine.makeSession(engine),
-    store: LocalEngine.makeStore(engine),
+    session: LocalEngineTesting.makeSession(engine),
+    store: LocalEngineTesting.makeStore(engine),
   };
 });
 
 const rejectLookupWrites = (
-  persistence: LocalPersistenceShape,
+  persistence: LocalPersistenceService,
   beforeWipe: Effect.Effect<void, StorageQuota> = Effect.void,
-): LocalPersistenceShape => ({
+): LocalPersistenceService => ({
   ...persistence,
   open: (scope) =>
     persistence.open(scope).pipe(
       Effect.map((db) => ({
         ...db,
         commitCache: (plan) =>
-          plan.putRecords[0]?.collection === "lookups"
-            ? Effect.fail(StorageQuota.make({}))
-            : db.commitCache(plan),
+          plan.putLookup !== undefined ? Effect.fail(StorageQuota.make({})) : db.commitCache(plan),
         wipeCache: Effect.andThen(beforeWipe, db.wipeCache),
       })),
     ),
@@ -132,7 +147,7 @@ const rejectLookupWrites = (
 
 // A peer can reacquire the same feed head before its first collection page arrives.
 const checkpointOnly = Effect.fn("Test.checkpointOnly")(function* (
-  persistence: LocalPersistenceShape,
+  persistence: LocalPersistenceService,
   restore: boolean,
 ) {
   const storage = yield* persistence.open({ _tag: "Workspace", workspaceId: WS, userId: USER });
@@ -152,11 +167,11 @@ test.each([false, true])(
         const { engine, origin, server, state, session } = yield* fixture;
         yield* session.sync(WS);
         const { storage, restoreHead } = yield* checkpointOnly(engine.persistence, restore);
-        const clock = yield* LocalMemory.clock(1_700_000_000_000);
+        const clock = yield* makeTestClock(1_700_000_000_000);
         const peer = yield* Fake.openTab(origin, server, clock);
         yield* peer.session.activate(USER);
         yield* peer.session.sync(WS);
-        yield* LocalEngine.tick(peer.engine);
+        yield* LocalEngineTesting.tick(peer.engine);
         expect((yield* SubscriptionRef.get(peer.engine.status)).backfill).toBe("complete");
 
         const peerNotice = yield* peer.engine.coordination.notices.pipe(
@@ -171,12 +186,12 @@ test.each([false, true])(
           Deferred.succeed(started, undefined).pipe(Effect.andThen(Deferred.await(release))),
         );
         state.denied = true;
-        const renewal = yield* LocalEngine.makeStore({ ...engine, persistence })
+        const renewal = yield* LocalEngineTesting.makeStore({ ...engine, persistence })
           .lookup({ ...request, policy: "serverOnly" })
           .pipe(Effect.flip, Effect.forkScoped);
         yield* Deferred.await(started).pipe(Effect.timeout("5 seconds"));
         expect((yield* SubscriptionRef.get(engine.status)).backfill).toBe("quota");
-        const repair = yield* LocalEngine.tick(engine).pipe(Effect.forkScoped);
+        const repair = yield* LocalEngineTesting.tick(engine).pipe(Effect.forkScoped);
         yield* session.status.pipe(
           Stream.filter((status) => status.backfill === "complete"),
           Stream.runHead,
@@ -191,12 +206,12 @@ test.each([false, true])(
         const checkpoint = yield* storage.readCheckpoint;
         expect(Option.isNone(checkpoint)).toBe(true);
         yield* restoreHead;
-        yield* LocalEngine.onNotice(peer.engine, notice);
+        yield* LocalEngineTesting.onNotice(peer.engine, notice);
         expect((yield* SubscriptionRef.get(engine.status)).backfill).toBe("quota");
         expect((yield* SubscriptionRef.get(peer.engine.status)).backfill).toBe("quota");
         server.up = true;
-        yield* LocalEngine.tick(peer.engine);
-        yield* LocalEngine.onNotice(peer.engine, notice);
+        yield* LocalEngineTesting.tick(peer.engine);
+        yield* LocalEngineTesting.onNotice(peer.engine, notice);
         expect((yield* SubscriptionRef.get(peer.engine.status)).backfill).toBe("complete");
       }).pipe(Effect.scoped),
     ),
@@ -212,18 +227,18 @@ test.each([false, true])(
         const { restoreHead } = yield* checkpointOnly(engine.persistence, restore);
         const read = yield* Deferred.make<void>();
         const resume = yield* Deferred.make<void>();
-        const persistence: LocalPersistenceShape = {
+        const persistence: LocalPersistenceService = {
           ...engine.persistence,
           open: (scope) =>
             engine.persistence.open(scope).pipe(
               Effect.map((db) => ({
                 ...db,
-                readList: (collection, key) =>
+                readProgress: (collection) =>
                   db
-                    .readList(collection, key)
+                    .readProgress(collection)
                     .pipe(
                       Effect.tap(() =>
-                        collection === "documents" && key === "backfill:v1"
+                        collection === CachedCollection.literals.at(-1)
                           ? Deferred.succeed(read, undefined).pipe(
                               Effect.andThen(Deferred.await(resume)),
                             )
@@ -233,10 +248,12 @@ test.each([false, true])(
               })),
             ),
         };
-        const repair = yield* LocalEngine.tick({ ...engine, persistence }).pipe(Effect.forkScoped);
+        const repair = yield* LocalEngineTesting.tick({ ...engine, persistence }).pipe(
+          Effect.forkScoped,
+        );
         yield* Deferred.await(read).pipe(Effect.timeout("5 seconds"));
         state.denied = true;
-        const store = LocalEngine.makeStore({
+        const store = LocalEngineTesting.makeStore({
           ...engine,
           persistence: rejectLookupWrites(engine.persistence),
         });
@@ -260,7 +277,7 @@ test("maintenance reports quota if even an empty replacement for revoked lookups
       expect(saved).toEqual([template]);
       state.denied = true;
       const persistence = rejectLookupWrites(engine.persistence);
-      yield* LocalEngine.tick({ ...engine, persistence });
+      yield* LocalEngineTesting.tick({ ...engine, persistence });
       expect((yield* SubscriptionRef.get(engine.status)).backfill).toBe("quota");
       server.up = false;
       expect((yield* Effect.flip(store.lookup(request)))._tag).toBe("Offline");
@@ -293,7 +310,7 @@ test("sync warms saved templates and user preferences, then reconciles another c
       );
       server.up = true;
       state.revision = 2;
-      yield* LocalEngine.tick(engine);
+      yield* LocalEngineTesting.tick(engine);
       expect(state.tags).toEqual([undefined, "1", "1"]);
       server.up = false;
       const afterDelete = yield* store.lookup(request);
@@ -319,7 +336,7 @@ test("downgrade erases denied bodies and tags, while account preferences survive
         workspaceId: WS,
         userId: USER,
       });
-      const cached = yield* storage.readRecord("lookups", "v1");
+      const cached = yield* storage.readLookup("v1");
       const row = Option.getOrThrow(cached);
       expect(row.body).toMatchObject({ templates: null });
       server.up = true;
@@ -355,7 +372,7 @@ test("shared device reads bypass storage and lost sessions reject delayed lookup
       expect(sharedPreferences).toEqual(preferences(1));
       for (const scope of yield* engine.persistence.scopes) {
         const storage = yield* engine.persistence.open(scope);
-        const row = yield* storage.readRecord("lookups", "v1");
+        const row = yield* storage.readLookup("v1");
         expect(Option.isNone(row)).toBe(true);
       }
     }),
@@ -385,7 +402,7 @@ test("the full taxpayer profile needs an explicit read and is erased on downgrad
         workspaceId: WS,
         userId: USER,
       });
-      const row = yield* storage.readRecord("lookups", "v1");
+      const row = yield* storage.readLookup("v1");
       expect(Option.getOrThrow(row).body).toMatchObject({ taxProfile: null });
     }),
   ));
@@ -455,17 +472,11 @@ test("reopening an offline draft keeps saved lookup selections and chained edits
   ));
 
 test("concurrent lookup commits without locks cannot restore a revoked field", () => {
-  const revoked = CachePlanner.planRecord("lookups", "v1", 1, { templates: null }, 1);
-  const stale = CachePlanner.planRecord(
-    "lookups",
-    "v1",
-    1,
-    { templates: { tag: "old", body: [] } },
-    2,
-  );
+  const revoked = CachePlanner.planLookup("v1", 1, { templates: null }, 1);
+  const stale = CachePlanner.planLookup("v1", 1, { templates: { tag: "old", body: [] } }, 2);
   const first = CachePlanner.applyCachePlan(emptyCache, revoked);
   const next = CachePlanner.applyCachePlan(first, stale);
-  expect(next.records.get("lookups/v1")).toMatchObject({ stale: true, body: null });
+  expect(next.lookups.get("v1")).toMatchObject({ stale: true, body: null });
 });
 
 test.each(["record", "outbox"])(
@@ -483,7 +494,7 @@ test.each(["record", "outbox"])(
         const wait = Deferred.succeed(entered, undefined).pipe(
           Effect.andThen(Deferred.await(resume)),
         );
-        const delayed: LocalPersistenceShape = {
+        const delayed: LocalPersistenceService = {
           ...engine.persistence,
           open: (owner) =>
             engine.persistence.open(owner).pipe(
@@ -491,21 +502,19 @@ test.each(["record", "outbox"])(
                 ...db,
                 readOutbox:
                   stage === "outbox" ? Effect.andThen(wait, db.readOutbox) : db.readOutbox,
-                readRecord: (collection, id) =>
-                  stage === "record" && collection === "lookups"
-                    ? Effect.andThen(wait, db.readRecord(collection, id))
-                    : db.readRecord(collection, id),
+                readLookup: (id) =>
+                  stage === "record" ? Effect.andThen(wait, db.readLookup(id)) : db.readLookup(id),
               })),
             ),
         };
-        const pending = yield* LocalEngine.makeStore({ ...engine, persistence: delayed })
+        const pending = yield* LocalEngineTesting.makeStore({ ...engine, persistence: delayed })
           .lookup(request)
           .pipe(Effect.result, Effect.forkScoped);
         yield* Deferred.await(entered).pipe(Effect.timeout("5 seconds"));
         const broken = rejectLookupWrites(engine.persistence, Effect.fail(StorageQuota.make({})));
         state.denied = true;
         const denial = yield* Effect.flip(
-          LocalEngine.makeStore({ ...engine, persistence: broken }).lookup({
+          LocalEngineTesting.makeStore({ ...engine, persistence: broken }).lookup({
             ...request,
             policy: "serverOnly",
           }),
@@ -527,17 +536,17 @@ test("a peer sign-in during lookup cleanup cannot preserve a denied template", (
       yield* session.sync(WS);
       const warmed = yield* store.lookup(request);
       expect(warmed).toEqual([template]);
-      const clock = yield* LocalMemory.clock(1_700_000_000_000);
+      const clock = yield* makeTestClock(1_700_000_000_000);
       const peer = yield* Fake.openTab(origin, server, clock);
       let failures = 0;
-      const persistence: LocalPersistenceShape = {
+      const persistence: LocalPersistenceService = {
         ...engine.persistence,
         open: (scope) =>
           engine.persistence.open(scope).pipe(
             Effect.map((db) => ({
               ...db,
               commitCache: (plan) =>
-                plan.putRecords[0]?.collection === "lookups"
+                plan.putLookup !== undefined
                   ? Effect.suspend(() => {
                       failures++;
                       return failures === 2 ? Fake.activatePeer(engine, peer) : Effect.void;
@@ -548,7 +557,7 @@ test("a peer sign-in during lookup cleanup cannot preserve a denied template", (
       };
       state.denied = true;
       yield* Effect.flip(
-        LocalEngine.makeStore({ ...engine, persistence }).lookup({
+        LocalEngineTesting.makeStore({ ...engine, persistence }).lookup({
           ...request,
           policy: "serverOnly",
         }),
@@ -566,7 +575,7 @@ test("a peer sign-in before a lookup reply still clears newly denied data", () =
       yield* session.sync(WS);
       const warmed = yield* store.lookup(request);
       expect(warmed).toEqual([template]);
-      const clock = yield* LocalMemory.clock(1_700_000_000_000);
+      const clock = yield* makeTestClock(1_700_000_000_000);
       const peer = yield* Fake.openTab(origin, server, clock);
       state.denied = true;
       state.delay = Fake.activatePeer(engine, peer);
@@ -610,9 +619,21 @@ test("offline template edits survive restart, overlay only the local lookup and 
           _tag: "Ok",
           id: WS2,
           revision,
-          body: { name, revision, id: WS2, schedule: null },
+          body: {
+            id: WS2,
+            name,
+            revision,
+            archived: false,
+            input: {
+              name,
+              kind: "invoice",
+              contact: WS2,
+              lines: [{ description: "Work", quantity: "1", unitPrice: "100" }],
+            },
+            schedule: null,
+          },
         });
-      yield* LocalEngine.drainAll(restarted.engine);
+      yield* LocalEngineTesting.drainAll(restarted.engine);
       expect(Arr.map(Arr.takeRight(server.sent, 2), (i) => i.expectedRevision)).toEqual([1, 2]);
       const remaining = yield* restarted.store.outbox(templateScope);
       expect(remaining).toEqual([]);
@@ -659,7 +680,7 @@ test("a pending template fences scheduling, issuance and archive only in its wor
       yield* store.write("templates.update", edit("Waiting"));
       for (const endpoint of ["setSchedule", "resume", "use", "archive"]) {
         const guard = (workspaceId: string) =>
-          LocalEngine.guard(engine, {
+          LocalEngineTesting.guard(engine, {
             group: "templates",
             endpoint,
             method: endpoint === "setSchedule" ? "PUT" : "POST",
@@ -682,7 +703,7 @@ test("a revisionless acknowledgement drains in account scope after a lost respon
       server.up = true;
       yield* clock.advance(60000);
       server.next.push({ _tag: "Ok", id: USER, revision: null, body: null });
-      yield* LocalEngine.drainAll(engine);
+      yield* LocalEngineTesting.drainAll(engine);
       const remaining = yield* store.outbox({ _tag: "Account" });
       expect(remaining).toEqual([]);
       expect(Arr.map(server.sent, (i) => i.payload)).toEqual([WS2, WS2]);
@@ -704,7 +725,7 @@ test("a rejected template update fetches the latest server record", () =>
       server.up = true;
       yield* clock.advance(60000);
       server.next.push({ _tag: "Http", status: 412, code: null, lostWorkspace: false });
-      yield* LocalEngine.drainAll(engine);
+      yield* LocalEngineTesting.drainAll(engine);
       const [stale] = yield* store.outbox(templateScope);
       expect(stale).toMatchObject({
         state: { _tag: "Stale" },
@@ -718,7 +739,23 @@ test("a rejected template update fetches the latest server record", () =>
         revision: 2,
         canRetry: true,
       });
-      const attached = [{ ...template, schedule: { pausedReason: null } }];
+      const attached = [
+        {
+          ...template,
+          schedule: {
+            id: ScheduleId.make(WS2),
+            every: { months: 1 },
+            startOn: IsoDate.make("2026-12-01"),
+            endOn: null,
+            issueAs: "invoice" as const,
+            autoSend: false,
+            nextOccurrence: IsoDate.make("2026-12-01"),
+            paused: false,
+            pausedReason: null,
+            pausedError: null,
+          },
+        },
+      ];
       expect(TemplateConflicts.compare(stale, attached)?.canRetry).toBe(false);
       const removal = { ...stale, kind: "templates.removeSchedule" } as const;
       expect(TemplateConflicts.compare(removal, attached)).toMatchObject({

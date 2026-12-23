@@ -1,8 +1,8 @@
 import { DocumentId } from "@kvitbit/domain/contract";
 import * as Schema from "effect/Schema";
 import { useLocalSearchParams } from "expo-router";
-import { ErrorScreen } from "../../../../../src/features/auth/error-screen";
 import { DocumentEditorScreen } from "../../../../../src/features/documents/editor-screen";
+import { ErrorScreen } from "../../../../../src/features/shared/error-screen";
 import { param } from "../../../../../src/navigation/routes";
 
 export default function DocumentEditRoute() {

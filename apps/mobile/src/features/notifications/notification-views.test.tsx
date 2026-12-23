@@ -16,10 +16,10 @@ import type { ReactElement } from "react";
 import { Switch, View } from "react-native";
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
 import { allText, findAll, hostTree } from "../../testing/element-tree";
-import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
 
-mock.module("expo-router", () => expoRouterStandIn());
+installExpoRouterStandIn();
 
 const { NotificationBellView } = await import("./notification-bell");
 const { NotificationPreferencesView } = await import("./notification-preferences");
@@ -100,6 +100,23 @@ describe("push", () => {
     expect(allText(tree)).toContain("Push");
   });
 
+  test("adds a webhook channel switch and groups operational and business topics", () => {
+    const rows = preferenceRowsFor({
+      prefs: decodePrefs({ preferences: [] }),
+      channels: notificationChannels({ push: true, webhook: true }),
+    });
+    const tree = hostTree(
+      <NotificationPreferencesView rows={rows} error={null} onToggle={() => undefined} />,
+      within,
+    );
+    const text = allText(tree);
+    expect(rows.length).toBe(19);
+    expect(findAll(tree, Switch).length).toBe(rows.length * 4);
+    expect(text).toContain("Webhook");
+    expect(text).toContain("Operational and security alerts");
+    expect(text).toContain("Business activity (opt-in)");
+  });
+
   test("lists devices with test and remove actions, or an empty state", () => {
     const id = PushDeviceId.make("0193a0b0-0000-7000-8000-0000000000c1");
     const onTest = mock((_: PushDeviceId) => undefined);
@@ -153,6 +170,7 @@ describe("SystemNoticeBarView", () => {
         notices={[
           {
             id: "n1",
+            version: "0123456789abcdef",
             dismissible: true,
             severity: "warning",
             text: { en: "Maintenance tonight", cs: "Údržba dnes" },
@@ -190,7 +208,13 @@ describe("SystemNoticeFrameView", () => {
       <SafeAreaInsetsContext.Provider value={{ top: 59, right: 0, bottom: 34, left: 0 }}>
         <SystemNoticeFrameView
           notices={[
-            { id: "n1", dismissible: false, severity: "info", text: { en: "Hi", cs: "Ahoj" } },
+            {
+              id: "n1",
+              version: "0123456789abcdef",
+              dismissible: false,
+              severity: "info",
+              text: { en: "Hi", cs: "Ahoj" },
+            },
           ]}
           onDismiss={() => undefined}
         >

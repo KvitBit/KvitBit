@@ -2,7 +2,13 @@
  * The `Api` HttpApi at `/api/v1` with every group, its middleware, `openapi.json` and the
  * webhook payload JSON Schema.
  */
-import { API_PREFIX, Api, RATE_LIMITS, webhooksJsonSchema } from "@kvitbit/api-contract";
+import {
+  API_PREFIX,
+  Api,
+  makeApiErrorBody,
+  RATE_LIMITS,
+  webhooksJsonSchema,
+} from "@kvitbit/api-contract";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as HttpRouter from "effect/http/HttpRouter";
@@ -13,8 +19,13 @@ import * as HttpApiScalar from "effect/http-api/HttpApiScalar";
 import * as OpenApi from "effect/http-api/OpenApi";
 import * as Layer from "effect/Layer";
 import type * as Types from "effect/Types";
+import { ApiKeysServiceLive } from "../auth/apiKeysService";
+import { CliAuthServiceLive } from "../auth/cliAuthService";
+import { MeServiceLive } from "../auth/meService";
+import { OauthConsentServiceLive } from "../auth/oauthConsentService";
 import { apiDocsRoute, openApiPaths, webhooksSchemaRoute } from "./apiPaths";
 import { HttpConfig } from "./config";
+import { apiRouteEntries, registerMethodNotAllowed } from "./edge/apiErrors";
 import { DeprecationHeadersLive } from "./edge/deprecation";
 import { EdgeMiddlewareLive } from "./edge/middleware";
 import { RateLimiter } from "./edge/RateLimiter";
@@ -23,6 +34,7 @@ import { clientIp } from "./edge/request";
 import { SchemaErrorsLive } from "./edge/response";
 import { AddressBooksGroupLive } from "./groups/addressBooks";
 import { ApiKeysGroupLive } from "./groups/apiKeys";
+import { BankMovementsGroupLive } from "./groups/bankMovements";
 import { BotProtectionGroupLive } from "./groups/botProtection";
 import { BrandingGroupLive } from "./groups/branding";
 import { CliAuthGroupLive } from "./groups/cliAuth";
@@ -50,6 +62,7 @@ import { TemplatesGroupLive } from "./groups/templates";
 import { ThemesGroupLive } from "./groups/themes";
 import { WorkspaceGroupLive } from "./groups/workspace";
 import { WorkspaceNotificationsGroupLive } from "./groups/workspaceNotifications";
+import { WorkspaceWebhooksGroupLive } from "./groups/workspaceWebhooks";
 
 const ApiGroupsLive = Layer.mergeAll(
   ConfigGroupLive,
@@ -74,6 +87,7 @@ const ApiGroupsLive = Layer.mergeAll(
   DocumentsGroupLive,
   ShareLinksGroupLive,
   PaymentsGroupLive,
+  BankMovementsGroupLive,
   ExpensesGroupLive,
   TemplatesGroupLive,
   ReportsGroupLive,
@@ -81,7 +95,18 @@ const ApiGroupsLive = Layer.mergeAll(
   AddressBooksGroupLive,
   TaxProfileGroupLive,
   WorkspaceNotificationsGroupLive,
-).pipe(Layer.provide([DeprecationHeadersLive, EdgeMiddlewareLive, SchemaErrorsLive]));
+  WorkspaceWebhooksGroupLive,
+).pipe(
+  Layer.provide([
+    DeprecationHeadersLive,
+    EdgeMiddlewareLive,
+    SchemaErrorsLive,
+    ApiKeysServiceLive,
+    CliAuthServiceLive,
+    MeServiceLive,
+    OauthConsentServiceLive,
+  ]),
+);
 
 const metadataPaths = new Set<string>([
   `${API_PREFIX}/config`,
@@ -127,7 +152,7 @@ const PublicMetadataLimitLive = HttpRouter.middleware(
           onFailure: ({ retryAfterSeconds }) =>
             Effect.succeed(
               HttpServerResponse.jsonUnsafe(
-                { _tag: "RateLimited", retryAfterSeconds },
+                makeApiErrorBody(429, { _tag: "RateLimited", retryAfterSeconds }),
                 { status: 429, headers: { "retry-after": String(retryAfterSeconds) } },
               ),
             ),
@@ -137,10 +162,15 @@ const PublicMetadataLimitLive = HttpRouter.middleware(
   }),
 ).layer;
 
+const ApiMethodNotAllowedLive = HttpRouter.use((router) =>
+  registerMethodNotAllowed(router, apiRouteEntries),
+);
+
 /** Registers the HttpApi, OpenAPI document, webhook JSON Schema and public API reference. */
 export const ApiRoutesLive = Layer.mergeAll(
   HttpApiBuilder.layer(Api).pipe(Layer.provide(ApiGroupsLive)),
   HttpApiScalar.layer(Api, { path: apiDocsRoute[1] }),
   OpenApiRoutesLive,
   WebhooksSchemaRouteLive,
+  ApiMethodNotAllowedLive,
 ).pipe(Layer.provide(PublicMetadataLimitLive), HttpRouter.provideRequest(Digest.layerWebCrypto));

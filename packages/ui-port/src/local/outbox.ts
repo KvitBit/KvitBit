@@ -11,41 +11,38 @@ import * as Order from "effect/Order";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 
-import {
-  type CachedCollection,
-  type Intent,
-  type IntentKind,
-  type IntentState,
-  isCreateKind,
-  isReviewKind,
-  type Reply,
-  type StorageScope,
-  type TargetRef,
+import type {
+  CachedCollection,
+  Intent,
+  IntentKind,
+  IntentState,
+  Reply,
+  StorageScope,
+  TargetRef,
 } from "./schema";
-import { aggregateKey, INTENT_SPECS } from "./specs";
+import { aggregateKey, INTENT_SPECS, serverAggregate } from "./specs";
 
 /** The server keeps a request key 24 hours (rule C3); the drainer stops replaying at 22. */
 export const REPLAY_WINDOW_MS = 22 * 60 * 60 * 1000;
-export const BACKOFF_BASE_MS = 1000;
+const BACKOFF_BASE_MS = 1000;
 /**
  * After a lost session an outbox lives until a week past its newest intent or 72 h past the
  * loss, whichever ends later (ADR-0014 "Retention").
  */
 export const RETAIN_AFTER_NEWEST_MS = 168 * 60 * 60 * 1000;
 export const RETAIN_AFTER_LOSS_MS = 72 * 60 * 60 * 1000;
-export const BACKOFF_MAX_MS = 5 * 60 * 1000;
+const BACKOFF_MAX_MS = 5 * 60 * 1000;
 
-export type Outbox = ReadonlyArray<Intent>;
+type Outbox = ReadonlyArray<Intent>;
 
 /** A new intent as the store builds it from a `WriteRequest`; ids and keys are minted outside. */
 export interface NewIntent {
   readonly id: string;
   readonly kind: IntentKind;
   readonly scope: StorageScope;
-  /** `null` for creates: their aggregate is their own placeholder. */
+  /** `null` falls back to a pending placeholder when a caller omits a pre-minted aggregate. */
   readonly aggregate: string | null;
   readonly target: TargetRef | null;
-  readonly createIntentId?: string;
   readonly requestKey: string;
   readonly expectedRevision: number | null;
   readonly base?: Schema.Json;
@@ -75,7 +72,7 @@ export type IntentOutcome =
   | { readonly _tag: "Pending"; readonly state: IntentState }
   | { readonly _tag: "Gone" };
 
-export interface Settled {
+interface Settled {
   readonly outbox: Outbox;
   readonly effects: ReadonlyArray<SettleEffect>;
   readonly outcome: IntentOutcome;
@@ -105,7 +102,7 @@ const hasUndrained = (outbox: Outbox, aggregates: ReadonlyArray<string>): boolea
   Arr.some(outbox, (intent) => aggregates.includes(intent.aggregate));
 
 /** Whether a new intent may join the outbox (checked in the enqueue transaction). */
-export type Admission =
+type Admission =
   /** A create retried with the caller's key: the queued intent stands for it. */
   | { readonly _tag: "Duplicate"; readonly intent: Intent }
   /** The pending create it targets is no longer queued (confirmed or discarded). */
@@ -113,24 +110,63 @@ export type Admission =
   | { readonly _tag: "Admitted" };
 
 const admit = (outbox: Outbox, draft: NewIntent): Admission => {
-  const duplicate = isCreateKind(draft.kind)
-    ? Arr.findFirst(outbox, (row) => row.kind === draft.kind && row.requestKey === draft.requestKey)
-    : Option.none();
-  if (Option.isSome(duplicate)) return { _tag: "Duplicate", intent: duplicate.value };
+  const spec = INTENT_SPECS[draft.kind];
+  if (spec.isCreate) {
+    const duplicate = Arr.findFirst(
+      outbox,
+      (row) => row.kind === draft.kind && row.requestKey === draft.requestKey,
+    );
+    return Option.isSome(duplicate)
+      ? { _tag: "Duplicate", intent: duplicate.value }
+      : { _tag: "Admitted" };
+  }
   const target = draft.target;
-  if (
-    target?._tag === "Pending" &&
-    !Arr.some(
+  if (target?._tag === "Pending") {
+    const hasCreate = Arr.some(
       outbox,
       (row) =>
         row.id === target.intentId &&
-        isCreateKind(row.kind) &&
-        INTENT_SPECS[row.kind].collection === INTENT_SPECS[draft.kind].collection,
-    )
+        INTENT_SPECS[row.kind].isCreate &&
+        INTENT_SPECS[row.kind].collection === spec.collection,
+    );
+    return hasCreate ? { _tag: "Admitted" } : { _tag: "Orphan" };
+  }
+  // Unrevisioned idempotent PATCHes (`conflictStrategy: "idempotent"`) never carry If-Match.
+  if (
+    target?._tag === "Server" &&
+    draft.expectedRevision === null &&
+    spec.conflictStrategy !== "idempotent"
   ) {
-    return { _tag: "Orphan" };
+    const head = draft.aggregate === null ? undefined : onAggregate(outbox, draft.aggregate)[0];
+    return head !== undefined && !orphaned(outbox, head)
+      ? { _tag: "Admitted" }
+      : { _tag: "Orphan" };
   }
   return { _tag: "Admitted" };
+};
+
+const resolveAggregateAndTarget = (
+  outbox: Outbox,
+  draft: NewIntent,
+): { readonly aggregate: string; readonly target: TargetRef | null } => {
+  if (draft.target?._tag === "Pending") {
+    const pendingId = draft.target.intentId;
+    const create = Arr.findFirst(outbox, (row) => row.id === pendingId);
+    const aggregate = Option.match(create, {
+      onNone: () => draft.aggregate ?? aggregateKey.pending(draft.id),
+      onSome: (row) => row.aggregate,
+    });
+    return { aggregate, target: draft.target };
+  }
+  const aggregate = draft.aggregate ?? aggregateKey.pending(draft.id);
+  const head = onAggregate(outbox, aggregate)[0];
+  if (draft.target?._tag === "Server" && head !== undefined) {
+    if (INTENT_SPECS[head.kind].isCreate) {
+      return { aggregate, target: { _tag: "Pending", intentId: head.id } };
+    }
+    if (head.target?._tag === "Pending") return { aggregate, target: head.target };
+  }
+  return { aggregate, target: draft.target };
 };
 
 /**
@@ -143,14 +179,15 @@ const enqueue = (
   draft: NewIntent,
   now: number,
 ): { readonly outbox: Outbox; readonly intent: Intent } => {
-  const aggregate = draft.aggregate ?? aggregateKey.pending(draft.id);
+  const { aggregate, target } = resolveAggregateAndTarget(outbox, draft);
   const chained = Arr.isReadonlyArrayNonEmpty(onAggregate(outbox, aggregate));
   const seq = Arr.reduce(outbox, 0, (max, row) => Math.max(max, row.seq + 1));
   const { base, ...fields } = draft;
   const intent: Intent = {
     ...fields,
     aggregate,
-    expectedRevision: chained || isCreateKind(draft.kind) ? null : draft.expectedRevision,
+    target,
+    expectedRevision: chained || INTENT_SPECS[draft.kind].isCreate ? null : draft.expectedRevision,
     attempts: 0,
     firstSentAt: null,
     createdAt: now,
@@ -165,7 +202,7 @@ const isDue = (state: IntentState, now: number): boolean =>
   state._tag === "Queued" || (state._tag === "Backoff" && state.until <= now);
 
 const replayExpired = (intent: Intent, now: number): boolean =>
-  isCreateKind(intent.kind) &&
+  INTENT_SPECS[intent.kind].isCreate &&
   intent.firstSentAt !== null &&
   (now < intent.firstSentAt || now - intent.firstSentAt >= REPLAY_WINDOW_MS);
 
@@ -173,9 +210,7 @@ const sendable = (intent: Intent, now: number): boolean =>
   isDue(intent.state, now) &&
   !replayExpired(intent, now) &&
   intent.target?._tag !== "Pending" &&
-  (isCreateKind(intent.kind) ||
-    intent.kind === "notifications.markRead" ||
-    intent.expectedRevision !== null);
+  (INTENT_SPECS[intent.kind].conflictStrategy === "idempotent" || intent.expectedRevision !== null);
 
 /** The heads of every aggregate, in creation order. Only a head may drain. */
 const heads = (outbox: Outbox): Outbox => {
@@ -249,35 +284,20 @@ const resumeAfterSignIn = (outbox: Outbox): Outbox =>
 const backoffDelay = (attempts: number): number =>
   Math.min(BACKOFF_BASE_MS * 2 ** Math.max(0, attempts - 1), BACKOFF_MAX_MS);
 
-/** The aggregate a confirmed create's followers move to, keyed by the server id. */
-const serverAggregate = (kind: IntentKind, id: string): string => {
-  if (kind === "templates.create") return aggregateKey.template(id);
-  const ref = { _tag: "Server", id } as const;
-  switch (INTENT_SPECS[kind].collection) {
-    case "contacts":
-      return aggregateKey.contact(ref);
-    case "expenses":
-      return aggregateKey.expense(ref);
-    case "priceListItems":
-      return aggregateKey.item(ref);
-    default:
-      return aggregateKey.document(ref);
-  }
-};
-
 /**
- * A confirmed reply: the intent leaves the outbox, followers of a create learn its server id,
- * and the nextIntent intent on the aggregate takes the confirmed revision (chaining).
+ * A confirmed reply: the intent leaves the outbox, followers of a create learn its confirmed
+ * server target, and the next intent on the aggregate takes the confirmed revision (chaining).
  */
 const confirm = (outbox: Outbox, intent: Intent, reply: Extract<Reply, { _tag: "Ok" }>): Outbox => {
   const rest = Arr.filter(outbox, (other) => other.id !== intent.id);
-  const created = isCreateKind(intent.kind);
-  const aggregate = created ? serverAggregate(intent.kind, reply.id) : intent.aggregate;
+  const created = INTENT_SPECS[intent.kind].isCreate;
+  const aggregate = created
+    ? serverAggregate({ kind: intent.kind, id: reply.id })
+    : intent.aggregate;
   const retargeted = Arr.map(rest, (other) =>
     created && other.target?._tag === "Pending" && other.target.intentId === intent.id
       ? {
           ...other,
-          createIntentId: intent.id,
           target: { _tag: "Server" as const, id: reply.id },
           aggregate,
         }
@@ -286,7 +306,9 @@ const confirm = (outbox: Outbox, intent: Intent, reply: Extract<Reply, { _tag: "
   return Option.match(Arr.head(onAggregate(retargeted, aggregate)), {
     onNone: () => retargeted,
     onSome: (follower) =>
-      follower.expectedRevision === null && !isCreateKind(follower.kind) && reply.revision !== null
+      follower.expectedRevision === null &&
+      INTENT_SPECS[follower.kind].conflictStrategy !== "idempotent" &&
+      reply.revision !== null
         ? replace(retargeted, { ...follower, expectedRevision: reply.revision })
         : retargeted,
   });
@@ -412,7 +434,7 @@ const staleFollowers = (outbox: Outbox, head: Intent): Outbox =>
       : intent;
   });
 
-export type DiscardResult =
+type DiscardResult =
   | { readonly _tag: "Discarded"; readonly outbox: Outbox }
   | { readonly _tag: "InFlight" }
   | { readonly _tag: "Missing" };
@@ -439,7 +461,7 @@ export interface ReviewedEdit {
   readonly base: Schema.Json;
 }
 
-export interface Resolution {
+interface Resolution {
   readonly edit?: ReviewedEdit | undefined;
   /** The server's current revision the user accepted (Stale), or `null` to keep the intent's. */
   readonly revision: number | null;
@@ -450,7 +472,7 @@ export interface Resolution {
 const canRetry = (intent: Intent, revision: number | null): boolean => {
   const { state, kind, target } = intent;
   if (state._tag !== "Stale") return state._tag === "Blocked" || state._tag === "Unconfirmed";
-  if (target?._tag === "Server" && isReviewKind(kind)) return false;
+  if (target?._tag === "Server" && INTENT_SPECS[kind].conflictStrategy === "review") return false;
   return state.reason !== "revisionChanged" || revision !== null;
 };
 

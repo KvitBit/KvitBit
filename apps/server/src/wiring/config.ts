@@ -1,23 +1,22 @@
-import * as Fn from "effect/Function";
 /**
  * Environment configuration for driven-port adapters (`apps/server/src/wiring/**`).
- * Variable names follow the Phase 3 runtime contract agreed on board threads #871/#908/#913.
  */
 
+import {
+  InvalidRuntimeConfig,
+  liftValidation,
+  type ResolvedBankMailDomain,
+  resolveBankMailDomain,
+  resolveBlobConfig,
+  toConfigError,
+} from "@kvitbit/config-contract";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
+import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Str from "effect/String";
-import {
-  type BlobDriver,
-  InvalidRuntimeConfig,
-  liftValidation,
-  loadKvitbitEnv,
-  loadValidatedAppOrigin,
-  resolveBlobConfig,
-  toConfigError,
-} from "../config-contract";
+import { loadKvitbitEnv, loadValidatedAppOrigin } from "../config-contract";
 
 export interface EmailWiringConfig {
   readonly mode?: string | undefined;
@@ -26,17 +25,21 @@ export interface EmailWiringConfig {
   readonly smtpUrl: Option.Option<Redacted.Redacted<string>>;
 }
 
-export interface BlobWiringConfig {
-  readonly driver: BlobDriver;
-  readonly localDir: string;
-  readonly gcsBucket: Option.Option<string>;
-  readonly gcsProject: Option.Option<string>;
-}
+export type BlobWiringConfig =
+  | { readonly driver: "local"; readonly localDir: string }
+  | {
+      readonly driver: "gcs";
+      readonly bucket: string;
+      /** Projection for `AttachmentInventoryLive` without modifying files outside WS-03B1 scope. */
+      readonly gcsBucket: Option.Option<string>;
+      readonly gcsProject: Option.Option<string>;
+    };
 
 export interface ShareSecretsConfig {
   readonly authSecret: Redacted.Redacted<string>;
   readonly shareKeyVersion: number;
   readonly appOrigin: string;
+  readonly bankMail: ResolvedBankMailDomain;
 }
 
 export interface PdfWiringConfig {
@@ -90,13 +93,14 @@ export const BlobWiringConfigSchema: Effect.Effect<BlobWiringConfig, Config.Conf
     const resolved = yield* liftValidation(
       resolveBlobConfig(env, { driver, bucket, localDir, gcsProject }),
     );
-    return {
-      driver: resolved.driver,
-      localDir: resolved.localDir,
-      gcsBucket: resolved.gcsBucket !== undefined ? Option.some(resolved.gcsBucket) : Option.none(),
-      gcsProject:
-        resolved.gcsProject !== undefined ? Option.some(resolved.gcsProject) : Option.none(),
-    } satisfies BlobWiringConfig;
+    return resolved.driver === "local"
+      ? resolved
+      : {
+          driver: "gcs",
+          bucket: resolved.bucket,
+          gcsBucket: Option.some(resolved.bucket),
+          gcsProject: Option.fromUndefinedOr(resolved.gcsProject),
+        };
   });
 
 export const ShareSecretsConfigSchema: Effect.Effect<ShareSecretsConfig, Config.ConfigError> =
@@ -117,11 +121,40 @@ export const ShareSecretsConfigSchema: Effect.Effect<ShareSecretsConfig, Config.
       Config.withDefault(1),
     );
     const appOrigin = yield* loadValidatedAppOrigin;
-    return { authSecret, shareKeyVersion, appOrigin } satisfies ShareSecretsConfig;
+    const rawDomain = yield* optionalTrimmedString("KVITBIT_BANK_MAIL_DOMAIN");
+    return {
+      authSecret,
+      shareKeyVersion,
+      appOrigin,
+      bankMail: resolveBankMailDomain(rawDomain),
+    } satisfies ShareSecretsConfig;
   });
 
 export const PdfWiringConfigSchema: Config.Config<PdfWiringConfig> = Config.all({
   chromiumPath: Config.String("KVITBIT_CHROMIUM_PATH").pipe(
     Config.withDefault("/usr/bin/chromium"),
   ),
+});
+
+export const SecretBoxConfigSchema = Effect.gen(function* () {
+  const keys = yield* Config.option(Config.Redacted("KVITBIT_SECRETS_KEYS"));
+  const activeKid = yield* Config.option(Config.String("KVITBIT_SECRETS_ACTIVE_KID"));
+  const presentKeys = Option.filter(keys, (value) =>
+    Str.isNonEmpty(value.pipe(Redacted.value, Str.trim)),
+  );
+  const presentKid = activeKid.pipe(Option.map(Str.trim), Option.filter(Str.isNonEmpty));
+  if (Option.isNone(presentKeys)) {
+    return Option.none();
+  }
+  if (Option.isNone(presentKid)) {
+    return yield* Fn.pipe(
+      InvalidRuntimeConfig.make({
+        field: "KVITBIT_SECRETS_ACTIVE_KID",
+        reason: "KVITBIT_SECRETS_ACTIVE_KID must be set when KVITBIT_SECRETS_KEYS is set",
+      }),
+      toConfigError,
+      Effect.fail,
+    );
+  }
+  return Option.some({ keys: presentKeys.value, activeKid: presentKid.value });
 });

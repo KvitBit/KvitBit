@@ -4,7 +4,9 @@
 
 import type { Locale, PaymentMethod, VatTreatment } from "@kvitbit/domain/contract";
 import { CurrencyCode, IsoDate, parseLocale as parseLanguageTag } from "@kvitbit/domain/contract";
+import * as Fn from "effect/Function";
 import * as EffectString from "effect/String";
+import { countryCode } from "../vcard";
 import type { ImportWarning } from "./types";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -13,21 +15,63 @@ const COUNTRY_RE = /^[A-Z]{2}$/;
 const CURRENCY_RE = /^[A-Z]{3}$/;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-export const parseCurrency = (raw: string | null | undefined): CurrencyCode => {
-  if (raw === null || raw === undefined) {
-    return CurrencyCode.make("CZK");
-  }
-  const cleaned = EffectString.toUpperCase(EffectString.trim(raw));
-  return CURRENCY_RE.test(cleaned) ? CurrencyCode.make(cleaned) : CurrencyCode.make("CZK");
+export interface WarningSink {
+  readonly entity: ImportWarning["entity"];
+  readonly externalId: string;
+  readonly documentNumber?: string | undefined;
+  readonly contactName?: string | undefined;
+  readonly warnings: Array<ImportWarning>;
+}
+
+const pushWarning = (sink: WarningSink | undefined, code: string, message: string): void => {
+  if (sink === undefined) return;
+  sink.warnings.push({
+    entity: sink.entity,
+    externalId: sink.externalId,
+    ...(sink.documentNumber !== undefined && { documentNumber: sink.documentNumber }),
+    ...(sink.contactName !== undefined && { contactName: sink.contactName }),
+    code,
+    message,
+  });
 };
 
-export const parseCountry = (raw: string | null | undefined): string => {
-  if (raw === null || raw === undefined) {
+export const parseCurrency: {
+  (sink: WarningSink): (raw: string | null | undefined) => CurrencyCode;
+  (raw: string | null | undefined, sink: WarningSink): CurrencyCode;
+} = Fn.dual(2, (raw: string | null | undefined, sink: WarningSink): CurrencyCode => {
+  const trimmed = raw === null || raw === undefined ? "" : EffectString.trim(raw);
+  if (trimmed === "") {
+    pushWarning(sink, "currency.defaulted", "Missing currency defaulted to CZK.");
+    return CurrencyCode.make("CZK");
+  }
+  const cleaned = EffectString.toUpperCase(trimmed);
+  if (CURRENCY_RE.test(cleaned)) {
+    return CurrencyCode.make(cleaned);
+  }
+  pushWarning(
+    sink,
+    "currency.unrecognized",
+    `Unrecognized currency "${trimmed}" defaulted to CZK.`,
+  );
+  return CurrencyCode.make("CZK");
+});
+
+export const parseCountry: {
+  (sink: WarningSink): (raw: string | null | undefined) => string;
+  (raw: string | null | undefined, sink: WarningSink): string;
+} = Fn.dual(2, (raw: string | null | undefined, sink: WarningSink): string => {
+  const trimmed = raw === null || raw === undefined ? "" : EffectString.trim(raw);
+  if (trimmed === "") {
+    pushWarning(sink, "country.defaulted", "Missing country defaulted to CZ.");
     return "CZ";
   }
-  const cleaned = EffectString.toUpperCase(EffectString.trim(raw));
-  return COUNTRY_RE.test(cleaned) ? cleaned : "CZ";
-};
+  const resolved = countryCode(trimmed);
+  if (COUNTRY_RE.test(resolved)) {
+    return resolved;
+  }
+  pushWarning(sink, "country.unrecognized", `Unrecognized country "${trimmed}" defaulted to CZ.`);
+  return "CZ";
+});
 
 export const parseIsoDate = (raw: string | null | undefined): IsoDate | null => {
   if (raw === null || raw === undefined) {
@@ -99,21 +143,34 @@ export const mapVatRate = ({
   if (reverseCharge) {
     return "reverse_charge";
   }
-  const rate = Number(rateRaw ?? "0");
-  if (rate === 21) {
-    return "standard";
+  const trimmed = rateRaw === null || rateRaw === undefined ? "" : EffectString.trim(rateRaw);
+  if (trimmed === "") {
+    warnings.push({
+      entity,
+      externalId,
+      code: "vat.rate_missing",
+      message: "Missing VAT rate mapped to outside_scope.",
+    });
+    return "outside_scope";
   }
-  if (rate === 12) {
-    return "reduced";
-  }
+  const rate = Number(trimmed);
+  if (rate === 21) return "standard";
+  if (rate === 12) return "reduced";
+  if (rate === 0) return "outside_scope";
   if (rate === 15 || rate === 10) {
     warnings.push({
       entity,
       externalId,
       code: "vat.historical_rate",
-      message: `Historical VAT rate ${rate}% mapped to reduced rate.`,
+      message: `Historical VAT rate ${rate}% mapped to reduced rate (12%).`,
     });
     return "reduced";
   }
+  warnings.push({
+    entity,
+    externalId,
+    code: "vat.rate_unrecognized",
+    message: `Unrecognized VAT rate "${trimmed}" mapped to outside_scope.`,
+  });
   return "outside_scope";
 };

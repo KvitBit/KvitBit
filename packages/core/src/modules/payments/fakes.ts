@@ -33,7 +33,7 @@ import { CoreStore } from "../../store/CoreStore";
 import { type Collection, defineCollection, MemoryTables } from "../../store/tables";
 import { DocumentSender } from "../documents";
 import type { ExpenseSettlement } from "./ports";
-import { ExpensePayables, PaymentSettings } from "./ports";
+import { BankMovementPayments, ExpensePayables, PaymentSettings } from "./ports";
 
 const FakeExpense = Schema.Struct({
   id: Schema.String,
@@ -142,6 +142,12 @@ const makeDocumentSender = (
 
 const makeExpensePayables = (expenses: Collection<FakeExpense>) =>
   ExpensePayables.of({
+    get: Effect.fn("ExpensePayables.get")((workspaceId, id) =>
+      expenses.get(workspaceId, id).pipe(
+        Effect.catchTag("NotFound", () => Effect.fail(NotFound.make({ entity: "Expense", id }))),
+        Effect.map(payable),
+      ),
+    ),
     lock: Effect.fn("ExpensePayables.lock")((workspaceId, id) =>
       expenses.lock(workspaceId, id).pipe(
         Effect.catchTag("NotFound", () => Effect.fail(NotFound.make({ entity: "Expense", id }))),
@@ -153,12 +159,45 @@ const makeExpensePayables = (expenses: Collection<FakeExpense>) =>
       const next = yield* expenses
         .update({ ...row, paid: paid.amount.amount, payments: paid.payments }, row.revision)
         .pipe(Effect.catchTags({ Conflict: Effect.die, UniqueViolation: Effect.die }));
-      return expenseSettlement(next);
+      return payable(next);
+    }),
+    matchCandidates: Effect.fn("ExpensePayables.matchCandidates")(function* (workspaceId, ids) {
+      if (ids.length === 0) return [];
+      const rows = yield* Effect.forEach(
+        ids,
+        (id) =>
+          expenses
+            .get(workspaceId, id)
+            .pipe(Effect.catchTag("NotFound", () => Effect.succeed(null))),
+        { concurrency: 1 },
+      );
+      return EffectArray.flatMap(rows, (row) =>
+        row === null
+          ? []
+          : [
+              {
+                id: ExpenseId.make(row.id),
+                label: null,
+                counterpartyName: null,
+                variableSymbol: null,
+                currency: row.currency,
+                total: row.gross,
+                paid: row.paid,
+                dueOn: null,
+                payable: row.status === "complete" && row.currency !== null && row.gross !== null,
+              },
+            ],
+      );
     }),
   });
 
+const noopBankMovementPayments = BankMovementPayments.of({
+  lock: Effect.fn("BankMovementPayments.lock")(() => Effect.void),
+  onPaymentRemoved: Effect.fn("BankMovementPayments.onPaymentRemoved")(() => Effect.void),
+});
+
 export const PaymentFakesLive: Layer.Layer<
-  ExpensePayables | PaymentSettings | DocumentSender | PaymentFixtures,
+  ExpensePayables | PaymentSettings | DocumentSender | PaymentFixtures | BankMovementPayments,
   never,
   MemoryTables | CoreStore | IdGenerator
 > = Layer.effectContext(
@@ -174,6 +213,7 @@ export const PaymentFakesLive: Layer.Layer<
     const orDie = <A, E>(effect: Effect.Effect<A, E>) => Effect.orDie(effect);
 
     return Context.make(ExpensePayables, makeExpensePayables(expenses)).pipe(
+      Context.add(BankMovementPayments, noopBankMovementPayments),
       Context.add(
         PaymentSettings,
         PaymentSettings.of({

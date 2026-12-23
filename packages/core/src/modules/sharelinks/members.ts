@@ -16,8 +16,8 @@ import { orUnavailable } from "../../shared/errors";
 import { sha256Hex } from "../../shared/hash";
 import { newId } from "../../shared/ids";
 import { CoreStore } from "../../store/CoreStore";
-import type { DocumentRecord } from "../documents/record";
-import { DocumentsRepo } from "../documents/repo";
+import type { ShareLinkDocumentRef } from "../documents/deliveries/ports";
+import { DocumentDeliveryReads } from "../documents/delivery";
 import { ShareLinkKeys } from "./ports";
 import { type ShareLink, ShareLinkId } from "./record";
 import { ShareLinksRepo } from "./repo";
@@ -35,7 +35,7 @@ const currentToken = Effect.fn("currentToken")(function* (linkId: string) {
 /** Insert and audit a link while the caller holds the document lock. */
 export const insertShareLink = Effect.fn("insertShareLink")(function* (
   caller: Caller,
-  document: DocumentRecord,
+  document: ShareLinkDocumentRef,
   at: string,
   previousId: ShareLink["id"] | null = null,
 ) {
@@ -80,7 +80,7 @@ export const create = Effect.fn("create")(
     return yield* store.transaction(
       Effect.gen(function* () {
         // The document lock serializes every link write of the document.
-        const document = yield* (yield* DocumentsRepo).lock(workspaceId, id);
+        const document = yield* (yield* DocumentDeliveryReads).lockForShare(workspaceId, id);
         // Drafts (D13) and cancelled documents cannot be shared.
         if (document.status !== "issued") {
           return yield* Conflict.make({ reason: "illegal_transition" });
@@ -110,7 +110,7 @@ export const revoke = Effect.fn("revoke")(
     const store = yield* CoreStore;
     return yield* store.transaction(
       Effect.gen(function* () {
-        const document = yield* (yield* DocumentsRepo).lock(workspaceId, id);
+        const document = yield* (yield* DocumentDeliveryReads).lockForShare(workspaceId, id);
         const repo = yield* ShareLinksRepo;
         const active = yield* repo.activeFor(workspaceId, id);
         if (Option.isNone(active)) return;
@@ -158,7 +158,7 @@ export const views = Effect.fn("views")(
         return yield* pageIssue("cursor", "page.cursor_mismatch");
       after = [cursor.value[1], cursor.value[2]];
     }
-    yield* (yield* DocumentsRepo).get(workspaceId, id);
+    yield* (yield* DocumentDeliveryReads).exists(workspaceId, id);
     const { rows, more } = yield* (yield* ShareLinksRepo).events(workspaceId, id, {
       after,
       limit,

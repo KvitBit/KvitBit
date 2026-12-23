@@ -12,21 +12,21 @@ import type { I18n } from "../../i18n/i18n-context";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
 import { passkeyBridge } from "../../platform/passkeys/passkey-bridge";
+import { useViewerPreferences } from "../../preferences/viewer-preferences-context";
 import { ApiContext, type ApiRunner } from "../../runtime/api-runtime";
 import { useSession } from "../../session/session-provider";
 import { tokenStore } from "../../session/token-store";
 import { Banner, Button, Screen, SwitchRow, Text, TextField, useWindowSizeClass } from "../../ui";
-import { lastWorkspace } from "../../workspace/last-workspace";
-import { forkFeatureEffect, runFeatureEffect } from "../ui-effect";
+import { checkEmailHref, inviteReturnTo } from "../shared/auth-links";
+import type { AuthClient, AuthResult, AuthSession } from "../shared/auth-port";
+import { forkFeatureEffect, runFeatureEffect } from "../shared/ui-effect";
+import { useAuthClient } from "../shared/use-auth-client";
 import { acceptInvitedSignup } from "./accept-invited-signup";
-import { checkEmailHref, inviteReturnTo } from "./auth-links";
 import { buildSignUpMethods, type SignupMethod } from "./auth-method-helpers";
 import { type AuthMethodItem, AuthMethods } from "./auth-methods";
-import type { AuthClient, AuthResult, AuthSession } from "./auth-port";
 import { AuthFooterLink, AuthShell } from "./auth-shell";
 import { BotProofWidget } from "./bot-proof-widget";
 import { CheckEmailScreen } from "./check-email-screen";
-import { useAuthClient } from "./use-auth-client";
 import { type BotProofHandle, useBotProof } from "./use-bot-proof";
 import { useSignInOAuth } from "./use-sign-in-oauth";
 
@@ -68,7 +68,7 @@ function SignUpFormBody({
   readonly methods: ReadonlyArray<AuthMethodItem>;
   readonly isWide: boolean;
 }) {
-  const { t, local } = i18n;
+  const { t } = i18n;
   const { bot, busy, errorBanner, handleSubmit } = actions;
   return (
     <View className="gap-4">
@@ -112,14 +112,7 @@ function SignUpFormBody({
           />
         ) : (
           <Text variant="bodySmall" color="onSurfaceVariant">
-            {local({
-              cs: "Po potvrzení e-mailu si vytvoříte přístupový klíč.",
-              en: "Confirm your email to set up a passkey.",
-              pl: "Po potwierdzeniu adresu e-mail utworzysz klucz dostępu.",
-              sk: "Po potvrdení e-mailu si vytvoríte prístupový kľúč.",
-              uk: "Після підтвердження email-адреси ви створите ключ доступу.",
-              vi: "Xác nhận email để thiết lập khóa truy cập.",
-            })}
+            {t("mobile.auth.confirmYourEmailToSet")}
           </Text>
         )}
 
@@ -209,7 +202,6 @@ export function SignUpScreen(props: {
   const invited = props.invitation !== undefined;
   const methods = buildSignUpMethods({
     t: i18n.t,
-    local: i18n.local,
     method: form.method,
     invited,
     busy: actions.busy,
@@ -294,10 +286,12 @@ function useSignUpActions({
   const sendLink = (address: string) =>
     runFeatureEffect(sendPasskeyLink(auth, bot, address, { name: form.name, locale: i18n.locale }));
   const api = useContext(ApiContext);
+  const { saveLastWorkspace } = useViewerPreferences();
   const submit: SignUpSubmission = {
     i18n,
     origin,
     withToken: api?.withToken,
+    saveLastWorkspace,
     setBusy,
     setErrorBanner,
     auth,
@@ -342,6 +336,7 @@ function signUpScope(invitation: string | undefined, method: SignupMethod) {
 
 interface SignUpSubmission extends SignUpServices {
   readonly withToken?: ApiRunner["withToken"];
+  readonly saveLastWorkspace: (slug: string) => Promise<void>;
   readonly bot: BotProofHandle;
   readonly busy: boolean;
   readonly returnTo: string | null;
@@ -474,27 +469,32 @@ const completeInvitedSignup = Effect.fn("completeInvitedSignup")(function* (
   {
     i18n,
     withToken,
+    saveLastWorkspace,
     setErrorBanner,
-  }: Pick<SignUpSubmission, "i18n" | "withToken" | "setErrorBanner">,
+  }: Pick<SignUpSubmission, "i18n" | "withToken" | "saveLastWorkspace" | "setErrorBanner">,
   token: InvitationToken,
   account: AuthSession,
 ) {
   const joined = yield* Effect.promise(() =>
     acceptInvitedSignup({
       token,
-      createRunner: () => withToken?.(tokenStore.usesBearer ? account.token : null),
+      createRunner: () =>
+        withToken?.(tokenStore.usesBearer ? account.token : null, account.user.id),
     }),
   );
   if (joined._tag === "Err") {
     setErrorBanner(i18n.text(describeError(joined.error).text));
     return;
   }
-  yield* Effect.promise(() => lastWorkspace.write(joined.value.slug));
+  yield* Effect.promise(() => saveLastWorkspace(joined.value.slug));
   navigate({ _tag: "Dashboard", ws: joined.value.slug }, { replace: true });
 });
 
 const joinInvitation = Effect.fn("joinInvitation")(function* (
-  actions: Pick<SignUpSubmission, "i18n" | "withToken" | "setBusy" | "setErrorBanner">,
+  actions: Pick<
+    SignUpSubmission,
+    "i18n" | "withToken" | "saveLastWorkspace" | "setBusy" | "setErrorBanner"
+  >,
   rawToken: string,
   account: AuthSession,
 ) {

@@ -68,9 +68,7 @@ export const make = Effect.fn("CnbDailyTxt.make")(function* (options: Options = 
 });
 
 /** Needs an `HttpClient`; see `layerFetch` for the fetch-backed one. */
-export const layer = (
-  options?: Options,
-): Layer.Layer<ExchangeRates, never, HttpClient.HttpClient> =>
+const layer = (options?: Options): Layer.Layer<ExchangeRates, never, HttpClient.HttpClient> =>
   Layer.effect(ExchangeRates, make(options));
 
 /** `layer` over the global `fetch`. */

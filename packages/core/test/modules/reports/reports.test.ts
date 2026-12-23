@@ -26,15 +26,11 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as EffectString from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
-import { Alerts, StartedAlertJobs } from "../../../src/modules/notifications";
+import { Alerts } from "../../../src/modules/notifications";
 import {
   EXPORT_RETENTION_MILLIS,
   exportBlobKey,
-  FakeExportWorkflow,
-  FakeReportPdfRenderer,
   ReportsSource,
-  ReportsSourceFake,
-  ReportsTestLayer,
 } from "../../../src/modules/reports";
 import {
   ExportJobs,
@@ -47,7 +43,14 @@ import { ReceivablesView, ReportViewData, RevenueView } from "../../../src/modul
 import { withIdempotency } from "../../../src/shared/idempotency";
 import { CoreStore, StoreUnavailable } from "../../../src/store/CoreStore";
 import type { InMemoryPortsLive } from "../../../src/testing";
-import { FixtureRates } from "../../../src/testing";
+import {
+  FakeExportWorkflow,
+  FakeReportPdfRenderer,
+  FixtureRates,
+  ReportsSourceFake,
+  ReportsTestLayer,
+  StartedAlertJobs,
+} from "../../../src/testing";
 import {
   account,
   MemoryBlobStorage,
@@ -110,7 +113,7 @@ const seedBoth = Effect.gen(function* () {
   });
 });
 
-const bodyText = (bytes: Stream.Stream<Uint8Array>) =>
+const bodyText = <E>(bytes: Stream.Stream<Uint8Array, E>) =>
   bytes.pipe(
     Stream.runCollect,
     Effect.map((chunks) =>
@@ -456,9 +459,10 @@ describe("run", () => {
       member("owner"),
       Effect.flatMap(Reports, (r) => r.export(member("owner"), query, "csv")),
     );
+    const code = path[0] === "period" ? "report.period_invalid" : "request.malformed";
     const invalid = Exit.fail(
       Invalid.make({
-        issues: [{ path: [...path], code: "request.malformed", params: { reason } }],
+        issues: [{ path: [...path], code, params: { reason } }],
       }),
     );
     expect(download.pipe(withoutStackTrace)).toEqual(invalid);

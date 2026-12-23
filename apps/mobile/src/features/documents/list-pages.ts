@@ -8,9 +8,9 @@ import * as Option from "effect/Option";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type ApiRunner, useApi, useStoreChanges } from "../../runtime/api-runtime";
 import { fromMobilePromise } from "../../runtime/request-intent";
-import { loadedPageCount } from "../loaded-page-count";
-import { pageContinuation, pageHasContinuation } from "../local-page";
-import { runFeatureEffect } from "../ui-effect";
+import { loadedPageCount } from "../shared/loaded-page-count";
+import { pageContinuation, pageHasContinuation } from "../shared/local-page";
+import { runFeatureEffect } from "../shared/ui-effect";
 import { type DocumentSummaryView, parseDocumentSummary } from "./codecs";
 
 type DocumentPageStep = PagedStep<DocumentSummaryView, DocumentListQuery>;
@@ -80,21 +80,21 @@ const readDocumentPage = (
   scope: DocumentPageScope,
   query: NonNullable<DocumentPageStep["fetch"]>["query"],
   localOffset?: number,
-) =>
-  fromMobilePromise(() =>
-    scope.store((store) =>
-      store.list({
-        collection: "documents",
-        workspaceId: scope.workspaceId,
-        query,
-        ...(localOffset !== undefined
-          ? { localOffset }
-          : query.cursor === undefined
-            ? { localOffset: 0 }
-            : {}),
-      }),
-    ),
-  ).pipe(Effect.orElseSucceed(() => err(UiError.unexpected())));
+) => {
+  const resolvedOffset = localOffset ?? (query.cursor === undefined ? 0 : undefined);
+  const request =
+    resolvedOffset === undefined
+      ? { collection: "documents" as const, workspaceId: scope.workspaceId, query }
+      : {
+          collection: "documents" as const,
+          workspaceId: scope.workspaceId,
+          query,
+          localOffset: resolvedOffset,
+        };
+  return fromMobilePromise(() => scope.store((store) => store.list(request))).pipe(
+    Effect.orElseSucceed(() => err(UiError.unexpected())),
+  );
+};
 
 const mapDocumentListResult = (
   result: DocumentListResult,

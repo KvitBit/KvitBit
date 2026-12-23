@@ -1,20 +1,14 @@
-import type { Localized } from "@kvitbit/domain/contract";
 import type { Text } from "@kvitbit/ui-port";
 import { type Locale, type Translator, translate, translator } from "@kvitbit/ui-port/i18n";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import { createContext, useContext } from "react";
 
-/** A string the shared catalogues lack (mobile-only chrome), given in every Locale. */
-export type LocalCopy = Localized<string>;
-
 export interface I18n extends Translator {
   readonly locale: Locale;
   readonly setLocale: (next: Locale) => void;
   /** Resolves a presenter `Text` descriptor. */
   readonly text: (text: Text) => string;
-  /** Picks the current locale's copy of a mobile-only string. */
-  readonly local: (copy: LocalCopy) => string;
 }
 
 export const I18nContext = createContext<I18n | null>(null);
@@ -29,7 +23,6 @@ export const makeI18n: {
     locale,
     setLocale,
     text: (text) => translate(locale, text),
-    local: (copy) => copy[locale],
   }),
 );
 

@@ -11,6 +11,10 @@ const host = "/_kvb";
 const resolvedHost = `${origin}${host}`;
 const nextTurn = () => Effect.runPromise(Effect.sleep(1));
 
+const DOC_ID = "0193a1b2-c3d4-7e5f-8a6b-1c2d3e4f5a6b";
+const CONTACT_ID = "0193a1b2-c3d4-7e5f-8a6b-1c2d3e4f5a6c";
+const TEMPLATE_ID = "0193a1b2-c3d4-7e5f-8a6b-1c2d3e4f5a6d";
+
 test("initializes once and captures only sanitized pageviews", async () => {
   const init = mock((_key: string, _options: Partial<PostHogConfig>) => undefined);
   const capture = mock((_event: "$pageview", _properties: Properties) => undefined);
@@ -18,9 +22,9 @@ test("initializes once and captures only sanitized pageviews", async () => {
   const loadSdk = mock(async () => ({ init, capture }));
   const track = createPageviewTracker({ origin, loadConfig, loadSdk });
 
-  track("/app/i/short-secret?email=alice@example.test#fragment");
-  track("/app/i/short-secret?different=query");
-  track("/app/w/novak-design/documents/42/edit?tab=items");
+  track("/app/i/v1.short-secret?email=alice@example.test#fragment");
+  track("/app/i/v1.short-secret?different=query");
+  track(`/app/w/novak-design/documents/${DOC_ID}/edit?tab=items`);
   await nextTurn();
   track("/app/reset-password?token=secret");
 
@@ -44,25 +48,25 @@ test("initializes once and captures only sanitized pageviews", async () => {
     }),
   );
   expect(capture.mock.calls).toEqual(
-    Arr.map(
-      ["/app/i/[token]", "/app/w/[id]/documents/[id]/edit", "/app/reset-password"],
-      (path) => ["$pageview", { $current_url: origin + path, $pathname: path }],
-    ),
+    Arr.map(["/app/i/:token", "/app/w/:ws/documents/:id/edit", "/app/reset-password"], (path) => [
+      "$pageview",
+      { $current_url: origin + path, $pathname: path },
+    ]),
   );
 
   const options = init.mock.calls[0]?.[1];
   const raw = {
-    $current_url: `${origin}/i/private-token?access=secret`,
-    $pathname: "/app/s/private-token?secret#private",
-    $prev_pageview_pathname: "/i/another-private-token",
-    $referrer: "https://origin.test/s/private",
+    $current_url: `${origin}/i/v1.private-token?access=secret`,
+    $pathname: "/app/s/v1.private-token?secret#private",
+    $prev_pageview_pathname: "/i/v1.another-private-token",
+    $referrer: "https://origin.test/s/v1.private",
     $initial_current_url: "https://origin.test/w/customer/private",
     title: "Invoice 2026-0042",
     email: "alice@example.test",
   };
   const sanitized = {
-    $current_url: `${origin}/app/s/[token]`,
-    $pathname: "/app/s/[token]",
+    $current_url: `${origin}/app/i/:token`,
+    $pathname: "/app/i/:token",
     token: apiKey,
     distinct_id: "$posthog_cookieless",
     $cookieless_mode: true,
@@ -101,17 +105,17 @@ test.each([undefined, { posthog: null }, {}])(
 );
 
 test.each([
-  ["/app/share/case", "/app/share/[token]"],
-  ["/app/s/short", "/app/s/[token]"],
-  ["/app/invite/maria", "/app/invite/[token]"],
-  ["/app/invitations/x", "/app/invitations/[token]"],
-  ["/app/auth/magic/short", "/app/auth/magic/[token]"],
-  ["/app/auth/customer@example.test/short", "/app/auth/[kind]/[token]"],
-  ["/app/consent/short", "/app/consent/[id]"],
-  ["/app/w/customer-slug/contacts/123", "/app/w/[id]/contacts/[id]"],
-  ["/app/w/john/templates/0d570ffd-78e9-438b-83a3-1f1c3a234021", "/app/w/[id]/templates/[id]"],
-  ["/app/w/acme/account", "/app/w/[id]/account"],
-  ["/app/w/acme/account/security", "/app/w/[id]/account/[tab]"],
+  ["/app/i/v1.short", "/app/i/:token"],
+  ["/app/s/v1.short", "/app/i/:token"],
+  ["/app/invite/maria", "/app/invite/:token"],
+  ["/app/auth/magic/short", "/app/auth/magic/:token"],
+  ["/app/consent/short", "/app/oauth/consent"],
+  ["/app/w/customer-slug/contacts/new", "/app/w/:ws/contacts/new"],
+  [`/app/w/customer-slug/contacts/${CONTACT_ID}`, "/app/w/:ws/contacts/:id"],
+  [`/app/w/john/templates/${TEMPLATE_ID}`, "/app/w/:ws/templates/:id"],
+  ["/app/w/acme/account", "/app/account/profile"],
+  ["/app/w/acme/account/security", "/app/account/security"],
+  ["/app/w/customer-slug/contacts/123", "/app/[id]"],
   ["/app/unknown/alice@example.test", "/app/[id]"],
   ["/app/75ed480c81ef90f57173615fa724cfdd2f25ceea", "/app/[id]"],
 ])("turns %s into %s before calling PostHog", async (path, expected) => {

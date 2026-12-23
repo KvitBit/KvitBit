@@ -14,11 +14,13 @@
 import type {
   CurrencyCode,
   ExpenseId,
+  IsoDate,
   Money,
   NotFound,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
 import { MoneyMath, NotFound as NotFoundError } from "@kvitbit/domain/contract";
+import * as EffectArray from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -49,9 +51,26 @@ export interface PaidState {
   readonly payments: number;
 }
 
+export interface ExpensePayableCandidate {
+  readonly id: ExpenseId;
+  readonly label: string | null;
+  readonly counterpartyName: string | null;
+  readonly variableSymbol: string | null;
+  readonly currency: CurrencyCode | null;
+  readonly total: BigDecimal.BigDecimal | null;
+  readonly paid: BigDecimal.BigDecimal;
+  readonly dueOn: IsoDate | null;
+  readonly payable: boolean;
+}
+
 export class ExpensePayables extends Context.Service<
   ExpensePayables,
   {
+    /** Unlocked read of the Expense. Another Workspace's or a removed Expense is NotFound. */
+    readonly get: (
+      workspaceId: WorkspaceId,
+      id: ExpenseId,
+    ) => Effect.Effect<Payable, NotFound | StoreUnavailable>;
     /** Row-locks the Expense (rule C6). Another Workspace's or a removed Expense is NotFound. */
     readonly lock: (
       workspaceId: WorkspaceId,
@@ -59,13 +78,18 @@ export class ExpensePayables extends Context.Service<
     ) => Effect.Effect<Payable, NotFound | StoreUnavailable>;
     /**
      * Stores the paid state after a Payment was inserted or removed (call after `lock`, same
-     * transaction). Bumps the Expense revision; returns the derived settlement.
+     * transaction). Bumps the Expense revision; returns the updated Payable with actual revision.
      */
     readonly settle: (
       workspaceId: WorkspaceId,
       id: ExpenseId,
       paid: PaidState,
-    ) => Effect.Effect<ExpenseSettlement, NotFound | StoreUnavailable>;
+    ) => Effect.Effect<Payable, NotFound | StoreUnavailable>;
+    /** Projects expenses into matching candidates for Bank Movements (L-01). */
+    readonly matchCandidates: (
+      workspaceId: WorkspaceId,
+      ids: ReadonlyArray<ExpenseId>,
+    ) => Effect.Effect<ReadonlyArray<ExpensePayableCandidate>, StoreUnavailable>;
   }
 >()("@kvitbit/core/modules/expenses/payables/ExpensePayables") {}
 
@@ -86,10 +110,32 @@ const toPayable = (row: ExpenseRow): Payable => ({
   settlement: settlementOf(row),
 });
 
+const toPayableCandidate = (row: ExpenseRow): ExpensePayableCandidate => ({
+  id: row.id,
+  label: row.supplierDocumentNumber,
+  counterpartyName: row.supplier?.name ?? null,
+  variableSymbol: row.variableSymbol,
+  currency: row.currency,
+  total: row.total,
+  paid: row.paid,
+  dueOn: row.dueOn,
+  payable:
+    row.removedAt === null &&
+    row.status === "complete" &&
+    row.currency !== null &&
+    row.total !== null,
+});
+
 /** `ExpensePayables` on `ExpensesRepo`. */
 export const ExpensePayablesLive: Layer.Layer<ExpensePayables, never, ExpensesRepo> =
   ExpensesRepo.pipe(
     Effect.map((repo): typeof ExpensePayables.Service => {
+      const getLive = (workspaceId: WorkspaceId, id: ExpenseId) =>
+        Effect.filterOrFail(
+          repo.get(workspaceId, id),
+          (row) => row.removedAt === null,
+          () => NotFoundError.make({ entity: "Expense", id }),
+        );
       const lockLive = (workspaceId: WorkspaceId, id: ExpenseId) =>
         Effect.filterOrFail(
           repo.lock(workspaceId, id),
@@ -97,6 +143,7 @@ export const ExpensePayablesLive: Layer.Layer<ExpensePayables, never, ExpensesRe
           () => NotFoundError.make({ entity: "Expense", id }),
         );
       return {
+        get: (workspaceId, id) => Effect.map(getLive(workspaceId, id), toPayable),
         lock: (workspaceId, id) => Effect.map(lockLive(workspaceId, id), toPayable),
         settle: Effect.fn("settle")(function* (workspaceId, id, paid) {
           const row = yield* lockLive(workspaceId, id);
@@ -119,7 +166,21 @@ export const ExpensePayablesLive: Layer.Layer<ExpensePayables, never, ExpensesRe
                 UniqueViolation: (e) => Effect.die(e),
               }),
             );
-          return settlementOf(next);
+          return toPayable(next);
+        }),
+        matchCandidates: Effect.fn("ExpensePayables.matchCandidates")(function* (workspaceId, ids) {
+          if (ids.length === 0) return [];
+          const rows = yield* Effect.forEach(
+            ids,
+            (id) =>
+              repo
+                .get(workspaceId, id)
+                .pipe(Effect.catchTag("NotFound", () => Effect.succeed(null))),
+            { concurrency: 1 },
+          );
+          return EffectArray.flatMap(rows, (row) =>
+            row === null || row.removedAt !== null ? [] : [toPayableCandidate(row)],
+          );
         }),
       };
     }),

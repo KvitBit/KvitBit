@@ -16,15 +16,15 @@ import * as TestClock from "effect/testing/TestClock";
 import { attempt } from "../../src/api/result";
 import { stringifyJson } from "../../src/json";
 import {
-  LocalEngine,
-  type LocalPersistenceShape,
-  type LocalRemoteShape,
+  type LocalPersistenceService,
+  type LocalRemoteService,
   onlineClient,
   StorageAborted,
   StorageQuota,
   snapshotTime,
 } from "../../src/local";
 import { CachePlanner, emptyCache, emptyPlan } from "../../src/local/cache";
+import { LocalEngineTesting } from "../../src/testing";
 import { Fake, run, setup, type Tab, USER, WS, WS2 } from "./support";
 
 const scope = { _tag: "Workspace", workspaceId: WS, userId: USER } as const;
@@ -58,19 +58,36 @@ const withViews = (
             reason: new HttpClientError.TransportError({ request }),
           }),
         );
-      const body =
-        state.deleted === true
-          ? { _tag: "NotFound", entity: "Document", id: WS }
-          : state.forbidden === true
-            ? { _tag: "Forbidden", action: "member.read" }
-            : Str.includes(request.url, "/members")
-              ? members
-              : [];
+      const resolveBody = () => {
+        if (state.deleted === true) return { _tag: "NotFound", entity: "Document", id: WS };
+        if (state.forbidden === true) return { _tag: "Forbidden", action: "member.read" };
+        if (Str.includes(request.url, "/members")) return members;
+        if (Str.includes(request.url, "/reports/")) {
+          return {
+            report: "revenue",
+            period: { from: "2026-01-01", to: "2026-01-31" },
+            groupBy: "month",
+            rows: [],
+            totals: {
+              count: 0,
+              net: { amount: "0", currency: "CZK" },
+              vat: { amount: "0", currency: "CZK" },
+              gross: { amount: "0", currency: "CZK" },
+            },
+          };
+        }
+        return [];
+      };
+      const resolveStatus = () => {
+        if (state.deleted === true) return 404;
+        return state.forbidden === true ? 403 : 200;
+      };
+      const body = resolveBody();
       return Effect.succeed(
         HttpClientResponse.fromWeb(
           request,
           new Response(stringifyJson(body), {
-            status: state.deleted === true ? 404 : state.forbidden === true ? 403 : 200,
+            status: resolveStatus(),
             headers: { "content-type": "application/json" },
           }),
         ),
@@ -79,7 +96,7 @@ const withViews = (
     const client = yield* HttpApiClient.make(Api, { baseUrl: "http://fake" }).pipe(
       Effect.provideService(HttpClient.HttpClient, http),
     );
-    const remote: LocalRemoteShape = {
+    const remote: LocalRemoteService = {
       ...tab.engine.remote,
       online: (guard, read) => onlineClient(guard)(client, read),
       changes: () =>
@@ -95,13 +112,15 @@ const withViews = (
             }),
     };
     const engine = { ...tab.engine, remote };
-    const store = LocalEngine.makeStore(engine);
-    const session = LocalEngine.makeSession(engine);
+    const store = LocalEngineTesting.makeStore(engine);
+    const session = LocalEngineTesting.makeSession(engine);
     return {
       session,
       roster: (workspaceId = WS) =>
         store.online((api) => api.team.listMembers({ params: { workspaceId } })),
       invitations: store.online((api) => api.team.listInvitations({ params: { workspaceId: WS } })),
+      feeds: store.online((api) => api.bankMovements.listFeeds({ params: { workspaceId: WS } })),
+      apiKeys: store.online((api) => api.apiKeys.listApiKeys({ params: { workspaceId: WS } })),
       report: (from: string) =>
         store.online((api) =>
           api.reports.run({
@@ -125,7 +144,7 @@ test("view quota preserves collections unless a denied reply cannot be removed",
       const api = yield* withViews(tab, state);
       yield* api.roster();
       const storage = yield* tab.engine.persistence.open(scope);
-      const persistence: LocalPersistenceShape = {
+      const persistence: LocalPersistenceService = {
         ...tab.engine.persistence,
         open: (owner) =>
           tab.engine.persistence.open(owner).pipe(
@@ -138,7 +157,7 @@ test("view quota preserves collections unless a denied reply cannot be removed",
       };
       const full = yield* withViews({ ...tab, engine: { ...tab.engine, persistence } }, state);
       yield* full.roster();
-      const marker = yield* storage.readList("contacts", "backfill:v1");
+      const marker = yield* storage.readProgress("contacts");
       expect(Option.isSome(marker)).toBe(true);
       expect((yield* SubscriptionRef.get(tab.engine.status)).backfill).toBe("quota");
       state.forbidden = true;
@@ -173,7 +192,7 @@ test.each([true, false])(
         });
         const queued = yield* storage.readOutbox;
         expect(queued.length).toBe(1);
-        const persistence: LocalPersistenceShape = {
+        const persistence: LocalPersistenceService = {
           ...tab.engine.persistence,
           open: (owner) =>
             tab.engine.persistence.open(owner).pipe(
@@ -209,7 +228,7 @@ test.each([true, false])(
         const notice = yield* Fiber.join(peerNotice).pipe(Effect.timeout("5 seconds"));
         const event = Option.getOrThrow(notice);
         expect(event).toMatchObject({ eviction: saved ? "quota" : "quarantine" });
-        yield* LocalEngine.onNotice(peer.engine, event);
+        yield* LocalEngineTesting.onNotice(peer.engine, event);
         expect((yield* SubscriptionRef.get(peer.engine.status)).backfill).toBe(
           saved ? "quota" : "interrupted",
         );
@@ -251,6 +270,8 @@ test("confirmed workspace replies survive restart and retain the original fetch 
       expect(snapshotTime(roster)).toBeUndefined();
       yield* live.payments;
       yield* live.invitations;
+      yield* live.feeds;
+      yield* live.apiKeys;
       yield* live.session.sync(WS);
       state.online = false;
       const restart = yield* Fake.openTab(origin, server, clock);
@@ -262,8 +283,12 @@ test("confirmed workspace replies survive restart and retain the original fetch 
       expect(snapshotTime(saved[0])).toBe(snapshotTime(saved));
       const payments = yield* offline.payments;
       expect(snapshotTime(payments)).toBeDefined();
-      const missedInvitation = yield* Effect.isFailure(offline.invitations);
-      expect(missedInvitation).toBe(true);
+      const invitations = yield* offline.invitations;
+      expect(snapshotTime(invitations)).toBeDefined();
+      const feeds = yield* offline.feeds;
+      expect(snapshotTime(feeds)).toBeDefined();
+      const missedApiKeys = yield* Effect.isFailure(offline.apiKeys);
+      expect(missedApiKeys).toBe(true);
       const missedWorkspace = yield* Effect.isFailure(offline.roster(WS2));
       expect(missedWorkspace).toBe(true);
       yield* restart.session.activate("other");
@@ -350,7 +375,9 @@ test("reconnect wakes a mounted view even when the feed is unchanged", () =>
       const { tab, origin } = yield* setup({ locksAvailable: false });
       yield* tab.session.sync(WS);
       yield* tab.session.sync(WS);
-      yield* Effect.forkChild(LocalEngine.background(tab.engine), { startImmediately: true });
+      yield* Effect.forkChild(LocalEngineTesting.background(tab.engine), {
+        startImmediately: true,
+      });
       const waiting = yield* Effect.forkChild(Stream.runHead(tab.store.changes), {
         startImmediately: true,
       });
@@ -368,11 +395,11 @@ test("an oversized replacement evicts its stale reply and preserves other warmed
   const apply = CachePlanner.applyCachePlan;
   let cache = apply(emptyCache, CachePlanner.planCheckpoint("a", null, 0, "1"));
   for (let i = 0; i < 33; i++) cache = apply(cache, save(String(i), "small"));
-  const rows = Option.getOrThrow(cache.checkpoint).views;
-  expect(rows?.length).toBe(32);
-  expect(rows?.at(-1)?.key).toBe("1");
+  const rows = [...cache.views.values()];
+  expect(rows.length).toBe(32);
+  expect(rows.at(-1)?.key).toBe("1");
   const replaced = apply(cache, save("32", Str.repeat("x", 512 * 1024)));
-  expect(Option.getOrThrow(replaced.checkpoint).views).toEqual(rows?.slice(1));
+  expect([...replaced.views.values()]).toEqual(rows.slice(1));
 });
 
 test("a hung warmed request restores the exact reply before the mobile operation times out", () =>
@@ -407,7 +434,7 @@ test("a peer sign-in during view cleanup cannot preserve deleted payments", () =
       const api = yield* withViews(tab, state);
       yield* api.payments;
       const peer = yield* Fake.openTab(origin, server, clock);
-      const persistence: LocalPersistenceShape = {
+      const persistence: LocalPersistenceService = {
         ...tab.engine.persistence,
         open: (owner) =>
           tab.engine.persistence.open(owner).pipe(

@@ -1,20 +1,28 @@
 import { describe, expect, test } from "bun:test";
 import { NotificationView } from "@kvitbit/api-contract";
-import { WorkspaceId, WorkspaceSlug, type WorkspaceSummary } from "@kvitbit/domain/contract";
+import {
+  type AlertParams,
+  ContactId,
+  ExpenseId,
+  WorkspaceId,
+  WorkspaceSlug,
+  type WorkspaceSummary,
+} from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import {
-  afterRead,
   inboxQuery,
   initialUnreadPoll,
   mergeInboxPage,
   nextUnreadPoll,
   noticeTone,
+  reconcileAcks,
   routeForItem,
   unreadQuery,
+  withAcks,
   withDismissed,
 } from "./model";
 
@@ -91,16 +99,40 @@ describe("inbox", () => {
     expect(two.nextCursor).toBeNull();
   });
 
-  test("a read row leaves the Unread tab and turns read in All", () => {
-    const { items } = page([view(1), view(2)]);
+  test("an acknowledged row leaves the Unread tab and turns read in All", () => {
+    const loaded = page([view(1), view(2)]);
+    const acked = new Set([view(1).id]);
+    const unread = withAcks({ tab: "unread", page: loaded, acked });
+    expect(Arr.map(unread.items, (i) => i.id)).toEqual([view(2).id]);
+    const all = withAcks({ tab: "all", page: loaded, acked });
+    expect(Arr.map(all.items, (i) => i.unread)).toEqual([false, true]);
+    expect(withAcks({ tab: "unread", page: loaded, acked: new Set() })).toBe(loaded);
+  });
+
+  test("a queued read hands off to the outbox and survives its send, but not its discard", () => {
     const id = view(1).id;
-    expect(Arr.map(afterRead({ tab: "unread", items, id }), (i) => i.id)).toEqual([view(2).id]);
-    expect(afterRead({ tab: "unread", items, id: "all" })).toEqual([]);
-    expect(Arr.map(afterRead({ tab: "all", items, id }), (i) => i.unread)).toEqual([false, true]);
-    expect(Arr.map(afterRead({ tab: "all", items, id: "all" }), (i) => i.unread)).toEqual([
-      false,
-      false,
-    ]);
+    const queued = { local: new Set([id]), handedOff: new Set([id]) };
+    const waiting = new Map([[id, { sending: false }]]);
+    const sending = new Map([[id, { sending: true }]]);
+    // Not shown yet: the local acknowledgement still holds the row.
+    expect(reconcileAcks({ acks: queued, previous: new Map(), current: new Map() }).acks).toBe(
+      queued,
+    );
+    const shown = reconcileAcks({ acks: queued, previous: new Map(), current: waiting }).acks;
+    expect([...shown.local, ...shown.handedOff]).toEqual([]);
+    const sent = reconcileAcks({ acks: shown, previous: sending, current: new Map() });
+    expect(sent.settled).toEqual([id]);
+    expect(sent.acks.local.has(id)).toBe(true);
+    const discarded = reconcileAcks({ acks: shown, previous: waiting, current: new Map() });
+    expect(discarded.settled).toEqual([]);
+    expect(discarded.acks.local.has(id)).toBe(false);
+  });
+
+  test("an online read that passes through the outbox is not settled twice", () => {
+    const id = view(1).id;
+    const acks = { local: new Set([id]), handedOff: new Set<string>() };
+    const sending = new Map([[id, { sending: true }]]);
+    expect(reconcileAcks({ acks, previous: sending, current: new Map() }).settled).toEqual([]);
   });
 
   test("a row opens in its workspace's slug, or nowhere for an unknown workspace", () => {
@@ -112,6 +144,64 @@ describe("inbox", () => {
       section: "team",
     });
     expect(routeForItem({ item, workspaces: [] }).pipe(Option.isNone)).toBe(true);
+  });
+
+  test("routes Expense, Expenses, Contact and Contacts notification targets", () => {
+    const expenseId = ExpenseId.make("0193a0b0-0000-7000-8000-0000000000e1");
+    const contactId = ContactId.make("0193a0b0-0000-7000-8000-0000000000c1");
+    const makeView = (n: number, params: AlertParams) =>
+      decodeView({
+        id: `0193a0b0-0000-7000-8000-0000000000b${n}`,
+        workspaceId: WS,
+        topic: params.topic,
+        severity: "info",
+        params,
+        resource: null,
+        readAt: null,
+        createdAt: "2026-11-30T10:00:00Z",
+      });
+    const { items } = page([
+      makeView(1, {
+        topic: "expense.created",
+        version: 1,
+        expenseId,
+        description: "Hosting",
+        supplierName: null,
+        amount: "500",
+        currency: "CZK",
+      }),
+      makeView(2, {
+        topic: "expense.deleted",
+        version: 1,
+        expenseId,
+        description: "Hosting",
+        amount: "500",
+        currency: "CZK",
+      }),
+      makeView(3, {
+        topic: "contact.created",
+        version: 1,
+        contactId,
+        name: "Acme",
+        ico: null,
+      }),
+      makeView(4, {
+        topic: "contact.updated",
+        version: 1,
+        contactId: "not-a-uuid",
+        name: "Acme",
+        ico: null,
+      }),
+    ]);
+    const routes = Arr.map(items, (item) =>
+      routeForItem({ item, workspaces: [WORKSPACE] }).pipe(Option.getOrUndefined),
+    );
+    expect(routes).toEqual([
+      { _tag: "Expense", ws: WORKSPACE.slug, id: expenseId, mode: "view" },
+      { _tag: "Expenses", ws: WORKSPACE.slug, query: {} },
+      { _tag: "Contact", ws: WORKSPACE.slug, id: contactId, mode: "view" },
+      { _tag: "Contacts", ws: WORKSPACE.slug, query: {} },
+    ]);
   });
 });
 

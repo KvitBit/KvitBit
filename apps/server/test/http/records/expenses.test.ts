@@ -70,7 +70,7 @@ beforeEach(async () => {
       });
     }),
   );
-  supplierId = Schema.decodeUnknownEffect(Schema.String)(contact["id"]).pipe(Effect.runSync);
+  supplierId = contact.id;
 });
 
 afterEach(async () => {

@@ -1,6 +1,13 @@
 /** `DeliveriesRepo` over `deliveries`. */
 
-import { DeliveriesRepo, DocumentsModule } from "@kvitbit/core";
+import {
+  DeliveriesRepo,
+  type DeliveryBrandingSnapshot,
+  DeliveryLinkSnapshot,
+  type DeliveryRenderSnapshot,
+  DocumentRecord,
+  DocumentViewCodec,
+} from "@kvitbit/core";
 import {
   ContactId,
   DeliveryId,
@@ -12,25 +19,15 @@ import {
   Locale,
   Money,
   PdfTemplate,
-  type WorkspaceId,
 } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import {
-  attachDeliverySnapshot,
-  type DeliveryBrandingSnapshot,
-  type DeliveryRenderSnapshot,
-  markLegacyDeliveryView,
-  projectDocumentFromSql,
-  readDeliverySnapshot,
-  readLegacyDeliveryInfo,
-} from "../../projections/documents";
+import { projectDocumentFromSql } from "../../projections/documents";
 import {
   asStringArray,
   decodeStored,
@@ -64,11 +61,11 @@ const readLocale = decodeStored(Locale);
 const readText = decodeStored(Schema.String);
 const readContactId = decodeStored(ContactId);
 
-const readLinkSnapshot = parseJson(Schema.NullOr(DocumentsModule.DeliveryLinkSnapshot));
+const readLinkSnapshot = parseJson(Schema.NullOr(DeliveryLinkSnapshot));
 
 type DeliveryRecord = Effect.Success<ReturnType<DeliveriesRepo["Service"]["get"]>>;
 
-const documentViewJson = Schema.toCodecJson(DocumentsModule.DocumentViewCodec);
+const documentViewJson = Schema.toCodecJson(DocumentViewCodec);
 const encodeDocumentView = encodeStored(documentViewJson);
 const decodeDocumentView = decodeStored(documentViewJson);
 
@@ -93,6 +90,8 @@ const readRenderModel = parseJson(Schema.JsonObject);
 const emailAmountJson = Schema.toCodecJson(Money);
 const readEmailAmount = decodeStored(emailAmountJson);
 const encodeEmailAmount = encodeStored(emailAmountJson);
+const DeliveryFormatVersion = Schema.Literals([1, 2]);
+const readFormatVersion = decodeStored(DeliveryFormatVersion);
 const readSnapshot = decodeStored(DeliverySnapshotJson);
 const readJsonObject = decodeStored(Schema.JsonObject);
 const readAttachment = parseJson(
@@ -109,76 +108,92 @@ const missingLegacyAttachment = {
   template: "classic",
 } as const;
 const readImageRef = parseJson(ImageRef);
-const readIssuer = decodeStored(DocumentsModule.DocumentRecord.fields.issuer);
+const readIssuer = decodeStored(DocumentRecord.fields.issuer);
 
-const decodeRenderModel = (
-  raw: Schema.JsonObject,
-  meta: { readonly deliveryId: DeliveryId; readonly workspaceId: WorkspaceId },
-): DeliveryRecord["view"] => {
-  const { __snapshot, ...viewJson } = raw;
-  const view = decodeDocumentView(viewJson);
-  if (__snapshot !== undefined) {
-    const snapshotRaw = readSnapshot(__snapshot);
-    const snapshot: DeliveryRenderSnapshot = {
-      variableSymbol: snapshotRaw.variableSymbol,
-      orderNumber: snapshotRaw.orderNumber,
-      note: snapshotRaw.note,
-      amountDue: BigDecimal.fromStringUnsafe(snapshotRaw.amountDue),
-      template: snapshotRaw.template,
-      branding: snapshotRaw.branding,
-    };
-    return attachDeliverySnapshot(view, snapshot);
-  }
-  return markLegacyDeliveryView(view, meta);
+const decodeSnapshot = (raw: DbValue | undefined): DeliveryRenderSnapshot => {
+  if (raw === undefined || raw === null) return { _tag: "Legacy" };
+  const snapshotRaw = readSnapshot(raw);
+  return {
+    _tag: "Frozen",
+    variableSymbol: snapshotRaw.variableSymbol,
+    orderNumber: snapshotRaw.orderNumber,
+    note: snapshotRaw.note,
+    amountDue: BigDecimal.fromStringUnsafe(snapshotRaw.amountDue),
+    template: snapshotRaw.template,
+    branding: snapshotRaw.branding,
+  };
 };
 
-const encodeRenderModel = ({ view, emailAmount }: DeliveryRecord): string => {
+const encodeRenderModel = ({
+  view,
+  emailAmount,
+  formatVersion,
+  renderSnapshot,
+}: DeliveryRecord): string => {
   const encoded = readJsonObject(encodeDocumentView(view));
-  const model =
+  const withAmount =
     emailAmount === undefined
       ? encoded
       : { ...encoded, __emailAmount: encodeEmailAmount(emailAmount) };
-  const snapshot = readDeliverySnapshot(view);
-  if (snapshot === undefined) return encodeJson(model);
+  const withVersion =
+    formatVersion === undefined ? withAmount : { ...withAmount, __formatVersion: formatVersion };
+  if (renderSnapshot?._tag !== "Frozen") return encodeJson(withVersion);
   const serialized: typeof DeliverySnapshotJson.Type = {
-    variableSymbol: snapshot.variableSymbol,
-    orderNumber: snapshot.orderNumber,
-    note: snapshot.note,
-    amountDue: BigDecimal.format(snapshot.amountDue),
-    template: snapshot.template,
-    branding: snapshot.branding,
+    variableSymbol: renderSnapshot.variableSymbol,
+    orderNumber: renderSnapshot.orderNumber,
+    note: renderSnapshot.note,
+    amountDue: BigDecimal.format(renderSnapshot.amountDue),
+    template: renderSnapshot.template,
+    branding: renderSnapshot.branding,
   };
-  return encodeJson({ ...model, __snapshot: serialized });
+  return encodeJson({ ...withVersion, __snapshot: serialized });
 };
 
-const decodeRow = (row: DbRow): DeliveryRecord => {
-  const reminder =
-    row["reminder_due_on"] !== null &&
-    row["reminder_due_on"] !== undefined &&
-    row["reminder_offset_days"] !== null &&
-    row["reminder_offset_days"] !== undefined &&
-    row["reminder_armed_by"] !== null &&
-    row["reminder_armed_by"] !== undefined
-      ? {
-          dueOn: readIsoDate(row["reminder_due_on"]),
-          offsetDays: Number(row["reminder_offset_days"]),
-          armedBy: Number(row["reminder_armed_by"]),
-        }
-      : null;
-
-  const deliveryId = readDeliveryId(row["id"]);
-  const workspaceId = decodeWorkspaceId(row["workspace_id"]);
-  const { __emailAmount, ...renderModel } = readRenderModel(row["render_model"]);
-  const view = decodeRenderModel(renderModel, { deliveryId, workspaceId });
-  const attachment =
-    (Predicate.isNullish(row["attachment"]) || row["attachment"] === "null") &&
-    readLegacyDeliveryInfo(view) !== undefined
-      ? missingLegacyAttachment
-      : readAttachment(row["attachment"]);
-
+const decodeReminder = (row: DbRow): DeliveryRecord["reminder"] => {
+  const dueOn = row["reminder_due_on"];
+  const offsetDays = row["reminder_offset_days"];
+  const armedBy = row["reminder_armed_by"];
+  if (
+    Predicate.isNullish(dueOn) ||
+    Predicate.isNullish(offsetDays) ||
+    Predicate.isNullish(armedBy)
+  ) {
+    return null;
+  }
   return {
-    id: deliveryId,
-    workspaceId,
+    dueOn: readIsoDate(dueOn),
+    offsetDays: Number(offsetDays),
+    armedBy: Number(armedBy),
+  };
+};
+
+const decodeFormatVersion = (
+  rawVersion: DbValue | undefined,
+  emailAmount: DbValue | undefined,
+): 1 | 2 => {
+  if (rawVersion !== undefined) return readFormatVersion(rawVersion);
+  return emailAmount === undefined ? 1 : 2;
+};
+
+const decodeDeliveryAttachment = (
+  rawAttachment: DbValue | undefined,
+  renderSnapshot: DeliveryRenderSnapshot,
+) => {
+  const missing = Predicate.isNullish(rawAttachment) || rawAttachment === "null";
+  if (missing && renderSnapshot._tag === "Legacy") return missingLegacyAttachment;
+  return readAttachment(rawAttachment);
+};
+
+const nullableText = (value: DbValue | undefined) => readNullableText(value ?? null);
+
+const decodeRow = (row: DbRow): DeliveryRecord => {
+  const { __emailAmount, __formatVersion, __snapshot, ...viewJson } = readRenderModel(
+    row["render_model"],
+  );
+  const renderSnapshot = decodeSnapshot(__snapshot);
+  return {
+    id: readDeliveryId(row["id"]),
+    workspaceId: decodeWorkspaceId(row["workspace_id"]),
     revision: Number(row["revision"]),
     documentId: readDocumentId(row["document_id"]),
     sequence: Number(row["sequence"]),
@@ -186,23 +201,26 @@ const decodeRow = (row: DbRow): DeliveryRecord => {
     purpose: readDeliveryPurpose(row["purpose"]),
     status: readDeliveryStatus(row["status"]),
     to: asStringArray(row["recipients"]),
-    replyTo: readNullableText(row["reply_to"] ?? null),
+    replyTo: nullableText(row["reply_to"]),
     language: readLocale(row["language"]),
     subject: readText(row["subject"]),
-    body: readNullableText(row["body"] ?? null),
+    body: nullableText(row["body"]),
+    formatVersion: decodeFormatVersion(__formatVersion, __emailAmount),
     emailAmount: __emailAmount === undefined ? undefined : readEmailAmount(__emailAmount),
     linkSnapshot: readLinkSnapshot(row["email_link_snapshot"] ?? null),
-    view,
-    attachment,
+    renderSnapshot,
+    view: decodeDocumentView(viewJson),
+    attachment: decodeDeliveryAttachment(row["attachment"], renderSnapshot),
     contactId: readContactId(row["contact_id"]),
     arms: Boolean(row["arms"]),
     dueOn: readIsoDate(row["due_on"]),
-    reminder,
+    reminder: decodeReminder(row),
     attempts: Number(row["attempts"]),
     lastOutcome: readNullableLastOutcome(row["last_outcome"] ?? null),
-    failure: readNullableText(row["failure"] ?? null),
-    provider: readNullableText(row["provider"] ?? null),
-    providerMessageId: readNullableText(row["provider_message_id"] ?? null),
+    failure: nullableText(row["failure"]),
+    attemptedProvider: nullableText(row["attempted_provider"]),
+    provider: nullableText(row["provider"]),
+    providerMessageId: nullableText(row["provider_message_id"]),
     createdAt: readText(row["created_at"]),
     updatedAt: readText(row["updated_at"]),
   };
@@ -211,7 +229,7 @@ const decodeRow = (row: DbRow): DeliveryRecord => {
 const spec: TableSpec<DeliveryRecord> = {
   table: "deliveries",
   collection: "deliveries",
-  entity: "Document",
+  entity: "Delivery",
   select: Arr.join(
     [
       "id",
@@ -239,6 +257,7 @@ const spec: TableSpec<DeliveryRecord> = {
       "attempts",
       "last_outcome",
       "failure",
+      "attempted_provider",
       "provider",
       "provider_message_id",
       col.instant("created_at"),
@@ -272,6 +291,7 @@ const spec: TableSpec<DeliveryRecord> = {
     attempts: row.attempts,
     last_outcome: row.lastOutcome,
     failure: row.failure,
+    attempted_provider: row.attemptedProvider ?? null,
     provider: row.provider,
     provider_message_id: row.providerMessageId,
     created_at: row.createdAt,
@@ -301,82 +321,72 @@ const decodeBrandingSnapshot = (
         stamp: Predicate.isNullish(wsRow.stamp) ? null : readImageRef(wsRow.stamp),
       };
 
+const resolveBrandingSnapshot = Effect.fn("resolveBrandingSnapshot")(function* (
+  sql: SqlClient.SqlClient,
+  row: DeliveryRecord,
+) {
+  const existingSnapshot = row.renderSnapshot;
+  if (existingSnapshot?._tag === "Legacy") return;
+  if (existingSnapshot?._tag === "Frozen" && existingSnapshot.branding !== undefined) {
+    return existingSnapshot.branding;
+  }
+  const wsRows = yield* sql<WorkspaceBrandingRow>`
+    select revision, pdf_template, accent_color, footer_text, logo, stamp
+    from workspaces
+    where id = ${row.workspaceId}
+    limit 1
+  `.pipe(Effect.catch(unavailable));
+  return decodeBrandingSnapshot(wsRows[0]);
+});
+
+const buildRenderSnapshot = (
+  existingSnapshot: DeliveryRenderSnapshot | undefined,
+  projected: Effect.Success<ReturnType<typeof projectDocumentFromSql>>,
+  template: PdfTemplate,
+  brandingSnapshot: DeliveryBrandingSnapshot | undefined,
+): DeliveryRenderSnapshot | undefined => {
+  if (existingSnapshot?._tag === "Legacy") return existingSnapshot;
+  const brandingField = brandingSnapshot === undefined ? undefined : { branding: brandingSnapshot };
+  if (projected !== undefined) {
+    return {
+      _tag: "Frozen",
+      variableSymbol: projected.variableSymbol,
+      orderNumber: projected.orderNumber,
+      note: projected.note,
+      amountDue: projected.amountDue,
+      template,
+      ...brandingField,
+    };
+  }
+  if (existingSnapshot === undefined) return undefined;
+  return { ...existingSnapshot, template, ...brandingField };
+};
+
 const insertDelivery = (
   sql: SqlClient.SqlClient,
   table: SqlTable<DeliveryRecord>,
 ): DeliveriesRepo["Service"]["insert"] =>
   Effect.fn("DeliveriesRepo.insert")(function* (row) {
-    const wsRows = yield* sql<WorkspaceBrandingRow>`
-              select revision, pdf_template, accent_color, footer_text, logo, stamp
-              from workspaces
-              where id = ${row.workspaceId}
-              limit 1
-            `.pipe(Effect.catch(unavailable));
-    const wsRow = wsRows[0];
-    const effectiveTemplate =
-      row.attachment.template === "classic" && wsRow !== undefined
-        ? wsRow.pdf_template
-        : row.attachment.template;
-    const brandingSnapshot = decodeBrandingSnapshot(wsRow);
-    const issuer = readIssuer(row.view.issuer);
+    const brandingSnapshot = yield* resolveBrandingSnapshot(sql, row);
     const projected = yield* projectDocumentFromSql(sql, row.workspaceId, row.documentId, {
       kind: row.view.kind,
       status: row.view.status,
       number: row.view.number,
       currency: row.view.totals.gross.currency,
-      issuer,
+      issuer: readIssuer(row.view.issuer),
       dueOn: row.view.dates.dueOn,
     }).pipe(Effect.catch(unavailable));
-
-    const enrichedView =
-      projected === undefined
-        ? row.view
-        : attachDeliverySnapshot(
-            projected.paymentQr === null
-              ? { ...row.view }
-              : { ...row.view, paymentQr: projected.paymentQr },
-            {
-              variableSymbol: projected.variableSymbol,
-              orderNumber: projected.orderNumber,
-              note: projected.note,
-              amountDue: projected.amountDue,
-              template: effectiveTemplate,
-              branding: brandingSnapshot,
-            },
-          );
-
-    return yield* table.insert({
-      ...row,
-      view: enrichedView,
-      attachment: { ...row.attachment, template: effectiveTemplate },
-    });
+    const enrichedView = Predicate.isNotNullish(projected?.paymentQr)
+      ? { ...row.view, paymentQr: projected.paymentQr }
+      : row.view;
+    const renderSnapshot = buildRenderSnapshot(
+      row.renderSnapshot,
+      projected,
+      row.attachment.template,
+      brandingSnapshot,
+    );
+    return yield* table.insert({ ...row, view: enrichedView, renderSnapshot });
   });
-
-const getDelivery = (
-  sql: SqlClient.SqlClient,
-  table: SqlTable<DeliveryRecord>,
-): DeliveriesRepo["Service"]["get"] =>
-  Effect.fn("DeliveriesRepo.get")((workspaceId, id) =>
-    table.get(workspaceId, id).pipe(
-      Effect.flatMap((row) => {
-        if (row.status !== "sending" || readLegacyDeliveryInfo(row.view) === undefined) {
-          return Effect.succeed(row);
-        }
-        const updatedAt = DateTime.formatIso(DateTime.nowUnsafe());
-        return sql`
-                update deliveries
-                set status = 'failed',
-                    failure = ${"delivery.snapshot_missing"},
-                    revision = revision + 1,
-                    updated_at = ${updatedAt}::timestamptz
-                where workspace_id = ${workspaceId}
-                  and id = ${id}
-                  and revision = ${row.revision}
-                  and status = 'sending'
-              `.pipe(Effect.catch(unavailable), Effect.andThen(table.get(workspaceId, id)));
-      }),
-    ),
-  );
 
 export const DeliveriesRepoSql: Layer.Layer<DeliveriesRepo, never, SqlClient.SqlClient> =
   Layer.effect(
@@ -386,7 +396,7 @@ export const DeliveriesRepoSql: Layer.Layer<DeliveriesRepo, never, SqlClient.Sql
       const table = makeTable(sql, spec);
 
       return DeliveriesRepo.of({
-        get: getDelivery(sql, table),
+        get: Effect.fn("DeliveriesRepo.get")((workspaceId, id) => table.get(workspaceId, id)),
         lock: Effect.fn("DeliveriesRepo.lock")((workspaceId, id) => table.lock(workspaceId, id)),
         insert: insertDelivery(sql, table),
         update: table.update,

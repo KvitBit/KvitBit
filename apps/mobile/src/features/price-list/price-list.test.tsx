@@ -1,4 +1,4 @@
-import { describe, expect, mock, spyOn, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import {
   CurrencyCode,
   PriceListItemId,
@@ -13,6 +13,7 @@ import { Autosave } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as Network from "expo-network";
 import { act, type ReactElement } from "react";
@@ -21,10 +22,15 @@ import { ApiProvider } from "../../runtime/api-provider-view";
 import { ApiContext } from "../../runtime/api-runtime";
 import { SessionProvider } from "../../session/session-provider";
 import { clientRoot, waitForRender } from "../../testing/client-root";
-import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
+import {
+  layoutSignature,
+  scenarioSyncState,
+  TRANSPORT_SCENARIOS,
+} from "../../testing/layout-signature";
 import { recordedOverlay } from "../../testing/recorded-overlay";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
-import { PendingRecordRow } from "../shared/pending-records";
+import { reactEventHandler } from "../documents/react-event.test-utils";
 import { reconnectNetwork } from "../shared/reconnect.test-utils";
 import {
   buildPriceListInput,
@@ -38,13 +44,14 @@ import {
   validatePriceListForm,
 } from "./model";
 
-mock.module("expo-router", () => expoRouterStandIn());
+installExpoRouterStandIn();
 
 const { allText, findAll, hostTree } = await import("../../testing/element-tree");
 const { TestProviders } = await import("../../testing/providers");
 const { backButtonsAt } = await import("../../testing/back-buttons");
 const { PriceListContent, PriceListScreen } = await import("./price-list-screen");
 const { PriceListProbe } = await import("./price-list.test-probe");
+const { SyncScreen } = await import("../sync/sync-screen");
 
 import type { usePriceList } from "./use-price-list";
 
@@ -160,8 +167,8 @@ describe("price list model", () => {
         name: "Senior Consulting",
         description: null,
         unit: "h",
-        unitPrice: "2500.50",
-        currency: "CZK",
+        unitPrice: BigDecimal.fromStringUnsafe("2500.50"),
+        currency: CurrencyCode.make("CZK"),
         vat: "standard",
       }),
     );
@@ -180,7 +187,8 @@ describe("PriceListContent", () => {
         includeArchived={false}
         onChangeIncludeArchived={() => undefined}
         itemsRemote={RemoteOps.ready([sampleItem])}
-        visibleItems={[sampleItem]}
+        rows={[{ id: sampleItem.id, item: sampleItem, sync: "synced", pendingForm: null }]}
+        onContinuePending={() => undefined}
         onRetry={() => undefined}
         editor={null}
         onStartCreate={() => undefined}
@@ -211,6 +219,70 @@ describe("PriceListContent", () => {
     expect(archived[0]?.id).toBe(PriceListItemId.make("01937c7a-0000-7000-8000-8f761e425cb5"));
   });
 
+  test("a pending edit decorates its row in place at every network latency", () => {
+    const edit = {
+      id: "01937c7a-0000-7000-8000-8f761e425cc0",
+      kind: "priceList.update",
+      scope: { _tag: "Workspace", workspaceId: workspace.id, userId: "u" },
+      aggregate: `priceList:${sampleItem.id}`,
+      target: { _tag: "Server", id: sampleItem.id },
+      requestKey: "k",
+      expectedRevision: 2,
+      payload: null,
+      attempts: 0,
+      firstSentAt: null,
+      createdAt: 0,
+      seq: 1,
+      state: { _tag: "Queued" },
+    } as const;
+    const signatures = Arr.map(TRANSPORT_SCENARIOS, (scenario) => {
+      const sync = scenarioSyncState({ intent: edit, scenario });
+      const tree = hostTree(
+        <PriceListContent
+          workspace={workspace}
+          searchText=""
+          onChangeSearchText={() => undefined}
+          includeArchived={false}
+          onChangeIncludeArchived={() => undefined}
+          itemsRemote={RemoteOps.ready([sampleItem])}
+          rows={[
+            {
+              id: sampleItem.id,
+              item: sampleItem,
+              sync,
+              pendingForm: scenario.state === null ? null : priceListFormFromItem(sampleItem),
+            },
+          ]}
+          onContinuePending={() => undefined}
+          onRetry={() => undefined}
+          editor={null}
+          onStartCreate={() => undefined}
+          onStartEdit={() => undefined}
+          onArchive={() => undefined}
+          onClearFilters={() => undefined}
+        />,
+        within,
+      );
+      return {
+        label: scenario.label,
+        sync,
+        layout: layoutSignature({
+          node: tree,
+          isSlot: (id) => Str.startsWith("price-list-sync-")(id),
+        }),
+      };
+    });
+    expect(Arr.map(signatures, ({ label, sync }) => [label, sync])).toEqual([
+      ["idle", "synced"],
+      ["offline", "deferred"],
+      ["50ms", "sending"],
+      ["700ms", "sending"],
+      ["3s", "sending"],
+      [">10s", "deferred"],
+    ]);
+    for (const { layout } of signatures) expect(layout).toBe(signatures[0]?.layout ?? "");
+  });
+
   test("renders inline editor with stale revision reload and saves", () => {
     let reloaded = 0;
     const noop = () => undefined;
@@ -222,7 +294,8 @@ describe("PriceListContent", () => {
         includeArchived={false}
         onChangeIncludeArchived={noop}
         itemsRemote={RemoteOps.ready([sampleItem])}
-        visibleItems={[sampleItem]}
+        rows={[{ id: sampleItem.id, item: sampleItem, sync: "synced", pendingForm: null }]}
+        onContinuePending={() => undefined}
         onRetry={noop}
         editor={{
           form: priceListFormFromItem(sampleItem),
@@ -282,7 +355,8 @@ describe("PriceListContent", () => {
         includeArchived={false}
         onChangeIncludeArchived={noop}
         itemsRemote={RemoteOps.ready([sampleItem])}
-        visibleItems={[sampleItem]}
+        rows={[{ id: sampleItem.id, item: sampleItem, sync: "synced", pendingForm: null }]}
+        onContinuePending={() => undefined}
         onRetry={noop}
         editor={{
           form: emptyPriceListForm(),
@@ -332,7 +406,8 @@ describe("PriceListContent", () => {
         includeArchived={false}
         onChangeIncludeArchived={() => undefined}
         itemsRemote={RemoteOps.ready([])}
-        visibleItems={[]}
+        rows={[]}
+        onContinuePending={() => undefined}
         onRetry={() => undefined}
         editor={null}
         onStartCreate={() => undefined}
@@ -358,14 +433,23 @@ describe("usePriceList autosave", () => {
       const network = reconnectNetwork();
       const writes: Array<string | null> = [];
       let revision = sampleItem.revision;
-      const item = () => ({ ...sampleItem, revision, unitPrice: "2400" });
+      let itemId: PriceListItemId = sampleItem.id;
+      const item = () => ({ ...sampleItem, id: itemId, revision, unitPrice: "2400" });
       const server = Bun.serve({
         port: 0,
-        fetch: (req) => {
+        fetch: async (req) => {
           if (Str.endsWith("/changes")(new URL(req.url).pathname))
             return Response.json({ changes: [], nextCursor: "0", hasMore: false, tag: "feed-v1" });
           if (req.method === "GET") return Response.json([item()]);
-          if (req.method === "POST") return Response.json(item(), { status: 201 });
+          if (req.method === "POST") {
+            const decoded = Schema.decodeUnknownOption(Schema.Struct({ id: PriceListItemId }))(
+              await req.json(),
+            );
+            if (Option.isSome(decoded)) {
+              itemId = decoded.value.id;
+            }
+            return Response.json(item(), { status: 201 });
+          }
           const match = req.headers.get("if-match");
           writes.push(match);
           if (match !== `"${revision}"`)
@@ -443,6 +527,7 @@ describe("usePriceList autosave", () => {
             current().pending.length === 1 &&
             current().autosave.state.status._tag === "WaitingToSync",
           attempts: 150,
+          label: "queued offline edit",
         });
         expect(writes).toEqual([]);
         await edit("Still typing", false);
@@ -450,19 +535,22 @@ describe("usePriceList autosave", () => {
         await waitForRender({
           check: () => current().draft.form?.editingRevision === 3,
           attempts: 150,
+          label: "reconnected revision 3",
         });
         expect(current().draft.form?.name).toBe("Still typing");
-        expect(current().draft.form?.editingId).toBe(sampleItem.id);
+        expect(current().draft.form?.editingId).toBe(itemId);
         await act(() => current().autosave.flush());
         await waitForRender({
           check: () => current().draft.form?.editingRevision === 4,
           attempts: 150,
+          label: "flushed revision 4",
         });
         revision += 1;
         await edit("Concurrent change", true);
         await waitForRender({
           check: () => current().autosave.state.status._tag === "Stale",
           attempts: 150,
+          label: "stale conflict",
         });
         expect(writes).toEqual(['"2"', '"3"', '"4"']);
       } finally {
@@ -562,33 +650,49 @@ describe("usePriceList autosave", () => {
       expect(pendingPriceListForm(restored)).toMatchObject({
         name: "Edited locally",
         unitPrice: "25.5",
-        editingId: { pendingIntentId: initial.head.id },
+        editingId: draft.editingId,
         editingRevision: null,
       });
       expect(restored.latest.target).toEqual({ _tag: "Pending", intentId: initial.head.id });
       const overlay = recordedOverlay();
-      const tree = hostTree(
-        <PendingRecordRow record={restored} title="Edited locally" />,
-        (node) => (
-          <TestProviders overlay={overlay}>
-            <ApiContext.Provider value={api}>{node}</ApiContext.Provider>
-          </TestProviders>
-        ),
+      await root.render(
+        <TestProviders overlay={overlay}>
+          <ApiContext.Provider value={api}>
+            <WorkspaceProvider
+              workspace={workspace}
+              workspaces={[workspace]}
+              reload={() => undefined}
+            >
+              <PriceListProbe
+                api={api}
+                workspaceId={workspace.id}
+                sink={(value) => {
+                  hook = value;
+                }}
+              />
+              <SyncScreen />
+            </WorkspaceProvider>
+          </ApiContext.Provider>
+        </TestProviders>,
       );
-      const discard = Arr.findFirst(
-        findAll<{ onPress: () => Promise<void> }>(tree, "Pressable"),
-        (button) => allText(button) === "Discard",
-      );
-      if (Option.isNone(discard)) throw new Error("Missing discard action");
-      overlay.answer = false;
-      await act(async () => {
-        await discard.value.props.onPress();
+      const discardButton = () =>
+        Option.getOrNull(
+          Arr.findFirst(
+            root.container().querySelectorAll("*"),
+            (node) => node.getAttribute("testID") === `sync-discard-${restored.head.id}`,
+          ),
+        );
+      await waitForRender({
+        check: () => discardButton() !== null,
+        attempts: 100,
+        label: "Sync screen row for the restored create",
       });
+      const pressDiscard = () => act(async () => reactEventHandler(discardButton(), "onPress")());
+      overlay.answer = false;
+      await pressDiscard();
       expect(current().pending[0]?.head.id).toBe(initial.head.id);
       overlay.answer = true;
-      await act(async () => {
-        await discard.value.props.onPress();
-      });
+      await pressDiscard();
       await waitForRender({
         check: () => current().pending[0]?.head.state._tag === "Stale",
         label: "discarded create leaves its follow-up for review",
@@ -734,7 +838,13 @@ describe("usePriceList autosave", () => {
       },
     });
 
-    const api = makeApiRunner(server.url.origin, sessionCookie, () => "en");
+    const api = makeSessionApiRunner({
+      origin: server.url.origin,
+      credentials: sessionCookie,
+      acceptLanguage: () => "en",
+      userId: "price-list-test-user",
+      ephemeral: true,
+    });
     let hook: ReturnType<typeof usePriceList> | undefined;
     const current = () => {
       if (hook === undefined) throw new Error("hook not rendered");

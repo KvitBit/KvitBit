@@ -5,11 +5,12 @@
  */
 
 import type { AltchaChallenge, BotScope } from "@kvitbit/api-contract";
+import type { LocalStore } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { type PageServices, request } from "../../app/api";
+import { request } from "../../app/api";
 import { solveAltchaChallenge } from "./_altcha-solver";
 
 export const BotProofState = Schema.Union([
@@ -108,7 +109,7 @@ const failed = (reason: string): FetchAndSolveResult => ({ _tag: "Failed", reaso
 const fetchAndSolveBotProofImpl = <M>(
   scope: BotScope,
   onResult: (result: FetchAndSolveResult) => M,
-): Effect.Effect<M, never, PageServices> =>
+): Effect.Effect<M, never, LocalStore> =>
   request(
     (client) => client.botProtection.issueChallenge({ params: { scope } }),
     (
@@ -140,9 +141,9 @@ const fetchAndSolveBotProofImpl = <M>(
 export const fetchAndSolveBotProof: {
   <M>(
     onResult: (result: FetchAndSolveResult) => M,
-  ): (scope: BotScope) => Effect.Effect<M, never, PageServices>;
+  ): (scope: BotScope) => Effect.Effect<M, never, LocalStore>;
   <M>(
     scope: BotScope,
     onResult: (result: FetchAndSolveResult) => M,
-  ): Effect.Effect<M, never, PageServices>;
+  ): Effect.Effect<M, never, LocalStore>;
 } = Fn.dual(2, fetchAndSolveBotProofImpl);

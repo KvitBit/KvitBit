@@ -1,38 +1,25 @@
-import * as Arr from "effect/Array";
+import { Numbering, pragueDate } from "@kvitbit/domain/engines";
 import * as DateTime from "effect/DateTime";
 import * as Fn from "effect/Function";
 import * as Predicate from "effect/Predicate";
+import * as Result from "effect/Result";
 import * as Str from "effect/String";
 
-const COUNTER_TOKEN = /(N+)/;
-const HAS_COUNTER_TOKEN = /N+/;
+const dateToPragueIso = (date?: Date) =>
+  pragueDate(date === undefined ? DateTime.toEpochMillis(DateTime.nowUnsafe()) : date.getTime());
 
-export const hasCounterToken = (pattern: string): boolean => HAS_COUNTER_TOKEN.test(pattern);
+/** Whether `pattern` parses as a valid domain numbering pattern (including a single N-counter run). */
+export const hasCounterToken = (pattern: string): boolean =>
+  Result.isSuccess(Numbering.parsePattern(Str.trim(pattern)));
 
 export const formatSeriesNumber: {
   (counter: number, date?: Date): (pattern: string) => string | null;
   (pattern: string, counter: number, date?: Date): string | null;
 } = Fn.dual(
   (args) => Predicate.isString(args[0]),
-  (
-    pattern: string,
-    counter: number,
-    date: Date = DateTime.toDateUtc(DateTime.nowUnsafe()),
-  ): string | null => {
-    if (!(hasCounterToken(pattern) && Number.isInteger(counter)) || counter < 1) return null;
-    const year = String(date.getFullYear());
-    const shortYear = Str.slice(-2)(year);
-    const month = Str.padStart(2, "0")(String(date.getMonth() + 1));
-    const datedPattern = Str.replace(
-      /MM/g,
-      month,
-    )(Str.replace(/YY/g, shortYear)(Str.replace(/YYYY/g, year)(pattern)));
-    return Arr.join(
-      Arr.map(Str.split(COUNTER_TOKEN)(datedPattern), (part, index) =>
-        index % 2 === 0 ? part : Str.padStart(part.length, "0")(String(counter)),
-      ),
-      "",
-    );
+  (pattern: string, counter: number, date?: Date): string | null => {
+    const result = Numbering.preview(pattern, counter, dateToPragueIso(date), 1);
+    return Result.isSuccess(result) ? (result.success[0] ?? null) : null;
   },
 );
 
@@ -51,21 +38,8 @@ export const previewSeriesNumbers: {
   ): ReadonlyArray<string> | null;
 } = Fn.dual(
   (args) => Predicate.isString(args[0]),
-  (
-    pattern: string,
-    startCounter: number,
-    date: Date = DateTime.toDateUtc(DateTime.nowUnsafe()),
-    count = 3,
-  ): ReadonlyArray<string> | null => {
-    if (!(hasCounterToken(pattern) && Number.isInteger(startCounter)) || startCounter < 1) {
-      return null;
-    }
-    const out: string[] = [];
-    for (let i = 0; i < count; i++) {
-      const formatted = formatSeriesNumber(pattern, startCounter + i, date);
-      if (formatted === null) return null;
-      out.push(formatted);
-    }
-    return out;
+  (pattern: string, startCounter: number, date?: Date, count = 3): ReadonlyArray<string> | null => {
+    const result = Numbering.preview(pattern, startCounter, dateToPragueIso(date), count);
+    return Result.isSuccess(result) ? result.success : null;
   },
 );

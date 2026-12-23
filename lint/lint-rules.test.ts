@@ -33,6 +33,47 @@ const ruleCases: readonly RuleCase[] = [
     valid: 'import * as CnbClient from "./generated/client";',
   },
   {
+    rule: "no-raw-aead",
+    directory: "apps/server/src",
+    invalid: 'export const alg = "AES-GCM";',
+    valid:
+      'import { sealAesGcm } from "@kvitbit/adapters/crypto"; export const run = () => sealAesGcm;',
+  },
+  {
+    rule: "no-ip-range-policy",
+    directory: "packages/adapters/src/webhook",
+    invalid: 'import { BlockList as List } from "node:net"; export const list = new List();',
+    valid: 'import { isIP } from "node:net"; export const check = isIP("1.1.1.1");',
+  },
+  {
+    rule: "no-optional-service-lookup",
+    directory: "apps/server/src",
+    invalid: `${effectImport}\nexport const probe = Effect.serviceOption(BlobStorage);`,
+    valid: `${effectImport}\nexport const probe = Effect.serviceOption(RequestOutcome);`,
+  },
+  {
+    rule: "no-hidden-metadata",
+    directory: "apps/server/src",
+    invalid: 'export const hidden = Symbol.for("kvitbit/hidden");',
+    valid:
+      'export const setProp = (obj: Record<string, number>) => Object.defineProperty(obj, "a", { value: 1, enumerable: true });',
+  },
+  {
+    rule: "no-wiring-config-read",
+    directory: "apps/server/src/wiring",
+    invalid: 'export const key = Config.String("API_KEY");',
+    valid:
+      'import type * as Config from "effect/Config";\nimport { BootRuntimeConfig } from "../config-contract";\nexport type Err = Config.ConfigError;\nexport const read = () => BootRuntimeConfig;',
+  },
+  {
+    rule: "no-sql-in-handlers",
+    directory: "apps/server/src/http/groups",
+    invalid:
+      'import * as SqlClient from "effect/sql/SqlClient";\nexport const db = () => SqlClient;',
+    valid:
+      'import { CliAuthService } from "../../auth/cliAuthService";\nexport const svc = () => CliAuthService;',
+  },
+  {
     rule: "no-leaked-send",
     directory: "apps/web/src",
     invalid: "const alias = send;",
@@ -97,6 +138,31 @@ const ruleCases: readonly RuleCase[] = [
     valid: `${effectImport}\nexport const store = Effect.serviceOption(LocalStore);`,
   },
   {
+    rule: "no-ui-port-testing-in-prod",
+    directory: "apps/web/src/page",
+    invalid: 'export { LocalEngineTesting } from "@kvitbit/ui-port/testing";',
+    valid: 'export { LocalStore } from "@kvitbit/ui-port/local";',
+  },
+  {
+    rule: "no-mock-module-outside-testing",
+    directory: "apps/mobile/src/features/documents",
+    invalid: 'import { mock } from "bun:test"; mock.module("expo-router", () => ({}));',
+    valid:
+      'import { installExpoRouterStandIn } from "../../testing/expo-router-stand-in"; installExpoRouterStandIn();',
+  },
+  {
+    rule: "no-direct-async-storage",
+    directory: "apps/mobile/src/features/reports",
+    invalid: 'import AsyncStorage from "@react-native-async-storage/async-storage";',
+    valid: 'import { useKeyValueStorage } from "../../platform/key-value-storage";',
+  },
+  {
+    rule: "no-app-browser-globals",
+    directory: "apps/web/src/app",
+    invalid: "export const cookie = () => document.cookie;",
+    valid: "export const cookie = (document: { cookie: string }) => document.cookie;",
+  },
+  {
     rule: "no-known-value-widening",
     invalid: "export const data: object = { count: 1 };",
     valid: "export const data = { count: 1 } satisfies { count: number };",
@@ -120,6 +186,27 @@ const ruleCases: readonly RuleCase[] = [
     rule: "no-synchronous-subprocess",
     invalid: 'import { execFileSync as run } from "node:child_process"; run("git");',
     valid: 'export const git = ChildProcess.make("git", ["status"]);',
+  },
+  {
+    rule: "no-direct-bun-spawn-or-stdio",
+    directory: "infra/alchemy/src/release",
+    invalid: 'export const run = () => Bun.spawn(["git"]);',
+    valid:
+      'export const hash = (text: string) => new Bun.CryptoHasher("sha256").update(Bun.stripANSI(text)).digest("hex");',
+  },
+  {
+    rule: "no-passthrough-service-alias",
+    directory: "packages/core/src/compose",
+    invalid: "export const AliasLive = Canonical.pipe(Effect.service, Layer.effect(Alias));",
+    valid:
+      "export const MappedLive = Canonical.pipe(Effect.service, Effect.map((s) => ({ run: s.run })), Layer.effect(Target));",
+  },
+  {
+    rule: "no-scripts-relative-workspace-imports",
+    directory: "scripts",
+    invalid: 'import { foo } from "../packages/core/src/index"; export const run = () => foo;',
+    valid:
+      'import { releasePrefix } from "@kvitbit/mobile/release/storage-layout";\nimport { helper } from "./helper";\nexport const run = () => [releasePrefix, helper];',
   },
   {
     rule: "no-throw-in-effect-modules",
@@ -173,6 +260,17 @@ const ruleCases: readonly RuleCase[] = [
     valid: "export const run = Effect.when(work, () => flag);",
   },
   {
+    rule: "no-shape-in-symbol-names",
+    invalid: "export interface LocalStoreShape { readonly id: string; }",
+    valid:
+      "export type Service = Context.Service.Shape<typeof Store>;\nexport const shape = theme.shape;",
+  },
+  {
+    rule: "no-wildcard-reexport",
+    invalid: 'export * from "./items";',
+    valid: 'export { item } from "./items";\nexport * as Items from "./items";',
+  },
+  {
     rule: "design-system-classname-passthrough",
     directory: "apps/web/src/ui",
     extension: "tsx",
@@ -199,9 +297,9 @@ const ruleCases: readonly RuleCase[] = [
     directory: "apps/web/src/page/public",
     extension: "tsx",
     invalid:
-      'import { Card } from "../../ui/kit.etsx";\nexport const View = () => <Card class="bg-primary" />;',
+      'import { Card } from "../../ui/kit";\nexport const View = () => <Card class="bg-primary" />;',
     valid:
-      'import { Card } from "../../ui/kit.etsx";\nexport const View = () => <Card class="mt-4 w-full" />;',
+      'import { Card } from "../../ui/kit";\nexport const View = () => <Card class="mt-4 w-full" />;',
   },
   {
     rule: "design-system-no-boolean-variants",
@@ -236,9 +334,8 @@ const ruleCases: readonly RuleCase[] = [
     directory: "apps/web/src/page/public",
     extension: "tsx",
     invalid:
-      'import { Card } from "../../ui/kit.etsx";\nexport const View = () => <Card class="[&_span]:text-primary" />;',
-    valid:
-      'import { Card } from "../../ui/kit.etsx";\nexport const View = () => <Card class="mt-4" />;',
+      'import { Card } from "../../ui/kit";\nexport const View = () => <Card class="[&_span]:text-primary" />;',
+    valid: 'import { Card } from "../../ui/kit";\nexport const View = () => <Card class="mt-4" />;',
     additionalRules: ["design-system-layout-only-classname"],
   },
   {
@@ -284,6 +381,76 @@ const ruleCases: readonly RuleCase[] = [
     extension: "tsx",
     invalid: 'import { createButton } from "@ui-sdk/web";\nexport const x = () => createButton();',
     valid: 'import type { ButtonProps } from "@ui-sdk/web";\nexport type X = ButtonProps;',
+  },
+  {
+    rule: "mobile-design-system-closed-variants",
+    directory: "apps/mobile/src/ui",
+    extension: "tsx",
+    invalid: "export interface BadgeProps { readonly tone?: string; }",
+    valid:
+      'export interface BadgeProps { readonly tone?: "neutral" | "error"; readonly size?: number; }',
+  },
+  {
+    rule: "mobile-design-system-icon-button-label",
+    directory: "apps/mobile/src/features/documents",
+    extension: "tsx",
+    invalid:
+      'import X from "lucide-react-native/icons/x";\nexport const View = () => <Pressable onPress={close}><X /></Pressable>;',
+    valid:
+      'import X from "lucide-react-native/icons/x";\nexport const View = () => <Pressable accessibilityLabel="Close" onPress={close}><X /></Pressable>;',
+  },
+  {
+    rule: "mobile-design-system-no-boolean-variants",
+    directory: "apps/mobile/src/ui",
+    extension: "tsx",
+    invalid: "export interface ButtonProps { readonly isPrimary?: boolean; }",
+    valid: 'export interface ButtonProps { readonly kind?: "filled" | "outlined"; }',
+  },
+  {
+    rule: "mobile-design-system-no-inline-style",
+    directory: "apps/mobile/src/features/documents",
+    extension: "tsx",
+    invalid: "export const View = () => <Box style={{ padding: 8 }} />;",
+    valid: "export const View = ({ width }: { width: number }) => <Box style={{ width }} />;",
+  },
+  {
+    rule: "mobile-design-system-no-raw-colors",
+    directory: "apps/mobile/src/features/documents",
+    extension: "tsx",
+    invalid: 'export const accent = "#1F5FAF";',
+    valid:
+      'export const View = () => <TextField placeholder="#1D4ED8" color={theme.colors.primary} />;',
+  },
+  {
+    rule: "mobile-design-system-no-rebuilt-primitives",
+    directory: "apps/mobile/src/features/documents",
+    extension: "tsx",
+    invalid:
+      'import { ActivityIndicator } from "react-native";\nexport const View = () => <ActivityIndicator />;',
+    valid: 'import type { ModalProps } from "react-native";\nexport type X = ModalProps;',
+  },
+  {
+    rule: "mobile-design-system-one-way-imports",
+    directory: "apps/mobile/src/ui",
+    extension: "tsx",
+    invalid: 'import { x } from "../features/auth/auth-shell";\nexport const y = () => x();',
+    valid:
+      'import { useTheme } from "../theme/theme-provider";\nexport const y = () => useTheme();',
+  },
+  {
+    rule: "mobile-design-system-semantic-tokens-only",
+    directory: "apps/mobile/src/features/documents",
+    extension: "tsx",
+    invalid:
+      'import { brandColors } from "@kvitbit/brand";\nexport const c = brandColors.inkOnDark;',
+    valid: 'import type { MarkMaster } from "@kvitbit/brand";\nexport type M = MarkMaster;',
+  },
+  {
+    rule: "mobile-design-system-wrapped-libraries",
+    directory: "apps/mobile/src/features/documents",
+    extension: "tsx",
+    invalid: 'import Svg from "react-native-svg";\nexport const View = () => <Svg />;',
+    valid: 'import type { Path } from "react-native-svg";\nexport type P = typeof Path;',
   },
 ];
 
@@ -684,6 +851,41 @@ const scopeCases = [
     rules: [],
   },
   {
+    file: "apps/mobile/src/testing/router-stand-in.ts",
+    source: 'import { mock } from "bun:test"; mock.module("expo-router", () => ({}));',
+    rules: [],
+  },
+  {
+    file: "apps/mobile/src/updates/custom-stand-in.ts",
+    source: 'import { mock } from "bun:test"; mock.module("expo-updates", () => ({}));',
+    rules: [],
+  },
+  {
+    file: "apps/mobile/src/features/contacts/direct-mock.test.tsx",
+    source: 'import { mock } from "bun:test"; mock["module"]("expo-router", () => ({}));',
+    rules: ["no-mock-module-outside-testing"],
+  },
+  {
+    file: "apps/mobile/src/local/kv-allowed.ts",
+    source: 'import AsyncStorage from "@react-native-async-storage/async-storage";',
+    rules: [],
+  },
+  {
+    file: "apps/mobile/src/platform/kv-allowed.ts",
+    source: 'import AsyncStorage from "@react-native-async-storage/async-storage";',
+    rules: [],
+  },
+  {
+    file: "apps/mobile/src/testing/kv-allowed.ts",
+    source: 'import AsyncStorage from "@react-native-async-storage/async-storage";',
+    rules: [],
+  },
+  {
+    file: "apps/mobile/src/workspace/direct-storage-invalid.ts",
+    source: 'const s = import("@react-native-async-storage/async-storage");',
+    rules: ["no-direct-async-storage"],
+  },
+  {
     file: "packages/core/src/test/fixture.ts",
     source: `${runEffect}\nthrow new Error('fixture');`,
     rules: [],
@@ -704,9 +906,210 @@ const scopeCases = [
     rules: ["design-system-one-way-imports"],
   },
   {
+    file: "apps/mobile/src/cross-app-invalid.ts",
+    source: 'import { x } from "@kvitbit/web";\nexport const y = () => x();',
+    rules: ["mobile-design-system-one-way-imports"],
+  },
+  {
+    file: "apps/mobile/src/features/upward-app-invalid.ts",
+    source: 'import { x } from "../../app/sign-in";\nexport const y = () => x();',
+    rules: ["mobile-design-system-one-way-imports"],
+  },
+  {
+    file: "apps/mobile/src/ui/a/b/deep-upward-invalid.tsx",
+    source: 'import { x } from "../../../features/auth";\nexport const y = () => x();',
+    rules: ["mobile-design-system-one-way-imports"],
+  },
+  {
+    file: "apps/mobile/src/ui/a/b/deep-internal-valid.tsx",
+    source: 'import { x } from "../../tokens";\nexport const y = () => x();',
+    rules: [],
+  },
+  {
+    file: "apps/mobile/src/ui/a/b/c/very-deep-upward-invalid.tsx",
+    source: 'import { x } from "../../../../features/auth";\nexport const y = () => x();',
+    rules: ["mobile-design-system-one-way-imports"],
+  },
+  {
+    file: "apps/mobile/src/features/lucide-barrel-invalid.tsx",
+    source: 'import { Mail } from "lucide-react-native";\nexport const View = () => <Mail />;',
+    rules: ["noRestrictedImports"],
+  },
+  {
+    file: "apps/mobile/src/features/lucide-icons-barrel-invalid.tsx",
+    source:
+      'import { Mail } from "lucide-react-native/icons";\nexport const View = () => <Mail />;',
+    rules: ["noRestrictedImports"],
+  },
+  {
+    file: "apps/mobile/src/features/lucide-subpath-valid.tsx",
+    source:
+      'import Mail from "lucide-react-native/icons/mail";\nexport const View = () => <Mail />;',
+    rules: [],
+  },
+  {
+    file: "apps/mobile/src/features/rn-text-invalid.tsx",
+    source: 'import { Text } from "react-native";\nexport const View = () => <Text>Hi</Text>;',
+    rules: ["noRestrictedImports"],
+  },
+  {
+    file: "apps/mobile/benchmark/rn-text-invalid.tsx",
+    source: 'import { Text } from "react-native";\nexport const View = () => <Text>Hi</Text>;',
+    rules: ["noRestrictedImports"],
+  },
+  {
+    file: "apps/mobile/src/ui/rn-text-valid.tsx",
+    source: 'import { Text, TextInput } from "react-native";\nexport const x = [Text, TextInput];',
+    rules: [],
+  },
+  {
+    file: "apps/web/src/page/public/raw-variant-container-invalid.tsx",
+    source: 'export const View = () => <div class="@[560px]:grid-cols-2" />;',
+    rules: ["design-system-no-raw-values"],
+  },
+  {
+    file: "apps/web/src/page/public/raw-variant-rem-invalid.tsx",
+    source: 'export const View = () => <div class="@max-[40rem]:hidden" />;',
+    rules: ["design-system-no-raw-values"],
+  },
+  {
+    file: "apps/web/src/page/public/raw-variant-breakpoint-invalid.tsx",
+    source: 'export const View = () => <div class="data-[above-nav=true]:max-[901px]:bottom-4" />;',
+    rules: ["design-system-no-raw-values"],
+  },
+  {
+    file: "apps/web/src/page/public/raw-variant-media-invalid.tsx",
+    source: 'export const View = () => <div class="[@media(min-width:901px)]:block" />;',
+    rules: ["design-system-no-raw-values"],
+  },
+  {
+    file: "apps/web/src/page/public/raw-variant-named-valid.tsx",
+    source:
+      'export const View = () => <div class="@3xl:px-7 md:grid-cols-2 data-[checked]:bg-primary w-[var(--kb-width)] [&:last-child>td]:border-b-0" />;',
+    rules: [],
+  },
+  {
+    file: "packages/core/src/export-type-star-invalid.ts",
+    source: 'export type * from "./items";',
+    rules: ["no-wildcard-reexport"],
+  },
+  {
+    file: "packages/core/src/testing/export-star-invalid.ts",
+    source: 'export * from "./ports";',
+    rules: ["no-wildcard-reexport"],
+  },
+  {
+    file: "packages/core/src/prefix-shape-invalid.ts",
+    source: "export interface ShapeRecord { readonly id: string; }\nexport const shapeOf = 1;",
+    rules: ["no-shape-in-symbol-names", "no-shape-in-symbol-names"],
+  },
+  {
     file: "formal/probe.replay.test.ts",
     source: `${runEffect}\nthrow new Error('fixture');`,
     rules: [],
+  },
+  {
+    file: "infra/alchemy/src/release/stdio-write-invalid.ts",
+    source:
+      'export const emit = () => { process.stdout.write("a"); process.stderr.write("b"); process["stderr"]["write"]("c"); };',
+    rules: [
+      "no-direct-bun-spawn-or-stdio",
+      "no-direct-bun-spawn-or-stdio",
+      "no-direct-bun-spawn-or-stdio",
+    ],
+  },
+  {
+    file: "infra/alchemy/src/release/bun-spawn-computed-invalid.ts",
+    source: 'import { spawn } from "bun"; export const run = () => [Bun["spawn"](["git"]), spawn];',
+    rules: ["no-direct-bun-spawn-or-stdio", "no-direct-bun-spawn-or-stdio"],
+  },
+  {
+    file: "infra/alchemy/src/release/bun-helpers-valid.ts",
+    source:
+      'export const digest = (raw: string) => new Bun.CryptoHasher("sha256").update(Bun.stripANSI(raw)).digest("hex");',
+    rules: [],
+  },
+  {
+    file: "infra/alchemy/src/release/globals-invalid.ts",
+    source: 'export const load = () => [fetch("https://example.test"), globalThis];',
+    rules: ["noRestrictedGlobals", "noRestrictedGlobals"],
+  },
+  {
+    file: "infra/alchemy/test/release-globals-invalid.test.ts",
+    source: 'export const spy = () => [fetch("https://example.test"), globalThis];',
+    rules: ["noRestrictedGlobals", "noRestrictedGlobals"],
+  },
+  {
+    file: "infra/alchemy/test/cloudflare-edge-valid.test.ts",
+    source: 'export const worker = () => [fetch("https://example.test"), globalThis];',
+    rules: [],
+  },
+  {
+    file: "infra/alchemy/src/other-spawn-valid.ts",
+    source: 'export const run = () => { Bun.spawn(["git"]); process.stderr.write("ok"); };',
+    rules: [],
+  },
+  {
+    file: "apps/server/src/aead-string-invalid.ts",
+    source: 'export const a = "aes-256-gcm"; export const b = `AES-128-GCM`;',
+    rules: ["no-raw-aead", "no-raw-aead"],
+  },
+  {
+    file: "apps/server/src/aead-node-invalid.ts",
+    source:
+      'import { createCipheriv as enc } from "node:crypto"; import * as c from "node:crypto"; c.createDecipheriv; c["createCipheriv"];',
+    rules: ["no-raw-aead", "no-raw-aead", "no-raw-aead"],
+  },
+  {
+    file: "packages/adapters/src/crypto/aead-allowed.ts",
+    source: 'import { createCipheriv } from "node:crypto"; export const alg = "AES-GCM";',
+    rules: [],
+  },
+  {
+    file: "packages/adapters/src/push/webpush.ts",
+    source: 'export const alg = "AES-GCM";',
+    rules: [],
+  },
+  {
+    file: "infra/alchemy/src/state-encryption.ts",
+    source: 'import { createCipheriv } from "node:crypto"; export const alg = "aes-256-gcm";',
+    rules: [],
+  },
+  {
+    file: "apps/server/src/ip-policy-named-invalid.ts",
+    source: 'import { isIPv4 as checkV4, isIPv6 } from "node:net";',
+    rules: ["no-ip-range-policy", "no-ip-range-policy"],
+  },
+  {
+    file: "apps/server/src/ip-policy-namespace-invalid.ts",
+    source: 'import * as net from "node:net"; net.isIPv4("1.1.1.1"); net["isIPv6"]("::1");',
+    rules: ["no-ip-range-policy", "no-ip-range-policy"],
+  },
+  {
+    file: "apps/server/src/ip-policy-default-invalid.ts",
+    source: 'import net from "node:net"; new net.BlockList(); const { isIPv6 } = net;',
+    rules: ["no-ip-range-policy", "no-ip-range-policy"],
+  },
+  {
+    file: "apps/server/src/ip-policy-isip-valid.ts",
+    source:
+      'import { isIP } from "node:net"; import * as net from "node:net"; isIP("1.1.1.1"); net.isIP("::1");',
+    rules: [],
+  },
+  {
+    file: "packages/adapters/src/egress/address.ts",
+    source: 'import { BlockList, isIPv4, isIPv6 } from "node:net";',
+    rules: [],
+  },
+  {
+    file: "apps/server/src/http/mobile/storage.ts",
+    source: 'import * as Transport from "effect/http/HttpClient";',
+    rules: ["no-manual-provider-http"],
+  },
+  {
+    file: "apps/server/src/wiring/attachmentInventory.ts",
+    source: 'import * as Transport from "effect/http/HttpClient";',
+    rules: ["no-manual-provider-http"],
   },
 ];
 
@@ -1119,6 +1522,322 @@ test("Biome enforces every GritQL rule and keeps its configured path boundaries"
         rules: [],
       },
       ...localFirstGuardCases,
+      {
+        file: "apps/mobile/src/features/testing-import-invalid.ts",
+        source: 'export { clock } from "@kvitbit/ui-port/testing";',
+        rules: ["no-ui-port-testing-in-prod"],
+      },
+      {
+        file: "apps/mobile/src/features/testing-import.test.ts",
+        source: 'export { clock } from "@kvitbit/ui-port/testing";',
+        rules: [],
+      },
+      {
+        file: "packages/ui-port/src/testing/reexport-valid.ts",
+        source: 'export { clock } from "@kvitbit/ui-port/testing";',
+        rules: [],
+      },
+      {
+        file: "apps/web/src/app/global-nav-invalid.ts",
+        source: "export const ua = () => globalThis.navigator?.userAgent;",
+        rules: ["no-app-browser-globals"],
+      },
+      {
+        file: "apps/web/src/app/browser.ts",
+        source: "export const ua = () => navigator.userAgent;",
+        rules: [],
+      },
+      {
+        file: "apps/web/src/app/webauthn.ts",
+        source: "export const creds = () => globalThis.navigator?.credentials;",
+        rules: [],
+      },
+      {
+        file: "apps/web/src/page/local-adapters-invalid.ts",
+        source: 'export { WEB_NAMESPACE } from "@kvitbit/local-adapters/browser";',
+        rules: ["noRestrictedImports"],
+      },
+      {
+        file: "apps/web/src/app/local-adapters-invalid.ts",
+        source: 'export { LocalRemoteLive } from "@kvitbit/local-adapters/remote";',
+        rules: ["noRestrictedImports"],
+      },
+      {
+        file: "apps/web/src/local/local-adapters-valid.ts",
+        source: 'export { WEB_NAMESPACE } from "@kvitbit/local-adapters/browser";',
+        rules: [],
+      },
+      {
+        file: "apps/mobile/src/features/local-adapters-invalid.ts",
+        source: 'export { LocalRemoteLive } from "@kvitbit/local-adapters/remote";',
+        rules: ["noRestrictedImports"],
+      },
+      {
+        file: "apps/mobile/src/features/contacts/cross-feature-invalid.ts",
+        source: 'export { parseDocumentSummary } from "../documents/codecs";',
+        rules: ["noRestrictedImports"],
+      },
+      {
+        file: "apps/mobile/src/features/contacts/cross-feature-reentry-invalid.ts",
+        source: 'export { parseDocumentSummary } from "../../features/documents/codecs";',
+        rules: ["noRestrictedImports"],
+      },
+      {
+        file: "apps/mobile/src/features/contacts/sub/cross-feature-nested-invalid.ts",
+        source: 'export { parseDocumentSummary } from "../../documents/codecs";',
+        rules: ["noRestrictedImports"],
+      },
+      {
+        file: "apps/mobile/src/features/contacts/sub/same-feature-parent-valid.ts",
+        source:
+          'export { helper } from "../sibling";\nexport { pragueTodayIsoDate } from "../../shared/dates";\nexport { Text } from "../../../ui";',
+        rules: [],
+      },
+      {
+        file: "apps/mobile/src/features/contacts/sub/shell-nested-invalid.ts",
+        source: 'export { MoreScreen } from "../../../shell/more-screen";',
+        rules: ["noRestrictedImports"],
+      },
+      {
+        file: "apps/mobile/src/features/contacts/shell-import-invalid.ts",
+        source: 'export { MoreScreen } from "../../shell/more-screen";',
+        rules: ["noRestrictedImports"],
+      },
+      {
+        file: "apps/mobile/src/features/contacts/shared-valid.ts",
+        source:
+          'export { pragueTodayIsoDate } from "../shared/dates";\nexport { Text } from "../../ui";',
+        rules: [],
+      },
+      {
+        file: "apps/mobile/src/shell/compose-valid.ts",
+        source: 'export { SettingsMenuGroups } from "../features/settings/settings-menu";',
+        rules: [],
+      },
+      {
+        file: "apps/mobile/src/shell/local-adapters-invalid.ts",
+        source: 'export { LocalRemoteLive } from "@kvitbit/local-adapters/remote";',
+        rules: ["noRestrictedImports"],
+      },
+      {
+        file: "apps/mobile/app/route-valid.tsx",
+        source: 'export { DashboardScreen } from "../src/features/dashboard/dashboard-screen";',
+        rules: [],
+      },
+      {
+        file: "packages/ui-port/src/local/local-adapters-invalid.ts",
+        source: 'export { WEB_NAMESPACE } from "@kvitbit/local-adapters/browser";',
+        rules: ["noRestrictedImports"],
+      },
+      {
+        file: "packages/core/src/compose/passthrough-as-effect-invalid.ts",
+        source: "export const AliasLive = Layer.effect(Alias, Canonical.asEffect());",
+        rules: ["no-passthrough-service-alias"],
+      },
+      {
+        file: "packages/core/src/compose/passthrough-layer-effect-invalid.ts",
+        source: "export const AliasLive = Layer.effect(Alias, Effect.service(Canonical));",
+        rules: ["no-passthrough-service-alias"],
+      },
+      {
+        file: "packages/core/src/compose/passthrough-curried-invalid.ts",
+        source: "export const AliasLive = Layer.effect(Alias)(Effect.service(Canonical));",
+        rules: ["no-passthrough-service-alias"],
+      },
+      {
+        file: "packages/core/src/compose/passthrough-pipe-effect-invalid.ts",
+        source: "export const AliasLive = Effect.service(Canonical).pipe(Layer.effect(Alias));",
+        rules: ["no-passthrough-service-alias"],
+      },
+      {
+        file: "packages/core/test/compose/passthrough-outside-src-valid.ts",
+        source: "export const AliasLive = Canonical.pipe(Effect.service, Layer.effect(Alias));",
+        rules: [],
+      },
+      {
+        file: "apps/server/src/http/core-testing-import-invalid.ts",
+        source: 'export { TestCore } from "@kvitbit/core/testing";',
+        rules: ["noRestrictedImports"],
+      },
+      {
+        file: "apps/server/src/runtime/core-testing-import-invalid.ts",
+        source: 'export { TestCore } from "@kvitbit/core/testing";',
+        rules: ["noRestrictedImports"],
+      },
+      {
+        file: "packages/core/src/modules/workspaces/testing-import-invalid.ts",
+        source: 'export { TestCore } from "../../testing";',
+        rules: ["noRestrictedImports"],
+      },
+      {
+        file: "packages/core/src/testing/testing-import-valid.ts",
+        source: 'export { TestCore } from "./TestCore";',
+        rules: [],
+      },
+      {
+        file: "packages/ui-port/src/commands/core-root-import-invalid.ts",
+        source: 'export { userOperationPort } from "@kvitbit/core";',
+        rules: ["noRestrictedImports"],
+      },
+      {
+        file: "packages/ui-port/src/commands/core-contract-import-valid.ts",
+        source: 'export { userOperationPort } from "@kvitbit/core/contract";',
+        rules: [],
+      },
+      {
+        file: "packages/core/test/e2e/internal-src-import-invalid.ts",
+        source: 'export { LineViewData } from "../../src/modules/documents/view";',
+        rules: ["noRestrictedImports"],
+      },
+      {
+        file: "packages/core/test/e2e/public-entry-import-valid.ts",
+        source: 'export { LineViewData } from "@kvitbit/core";',
+        rules: [],
+      },
+      // no-optional-service-lookup scope & allowlist
+      {
+        file: "apps/server/src/wiring/optional-service-pipe-invalid.ts",
+        source: `${effectImport}\nexport const probe = BlobStorage.pipe(Effect.serviceOption);`,
+        rules: ["no-optional-service-lookup"],
+      },
+      {
+        file: "apps/server/src/wiring/context-get-invalid.ts",
+        source:
+          'import * as Context from "effect/Context";\nexport const probe = (ctx: Context.Context<never>) => Context.getOption(ctx, BlobStorage);',
+        rules: ["no-optional-service-lookup"],
+      },
+      {
+        file: "apps/server/src/http/optional-service-allowlist-valid.ts",
+        source: `${effectImport}
+import * as Context from "effect/Context";
+export const a = Effect.serviceOption(InternalApiCaller);
+export const b = Effect.serviceOption(RequestClaimCheck);
+export const c = Effect.serviceOption(RuntimeEnv);
+export const d = Effect.serviceOption(sql.transactionService);
+export const e = (ctx: Context.Context<never>) => Context.getOrUndefined(ctx, HttpRouter.RouteContext);
+export const f = (endpoint: { annotations: Context.Context<never> }) => Context.get(endpoint.annotations, Revisioned);`,
+        rules: [],
+      },
+      {
+        file: "packages/core/src/optional-service-out-of-scope-valid.ts",
+        source: `${effectImport}\nexport const probe = Effect.serviceOption(BlobStorage);`,
+        rules: [],
+      },
+      // no-hidden-metadata scope & cases
+      {
+        file: "packages/core/src/hidden-symbol-invalid.ts",
+        source: 'export const tag = Symbol("secret");',
+        rules: ["no-hidden-metadata"],
+      },
+      {
+        file: "apps/server/src/hidden-define-property-invalid.ts",
+        source:
+          'export const hide = (obj: Record<string, string>) => Object.defineProperty(obj, "k", { value: "v", enumerable: false });',
+        rules: ["no-hidden-metadata"],
+      },
+      {
+        file: "apps/server/src/hidden-reflect-define-invalid.ts",
+        source:
+          'export const hide = (obj: Record<string, string>) => Reflect.defineProperty(obj, "k", { value: "v" });',
+        rules: ["no-hidden-metadata"],
+      },
+      {
+        file: "apps/server/src/hidden-define-properties-invalid.ts",
+        source:
+          'export const hide = (obj: Record<string, string>) => Object.defineProperties(obj, { k: { value: "v", enumerable: false } });',
+        rules: ["no-hidden-metadata"],
+      },
+      {
+        file: "packages/core/src/well-known-symbol-valid.ts",
+        source: "export const iter = (obj: ReadonlyArray<string>) => Symbol.iterator in obj;",
+        rules: [],
+      },
+      // no-wiring-config-read scope & cases
+      {
+        file: "apps/server/src/wiring/load-contract-invalid.ts",
+        source:
+          'import { loadKvitbitEnv } from "../config-contract";\nexport const env = () => loadKvitbitEnv;',
+        rules: ["no-wiring-config-read"],
+      },
+      {
+        file: "apps/server/src/wiring/config-import-invalid.ts",
+        source: 'import * as Config from "effect/Config";\nexport const c = () => Config;',
+        rules: ["no-wiring-config-read"],
+      },
+      {
+        file: "apps/server/src/wiring/config.ts",
+        source:
+          'import * as Config from "effect/Config";\nimport { loadKvitbitEnv } from "../config-contract";\nexport const x = [Config.String("A"), loadKvitbitEnv];',
+        rules: [],
+      },
+      // no-sql-in-handlers scope & cases
+      {
+        file: "apps/server/src/http/groups/cliAuth.ts",
+        source:
+          'import * as SqlClient from "effect/sql/SqlClient";\nexport const s = () => SqlClient;',
+        rules: ["no-sql-in-handlers"],
+      },
+      {
+        file: "apps/server/src/http/groups/oauthConsent.ts",
+        source: "export const run = (sql: (s: TemplateStringsArray) => unknown) => sql`select 1`;",
+        rules: ["no-sql-in-handlers"],
+      },
+      {
+        file: "apps/server/src/http/groups/apiKeys.ts",
+        source:
+          'import * as SqlClient from "effect/sql/SqlClient";\nexport const s = () => SqlClient;',
+        rules: ["no-sql-in-handlers"],
+      },
+      {
+        file: "apps/server/src/http/groups/me.ts",
+        source:
+          'import * as SqlClient from "effect/sql/SqlClient";\nexport const s = () => SqlClient;',
+        rules: ["no-sql-in-handlers"],
+      },
+      {
+        file: "apps/server/src/http/groups/connectedApps.ts",
+        source:
+          'import * as SqlClient from "effect/sql/SqlClient";\nexport const s = () => SqlClient;',
+        rules: [],
+      },
+      {
+        file: "apps/server/src/auth/cliAuthService.ts",
+        source:
+          'import * as SqlClient from "effect/sql/SqlClient";\nexport const s = () => SqlClient;',
+        rules: [],
+      },
+      // no-scripts-relative-workspace-imports scope & cases
+      {
+        file: "scripts/release/escape-apps-invalid.ts",
+        source: 'import { app } from "../../apps/server/src/app";\nexport const run = () => app;',
+        rules: ["no-scripts-relative-workspace-imports"],
+      },
+      {
+        file: "scripts/escape-infra-dynamic-invalid.ts",
+        source: 'export const load = () => import("../infra/alchemy/src/config");',
+        rules: ["no-scripts-relative-workspace-imports"],
+      },
+      {
+        file: "scripts/escape-packages-export-invalid.ts",
+        source: 'export { x } from "../packages/domain/src/index";',
+        rules: ["no-scripts-relative-workspace-imports"],
+      },
+      {
+        file: "scripts/system-notice.ts",
+        source:
+          'import { PgWorkerDatabaseLive } from "../apps/server/src/persistence/database";\nexport const db = () => PgWorkerDatabaseLive;',
+        rules: [],
+      },
+      {
+        file: "scripts/non-import-path-valid.ts",
+        source: 'export const mobileDir = "../../apps/mobile";',
+        rules: [],
+      },
+      {
+        file: "formal/scripts-escape-out-of-scope-valid.ts",
+        source: 'import { x } from "../packages/core/src/index";\nexport const run = () => x;',
+        rules: [],
+      },
     ];
     for (const {
       rule,

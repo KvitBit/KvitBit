@@ -1,12 +1,13 @@
 /** `kvitbit contacts list|get|create|from-ico|update|archive`. */
 import { CLI_GROUPS, type CliFlagSpec, ContactRole, FromIcoInput } from "@kvitbit/api-contract";
 import { ContactId, ContactInput, ContactView, Page } from "@kvitbit/domain/contract";
+import * as Arr from "effect/Array";
 import * as Command from "effect/cli/Command";
 import * as Flag from "effect/cli/Flag";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Rec from "effect/Record";
-import type * as Schema from "effect/Schema";
+import * as Schema from "effect/Schema";
 import { decodeId } from "../api";
 import { usageError } from "../errors";
 import { decodeFlags, decodeInput, readOptionalJson } from "../input";
@@ -26,45 +27,67 @@ import {
 const spec = CLI_GROUPS.contacts.commands;
 const contactId = decodeId(ContactId);
 const contactArgument = textArgument(spec.get.args.id);
-const kindFlag = Flag.Literals(spec.list.flags.kind.name, ContactRole.literals).pipe(
+const singleKindFlag = Flag.Literals(spec.list.flags.kind.name, ContactRole.literals).pipe(
   Flag.withDescription(spec.list.flags.kind.description),
+  Flag.optional,
+);
+const repeatableKindFlag = Flag.Literals(spec.list.flags.kind.name, ContactRole.literals).pipe(
+  Flag.withDescription(spec.list.flags.kind.description),
+  Flag.atLeast(1),
   Flag.optional,
 );
 
 const text = (flag: CliFlagSpec) => textFlag(flag).pipe(Flag.optional);
+const repeatableText = (flag: CliFlagSpec) => textFlag(flag).pipe(Flag.atLeast(1), Flag.optional);
 
-/** Field flags; each one overrides the same field from `--input`. */
+/** Field flags; scalar flags override `--input`, repeatable flags merge into `--input` arrays. */
 const fields = spec.create.flags;
 const fieldFlags = {
   name: text(fields.name),
   ico: text(fields.ico),
   dic: text(fields.dic),
-  email: text(fields.email),
+  email: repeatableText(fields.email),
   phone: text(fields.phone),
   street: text(fields.street),
   city: text(fields.city),
   postalCode: text(fields.postalCode),
   country: text(fields.country),
-  kind: kindFlag,
+  kind: repeatableKindFlag,
   input: inputFlag.pipe(Flag.optional),
 };
 interface FieldFlags {
   readonly name: Option.Option<string>;
   readonly ico: Option.Option<string>;
   readonly dic: Option.Option<string>;
-  readonly email: Option.Option<string>;
+  readonly email: Option.Option<ReadonlyArray<string>>;
   readonly phone: Option.Option<string>;
   readonly street: Option.Option<string>;
   readonly city: Option.Option<string>;
   readonly postalCode: Option.Option<string>;
   readonly country: Option.Option<string>;
-  readonly kind: Option.Option<ContactRole>;
+  readonly kind: Option.Option<ReadonlyArray<ContactRole>>;
   readonly input: Option.Option<string>;
 }
 
 const defined = (
   record: Readonly<Record<string, Option.Option<Schema.Json>>>,
 ): Readonly<Record<string, Schema.Json>> => Rec.getSomes(record);
+
+const isStringArray = Schema.is(Schema.Array(Schema.String));
+
+/** Preserves existing array entries from `--input` and appends repeatable flag values, deduped. */
+const mergeArrayField = Effect.fn("cli.contacts.mergeArrayField")(function* (
+  field: string,
+  existing: Schema.Json | undefined,
+  values: Option.Option<ReadonlyArray<string>>,
+) {
+  if (Option.isNone(values)) return Option.none<Schema.Json>();
+  if (existing === undefined) return Option.some<Schema.Json>(Arr.dedupe(values.value));
+  if (!isStringArray(existing)) {
+    return yield* usageError(`--input field "${field}" must be an array of strings.`);
+  }
+  return Option.some<Schema.Json>(Arr.dedupe(Arr.appendAll(existing, values.value)));
+});
 
 /** `--input` with the field flags laid over it, as a ContactInput. */
 const contactPayload = Effect.fn("cli.contacts.payload")(function* (flags: FieldFlags) {
@@ -76,8 +99,10 @@ const contactPayload = Effect.fn("cli.contacts.payload")(function* (flags: Field
     postalCode: flags.postalCode,
     country: flags.country,
   });
-  const { address: given } = base;
+  const { address: given, roles: givenRoles, billingEmails: givenEmails } = base;
   const baseAddress: Schema.JsonObject = isJsonObject(given) ? given : {};
+  const roles = yield* mergeArrayField("roles", givenRoles, flags.kind);
+  const billingEmails = yield* mergeArrayField("billingEmails", givenEmails, flags.email);
   const payload = {
     ...base,
     ...defined({
@@ -85,8 +110,8 @@ const contactPayload = Effect.fn("cli.contacts.payload")(function* (flags: Field
       ico: flags.ico,
       dic: flags.dic,
       phone: flags.phone,
-      roles: Option.map(flags.kind, (kind): Schema.Json => [kind]),
-      billingEmails: Option.map(flags.email, (email): Schema.Json => [email]),
+      roles,
+      billingEmails,
       address: Rec.isEmptyRecord(address)
         ? Option.none()
         : Option.some({ ...baseAddress, ...address }),
@@ -99,7 +124,7 @@ const list = Command.make(
   spec.list.name,
   {
     search: text(spec.list.flags.search),
-    kind: kindFlag,
+    kind: singleKindFlag,
     ...pageFlags,
   },
   Effect.fn("cli.contacts.list")(function* (flags) {
@@ -107,6 +132,7 @@ const list = Command.make(
     const paging = yield* pageQuery(flags);
     const page = yield* client.contacts.search({
       params: { workspaceId },
+      headers: {},
       query: {
         text: Option.getOrUndefined(flags.search),
         role: Option.getOrUndefined(flags.kind),
@@ -146,7 +172,7 @@ const create = Command.make(
 
 const fromIco = Command.make(
   spec.fromIco.name,
-  { ico: textArgument(spec.fromIco.args.ico), kind: kindFlag },
+  { ico: textArgument(spec.fromIco.args.ico), kind: singleKindFlag },
   Effect.fn("cli.contacts.fromIco")(function* ({ ico, kind }) {
     const { print, client, workspaceId } = yield* inWorkspace();
     const payload = yield* decodeFlags(FromIcoInput)(

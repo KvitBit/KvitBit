@@ -5,12 +5,13 @@
  * so the map is explicit rather than derived. Tests check both directions against `COMMANDS`.
  */
 
-import type { CoreOperationId } from "@kvitbit/core";
+import type { CoreOperationId } from "@kvitbit/core/contract";
 
 import type { CommandId } from "./types";
 
 export const CORE_OPERATION_COMMANDS = {
   "Workspaces.create": "workspace.create",
+  "Workspaces.provision": "workspace.create",
   "Workspaces.listMine": "workspace.switch",
   "Workspaces.acceptInvitation": "invitation.accept",
   "Workspaces.lookupCompany": "registry.lookup",
@@ -74,12 +75,24 @@ export const CORE_OPERATION_COMMANDS = {
   "Templates.schedule": "template.schedule",
   "Templates.resume": "template.resume",
   "Templates.use": "template.use",
+  "Templates.previewUse": "template.use",
   "Templates.get": "nav.templates",
   "Templates.list": "nav.templates",
   "Templates.runs": "template.runs",
   "Payments.record": "document.recordPayment",
   "Payments.remove": "document.payments",
   "Payments.listFor": "document.payments",
+  "BankMovements.listFeeds": "settings.bankAccounts",
+  "BankMovements.getFeed": "settings.bankAccounts",
+  "BankMovements.updateFeed": "settings.bankAccounts",
+  "BankMovements.rotateFeed": "settings.bankAccounts",
+  "BankMovements.listInboundLogs": "settings.bankAccounts",
+  "BankMovements.list": "nav.bankMovements",
+  "BankMovements.get": "nav.bankMovements",
+  "BankMovements.allocate": "nav.bankMovements",
+  "BankMovements.ignore": "nav.bankMovements",
+  "BankMovements.ignoreRemainder": "nav.bankMovements",
+  "BankMovements.reopen": "nav.bankMovements",
   "PublicShareLinks.create": "document.share",
   "PublicShareLinks.revoke": "document.revokeShare",
   "PublicShareLinks.views": "document.shareViews",
@@ -121,6 +134,19 @@ export const CORE_OPERATION_COMMANDS = {
   "Webhooks.update": "settings.notifications",
   "Webhooks.remove": "settings.notifications",
   "Webhooks.test": "settings.notifications",
+  "Webhooks.rotateSecret": "settings.notifications",
+  "Webhooks.expirePreviousSecret": "settings.notifications",
+  "Webhooks.listDeliveries": "settings.notifications",
+  "Webhooks.redeliver": "settings.notifications",
+  "PersonalWebhooks.list": "account.notifications",
+  "PersonalWebhooks.create": "account.notifications",
+  "PersonalWebhooks.update": "account.notifications",
+  "PersonalWebhooks.remove": "account.notifications",
+  "PersonalWebhooks.test": "account.notifications",
+  "PersonalWebhooks.rotateSecret": "account.notifications",
+  "PersonalWebhooks.expirePreviousSecret": "account.notifications",
+  "PersonalWebhooks.listDeliveries": "account.notifications",
+  "PersonalWebhooks.redeliver": "account.notifications",
   "PushDevices.list": "account.notifications",
   "PushDevices.register": "account.notifications",
   "PushDevices.revoke": "account.notifications",

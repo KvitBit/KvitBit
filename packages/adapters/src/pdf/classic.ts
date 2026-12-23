@@ -99,7 +99,7 @@ const renderParties = (model: DocumentRenderModel, p: Prepared) => {
       "",
     )}
     ${p.issuerIds !== "" ? `<div class="mono party-ids">${e(p.issuerIds)}</div>` : ""}
-    ${p.registerEntry !== null && p.registerEntry !== "" ? `<div class="party-reg" data-note="register_entry">${e(p.registerEntry)}</div>` : ""}
+    ${p.registerEntry !== null && p.registerEntry !== "" ? `<div class="party-reg" data-note="commercial_register">${e(p.registerEntry)}</div>` : ""}
   </div>
   <div class="party">
     <div class="sec-k">${e(t.customer)}</div>

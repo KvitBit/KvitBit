@@ -51,7 +51,7 @@ const buildResendBody = (message: OutboundEmail, from: string) => ({
   from,
   to: message.to,
   ...(message.cc !== undefined && message.cc.length > 0 && { cc: message.cc }),
-  reply_to: message.replyTo,
+  ...(message.replyTo !== null && { reply_to: message.replyTo }),
   subject: message.subject,
   html: message.html,
   text: message.text,
@@ -71,7 +71,7 @@ const buildResendBody = (message: OutboundEmail, from: string) => ({
 });
 
 /** Resend's `POST /emails` body for a message. */
-export const resendBody: {
+const resendBody: {
   (from: string): (message: OutboundEmail) => ReturnType<typeof buildResendBody>;
   (message: OutboundEmail, from: string): ReturnType<typeof buildResendBody>;
 } = Fn.dual(2, buildResendBody);
@@ -95,9 +95,10 @@ type SendError = EmailRejected | EmailNotAccepted | EmailOutcomeUnknown;
  * | other 4xx (400, 422 validation, 413) | Rejected | the message itself is refused |
  * | 5xx and anything else | NotAccepted | refused before acceptance |
  */
-export const classifyResendStatus = (status: number): SendError => {
+const classifyResendStatus = (status: number): SendError => {
   const cause = { status };
-  if (status === 409 || status === 408) return EmailOutcomeUnknown.make({ cause });
+  if (status === 409 || status === 408)
+    return EmailOutcomeUnknown.make({ provider: RESEND_PROVIDER, cause });
   if ([401, 403, 404, 405, 425, 429].includes(status)) return EmailNotAccepted.make({ cause });
   if (status >= 400 && status < 500) return EmailRejected.make({ cause });
   return EmailNotAccepted.make({ cause });
@@ -163,7 +164,7 @@ const safeCause = (reason: HttpClientError.HttpClientErrorReason) => ({
  * A request that could not be built or connect never left; any other transport failure may
  * have reached Resend, so its outcome is unknown.
  */
-export const classifyResendTransport = (error: HttpClientError.HttpClientError): SendError => {
+const classifyResendTransport = (error: HttpClientError.HttpClientError): SendError => {
   const reason = error.reason;
   const cause = safeCause(reason);
   switch (reason._tag) {
@@ -173,11 +174,11 @@ export const classifyResendTransport = (error: HttpClientError.HttpClientError):
     case "TransportError":
       return Arr.some(cause.codes, (code) => preConnectCodes.has(code))
         ? EmailNotAccepted.make({ cause })
-        : EmailOutcomeUnknown.make({ cause });
+        : EmailOutcomeUnknown.make({ provider: RESEND_PROVIDER, cause });
     case "StatusCodeError":
       return classifyResendStatus(reason.response.status);
     default:
-      return EmailOutcomeUnknown.make({ cause });
+      return EmailOutcomeUnknown.make({ provider: RESEND_PROVIDER, cause });
   }
 };
 
@@ -188,12 +189,16 @@ const acceptedId = (
   response: HttpClientResponse.HttpClientResponse,
 ): Effect.Effect<string, EmailOutcomeUnknown> =>
   response.json.pipe(
-    Effect.mapError((error) => EmailOutcomeUnknown.make({ cause: safeCause(error.reason) })),
+    Effect.mapError((error) =>
+      EmailOutcomeUnknown.make({ provider: RESEND_PROVIDER, cause: safeCause(error.reason) }),
+    ),
     Effect.flatMap((body) => {
       const decoded = decodeAcceptedBody(body);
       return Option.isSome(decoded)
         ? Effect.succeed(decoded.value.id)
-        : Effect.fail(EmailOutcomeUnknown.make({ cause: { body: "missing id" } }));
+        : Effect.fail(
+            EmailOutcomeUnknown.make({ provider: RESEND_PROVIDER, cause: { body: "missing id" } }),
+          );
     }),
   );
 
@@ -225,7 +230,10 @@ export const makeResendEmailSender = (
         Effect.timeoutOption(timeout),
       );
       if (Option.isNone(answer)) {
-        return yield* EmailOutcomeUnknown.make({ cause: { timedOut: true } });
+        return yield* EmailOutcomeUnknown.make({
+          provider: RESEND_PROVIDER,
+          cause: { timedOut: true },
+        });
       }
       return { provider: RESEND_PROVIDER, providerMessageId: answer.value };
     });

@@ -1,6 +1,6 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { PushDeviceView } from "@kvitbit/api-contract";
-import { PushDeviceId } from "@kvitbit/domain/contract";
+import { PushDeviceId, type PushPlatform } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -8,14 +8,14 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { ApiProvider } from "../../runtime/api-provider-view";
 import { clientRoot, waitForRender } from "../../testing/client-root";
-import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
-import { TestProviders } from "../../testing/providers";
-import type { NativePush, PushPermission } from "./native-push";
-import type { usePushEnrollment } from "./push-enrollment-context";
+import { installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { SignedInTestSession, TestProviders } from "../../testing/providers";
+import type { NativePush, PushPermission } from "../shared/native-push";
+import type { usePushEnrollment } from "../shared/push-enrollment-context";
 import { PushEnrollmentProvider } from "./push-enrollment-provider";
 import type { usePushDevices } from "./use-push-devices";
 
-mock.module("expo-router", () => expoRouterStandIn());
+installExpoRouterStandIn();
 
 const { PushDevicesProbe, PushEnrollmentProbe } = await import("../../testing/notification-probes");
 type Devices = ReturnType<typeof usePushDevices>;
@@ -53,11 +53,17 @@ interface FakePush {
 
 // A NativePush with a fixed permission and token. It records calls and captures the token
 // listener so a test can emit a rotated token.
-const fakePush = (permission: PushPermission, token: string): FakePush => {
+const fakePush = (
+  permission: PushPermission,
+  token: string,
+  meta: { readonly platform?: PushPlatform; readonly deviceLabel?: string } = {},
+): FakePush => {
   const calls = { token: 0, opened: 0, unsubscribed: 0, prompted: 0 };
   let receive: ((next: string) => void) | null = null;
   const push: NativePush = {
     supported: true,
+    platform: meta.platform ?? "android_fcm",
+    deviceLabel: meta.deviceLabel ?? "Android",
     requestPermission: Effect.sync(() => {
       calls.prompted++;
       return permission;
@@ -192,22 +198,24 @@ describe("push enrollment against a stub API", () => {
   ) =>
     root.render(
       <TestProviders>
-        <ApiProvider token="tok" origin={server.url.origin}>
-          <PushEnrollmentProvider push={push} accountId={String(accountId)}>
-            <PushEnrollmentProbe
-              sink={(enrollment) => {
-                latestEnrollment = enrollment;
-              }}
-            />
-            <PushDevicesProbe
-              key={screenKey}
-              loaded={loaded}
-              sink={(devices: Devices) => {
-                latest = devices;
-              }}
-            />
-          </PushEnrollmentProvider>
-        </ApiProvider>
+        <SignedInTestSession origin={server.url.origin} userId={String(accountId)}>
+          <ApiProvider token="tok" origin={server.url.origin}>
+            <PushEnrollmentProvider push={push} accountId={String(accountId)}>
+              <PushEnrollmentProbe
+                sink={(enrollment) => {
+                  latestEnrollment = enrollment;
+                }}
+              />
+              <PushDevicesProbe
+                key={screenKey}
+                loaded={loaded}
+                sink={(devices: Devices) => {
+                  latest = devices;
+                }}
+              />
+            </PushEnrollmentProvider>
+          </ApiProvider>
+        </SignedInTestSession>
       </TestProviders>,
     );
 
@@ -493,5 +501,40 @@ describe("push enrollment against a stub API", () => {
       label: "cleared after failed revoke",
     });
     expect(current().registered).toEqual([]);
+  });
+
+  test("reads platform and deviceLabel from NativePush and stays unsupported when accountId is null", async () => {
+    const custom = fakePush("granted", TOKEN_1, {
+      platform: "ios_apns",
+      deviceLabel: "iPad Pro",
+    });
+    await render(custom.push);
+
+    current().enroll();
+    await waitForRender({
+      check: () => current().registered.length === 1,
+      attempts: 50,
+      label: "custom enroll",
+    });
+    expect(Arr.map(registrations(), (hit) => hit.body)).toEqual([
+      { platform: "ios_apns", token: TOKEN_1, deviceLabel: "iPad Pro" },
+    ]);
+
+    await root.render(
+      <TestProviders>
+        <SignedInTestSession origin={server.url.origin} userId={String(accountId)}>
+          <ApiProvider token="tok" origin={server.url.origin}>
+            <PushEnrollmentProvider push={custom.push} accountId={null}>
+              <PushEnrollmentProbe
+                sink={(enrollment) => {
+                  latestEnrollment = enrollment;
+                }}
+              />
+            </PushEnrollmentProvider>
+          </ApiProvider>
+        </SignedInTestSession>
+      </TestProviders>,
+    );
+    expect(currentEnrollment().permission).toBe("unsupported");
   });
 });

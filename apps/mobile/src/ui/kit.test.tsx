@@ -15,7 +15,7 @@ import { TextField } from "./field";
 import { MetaLine } from "./meta-line";
 import { RemoteView } from "./remote-view";
 import { DashboardOverviewSkeleton, ListSkeleton, ScreenSkeleton } from "./skeleton";
-import { Badge, Card, ListRow } from "./surface";
+import { Badge, Card, ListRow, ListRowWithActions } from "./surface";
 
 const within = (node: React.ReactElement) => <TestProviders>{node}</TestProviders>;
 
@@ -113,6 +113,29 @@ describe("ui kit", () => {
     expect(classOf("row-first")).toContain("border-b");
     expect(classOf("row-second")).toContain("border-b");
     expect(classOf("row-last")).not.toContain("border-b");
+  });
+
+  test("document dividers span the menu and stop before the card bottom", () => {
+    const tree = hostTree(
+      <Card density="list">
+        <ListRowWithActions
+          title="First"
+          actions={<Button label="Menu" onPress={() => undefined} />}
+          onPress={() => undefined}
+        />
+        <ListRowWithActions title="Last" actions={null} onPress={() => undefined} />
+      </Card>,
+      within,
+    );
+    const dividers = Arr.filter(findAll<ClassProps>(tree, "View"), (view) =>
+      Str.includes("border-b")(view.props.className ?? ""),
+    );
+    expect(dividers).toHaveLength(1);
+    expect(childElements(dividers[0])).toHaveLength(2);
+    expect(allText(dividers[0])).toContain("Menu");
+    for (const pressable of findAll<ClassProps>(tree, "Pressable")) {
+      expect(pressable.props.className ?? "").not.toContain("border-b");
+    }
   });
 
   test("Card omits the bottom border on a single ListRow and respects explicit divider prop", () => {

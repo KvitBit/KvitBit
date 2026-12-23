@@ -3,9 +3,9 @@ import { ExpenseId } from "@kvitbit/domain";
 import * as Effect from "effect/Effect";
 import type * as Schema from "effect/Schema";
 import type { PageCommand } from "../../src/app/commands";
-import * as Expenses from "../../src/page/records/expenses.etsx";
-import * as PriceList from "../../src/page/records/price-list.etsx";
-import * as Reports from "../../src/page/records/reports.etsx";
+import * as Expenses from "../../src/page/records/expenses";
+import * as PriceList from "../../src/page/records/price-list";
+import * as Reports from "../../src/page/records/reports";
 import { ctxFor, WS } from "../support";
 import { testRunApi } from "../support/local-store";
 
@@ -59,7 +59,34 @@ describe("records reads over LocalStore", () => {
   });
 
   test("an expense detail loads through the cached expenses get", async () => {
-    serve({ id: EXPENSE_ID, status: "complete", revision: 1 });
+    serve({
+      id: EXPENSE_ID,
+      revision: 1,
+      status: "complete",
+      supplier: null,
+      supplierDocumentNumber: null,
+      variableSymbol: null,
+      issuedOn: null,
+      taxableSupplyOn: null,
+      dueOn: null,
+      currency: "CZK",
+      total: "100",
+      vat: null,
+      totals: null,
+      selfAssessed: [],
+      fx: null,
+      totalCzk: "100",
+      deductibility: "full",
+      deductibleVat: null,
+      deductibleVatCzk: null,
+      category: null,
+      tags: [],
+      note: null,
+      attachments: [],
+      payment: { settlement: "unpaid", paid: null, payments: 0 },
+      createdAt: "2026-12-01T00:00:00Z",
+      updatedAt: "2026-12-01T00:00:00Z",
+    });
     const route: Expenses.Route = {
       _tag: "Expense",
       ws: WS,

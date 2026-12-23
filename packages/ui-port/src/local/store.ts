@@ -23,7 +23,7 @@ import type { UiError } from "../api/errors";
 import type { LookupKind, LookupRequest, LookupValue } from "./lookups";
 import type { OnlineClient } from "./online";
 import type { ReviewedEdit } from "./outbox";
-import type { KeyValueShape, SiteRequest, SiteResponse } from "./ports";
+import type { KeyValueService, SiteRequest, SiteResponse } from "./ports";
 import type { CachedCollection, Intent, IntentKind, StorageScope } from "./schema";
 import type {
   ContractClient,
@@ -96,7 +96,12 @@ export type LocalChange =
       /** Empty: any collection (a notice from another tab names only the store). */
       readonly collections: ReadonlyArray<CachedCollection>;
     }
-  | { readonly _tag: "Outbox"; readonly scope: StorageScope };
+  | {
+      readonly _tag: "Outbox";
+      readonly scope: StorageScope;
+      /** Affected collections for in-tab outbox updates; omitted/empty means scope-wide. */
+      readonly collections?: ReadonlyArray<CachedCollection>;
+    };
 
 /** A queued create the server has not confirmed yet, as `snapshot` reports it. */
 export type PendingCreate =
@@ -130,7 +135,7 @@ export const EMPTY_SNAPSHOT: LocalSnapshot = {
 };
 
 declare const record: ContractClient["expenses"]["record"];
-export interface LocalStoreShape {
+export interface LocalStoreService {
   /** The receipt job already owns the durable request key and needs a confirmed id. */
   readonly recordForCapture: (
     request: Parameters<typeof record<"decoded-only">>[0],
@@ -155,13 +160,10 @@ export interface LocalStoreShape {
     kind: K,
     input: WriteInput<K>,
   ) => Effect.Effect<Written<K>, UiError>;
-  /** A recent acknowledgement in this user’s workspace database. Never substitute the newest server revision. */
-  readonly confirmation: (
-    scope: OutboxScope,
-    intentId: string,
-  ) => Effect.Effect<{ readonly id: string; readonly revision: number } | null>;
   /** The signed-in user's intents in a scope, in creation order. */
   readonly outbox: (scope: OutboxScope) => Effect.Effect<ReadonlyArray<Intent>, UiError>;
+  /** Intent ids currently inside their bounded interactive drain wait in this tab (ADR-0018). */
+  readonly awaited: Effect.Effect<ReadonlySet<string>>;
   /** Drops an intent; the intents behind it on its aggregate become `Stale`. */
   readonly discard: (
     scope: OutboxScope,
@@ -187,7 +189,7 @@ export interface LocalStoreShape {
    */
   readonly site: (request: SiteRequest) => Effect.Effect<SiteResponse, UiError>;
   /** Preferences and small keys (ui-port-contracts 5.4). */
-  readonly keyValue: KeyValueShape;
+  readonly keyValue: KeyValueService;
   /** Changes after commit, from this tab and others. */
   readonly changes: Stream.Stream<LocalChange>;
   /**
@@ -202,12 +204,12 @@ export type OutboxScope =
   | { readonly _tag: "Workspace"; readonly workspaceId: WorkspaceId }
   | { readonly _tag: "Account" };
 
-export class LocalStore extends Context.Service<LocalStore, LocalStoreShape>()(
+export class LocalStore extends Context.Service<LocalStore, LocalStoreService>()(
   "@kvitbit/ui-port/local/store/LocalStore",
 ) {}
 
 /** How the client may queue (ADR-0014 invariants 2 and 3). */
-export type SyncMode =
+type SyncMode =
   /** Web Locks present: intents queue and drain. */
   | "queueing"
   /** No Web Locks: writes go straight to the server, offline writes are refused. */
@@ -220,8 +222,10 @@ export type BackfillStatus = "incomplete" | "interrupted" | "quota" | "denied" |
 export interface SyncStatus {
   readonly backfill?: BackfillStatus;
   readonly mode: SyncMode;
-  /** Intents not yet confirmed, across the user's scopes (the shell shows this count). */
+  /** All durable intents not yet confirmed, across the user's scopes (sign-out & retention). */
   readonly unsynced: number;
+  /** Non-attention, non-`ack` intents outside the tab's interactive `awaited` lease (ADR-0018). */
+  readonly deferred: number;
   /** Intents waiting for the user: `Stale`, `Blocked`, `Unconfirmed`, `NeedsSignIn`. */
   readonly attention: number;
   /** `onblocked`: an upgrade waits for other tabs to close. */
@@ -230,7 +234,7 @@ export interface SyncStatus {
   readonly needsSession: boolean;
 }
 
-export interface LocalSessionShape {
+export interface LocalSessionService {
   /**
    * The signed-in user. Deletes other users' databases, outboxes included (ADR-0014 invariant 5
    * and "Retention"), then starts syncing. `ephemeral` (a shared-device session) keeps the tab
@@ -270,6 +274,6 @@ export interface UnsyncedIntents {
   readonly count: number;
 }
 
-export class LocalSession extends Context.Service<LocalSession, LocalSessionShape>()(
+export class LocalSession extends Context.Service<LocalSession, LocalSessionService>()(
   "@kvitbit/ui-port/local/store/LocalSession",
 ) {}

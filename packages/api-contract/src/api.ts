@@ -7,7 +7,6 @@ import * as Str from "effect/String";
 import { OAUTH_SCOPES_SUPPORTED, type OAuthScopeToken } from "./access";
 import { DeprecationHeaders } from "./deprecation";
 import { REGISTRATION_CHECK, REGISTRATION_PATH, SANDBOX_CHECK } from "./docs/pages/developers";
-import { describeApiErrors } from "./error-envelope";
 import {
   MeGroup,
   MyWorkspacesGroup,
@@ -16,10 +15,15 @@ import {
   ThemesGroup,
 } from "./groups/account";
 import { AddressBooksGroup } from "./groups/addressBooks";
+import { BankMovementsGroup } from "./groups/bankMovements";
 import { CliAuthGroup } from "./groups/cliAuth";
 import { DocumentsGroup, ShareLinksGroup } from "./groups/documents";
 import { ImportsGroup } from "./groups/imports";
-import { NotificationsGroup, WorkspaceNotificationsGroup } from "./groups/notifications";
+import {
+  NotificationsGroup,
+  WorkspaceNotificationsGroup,
+  WorkspaceWebhooksGroup,
+} from "./groups/notifications";
 import {
   BotProtectionGroup,
   ConfigGroup,
@@ -43,6 +47,7 @@ import {
   TeamGroup,
   WorkspaceGroup,
 } from "./groups/workspace";
+import { EndpointBodyLimit, EndpointRateLimit } from "./http";
 import { RATE_LIMITS, rateLimitText, restQuotaGuide } from "./rateLimits";
 import { SchemaErrors } from "./security";
 import { REST_API_POLICY_PATH, REST_API_POLICY_TITLE, restApiPolicy } from "./versioning";
@@ -124,6 +129,20 @@ const onboardingDescription = Arr.join(
   " ",
 );
 
+const AnnotatedBrandingGroup = BrandingGroup.add(
+  BrandingGroup.endpoints.previewPdf.annotate(EndpointRateLimit, "previewPdf"),
+  BrandingGroup.endpoints.updateBranding.annotate(EndpointBodyLimit, "theme"),
+);
+
+const AnnotatedContactsGroup = ContactsGroup.add(
+  ContactsGroup.endpoints.fromIco.annotate(EndpointRateLimit, "registry"),
+);
+
+const AnnotatedReportsGroup = ReportsGroup.add(
+  ReportsGroup.endpoints.taxExportPreview.annotate(EndpointBodyLimit, "taxExport"),
+  ReportsGroup.endpoints.taxExport.annotate(EndpointBodyLimit, "taxExport"),
+);
+
 export class Api extends HttpApi.make("kvitbit")
   // public
   .add(ConfigGroup, BotProtectionGroup, PublicShareGroup, InvitationsGroup, CliAuthGroup)
@@ -132,9 +151,17 @@ export class Api extends HttpApi.make("kvitbit")
   .add(NotificationsGroup)
   .add(WorkspaceNotificationsGroup)
   // workspace (session or API Key, then Workspaces.enter)
-  .add(WorkspaceGroup, TeamGroup, BrandingGroup, ApiKeysGroup, ConnectedAppsGroup)
-  .add(ContactsGroup, PriceListGroup, DocumentsGroup, ShareLinksGroup)
-  .add(PaymentsGroup, ExpensesGroup, TemplatesGroup, ReportsGroup, ImportsGroup)
+  .add(WorkspaceGroup, TeamGroup, AnnotatedBrandingGroup, ApiKeysGroup, ConnectedAppsGroup)
+  .add(WorkspaceWebhooksGroup)
+  .add(AnnotatedContactsGroup, PriceListGroup, DocumentsGroup, ShareLinksGroup)
+  .add(
+    PaymentsGroup,
+    BankMovementsGroup,
+    ExpensesGroup,
+    TemplatesGroup,
+    AnnotatedReportsGroup,
+    ImportsGroup,
+  )
   .add(AddressBooksGroup, SyncGroup, TaxProfileGroup)
   .prefix(API_PREFIX)
   .middleware(SchemaErrors)
@@ -169,7 +196,7 @@ export class Api extends HttpApi.make("kvitbit")
   ])
   .annotate(OpenApi.Version, "1.0.0")
   .annotate(OpenApi.Transform, (spec) => {
-    const document = addWebhooksToOpenApi(describeApiErrors(spec));
+    const document = addWebhooksToOpenApi(spec);
     const components = document["components"];
     return {
       ...document,

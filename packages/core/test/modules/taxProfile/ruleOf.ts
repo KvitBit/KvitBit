@@ -1,7 +1,10 @@
 import type { Issue } from "@kvitbit/domain/contract";
-import * as Option from "effect/Option";
-import * as EffectRecord from "effect/Record";
+import * as Str from "effect/String";
 
-/** The `rule` param of a Tax Profile validation issue. */
-export const ruleOf = (issue: Issue) =>
-  Option.getOrUndefined(EffectRecord.get(issue.params ?? {}, "rule"));
+const PREFIX = "tax_profile.";
+
+/** The rule suffix of a typed `tax_profile.*` validation IssueCode (no `params.rule` tunneling). */
+export const ruleOf = (issue: Issue): string | undefined =>
+  Str.startsWith(PREFIX)(issue.code) && issue.params === undefined
+    ? Str.slice(PREFIX.length)(issue.code)
+    : undefined;

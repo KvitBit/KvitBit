@@ -18,7 +18,7 @@ import {
   ScheduleId,
   Unavailable,
 } from "@kvitbit/domain/contract";
-import { EmailNotAccepted, EmailSender } from "@kvitbit/domain/ports";
+import { EmailNotAccepted, EmailOutcomeUnknown, EmailSender } from "@kvitbit/domain/ports";
 import * as EffectArray from "effect/Array";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -32,25 +32,24 @@ import {
   DeliveriesRepo,
   DeliveryRetry,
   DocumentContacts,
-  DocumentFixtures,
   DocumentsRepo,
-  StartedDeliveries,
 } from "../../../../src/modules/documents";
 import { resolveEmailCopy } from "../../../../src/modules/documents/deliveries/emailCopy";
 import { claim, deliver, dispatch } from "../../../../src/modules/documents/deliveries/steps";
 import { Alerts } from "../../../../src/modules/notifications";
 import { NotificationsRepo } from "../../../../src/modules/notifications/repo";
-import {
-  ShareLinkKeys,
-  ShareLinksRepo,
-  shareLinkKeysTest,
-} from "../../../../src/modules/sharelinks";
+import { ShareLinkKeys, ShareLinksRepo } from "../../../../src/modules/sharelinks";
 import {
   create as createShare,
   revoke as revokeShare,
 } from "../../../../src/modules/sharelinks/members";
 import { CoreStore, StoreUnavailable, UniqueViolation } from "../../../../src/store/CoreStore";
-import { CaptureEmailSender } from "../../../../src/testing";
+import {
+  CaptureEmailSender,
+  DocumentFixtures,
+  StartedDeliveries,
+  shareLinkKeysTest,
+} from "../../../../src/testing";
 import { member, system, WORKSPACE_A, WORKSPACE_B } from "../../../helpers";
 import { as, B_BUYER, CZ_BUYER, DE_BUYER, dec, invoiceInput, issuer } from "../fixtures";
 import { issueInvoice, patchDocument, deliveryScenario as run } from "./helpers";
@@ -985,5 +984,52 @@ describe("council round: ordering, language, overlapping attempts", () => {
       }),
     );
     expect(Exit.isSuccess(exit)).toBe(true);
+  });
+
+  test("EmailOutcomeUnknown persists attemptedProvider, passes pinnedProvider on retry, and sends null replyTo (L-08, L-12)", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { deliveryId } = yield* queued;
+        const observed: Array<{
+          readonly pinnedProvider: string | null | undefined;
+          readonly replyTo: string | null;
+        }> = [];
+        let calls = 0;
+        const sender = EmailSender.of({
+          send: (message, opts) => {
+            calls += 1;
+            observed.push({ pinnedProvider: opts.pinnedProvider, replyTo: message.replyTo });
+            return calls === 1
+              ? Effect.fail(EmailOutcomeUnknown.make({ provider: "resend" }))
+              : Effect.succeed({ provider: "resend", providerMessageId: "resend-99" });
+          },
+        });
+        const first = yield* Effect.flip(
+          as(worker, deliver(worker, WORKSPACE_A, deliveryId)).pipe(
+            Effect.provideService(EmailSender, sender),
+          ),
+        );
+        const pending = yield* delivery(deliveryId);
+        const retry = yield* as(worker, dispatch(WORKSPACE_A, deliveryId)).pipe(
+          Effect.provideService(EmailSender, sender),
+        );
+        return { deliveryId, first, pending, retry, observed };
+      }),
+    );
+    expect(Exit.isSuccess(result)).toBe(true);
+    if (!Exit.isSuccess(result)) return;
+    expect(result.value.first).toEqual(
+      DeliveryRetry.make({ deliveryId: result.value.deliveryId, cause: "outcome_unknown" }),
+    );
+    expect(result.value.pending).toMatchObject({
+      status: "sending",
+      lastOutcome: "outcome_unknown",
+      attemptedProvider: "resend",
+    });
+    expect(result.value.retry).toBe("sent");
+    expect(result.value.observed).toEqual([
+      { pinnedProvider: undefined, replyTo: null },
+      { pinnedProvider: "resend", replyTo: null },
+    ]);
   });
 });

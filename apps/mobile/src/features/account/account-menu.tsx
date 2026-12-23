@@ -1,6 +1,10 @@
 import type { WorkspaceSlug } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
-import { Bell, MonitorSmartphone, Palette, Shield, User } from "lucide-react-native";
+import Bell from "lucide-react-native/icons/bell";
+import MonitorSmartphone from "lucide-react-native/icons/monitor-smartphone";
+import Palette from "lucide-react-native/icons/palette";
+import Shield from "lucide-react-native/icons/shield";
+import User from "lucide-react-native/icons/user";
 import { useI18n } from "../../i18n/i18n-provider";
 import { openWorkspaceAccount } from "../../navigation/routes";
 import { useSession } from "../../session/session-provider";

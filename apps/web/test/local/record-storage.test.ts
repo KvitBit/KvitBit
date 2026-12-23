@@ -1,9 +1,18 @@
 import { expect, test } from "bun:test";
+import {
+  type IdbEnvironment,
+  PWA_NAMESPACE,
+  persistenceLayer,
+  WEB_NAMESPACE,
+} from "@kvitbit/local-adapters/browser";
 import { type Intent, LocalPersistence } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
-import { layer as pwa } from "../../../mobile/src/local/idb/persistence.web";
-import { layer as web } from "../../src/local/idb/persistence";
 import { fakeIndexedDb, Rows, workspace } from "./fixtures";
+
+const pwa = (environment?: IdbEnvironment) =>
+  persistenceLayer({ namespace: PWA_NAMESPACE, environment });
+const web = (environment?: IdbEnvironment) =>
+  persistenceLayer({ namespace: WEB_NAMESPACE, environment });
 
 test("web and PWA retain ordered pending record chains across reopen in separate databases", async () => {
   const { environment } = fakeIndexedDb();
@@ -35,21 +44,12 @@ test("web and PWA retain ordered pending record chains across reopen in separate
   await run(pwa, save);
   expect(await run(web, read)).toEqual(saved);
   expect(await run(pwa, read)).toEqual(saved);
-  const proof = {
-    intentId: "edit",
-    collection: "priceListItems",
-    id: "server",
-    revision: 2,
-  } as const;
   const settle = Effect.flatMap(open, (storage) =>
-    storage.updateOutbox((rows) => [rows.slice(2), undefined, [proof]]),
+    storage.updateOutbox((rows) => [rows.slice(2), undefined]),
   );
-  const confirmations = Effect.flatMap(open, (storage) => storage.readConfirmations);
   await run(web, settle);
-  expect(await run(pwa, confirmations)).toEqual([]);
   await run(pwa, settle);
   for (const adapter of [web, pwa]) {
     expect(await run(adapter, read)).toEqual(saved.slice(2));
-    expect(await run(adapter, confirmations)).toEqual([proof]);
   }
 });

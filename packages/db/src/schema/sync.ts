@@ -25,6 +25,8 @@ export const syncWatermarks = pgTable("sync_watermarks", {
   seq: bigint("seq", { mode: "number" }).notNull(),
   /** Contentless invalidation version for Workspace views outside the entity change feed. */
   viewSeq: bigint("view_seq", { mode: "number" }).notNull().default(0),
+  /** Highest `mcp_resource_events.seq` purged for this Workspace (ADR-0016 Last-Event-ID aging). */
+  mcpPurgedSeq: bigint("mcp_purged_seq", { mode: "number" }).notNull().default(0),
 });
 
 /**
@@ -52,7 +54,7 @@ export const syncChanges = pgTable(
     check("sync_changes_op", sql`${t.op} in ('upsert', 'delete')`),
     check(
       "sync_changes_collection",
-      sql`${t.collection} in ('contacts', 'priceListItems', 'expenses', 'documents')`,
+      sql`${t.collection} in ('contacts', 'priceListItems', 'expenses', 'documents', 'bankMovements')`,
     ),
   ],
 );

@@ -1,6 +1,10 @@
 /** `DocumentsRepo` over `documents`, `document_lines`, and `document_relations`. */
 
-import { DocumentsModule, DocumentsRepo } from "@kvitbit/core";
+import {
+  advanceDeductionsOf,
+  DocumentRecord as DocumentRecordSchema,
+  DocumentsRepo,
+} from "@kvitbit/core";
 import { StoreUnavailable } from "@kvitbit/core/ports";
 import {
   ContactId,
@@ -13,7 +17,6 @@ import {
   IsoDate,
   LineId,
   Locale,
-  NotFound,
   NumberingSeriesId,
   PaymentMethod,
   PriceListItemId,
@@ -35,17 +38,15 @@ import {
   encodeVatBreakdown,
   formatDecimal,
   formatNullableDecimal,
+  normalizeVariableSymbol,
   parseDecimal,
   parseJson,
   parseNullableDecimal,
   StoredUuid,
   toJsonb,
-  toPgDate,
   VatBreakdownJson,
 } from "../codec";
-import { writeErrors } from "../errors";
 import { col, type DbRow, type DbValue, makeTable, type SqlTable, type TableSpec } from "../table";
-import { selectReportRows } from "./reportArchivePages";
 
 const readNullablePriceListItemId = decodeStored(Schema.NullOr(PriceListItemId));
 const decodeNullableText = decodeStored(Schema.NullOr(Schema.String));
@@ -75,13 +76,6 @@ type DocumentRecord = Effect.Success<ReturnType<DocumentsRepo["Service"]["get"]>
 type LineRecord = DocumentRecord["lines"][number];
 type LinkRecord = DocumentRecord["links"][number];
 
-const isOverdueRow = (row: DocumentRecord, today: string): boolean =>
-  (row.kind === "invoice" ||
-    (row.kind === "proforma" && !Arr.some(row.links, (l) => l.relation === "final_invoice_for"))) &&
-  row.status === "issued" &&
-  (row.settlement === "unpaid" || row.settlement === "partially_paid") &&
-  row.dueOn < today;
-
 const readItemPrice = parseJson(Schema.Struct({ currency: CurrencyCode, net: Schema.String }));
 const readFxOverride = parseJson(
   Schema.Struct({ manual: Schema.Struct({ rate: Schema.String, quantity: Schema.Finite }) }),
@@ -91,7 +85,7 @@ const {
   contact: ContactSnapshot,
   issuer: IssuerSnapshot,
   given: Given,
-} = DocumentsModule.DocumentRecord.fields;
+} = DocumentRecordSchema.fields;
 const readContact = parseJson(
   Schema.Unknown.pipe(Schema.refine(Schema.is(Schema.NullOr(ContactSnapshot)))),
 );
@@ -183,7 +177,8 @@ const encodeDocument: TableSpec<DocumentRecord>["encode"] = (row) => ({
   number: row.number,
   series_id: row.seriesId,
   contact_id: row.contactId,
-  bank_account_id: row.issuer.bankAccount?.id ?? null,
+  bank_account_id:
+    row.status === "draft" ? (row.given.bankAccount ?? null) : (row.issuer.bankAccount?.id ?? null),
   contact_snapshot: toJsonb(row.contact),
   issuer_snapshot: toJsonb(row.issuer),
   given: toJsonb(row.given),
@@ -196,6 +191,8 @@ const encodeDocument: TableSpec<DocumentRecord>["encode"] = (row) => ({
   due_on: row.dueOn,
   prices_include_vat: row.pricesIncludeVat,
   variable_symbol: row.variableSymbol,
+  variable_symbol_normalized: normalizeVariableSymbol(row.variableSymbol),
+  search_text: Str.toLowerCase(`${row.number ?? ""}\n${row.contact.name}`),
   order_number: row.orderNumber,
   vat_breakdown: encodeJson(encodeVatBreakdown(row.totals)),
   total_net: formatDecimal(row.totals.net.amount),
@@ -210,6 +207,8 @@ const encodeDocument: TableSpec<DocumentRecord>["encode"] = (row) => ({
   payment_rounding: row.paymentRounding,
   reminders_choice: row.remindersChoice,
   reminders_on: row.remindersOn,
+  reminder_epoch: row.reminderArm.epoch,
+  reminder_armed_due_on: row.reminderArm.armedDueOn,
   paid_amount: formatDecimal(row.paidAmount),
   payments: row.payments,
   settlement: row.settlement,
@@ -222,6 +221,7 @@ const encodeDocument: TableSpec<DocumentRecord>["encode"] = (row) => ({
   created_at: row.createdAt,
   updated_at: row.updatedAt,
   issued_at: row.issuedAt,
+  last_edited_at: row.lastEditedAt,
 });
 
 const decodeLine = (lr: DbRow): LineRecord => ({
@@ -266,11 +266,20 @@ const decodeDocument = (
   links: ReadonlyArray<LinkRecord>,
 ): DocumentRecord => {
   const fx = decodeFx(row);
+  const kind = readDocumentKind(row["kind"]);
+  const currency = readCurrencyCode(row["currency"]);
+  const pricesIncludeVat = Boolean(row["prices_include_vat"]);
+  const advanceDeductions = advanceDeductionsOf({
+    kind,
+    lines,
+    currency,
+    pricesIncludeVat,
+  });
   return {
     id: docId,
     workspaceId: decodeWorkspaceId(row["workspace_id"]),
     revision: Number(row["revision"]),
-    kind: readDocumentKind(row["kind"]),
+    kind,
     status: readDocumentStatus(row["status"]),
     locked: Boolean(row["locked"]),
     lockedAt: readNullableText(row["locked_at"]),
@@ -280,17 +289,18 @@ const decodeDocument = (
     contact,
     issuer,
     given: readGiven(row["given"]),
-    currency: readCurrencyCode(row["currency"]),
+    currency,
     language: readLocale(row["language"]),
     paymentMethod: readPaymentMethod(row["payment_method"]),
     note: readNullableText(row["note"]),
     issuedOn: readIsoDate(row["issued_on"]),
     taxableSupplyOn: readNullableIsoDate(row["taxable_supply_on"] ?? null),
     dueOn: readIsoDate(row["due_on"]),
-    pricesIncludeVat: Boolean(row["prices_include_vat"]),
+    pricesIncludeVat,
     variableSymbol: readNullableText(row["variable_symbol"]),
     orderNumber: readNullableText(row["order_number"]),
     lines,
+    ...(advanceDeductions === undefined ? undefined : { advanceDeductions }),
     totals: readVatBreakdown(row["vat_breakdown"]),
     fx,
     fxOverride: decodeFxOverride(row["fx_override"]),
@@ -298,6 +308,10 @@ const decodeDocument = (
     paymentRounding: readPaymentRounding(row["payment_rounding"]),
     remindersChoice: readRemindersChoice(row["reminders_choice"]),
     remindersOn: Boolean(row["reminders_on"]),
+    reminderArm: {
+      epoch: Number(row["reminder_epoch"] ?? 0),
+      armedDueOn: readNullableIsoDate(row["reminder_armed_due_on"] ?? null),
+    },
     links,
     paidAmount: parseDecimal(row["paid_amount"]),
     payments: Number(row["payments"]),
@@ -313,6 +327,7 @@ const decodeDocument = (
     createdAt: readText(row["created_at"]),
     updatedAt: readText(row["updated_at"]),
     issuedAt: readNullableText(row["issued_at"]),
+    lastEditedAt: readNullableText(row["last_edited_at"]),
   };
 };
 
@@ -433,6 +448,8 @@ const spec: TableSpec<DocumentRecord> = {
       "payment_rounding",
       "reminders_choice",
       "reminders_on",
+      "reminder_epoch",
+      col.date("reminder_armed_due_on"),
       col.numeric("paid_amount"),
       "payments",
       "settlement",
@@ -445,6 +462,7 @@ const spec: TableSpec<DocumentRecord> = {
       col.instant("created_at"),
       col.instant("updated_at"),
       col.instant("issued_at"),
+      col.instant("last_edited_at"),
     ],
     ", ",
   ),
@@ -458,92 +476,74 @@ const findDraftsUsingBankAccount = (
   table: SqlTable<DocumentRecord>,
 ): DocumentsRepo["Service"]["draftsUsingBankAccount"] =>
   Effect.fn("DocumentsRepo.draftsUsingBankAccount")((workspaceId, bankAccountId) =>
-    Effect.map(table.select(workspaceId, sql`status = 'draft'`), (rows) =>
-      Arr.filter(
-        rows,
-        (row) =>
-          row.given.bankAccount === bankAccountId || row.issuer.bankAccount?.id === bankAccountId,
-      ),
-    ),
+    table.select(workspaceId, sql`status = 'draft' and given->>'bankAccount' = ${bankAccountId}`),
   );
 
 const reportableDocuments = (
   sql: SqlClient.SqlClient,
   table: SqlTable<DocumentRecord>,
 ): DocumentsRepo["Service"]["reportable"] =>
-  Effect.fn("DocumentsRepo.reportable")((workspaceId, range) =>
-    selectReportRows(
-      sql,
-      "documents",
-      range.field === "issuedOn"
-        ? sql`status in ('issued', 'cancelled')
-                  and issued_on >= ${toPgDate(range.from)}::date
-                  and issued_on <= ${toPgDate(range.to)}::date`
-        : sql`status in ('issued', 'cancelled')
-                  and kind <> 'proforma'
-                  and coalesce(taxable_supply_on, issued_on) >= ${toPgDate(range.from)}::date
-                  and coalesce(taxable_supply_on, issued_on) <= ${toPgDate(range.to)}::date`,
-      (where) => table.select(workspaceId, where),
-    ),
-  );
-
-const linkDocumentSchedule = (sql: SqlClient.SqlClient): DocumentsRepo["Service"]["linkSchedule"] =>
-  Effect.fn("DocumentsRepo.linkSchedule")((workspaceId, id, link) =>
-    sql
-      .withTransaction(
-        sql<{ readonly id: string }>`
-                update documents
-                set schedule_id = ${link.scheduleId},
-                    occurrence = ${link.occurrence}::date,
-                    revision = revision + 1
-                where workspace_id = ${workspaceId} and id = ${id}
-                returning id
-              `,
-      )
-      .pipe(
-        Effect.catch(writeErrors("documents")),
-        Effect.flatMap((rows) =>
-          NotFound.make({ entity: "Document", id }).pipe(
-            Effect.when(Effect.succeed(rows.length === 0)),
-            Effect.asVoid,
-          ),
-        ),
-      ),
-  );
+  Effect.fn("DocumentsRepo.reportable")((workspaceId, range) => {
+    const filters: Statement.Fragment[] = [sql`status in ('issued', 'cancelled')`];
+    const dateExpr =
+      range.field === "issuedOn" ? sql`issued_on` : sql`coalesce(taxable_supply_on, issued_on)`;
+    if (range.field === "taxPoint") filters.push(sql`kind <> 'proforma'`);
+    if (range.from !== undefined) filters.push(sql`${dateExpr} >= ${range.from}::date`);
+    if (range.to !== undefined) filters.push(sql`${dateExpr} <= ${range.to}::date`);
+    if (range.ids !== undefined) filters.push(sql`id = any(${range.ids}::uuid[])`);
+    return table.select(workspaceId, sql.and(filters));
+  });
 
 type DocumentSearch = Parameters<DocumentsRepo["Service"]["search"]>;
+
+const overdueSql = (sql: SqlClient.SqlClient, today: string): Statement.Fragment => sql`(
+  (
+    kind = 'invoice'
+    or (
+      kind = 'proforma'
+      and not exists (
+        select 1 from document_relations dr
+        where dr.workspace_id = documents.workspace_id
+          and dr.from_document_id = documents.id
+          and dr.relation = 'final_invoice_for'
+      )
+    )
+  )
+  and status = 'issued'
+  and settlement in ('unpaid', 'partially_paid')
+  and due_on < ${today}::date
+)`;
+
+const overdueFilterSql = (
+  sql: SqlClient.SqlClient,
+  overdue: NonNullable<DocumentSearch[1]["overdue"]>,
+): Statement.Fragment =>
+  overdue.value ? overdueSql(sql, overdue.today) : sql`not ${overdueSql(sql, overdue.today)}`;
 
 const documentSearchWhere = (
   sql: SqlClient.SqlClient,
   s: DocumentSearch[1],
   page: DocumentSearch[2],
 ) => {
-  const filters: Statement.Fragment[] = [];
-  if (s.kind !== undefined) filters.push(sql`kind = ${s.kind}`);
-  if (s.status !== undefined) filters.push(sql`status = ${s.status}`);
-  if (s.settlement !== undefined) filters.push(sql`settlement = ${s.settlement}`);
-  if (s.contactId !== undefined) filters.push(sql`contact_id = ${s.contactId}`);
-  if (s.from !== undefined) filters.push(sql`issued_on >= ${s.from}::date`);
-  if (s.to !== undefined) filters.push(sql`issued_on <= ${s.to}::date`);
-  if (page.after !== undefined) {
-    const [afterDate, afterId] = page.after;
-    filters.push(
-      sql`(issued_on < ${afterDate}::date or (issued_on = ${afterDate}::date and id < ${afterId}::uuid))`,
-    );
-  }
+  const filters = Arr.filter(
+    [
+      s.kind !== undefined ? sql`kind = ${s.kind}` : undefined,
+      s.status !== undefined ? sql`status = ${s.status}` : undefined,
+      s.settlement !== undefined ? sql`settlement = ${s.settlement}` : undefined,
+      s.contactId !== undefined ? sql`contact_id = ${s.contactId}` : undefined,
+      s.from !== undefined ? sql`issued_on >= ${s.from}::date` : undefined,
+      s.to !== undefined ? sql`issued_on <= ${s.to}::date` : undefined,
+      s.overdue === undefined ? undefined : overdueFilterSql(sql, s.overdue),
+      s.text !== undefined && s.text !== ""
+        ? sql`strpos(coalesce(search_text, lower(coalesce(number, '') || E'\n' || coalesce(contact_snapshot->>'name', ''))), ${Str.toLowerCase(s.text)}) > 0`
+        : undefined,
+      page.after !== undefined
+        ? sql`(issued_on < ${page.after[0]}::date or (issued_on = ${page.after[0]}::date and id < ${page.after[1]}::uuid))`
+        : undefined,
+    ],
+    Predicate.isNotUndefined,
+  );
   return filters.length > 0 ? sql.and(filters) : undefined;
-};
-
-const matchesDocumentSearch = (row: DocumentRecord, s: DocumentSearch[1]): boolean => {
-  if (s.overdue !== undefined && isOverdueRow(row, s.overdue.today) !== s.overdue.value) {
-    return false;
-  }
-  if (s.text !== undefined && s.text !== "") {
-    const needle = Str.toLowerCase(s.text);
-    const hay = Str.toLowerCase(`${row.number ?? ""}\n${row.contact.name}`);
-    if (!Str.includes(needle)(hay)) return false;
-  }
-  return true;
 };
 
 const searchDocuments = (
@@ -552,19 +552,11 @@ const searchDocuments = (
 ): DocumentsRepo["Service"]["search"] =>
   Effect.fn("DocumentsRepo.search")((workspaceId, s, page) => {
     const where = documentSearchWhere(sql, s, page);
-    const needsMemoryFilter = s.overdue !== undefined || (s.text !== undefined && s.text !== "");
-    const tail = needsMemoryFilter
-      ? sql`order by issued_on desc, id desc`
-      : sql`order by issued_on desc, id desc limit ${page.limit + 1}`;
-    return Effect.map(table.select(workspaceId, where, tail), (rows) => {
-      const filtered = needsMemoryFilter
-        ? Arr.filter(rows, (row) => matchesDocumentSearch(row, s))
-        : rows;
-      return {
-        rows: filtered.slice(0, page.limit),
-        more: filtered.length > page.limit,
-      };
-    });
+    const tail = sql`order by issued_on desc, id desc limit ${page.limit + 1}`;
+    return Effect.map(table.select(workspaceId, where, tail), (rows) => ({
+      rows: rows.slice(0, page.limit),
+      more: rows.length > page.limit,
+    }));
   });
 
 export const DocumentsRepoSql: Layer.Layer<DocumentsRepo, never, SqlClient.SqlClient> =
@@ -590,7 +582,6 @@ export const DocumentsRepoSql: Layer.Layer<DocumentsRepo, never, SqlClient.SqlCl
         remove: Effect.fn("DocumentsRepo.remove")((workspaceId, id, expectedRevision) =>
           table.remove(workspaceId, id, expectedRevision),
         ),
-        linkSchedule: linkDocumentSchedule(sql),
         search: searchDocuments(sql, table),
         reportable: reportableDocuments(sql, table),
         receivable: Effect.fn("DocumentsRepo.receivable")((workspaceId) =>
@@ -602,6 +593,18 @@ export const DocumentsRepoSql: Layer.Layer<DocumentsRepo, never, SqlClient.SqlCl
           ),
         ),
         draftsUsingBankAccount: findDraftsUsingBankAccount(sql, table),
+        findByVariableSymbol: Effect.fn("DocumentsRepo.findByVariableSymbol")(
+          (workspaceId, normalizedVs) =>
+            table.select(
+              workspaceId,
+              sql`variable_symbol_normalized = ${normalizedVs}
+                or (
+                  variable_symbol_normalized is null
+                  and variable_symbol is not null
+                  and ltrim(regexp_replace(variable_symbol, '[^0-9]', '', 'g'), '0') = ${normalizedVs}
+                )`,
+            ),
+        ),
       });
     }),
   );

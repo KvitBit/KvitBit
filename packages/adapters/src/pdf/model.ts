@@ -44,7 +44,7 @@ export interface RenderParty {
   readonly vatId: string | null;
 }
 
-export interface RenderIssuer extends RenderParty {
+interface RenderIssuer extends RenderParty {
   /** Civil Code §435 commercial register line, e.g. "Zapsána v OR u Městského soudu v Praze, oddíl C, vložka 334912". */
   readonly registerEntry: string | null;
   readonly email: string | null;
@@ -137,7 +137,7 @@ export interface DocumentRenderModel {
   };
   /**
    * StatutoryText notes (core-ports 5.4). When omitted, the template derives them from the
-   * regime, kind and line treatments with `statutoryNotes`.
+   * regime, kind and line treatments with `StatutoryText.notes`.
    */
   readonly statutoryNotes?: ReadonlyArray<{ readonly code: string; readonly text: string }>;
   /** Payment QR payload (rule D12); rendered to SVG by the template. */

@@ -6,21 +6,21 @@ import {
   type UiError,
 } from "@kvitbit/ui-port/api";
 import { formatDateTime } from "@kvitbit/ui-port/format";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
-import { Archive, Download } from "lucide-react-native";
+import Archive from "lucide-react-native/icons/archive";
+import Download from "lucide-react-native/icons/download";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
+import { type KeyValueStorage, useKeyValueStorage } from "../../platform/key-value-storage";
 import { useTransfer } from "../../platform/transfer";
 import { useApi } from "../../runtime/api-runtime";
-import { fromMobilePromise } from "../../runtime/request-intent";
 import { Banner, Button, Card, Text, useOverlay } from "../../ui";
-import { useRequestMutation } from "../documents/request-mutation";
-import { runFeatureCallback, runFeatureEffect } from "../ui-effect";
+import { useRequestMutation } from "../shared/request-mutation";
+import { runFeatureCallback, runFeatureEffect } from "../shared/ui-effect";
 import { buildDataExportDownload, EXPORT_POLL_INTERVAL, pendingExportSlot } from "./model";
 
 type ExportState =
@@ -39,16 +39,17 @@ const fromJob = (job: ExportJobView): ExportState => {
 
 const decodeExportId = Schema.decodeUnknownOption(ExportId);
 
-const storage = {
-  read: (slot: string) =>
-    fromMobilePromise(() => AsyncStorage.getItem(slot)).pipe(
-      Effect.map((raw) => Option.getOrNull(decodeExportId(raw))),
-      Effect.orElseSucceed(() => null),
-    ),
-  write: (slot: string, id: string) =>
-    Effect.ignore(fromMobilePromise(() => AsyncStorage.setItem(slot, id))),
-  clear: (slot: string) => Effect.ignore(fromMobilePromise(() => AsyncStorage.removeItem(slot))),
-};
+const readExportId = (storage: KeyValueStorage, slot: string) =>
+  storage.get(slot).pipe(
+    Effect.map((raw) => raw.pipe(Option.flatMap(decodeExportId), Option.getOrNull)),
+    Effect.orElseSucceed(() => null),
+  );
+
+const writeExportId = (storage: KeyValueStorage, slot: string, id: string) =>
+  Effect.ignore(storage.set(slot, id));
+
+const clearExportId = (storage: KeyValueStorage, slot: string) =>
+  Effect.ignore(storage.remove(slot));
 
 type PollStep = "running" | "settled";
 type ExportSetters = {
@@ -60,33 +61,38 @@ type ExportSetters = {
 const applyPoll = (
   res: ApiResult<ExportJobView>,
   slot: string,
+  storage: KeyValueStorage,
   { setState, setError }: ExportSetters,
 ): Effect.Effect<PollStep> => {
   if (res._tag === "Err") {
     setError(res.error);
     if (res.error._tag !== "NotFound") return Effect.succeed("running");
     setState({ _tag: "Idle" });
-    return Effect.as(storage.clear(slot), "settled");
+    return Effect.as(clearExportId(storage, slot), "settled");
   }
   setError(null);
   const next = fromJob(res.value);
   if (next._tag === "Running") return Effect.succeed("running");
   setState(next);
   return next._tag === "Failed"
-    ? Effect.as(storage.clear(slot), "settled")
+    ? Effect.as(clearExportId(storage, slot), "settled")
     : Effect.succeed("settled");
 };
 
-function useRestoredExport(slot: string, setState: ExportSetters["setState"]) {
+function useRestoredExport(
+  slot: string,
+  storage: KeyValueStorage,
+  setState: ExportSetters["setState"],
+) {
   useEffect(
     () =>
       runFeatureCallback({
-        effect: Effect.map(storage.read(slot), (id) =>
+        effect: Effect.map(readExportId(storage, slot), (id) =>
           setState(id === null ? { _tag: "Idle" } : { _tag: "Running", id }),
         ),
         onExit: () => undefined,
       }),
-    [slot, setState],
+    [slot, storage, setState],
   );
 }
 
@@ -95,43 +101,46 @@ function useExportPolling(params: {
   readonly workspaceId: WorkspaceId;
   readonly exportId: ExportId | null;
   readonly slot: string;
+  readonly storage: KeyValueStorage;
   readonly setters: ExportSetters;
 }) {
   const { run } = useApi();
-  const { workspaceId, exportId, slot, setters } = params;
+  const { workspaceId, exportId, slot, storage, setters } = params;
   useEffect(() => {
     if (exportId === null) return;
     const poll = Effect.flatMap(
       Effect.promise(() =>
         run((api) => api.reports.getExport({ params: { workspaceId, exportId } })),
       ),
-      (res) => applyPoll(res, slot, setters),
+      (res) => applyPoll(res, slot, storage, setters),
     );
     const loop = Effect.repeat(poll, {
       schedule: Schedule.spaced(EXPORT_POLL_INTERVAL),
       until: (step) => step === "settled",
     });
     return runFeatureCallback({ effect: loop, onExit: () => undefined });
-  }, [run, exportId, slot, setters, workspaceId]);
+  }, [run, exportId, slot, storage, setters, workspaceId]);
 }
 
 /**
  * One Workspace's async data export: start, poll until ready or failed, then download and share.
- * The running export id lives in AsyncStorage, so leaving the screen stops polling and returning
- * resumes it. Mount with `key={workspaceId}` so a Workspace switch starts from that Workspace.
+ * The running export id lives in persisted key-value storage, so leaving the screen stops polling
+ * and returning resumes it. Mount with `key={workspaceId}` so a Workspace switch starts fresh.
  */
 function useDataExport(workspaceId: WorkspaceId) {
   const mutate = useRequestMutation(workspaceId);
+  const storage = useKeyValueStorage();
   const slot = pendingExportSlot(workspaceId);
   const [state, setState] = useState<ExportState>({ _tag: "Restoring" });
   const [error, setError] = useState<UiError | null>(null);
   const setters = useMemo(() => ({ setState, setError }), []);
 
-  useRestoredExport(slot, setState);
+  useRestoredExport(slot, storage, setState);
   useExportPolling({
     workspaceId,
     exportId: state._tag === "Running" ? state.id : null,
     slot,
+    storage,
     setters,
   });
 
@@ -154,21 +163,21 @@ function useDataExport(workspaceId: WorkspaceId) {
             setState({ _tag: "Idle" });
             return;
           }
-          if (res.value.status === "running") yield* storage.write(slot, res.value.id);
+          if (res.value.status === "running") yield* writeExportId(storage, slot, res.value.id);
           setState(fromJob(res.value));
         }),
       ),
-    [mutate, slot, workspaceId],
+    [mutate, slot, storage, workspaceId],
   );
 
-  return { state, error, start, slot, ...setters };
+  return { state, error, start, slot, storage, ...setters };
 }
 
 export function DataExportCard({ workspaceId }: { readonly workspaceId: WorkspaceId }) {
   const { t, text, locale } = useI18n();
   const transfer = useTransfer();
   const overlay = useOverlay();
-  const { state, setState, error, setError, start, slot } = useDataExport(workspaceId);
+  const { state, setState, error, setError, start, slot, storage } = useDataExport(workspaceId);
 
   const download = useCallback(
     (job: ExportJobView) =>
@@ -185,11 +194,11 @@ export function DataExportCard({ workspaceId }: { readonly workspaceId: Workspac
             setError(shared.error);
             return;
           }
-          yield* storage.clear(slot);
+          yield* clearExportId(storage, slot);
           overlay.toast(t("reports.export.ready"));
         }),
       ),
-    [overlay, setError, setState, slot, t, transfer, workspaceId],
+    [overlay, setError, setState, slot, storage, t, transfer, workspaceId],
   );
 
   return (

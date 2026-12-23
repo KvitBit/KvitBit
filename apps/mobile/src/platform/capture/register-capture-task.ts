@@ -4,22 +4,34 @@ import * as BackgroundTask from "expo-background-task";
 import * as TaskManager from "expo-task-manager";
 import { Platform } from "react-native";
 import { runBackgroundCaptureDrain } from "../../features/expenses/background-drain";
-import { credentialsFor, makeApiRunner } from "../../runtime/api-client-runtime";
+import { makeCaptureQueue } from "../../features/expenses/capture-queue";
+import { credentialsFor, makeSessionApiRunner } from "../../runtime/api-client-runtime";
 import { fromMobilePromise, runMobileEffect } from "../../runtime/request-intent";
-import { legacyMarker } from "../legacy-storage";
 import { BACKGROUND_CAPTURE_DRAIN_TASK } from "./background-drain";
-import { currentBinding } from "./capture-binding";
+import type { CaptureBinding } from "./capture-binding";
+import { removeReceiptBytes, saveReceiptBytes } from "./receipt-files";
 
-export const registerCaptureTask = <E>(open: Effect.Effect<unknown, E, Scope.Scope>) => {
-  // A cold Expo task has no React provider. Only reopen an already upgraded
-  // runtime, leaving first activation to the LocalStore release gate.
+export const registerCaptureTask = <E>(
+  open: Effect.Effect<{ readonly capture: CaptureBinding }, E, Scope.Scope>,
+) => {
+  // A cold Expo background task has no React provider, so open native SQLite directly.
   const drain = Effect.fn("Capture.background")(function* () {
-    if (currentBinding() === undefined && (yield* legacyMarker) === "sealed") {
-      yield* open;
-    }
+    const { capture } = yield* open;
+    const queue = makeCaptureQueue({
+      storage: capture.storage,
+      saveBytes: saveReceiptBytes,
+      removeBytes: removeReceiptBytes,
+    });
     return yield* fromMobilePromise(() =>
       runBackgroundCaptureDrain({
-        createApi: (origin, token) => makeApiRunner(origin, credentialsFor(token), () => "en"),
+        queue,
+        createApi: (origin, token, userId) =>
+          makeSessionApiRunner({
+            origin,
+            credentials: credentialsFor(token),
+            acceptLanguage: () => "en",
+            userId,
+          }),
       }),
     );
   });

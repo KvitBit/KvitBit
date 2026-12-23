@@ -18,17 +18,19 @@ import {
   type Locale,
   NotificationDeliveryId,
   NotificationId,
-  PushDeviceId,
+  type PersonalWebhookId,
+  type PushDeviceId,
   type UserId,
   type WorkspaceId,
 } from "@kvitbit/domain/contract";
-import { EmailSender, PushSender, PushTokenCipher } from "@kvitbit/domain/ports";
+import { EmailSender, PushSender, PushTokenCipher, WebhookSender } from "@kvitbit/domain/ports";
 import * as EffectArray from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { newId } from "../../shared/ids";
 import { CoreStore } from "../../store/CoreStore";
@@ -36,7 +38,13 @@ import { UserDirectory } from "../workspaces/ports";
 import { WorkspacesRepo } from "../workspaces/repo";
 import { PushDevicesRepo } from "./devices-repo";
 import { AlertJobs } from "./jobs";
-import type { AlertEventRecord, NotificationDeliveryRecord, NotificationRecord } from "./record";
+import { PersonalWebhooksRepo } from "./personal-webhooks-repo";
+import type {
+  AlertEventRecord,
+  NotificationDeliveryRecord,
+  NotificationDeliveryTarget,
+  NotificationRecord,
+} from "./record";
 import { renderAlert, renderPush } from "./render";
 import { type NotificationPreference, NotificationsRepo } from "./repo";
 import {
@@ -48,9 +56,10 @@ import {
 import { NotificationSettingsRepo, type WorkspacePreferenceRecord } from "./settings-repo";
 import { NotificationTimers } from "./timers";
 import { TOPIC_POLICY, type TopicPolicy, targets } from "./topics";
+import { describeFailure, sendSigned, webhookBody } from "./webhook-steps";
 
 /** Retention of inbox rows and fanned-out events (ADR-0009, J3a exception). */
-export const NOTIFICATION_RETENTION_MILLIS = 90 * 24 * 60 * 60 * 1000;
+const NOTIFICATION_RETENTION_MILLIS = 90 * 24 * 60 * 60 * 1000;
 
 export class NotificationRetry extends Schema.TaggedError<
   NotificationRetry,
@@ -84,6 +93,7 @@ const effective = (
   resolvePreference({
     mandatory: channel === "in_app" && policy.mandatoryInApp,
     channel,
+    defaultEnabled: policy.defaultEnabled,
     override: Option.getOrUndefined(
       EffectArray.findFirst(prefs.overrides, (p) => p.channel === channel),
     ),
@@ -103,22 +113,29 @@ const recipients = Effect.fn("recipients")(function* (
 
 const queuedDelivery = Effect.fn("queuedDelivery")(function* (
   notification: { readonly id: NotificationId; readonly workspaceId: WorkspaceId },
-  target: { readonly channel: NotificationDeliveryRecord["channel"]; readonly address: string },
+  target: NotificationDeliveryTarget,
   at: string,
   deliverAfter: string | null,
 ) {
-  // Email keeps its ADR-0009 key; push has one row and one key per device.
-  const key =
-    target.channel === "email"
-      ? `notification:${notification.id}:email`
-      : `notification:${notification.id}:push:${target.address}`;
+  // Email keeps its ADR-0009 key; push and personal webhook have one row and key per target.
+  let key: string;
+  switch (target._tag) {
+    case "Email":
+      key = `notification:${notification.id}:email`;
+      break;
+    case "PushDevice":
+      key = `notification:${notification.id}:push:${target.deviceId}`;
+      break;
+    case "PersonalWebhook":
+      key = `notification:${notification.id}:webhook:${target.webhookId}`;
+      break;
+  }
   yield* (yield* NotificationsRepo).insertDelivery({
     id: yield* newId(NotificationDeliveryId.make),
     workspaceId: notification.workspaceId,
     revision: 1,
     notificationId: notification.id,
-    channel: target.channel,
-    targetAddress: target.address,
+    target,
     // Quiet hours park the row as `deferred`; OutboxReconcile never reads that status.
     status: deliverAfter === null ? "queued" : "deferred",
     deliverAfter,
@@ -142,6 +159,21 @@ const pushDevices = Effect.fn("pushDevices")(function* (
   return yield* (yield* PushDevicesRepo).activeOfUser(userId);
 });
 
+/** Enabled personal webhooks matching `(userId, workspaceId, topic)` when webhook channel is on. */
+const personalWebhooks = Effect.fn("personalWebhooks")(function* (
+  event: AlertEventRecord,
+  prefs: RecipientPrefs,
+  policy: TopicPolicy,
+  userId: UserId,
+) {
+  if (!((yield* WebhookSender).enabled && effective(prefs, policy, "webhook").enabled)) return [];
+  return yield* (yield* PersonalWebhooksRepo).enabledForUserTopicWorkspace(
+    userId,
+    event.workspaceId,
+    event.topic,
+  );
+});
+
 /** Email this event now (`instant`), later in a digest, or never (disabled or `off`). */
 const emailMode = (prefs: RecipientPrefs, policy: TopicPolicy) => {
   const email = effective(prefs, policy, "email");
@@ -160,7 +192,8 @@ const fanoutUser = Effect.fn("fanoutUser")(function* (
   const inApp = effective(prefs, policy, "in_app").enabled;
   const email = emailMode(prefs, policy);
   const devices = yield* pushDevices(prefs, policy, user.userId);
-  if (!(inApp || email !== "none" || devices.length > 0)) return;
+  const hooks = yield* personalWebhooks(event, prefs, policy, user.userId);
+  if (!(inApp || email !== "none" || devices.length > 0 || hooks.length > 0)) return;
   const notification = yield* (yield* NotificationsRepo).insertNotification({
     id: yield* newId(NotificationId.make),
     workspaceId: event.workspaceId,
@@ -173,17 +206,20 @@ const fanoutUser = Effect.fn("fanoutUser")(function* (
     resourceType: event.resourceType,
     resourceId: event.resourceId,
     readAt: null,
-    // External only: the row exists for its deliveries or digest but stays out of the inbox.
-    archivedAt: inApp ? null : at,
+    archivedAt: null,
+    inAppVisible: inApp,
+    digestedAt: null,
     createdAt: at,
   });
   // Critical alerts bypass quiet hours (ADR-0011).
   const after =
     policy.severity === "critical" ? null : quietUntil({ settings: prefs.settings, at });
   if (email === "instant")
-    yield* queuedDelivery(notification, { channel: "email", address: user.email }, at, after);
+    yield* queuedDelivery(notification, { _tag: "Email", address: user.email }, at, after);
   for (const device of devices)
-    yield* queuedDelivery(notification, { channel: "push", address: device.id }, at, after);
+    yield* queuedDelivery(notification, { _tag: "PushDevice", deviceId: device.id }, at, after);
+  for (const hook of hooks)
+    yield* queuedDelivery(notification, { _tag: "PersonalWebhook", webhookId: hook.id }, at, after);
 });
 
 /** The stored preferences, overrides and timing of every recipient of one event. */
@@ -254,14 +290,27 @@ export const fanout = Effect.fn("fanout")(function* (workspaceId: WorkspaceId, i
 /** J3 for push: the target device still exists, is the recipient's and is not revoked. */
 const deviceIneligible = Effect.fn("deviceIneligible")(function* (
   userId: UserId,
-  row: NotificationDeliveryRecord,
+  deviceId: PushDeviceId,
 ) {
   if (!(yield* PushSender).enabled) return "push_disabled";
-  const device = yield* (yield* PushDevicesRepo).findOwn(
-    userId,
-    PushDeviceId.make(row.targetAddress),
-  );
+  const device = yield* (yield* PushDevicesRepo).findOwn(userId, deviceId);
   return Option.isSome(device) && device.value.revokedAt === null ? null : "device_revoked";
+});
+
+/** J3 for personal webhooks: sender on, hook exists & enabled, topic and workspace filter permit. */
+const webhookIneligible = Effect.fn("webhookIneligible")(function* (
+  userId: UserId,
+  topic: string,
+  workspaceId: WorkspaceId,
+  webhookId: PersonalWebhookId,
+) {
+  if (!(yield* WebhookSender).enabled) return "webhook_disabled";
+  const hook = yield* (yield* PersonalWebhooksRepo).findOwn(userId, webhookId);
+  if (Option.isNone(hook) || !hook.value.enabled) return "webhook_disabled";
+  if (!hook.value.topics.includes(topic)) return "webhook_filtered";
+  const filter = hook.value.workspaceFilterIds;
+  if (filter !== null && !filter.includes(workspaceId)) return "webhook_filtered";
+  return null;
 });
 
 /** Why a queued send no longer goes out (J3), or null when it still does. */
@@ -280,7 +329,19 @@ const ineligible = Effect.fn("ineligible")(function* (row: NotificationDeliveryR
     return "role_not_targeted";
   const users = yield* (yield* UserDirectory).lookup([notification.userId]);
   if (users.length === 0) return "user_deleted";
-  return row.channel === "push" ? yield* deviceIneligible(notification.userId, row) : null;
+  switch (row.target._tag) {
+    case "Email":
+      return null;
+    case "PushDevice":
+      return yield* deviceIneligible(notification.userId, row.target.deviceId);
+    case "PersonalWebhook":
+      return yield* webhookIneligible(
+        notification.userId,
+        notification.topic,
+        row.workspaceId,
+        row.target.webhookId,
+      );
+  }
 });
 
 const transition = Effect.fn("transition")(function* (
@@ -345,6 +406,7 @@ const SENT: SendOutcome = { _tag: "Sent" };
 
 const sendEmail = Effect.fn("sendEmail")(function* (
   row: NotificationDeliveryRecord,
+  address: string,
   notification: NotificationRecord,
   locale: Locale,
 ) {
@@ -352,8 +414,8 @@ const sendEmail = Effect.fn("sendEmail")(function* (
   return yield* (yield* EmailSender)
     .send(
       {
-        to: [row.targetAddress],
-        replyTo: "",
+        to: [address],
+        replyTo: null,
         subject: rendered.subject,
         html: rendered.html,
         text: rendered.text,
@@ -382,10 +444,10 @@ const sendEmail = Effect.fn("sendEmail")(function* (
 
 const sendPush = Effect.fn("sendPush")(function* (
   row: NotificationDeliveryRecord,
+  deviceId: PushDeviceId,
   notification: NotificationRecord,
   locale: Locale,
 ) {
-  const deviceId = PushDeviceId.make(row.targetAddress);
   const device = yield* (yield* PushDevicesRepo).findOwn(notification.userId, deviceId);
   if (Option.isNone(device) || device.value.revokedAt !== null) {
     return { _tag: "Final", status: "skipped", reason: "device_revoked" } satisfies SendOutcome;
@@ -440,6 +502,65 @@ const sendPush = Effect.fn("sendPush")(function* (
     );
 });
 
+const finalOutcome = (status: "failed" | "skipped", reason: string): SendOutcome => ({
+  _tag: "Final",
+  status,
+  reason,
+});
+
+const sendPersonalWebhook = Effect.fn("sendPersonalWebhook")(function* (
+  row: NotificationDeliveryRecord,
+  webhookId: PersonalWebhookId,
+  notification: NotificationRecord,
+) {
+  const hooks = yield* PersonalWebhooksRepo;
+  const hook = yield* hooks.findOwn(notification.userId, webhookId);
+  if (Option.isNone(hook) || !hook.value.enabled) {
+    return finalOutcome("skipped", "webhook_disabled");
+  }
+  if (!hook.value.topics.includes(notification.topic)) {
+    return finalOutcome("skipped", "webhook_filtered");
+  }
+  const filter = hook.value.workspaceFilterIds;
+  if (filter !== null && !filter.includes(row.workspaceId)) {
+    return finalOutcome("skipped", "webhook_filtered");
+  }
+  const store = yield* CoreStore;
+  const repo = yield* NotificationsRepo;
+  const event = yield* store.transaction(
+    repo.lockEvent(row.workspaceId, notification.alertEventId),
+  );
+  const body = yield* webhookBody(event);
+  const sent = yield* Effect.result(sendSigned(hook.value, event.id, body));
+  const at = yield* nowIso;
+  if (Result.isSuccess(sent)) {
+    yield* hooks.recordResult(notification.userId, webhookId, { _tag: "Delivered", at });
+    return SENT;
+  }
+  const error = describeFailure(sent.failure);
+  yield* hooks.recordResult(notification.userId, webhookId, { _tag: "Failed", at, error });
+  const outcome: SendOutcome =
+    sent.failure._tag === "WebhookRejected"
+      ? finalOutcome("failed", error)
+      : { _tag: "Retry", cause: "not_accepted" };
+  return outcome;
+});
+
+const sendChannel = (
+  row: NotificationDeliveryRecord,
+  notification: NotificationRecord,
+  locale: Locale,
+) => {
+  switch (row.target._tag) {
+    case "Email":
+      return sendEmail(row, row.target.address, notification, locale);
+    case "PushDevice":
+      return sendPush(row, row.target.deviceId, notification, locale);
+    case "PersonalWebhook":
+      return sendPersonalWebhook(row, row.target.webhookId, notification);
+  }
+};
+
 const settle =
   (outcome: SendOutcome, at: string) =>
   (current: NotificationDeliveryRecord): Partial<NotificationDeliveryRecord> => {
@@ -466,10 +587,7 @@ export const dispatch = Effect.fn("dispatch")(function* (
   if (row.status !== "sending") return row.status;
   const notification = yield* repo.getNotification(workspaceId, row.notificationId);
   const locale: Locale = yield* recipientLocale(workspaceId, notification.userId);
-  const outcome =
-    row.channel === "push"
-      ? yield* sendPush(row, notification, locale)
-      : yield* sendEmail(row, notification, locale);
+  const outcome = yield* sendChannel(row, notification, locale);
   const at = yield* nowIso;
   const next = yield* store.transaction(
     Effect.gen(function* () {

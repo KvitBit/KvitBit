@@ -5,7 +5,7 @@
  * to exercise every real foreign key, check constraint, and index.
  */
 import type { AccessMode } from "@kvitbit/api-contract";
-import { WorkspacesModule } from "@kvitbit/core";
+import { InvitationTokens } from "@kvitbit/core";
 import { CaptureInvitationDelivery } from "@kvitbit/core/testing";
 import {
   Caller,
@@ -74,7 +74,7 @@ export const joinMember = Effect.fn("joinMember")(
     if (latest === undefined) {
       return yield* Effect.die(new Error("Expected captured invitation delivery"));
     }
-    const tokens = yield* WorkspacesModule.InvitationTokens;
+    const tokens = yield* InvitationTokens;
     const token = yield* tokens.token(latest.invitationId, latest.epoch);
     return yield* ws.acceptInvitation(
       Caller.account({
@@ -127,7 +127,7 @@ interface SeedOAuthGrantInput {
 
 const DEFAULT_GRANT_CREATED_AT = DateTime.makeUnsafe("2026-11-20T10:00:00.000Z");
 
-/** Inserts a Workspace-bound MCP OAuth grant into `auth.oauth_consent`. */
+/** Inserts a Workspace-bound MCP OAuth grant into `mcp_workspace_grants` and `auth.oauth_consent`. */
 export const seedOAuthGrant = Effect.fn("seedOAuthGrant")(function* (input: SeedOAuthGrantInput) {
   const sql = yield* SqlClient.SqlClient;
   const wireScopes = input.wireScopes ?? ["kvitbit:read"];
@@ -141,6 +141,7 @@ export const seedOAuthGrant = Effect.fn("seedOAuthGrant")(function* (input: Seed
       id,
       client_id,
       user_id,
+      reference_id,
       scopes,
       created_at,
       updated_at,
@@ -152,12 +153,38 @@ export const seedOAuthGrant = Effect.fn("seedOAuthGrant")(function* (input: Seed
       ${input.id},
       ${input.clientId},
       ${input.userId},
+      ${input.id},
       ${[...wireScopes]},
       ${createdAt},
       ${createdAt},
       ${input.workspaceId},
       ${input.access},
       ${[...input.grantedScopes]},
+      ${lastUsedAt}
+    )
+  `;
+  yield* sql`
+    insert into mcp_workspace_grants (
+      id,
+      workspace_id,
+      user_id,
+      client_id,
+      access,
+      scopes,
+      wire_scopes,
+      created_at,
+      updated_at,
+      last_used_at
+    ) values (
+      ${input.id},
+      ${input.workspaceId},
+      ${input.userId},
+      ${input.clientId},
+      ${input.access},
+      ${[...input.grantedScopes]},
+      ${[...wireScopes]},
+      ${createdAt},
+      ${createdAt},
       ${lastUsedAt}
     )
   `;
@@ -175,24 +202,26 @@ export const seedOAuthTokens = Effect.fn("seedOAuthTokens")(function* (input: {
   const accessId = `at-${input.suffix}`;
   yield* sql`
     insert into auth.oauth_refresh_token (
-      id, token, client_id, user_id, consent_id, scopes
+      id, token, client_id, user_id, consent_id, reference_id, scopes
     ) values (
       ${refreshId},
       ${`refresh-tok-${input.suffix}`},
       ${input.clientId},
       ${input.userId},
       ${input.consentId},
+      ${input.consentId},
       ${["kvitbit:read", "offline_access"]}
     )
   `;
   yield* sql`
     insert into auth.oauth_access_token (
-      id, token, client_id, user_id, consent_id, refresh_id, scopes
+      id, token, client_id, user_id, consent_id, reference_id, refresh_id, scopes
     ) values (
       ${accessId},
       ${`access-tok-${input.suffix}`},
       ${input.clientId},
       ${input.userId},
+      ${input.consentId},
       ${input.consentId},
       ${refreshId},
       ${["kvitbit:read"]}

@@ -1,5 +1,5 @@
 name: Deploy Kvitbit (GCP Alchemy)
-run-name: ${{ (inputs.rollback || inputs.adopt_active || inputs.dry_run || inputs.bootstrap_foundation || inputs.bootstrap_feedback_secret || inputs.bootstrap_altcha_secret || inputs.bootstrap_resend_secret || inputs.bootstrap_turbo_cache_secret || inputs.bootstrap_mobile_signing_key_secret) && 'Production release maintenance' || 'Deploy production release' }}
+run-name: ${{ (inputs.rollback || inputs.adopt_active || inputs.dry_run || inputs.deploy_stack == 'foundation') && 'Production release maintenance' || 'Deploy production release' }}
 
 permissions:
   contents: read
@@ -29,30 +29,13 @@ on:
         description: Record and reconcile the serving release
         type: boolean
         default: false
-      bootstrap_foundation:
-        description: Bootstrap foundation only (Artifact Registry, GCS buckets, service accounts, empty Secret Manager containers, log exclusion)
-        type: boolean
-        default: false
-      bootstrap_feedback_secret:
-        description: Create the feedback token container after enabling the feedback secret flag
-        type: boolean
-        default: false
-      bootstrap_altcha_secret:
-        description: Create the ALTCHA HMAC key secret container after enabling the ALTCHA secret flag
-        type: boolean
-        default: false
-      bootstrap_resend_secret:
-        description: Create the Resend API key container after enabling the Resend secret flag
-        type: boolean
-        default: false
-      bootstrap_turbo_cache_secret:
-        description: Create the Turborepo remote cache token container after enabling KVITBIT_ENABLE_TURBO_CACHE
-        type: boolean
-        default: false
-      bootstrap_mobile_signing_key_secret:
-        description: Create the mobile updates signing key container after enabling KVITBIT_ENABLE_MOBILE_SIGNING_KEY_SECRET
-        type: boolean
-        default: false
+      deploy_stack:
+        description: Alchemy stack to deploy. foundation converges only the long-lived project primitives and Secret Manager containers.
+        type: choice
+        options:
+          - workload
+          - foundation
+        default: workload
 
 # Serialize automatic mobile publication with production rollout and rollback.
 concurrency:
@@ -69,74 +52,162 @@ jobs:
       contents: read
     outputs:
       should_deploy: ${{ steps.check.outputs.should_deploy }}
+      stage_mobile_ota: ${{ steps.check.outputs.stage_mobile_ota }}
+      target_js_api_version: ${{ steps.check.outputs.target_js_api_version }}
     steps:
       - name: Checkout main for commit diff
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' || (github.ref == 'refs/heads/main' && !inputs.rollback && !inputs.adopt_active && !inputs.dry_run && inputs.deploy_stack != 'foundation')
         uses: actions/checkout@v7
         with:
-          fetch-depth: 0
+          fetch-depth: ${{ github.event_name == 'push' && '0' || '1' }}
           persist-credentials: false
       - name: Decide whether main has undeployed changes
         id: check
         env:
           GH_TOKEN: ${{ github.token }}
+          APP_ORIGIN: ${{ vars.APP_ORIGIN || 'https://kvitbit.com' }}
+          IS_NORMAL_DEPLOY: ${{ github.ref == 'refs/heads/main' && !inputs.rollback && !inputs.adopt_active && !inputs.dry_run && inputs.deploy_stack != 'foundation' }}
         run: |
           set -euo pipefail
-          if [ "$GITHUB_EVENT_NAME" != "push" ]; then
-            echo "should_deploy=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          # Query without server-side filters, which cap the accessible history.
+          should_deploy=false
           last_sha=
-          page=1
-          while :; do
-            runs=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy.yml/runs?per_page=100&page=$page")
-            candidates=$(jq -r '.workflow_runs[] | select(.head_branch == "main" and .display_title == "Deploy production release") | [.id, .head_sha] | @tsv' <<< "$runs")
-            while IFS=$'\t' read -r run_id source_sha; do
-              [[ -n "$run_id" ]] || continue
-              # Notification-only retries do not rerun the successful production job.
-              jobs=$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/actions/runs/$run_id/jobs?filter=all&per_page=100")
-              if jq -e 'any(.[].jobs[]; .name == "Deploy (prod)" and .conclusion == "success")' <<< "$jobs" >/dev/null; then
-                last_sha="$source_sha"
+          if [ "$GITHUB_EVENT_NAME" != "push" ]; then
+            should_deploy=true
+          else
+            # Query without server-side filters, which cap the accessible history.
+            page=1
+            while :; do
+              runs=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy.yml/runs?per_page=100&page=$page")
+              candidates=$(jq -r '.workflow_runs[] | select(.head_branch == "main" and .display_title == "Deploy production release") | [.id, .head_sha] | @tsv' <<< "$runs")
+              while IFS=$'\t' read -r run_id source_sha; do
+                [[ -n "$run_id" ]] || continue
+                # Notification-only retries do not rerun the successful production job.
+                jobs=$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/actions/runs/$run_id/jobs?filter=all&per_page=100")
+                if jq -e 'any(.[].jobs[]; .name == "Deploy (prod)" and .conclusion == "success")' <<< "$jobs" >/dev/null; then
+                  last_sha="$source_sha"
+                  break
+                fi
+              done <<< "$candidates"
+              if [[ -n "$last_sha" ]] || [[ "$(jq '.workflow_runs | length' <<< "$runs")" -lt 100 ]]; then
                 break
               fi
-            done <<< "$candidates"
-            if [[ -n "$last_sha" ]] || [[ "$(jq '.workflow_runs | length' <<< "$runs")" -lt 100 ]]; then
-              break
+              page=$((page + 1))
+            done
+            if [ -z "$last_sha" ]; then
+              echo "No previous successful deploy found; deploying."
+              should_deploy=true
+            elif [ "$last_sha" = "$GITHUB_SHA" ]; then
+              echo "main ($GITHUB_SHA) is already deployed; skipping."
+            elif ! git cat-file -e "${last_sha}^{commit}" 2>/dev/null; then
+              echo "Previous deployed commit $last_sha not in history; deploying."
+              should_deploy=true
+            else
+              changed="$(bash scripts/release/deploy-relevant-diff.sh "$last_sha" "$GITHUB_SHA")"
+              if [ -n "$changed" ]; then
+                echo "Undeployed changes detected since $last_sha:"
+                echo "$changed"
+                should_deploy=true
+              else
+                echo "No deploy-relevant changes since $last_sha; skipping."
+              fi
             fi
-            page=$((page + 1))
-          done
-          if [ -z "$last_sha" ]; then
-            echo "No previous successful deploy found; deploying."
-            echo "should_deploy=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if [ "$last_sha" = "$GITHUB_SHA" ]; then
-            echo "main ($GITHUB_SHA) is already deployed; skipping."
-            echo "should_deploy=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if ! git cat-file -e "${last_sha}^{commit}" 2>/dev/null; then
-            echo "Previous deployed commit $last_sha not in history; deploying."
-            echo "should_deploy=true" >> "$GITHUB_OUTPUT"
-            exit 0
           fi
 
-          changed="$(bash scripts/release/deploy-relevant-diff.sh "$last_sha" "$GITHUB_SHA")"
-          if [ -n "$changed" ]; then
-            echo "Undeployed changes detected since $last_sha:"
-            echo "$changed"
-            echo "should_deploy=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "No deploy-relevant changes since $last_sha; skipping."
-            echo "should_deploy=false" >> "$GITHUB_OUTPUT"
+          stage_mobile_ota=false
+          target_js_api_version=
+          if [ "$should_deploy" = "true" ] && [ "${IS_NORMAL_DEPLOY:-false}" = "true" ] && [ -f packages/api-contract/src/mobileFloor.ts ]; then
+            target_floor="$(bash scripts/release/read-mobile-js-floor.sh packages/api-contract/src/mobileFloor.ts)"
+            app_origin="${APP_ORIGIN:-https://kvitbit.com}"
+            live_floor="$(curl -fsS --max-time 10 "${app_origin%/}/api/v1/config" | jq -r '.mobile.minSupportedJsApiVersion // empty' 2>/dev/null || true)"
+            if ! [[ "$live_floor" =~ ^[1-9][0-9]*$ ]] && [ -n "$last_sha" ] && git cat-file -e "${last_sha}:packages/api-contract/src/mobileFloor.ts" 2>/dev/null; then
+              live_floor="$(git show "${last_sha}:packages/api-contract/src/mobileFloor.ts" | bash scripts/release/read-mobile-js-floor.sh -)"
+            fi
+            if [[ "$live_floor" =~ ^[1-9][0-9]*$ ]] && (( target_floor > live_floor )); then
+              echo "Mobile JS API floor increases (${live_floor} -> ${target_floor}); staging OTA before production rollout."
+              stage_mobile_ota=true
+              target_js_api_version="$target_floor"
+            fi
           fi
+
+          {
+            printf 'should_deploy=%s\n' "$should_deploy"
+            printf 'stage_mobile_ota=%s\n' "$stage_mobile_ota"
+            printf 'target_js_api_version=%s\n' "$target_js_api_version"
+          } >> "$GITHUB_OUTPUT"
+
+  stage-mobile-ota:
+    name: Stage mobile OTA for JS API floor bump
+    needs: check-pending
+    if: needs.check-pending.outputs.should_deploy == 'true' && needs.check-pending.outputs.stage_mobile_ota == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    # Never uses mobile-release (which holds the Android signing keystore).
+    environment: mobile-ota
+    env:
+      KVITBIT_ORIGIN: ${{ vars.KVITBIT_ORIGIN || 'https://kvitbit.com' }}
+      EXPO_PUBLIC_API_ORIGIN: ${{ vars.KVITBIT_ORIGIN || 'https://kvitbit.com' }}
+      MOBILE_UPDATES_CODE_SIGNING: required
+      TARGET_JS_API_VERSION: ${{ needs.check-pending.outputs.target_js_api_version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
+
+      - run: bun install --frozen-lockfile
+
+      - name: Authenticate to Google Cloud
+        if: vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_RELEASE_SERVICE_ACCOUNT }}
+
+      - name: Set up gcloud
+        if: vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
+        uses: google-github-actions/setup-gcloud@v3
+
+      - name: Stage floor-gated Expo Updates OTA bundle
+        env:
+          KVITBIT_MOBILE_STORAGE_BUCKET: ${{ vars.KVITBIT_MOBILE_STORAGE_BUCKET }}
+        run: |
+          set -euo pipefail
+          runtime_version="$(
+            cd apps/mobile
+            bun x --no-install expo-updates runtimeversion:resolve --platform android --workflow managed \
+              | jq -r .runtimeVersion
+          )"
+          bun run scripts/release/mobile-release.ts publish-ota \
+            --channel production \
+            --platform android \
+            --origin "$KVITBIT_ORIGIN" \
+            --runtime-version "$runtime_version" \
+            --stage-js-api-version "$TARGET_JS_API_VERSION" \
+            --source-sha "$GITHUB_SHA"
 
   deploy:
     name: Deploy (prod)
-    needs: check-pending
-    if: needs.check-pending.outputs.should_deploy == 'true'
+    needs: [check-pending, stage-mobile-ota]
+    if: always() && !cancelled() && needs.check-pending.result == 'success' && needs.check-pending.outputs.should_deploy == 'true' && (needs.stage-mobile-ota.result == 'success' || needs.stage-mobile-ota.result == 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.edge_cutover && 270 || 45 }}
     permissions:
@@ -157,12 +228,7 @@ jobs:
       KVITBIT_NEON_DATABASE_NAME: ${{ vars.KVITBIT_NEON_DATABASE_NAME }}
       KVITBIT_NEON_OWNER_ROLE: ${{ vars.KVITBIT_NEON_OWNER_ROLE }}
       DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
-      BOOTSTRAP_FOUNDATION: ${{ inputs.bootstrap_foundation && 'true' || 'false' }}
-      BOOTSTRAP_FEEDBACK_SECRET: ${{ inputs.bootstrap_feedback_secret && 'true' || 'false' }}
-      BOOTSTRAP_ALTCHA_SECRET: ${{ inputs.bootstrap_altcha_secret && 'true' || 'false' }}
-      BOOTSTRAP_RESEND_SECRET: ${{ inputs.bootstrap_resend_secret && 'true' || 'false' }}
-      BOOTSTRAP_TURBO_CACHE_SECRET: ${{ inputs.bootstrap_turbo_cache_secret && 'true' || 'false' }}
-      BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET: ${{ inputs.bootstrap_mobile_signing_key_secret && 'true' || 'false' }}
+      DEPLOY_STACK: ${{ inputs.deploy_stack || 'workload' }}
       GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
       GCP_PROJECT_NUMBER: ${{ vars.GCP_PROJECT_NUMBER }}
       GCP_REGION: ${{ vars.GCP_REGION }}
@@ -177,6 +243,8 @@ jobs:
       KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET: ${{ vars.KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET }}
       KVITBIT_ENABLE_TURBO_CACHE: ${{ vars.KVITBIT_ENABLE_TURBO_CACHE }}
       KVITBIT_ENABLE_SECRETS_KEYS_SECRET: ${{ vars.KVITBIT_ENABLE_SECRETS_KEYS_SECRET }}
+      KVITBIT_ENABLE_BANK_MAIL_WEBHOOK_SECRET: ${{ vars.KVITBIT_ENABLE_BANK_MAIL_WEBHOOK_SECRET }}
+      KVITBIT_BANK_MAIL_DOMAIN: ${{ vars.KVITBIT_BANK_MAIL_DOMAIN }}
       KVITBIT_ENABLE_GITHUB_OAUTH_SECRETS: ${{ vars.KVITBIT_ENABLE_GITHUB_OAUTH_SECRETS }}
       KVITBIT_ENABLE_GITLAB_OAUTH_SECRETS: ${{ vars.KVITBIT_ENABLE_GITLAB_OAUTH_SECRETS }}
       KVITBIT_ENABLE_CHATGPT_OAUTH_SECRETS: ${{ vars.KVITBIT_ENABLE_CHATGPT_OAUTH_SECRETS }}
@@ -191,6 +259,7 @@ jobs:
       KVITBIT_BOT_PROTECTION_MODE: ${{ vars.KVITBIT_BOT_PROTECTION_MODE }}
       KVITBIT_PUSH_MODE: ${{ vars.KVITBIT_PUSH_MODE }}
       KVITBIT_FCM_PROJECT_ID: ${{ vars.KVITBIT_FCM_PROJECT_ID }}
+      KVITBIT_WEBHOOK_MODE: ${{ vars.KVITBIT_WEBHOOK_MODE }}
       KVITBIT_ENV: ${{ vars.KVITBIT_ENV }}
 
     steps:
@@ -218,9 +287,7 @@ jobs:
           set -euo pipefail
           if [[ "$ROLLBACK" == true || "$ADOPT_ACTIVE" == true ]]; then
             if [[ "$ROLLBACK:$ADOPT_ACTIVE" == true:true || "$DRY_RUN" == true ||
-                  "$BOOTSTRAP_FOUNDATION" == true || "$BOOTSTRAP_FEEDBACK_SECRET" == true ||
-                  "$BOOTSTRAP_ALTCHA_SECRET" == true || "$BOOTSTRAP_RESEND_SECRET" == true ||
-                  "$BOOTSTRAP_TURBO_CACHE_SECRET" == true || "$BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET" == true ]]; then
+                  "$DEPLOY_STACK" != workload ]]; then
               echo "::error::Select rollback or adoption as the sole release operation."
               exit 1
             fi
@@ -232,6 +299,7 @@ jobs:
 
       - name: Validate GCP deployment variables
         env:
+          KVITBIT_DEPLOY_STACK: ${{ env.DEPLOY_STACK }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           KVITBIT_REPO_VARS_JSON: ${{ toJSON(vars) }}
         run: |
@@ -240,7 +308,6 @@ jobs:
 
       # Step 1: Federated credentials file for gcloud and Artifact Registry Docker push.
       - name: Authenticate to Google Cloud (OIDC)
-        if: env.BOOTSTRAP_FEEDBACK_SECRET != 'true' && env.BOOTSTRAP_ALTCHA_SECRET != 'true' && env.BOOTSTRAP_RESEND_SECRET != 'true' && env.BOOTSTRAP_TURBO_CACHE_SECRET != 'true' && env.BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET != 'true'
         id: gcp-auth
         uses: google-github-actions/auth@v3
         with:
@@ -288,7 +355,7 @@ jobs:
           printf 'ALCHEMY_STATE_PASSPHRASE=%s\n' "$value" >> "$GITHUB_ENV"
 
       - name: Load release credentials from Secret Manager
-        if: env.BOOTSTRAP_FOUNDATION != 'true' && env.BOOTSTRAP_FEEDBACK_SECRET != 'true' && env.BOOTSTRAP_ALTCHA_SECRET != 'true' && env.BOOTSTRAP_RESEND_SECRET != 'true' && env.BOOTSTRAP_TURBO_CACHE_SECRET != 'true' && env.BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET != 'true'
+        if: env.DEPLOY_STACK == 'workload'
         run: |
           set -euo pipefail
           is_enabled() {
@@ -327,39 +394,16 @@ jobs:
             load_secret kvitbit-prod-database-url KVITBIT_NEON_RUNTIME_DATABASE_URL
           fi
 
-      # Guard against accidentally running foundation-only bootstrap on a populated production
-      # environment (in addition to the in-stack Alchemy state guard in alchemy.run.ts).
-      - name: Guard bootstrap against populated production workloads
-        if: env.BOOTSTRAP_FOUNDATION == 'true'
-        run: |
-          set -euo pipefail
-          SERVICE_NAME="kvitbit-${KVITBIT_STAGE}-server"
-          if gcloud run services describe "$SERVICE_NAME" \
-            --project "$GCP_PROJECT_ID" \
-            --region "$GCP_REGION" >/dev/null 2>&1; then
-            echo "::error::Refusing bootstrap_foundation=true: Cloud Run service '${SERVICE_NAME}' already exists in ${GCP_PROJECT_ID}/${GCP_REGION}. Run a normal deploy instead."
-            exit 1
-          fi
-          EXISTING_RUNNERS="$(gcloud compute instances list \
-            --project "$GCP_PROJECT_ID" \
-            --zones "$GCP_ZONE" \
-            --filter="labels.app=kvitbit AND labels.stage=${KVITBIT_STAGE} AND labels.workload=runner" \
-            --format='value(name)' 2>/dev/null || true)"
-          if [ -n "$EXISTING_RUNNERS" ]; then
-            echo "::error::Refusing bootstrap_foundation=true: runner instance(s) already exist (${EXISTING_RUNNERS}). Run a normal deploy instead."
-            exit 1
-          fi
-
       # Fail fast before pushing images or running migrations if foundation resources
       # or required Secret Manager versions have not been bootstrapped yet.
       - name: Preflight Artifact Registry and Secret Manager versions
-        if: env.DRY_RUN != 'true' && env.BOOTSTRAP_FOUNDATION != 'true' && env.BOOTSTRAP_FEEDBACK_SECRET != 'true' && env.BOOTSTRAP_ALTCHA_SECRET != 'true' && env.BOOTSTRAP_RESEND_SECRET != 'true' && env.BOOTSTRAP_TURBO_CACHE_SECRET != 'true' && env.BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET != 'true'
+        if: env.DRY_RUN != 'true' && env.DEPLOY_STACK == 'workload'
         run: |
           set -euo pipefail
           if ! gcloud artifacts repositories describe kvitbit \
             --project "$GCP_PROJECT_ID" \
             --location "$GCP_REGION" >/dev/null 2>&1; then
-            echo "::error::Artifact Registry repository 'kvitbit' does not exist in ${GCP_PROJECT_ID}/${GCP_REGION}. Run this workflow once with bootstrap_foundation=true first."
+            echo "::error::Artifact Registry repository 'kvitbit' does not exist in ${GCP_PROJECT_ID}/${GCP_REGION}. Run this workflow once with deploy_stack=foundation first."
             exit 1
           fi
 
@@ -391,6 +435,9 @@ jobs:
           if [ "${KVITBIT_ENABLE_SECRETS_KEYS_SECRET:-false}" = "true" ]; then
             required_secrets="${required_secrets} kvitbit-${KVITBIT_STAGE}-secrets-keys"
           fi
+          if [ "${KVITBIT_ENABLE_BANK_MAIL_WEBHOOK_SECRET:-false}" = "true" ]; then
+            required_secrets="${required_secrets} kvitbit-${KVITBIT_STAGE}-bank-mail-webhook-secret"
+          fi
           if [ "${KVITBIT_ENABLE_GITHUB_OAUTH_SECRETS:-false}" = "true" ]; then
             required_secrets="${required_secrets} kvitbit-${KVITBIT_STAGE}-github-client-id kvitbit-${KVITBIT_STAGE}-github-client-secret"
           fi
@@ -403,6 +450,9 @@ jobs:
           if [ "${KVITBIT_PUSH_MODE:-disabled}" = "fcm" ]; then
             required_secrets="${required_secrets} kvitbit-${KVITBIT_STAGE}-push-token-encryption-key"
           fi
+          if [ "${KVITBIT_WEBHOOK_MODE:-disabled}" = "http" ]; then
+            required_secrets="${required_secrets} kvitbit-${KVITBIT_STAGE}-webhook-secret-encryption-key"
+          fi
 
           for secret_id in $required_secrets; do
             state="$(gcloud secrets versions describe latest \
@@ -411,33 +461,33 @@ jobs:
               --format='value(state)' 2>/dev/null || true)"
             if [ "$state" != "ENABLED" ]; then
               if [ "$secret_id" = "$feedback_secret" ]; then
-                echo "::error::Secret Manager secret '${secret_id}' does not have an ENABLED 'latest' version (got '${state:-missing}'). Run bootstrap_feedback_secret=true if the container is missing, then add an enabled token version before deploying."
+                echo "::error::Secret Manager secret '${secret_id}' does not have an ENABLED 'latest' version (got '${state:-missing}'). Run this workflow with deploy_stack=foundation if the container is missing, then add an enabled token version before deploying."
               elif [ "$secret_id" = "$altcha_secret" ]; then
-                echo "::error::Secret Manager secret '${secret_id}' does not have an ENABLED 'latest' version (got '${state:-missing}'). Run bootstrap_altcha_secret=true if the container is missing, then add an enabled ALTCHA HMAC key version before deploying."
+                echo "::error::Secret Manager secret '${secret_id}' does not have an ENABLED 'latest' version (got '${state:-missing}'). Run this workflow with deploy_stack=foundation if the container is missing, then add an enabled ALTCHA HMAC key version before deploying."
               elif [ "$secret_id" = "$resend_secret" ]; then
-                echo "::error::Secret Manager secret '${secret_id}' does not have an ENABLED 'latest' version (got '${state:-missing}'). Run bootstrap_resend_secret=true if the container is missing, then add an enabled API key version before deploying."
+                echo "::error::Secret Manager secret '${secret_id}' does not have an ENABLED 'latest' version (got '${state:-missing}'). Run this workflow with deploy_stack=foundation if the container is missing, then add an enabled API key version before deploying."
               elif [ "$secret_id" = "$turbo_cache_secret" ]; then
-                echo "::error::Secret Manager secret '${secret_id}' does not have an ENABLED 'latest' version (got '${state:-missing}'). Run bootstrap_turbo_cache_secret=true if the container is missing, then add an enabled token version before deploying."
+                echo "::error::Secret Manager secret '${secret_id}' does not have an ENABLED 'latest' version (got '${state:-missing}'). Run this workflow with deploy_stack=foundation if the container is missing, then add an enabled token version before deploying."
               elif [ "$secret_id" = "$mobile_signing_key_secret" ]; then
-                echo "::error::Secret Manager secret '${secret_id}' does not have an ENABLED 'latest' version (got '${state:-missing}'). Run bootstrap_mobile_signing_key_secret=true if the container is missing, then add an enabled signing key version before deploying."
+                echo "::error::Secret Manager secret '${secret_id}' does not have an ENABLED 'latest' version (got '${state:-missing}'). Run this workflow with deploy_stack=foundation if the container is missing, then add an enabled signing key version before deploying."
               else
-                echo "::error::Secret Manager secret '${secret_id}' does not have an ENABLED 'latest' version (got '${state:-missing}'). Run bootstrap_foundation=true if needed and populate secret versions before deploying."
+                echo "::error::Secret Manager secret '${secret_id}' does not have an ENABLED 'latest' version (got '${state:-missing}'). Run this workflow with deploy_stack=foundation if needed and populate secret versions before deploying."
               fi
               exit 1
             fi
           done
 
       - name: Configure Docker for Artifact Registry
-        if: env.BOOTSTRAP_FOUNDATION != 'true' && env.BOOTSTRAP_FEEDBACK_SECRET != 'true' && env.BOOTSTRAP_ALTCHA_SECRET != 'true' && env.BOOTSTRAP_RESEND_SECRET != 'true' && env.BOOTSTRAP_TURBO_CACHE_SECRET != 'true' && env.BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET != 'true' && env.ROLLBACK != 'true' && env.ADOPT_ACTIVE != 'true'
+        if: env.DEPLOY_STACK == 'workload' && env.ROLLBACK != 'true' && env.ADOPT_ACTIVE != 'true'
         run: gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
 
       - name: Set up Docker Buildx
-        if: env.BOOTSTRAP_FOUNDATION != 'true' && env.BOOTSTRAP_FEEDBACK_SECRET != 'true' && env.BOOTSTRAP_ALTCHA_SECRET != 'true' && env.BOOTSTRAP_RESEND_SECRET != 'true' && env.BOOTSTRAP_TURBO_CACHE_SECRET != 'true' && env.BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET != 'true' && env.ROLLBACK != 'true' && env.ADOPT_ACTIVE != 'true'
+        if: env.DEPLOY_STACK == 'workload' && env.ROLLBACK != 'true' && env.ADOPT_ACTIVE != 'true'
         uses: docker/setup-buildx-action@v4
 
       - name: Build and push Kvitbit OCI image
         id: image
-        if: env.BOOTSTRAP_FOUNDATION != 'true' && env.BOOTSTRAP_FEEDBACK_SECRET != 'true' && env.BOOTSTRAP_ALTCHA_SECRET != 'true' && env.BOOTSTRAP_RESEND_SECRET != 'true' && env.BOOTSTRAP_TURBO_CACHE_SECRET != 'true' && env.BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET != 'true' && env.ROLLBACK != 'true' && env.ADOPT_ACTIVE != 'true'
+        if: env.DEPLOY_STACK == 'workload' && env.ROLLBACK != 'true' && env.ADOPT_ACTIVE != 'true'
         env:
           TURBO_API: ${{ vars.TURBO_API }}
           TURBO_TEAM: ${{ vars.TURBO_TEAM || 'team_kvitbit' }}
@@ -481,20 +531,14 @@ jobs:
             echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Run pure-Alchemy GCP stack (${{ inputs.dry_run && 'plan' || inputs.bootstrap_feedback_secret && 'feedback secret bootstrap' || inputs.bootstrap_altcha_secret && 'ALTCHA secret bootstrap' || inputs.bootstrap_resend_secret && 'resend secret bootstrap' || inputs.bootstrap_turbo_cache_secret && 'turbo cache secret bootstrap' || inputs.bootstrap_mobile_signing_key_secret && 'mobile signing key secret bootstrap' || inputs.bootstrap_foundation && 'foundation bootstrap' || 'bootstrap' }})
-        if: env.DRY_RUN == 'true' || env.BOOTSTRAP_FOUNDATION == 'true' || env.BOOTSTRAP_FEEDBACK_SECRET == 'true' || env.BOOTSTRAP_ALTCHA_SECRET == 'true' || env.BOOTSTRAP_RESEND_SECRET == 'true' || env.BOOTSTRAP_TURBO_CACHE_SECRET == 'true' || env.BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET == 'true'
+      - name: Run pure-Alchemy GCP stack (${{ inputs.deploy_stack == 'foundation' && 'foundation' || 'workload' }} ${{ inputs.dry_run && 'plan' || 'deploy' }})
+        if: env.DRY_RUN == 'true' || env.DEPLOY_STACK == 'foundation'
         working-directory: infra/alchemy
         env:
           GOOGLE_ACCESS_TOKEN: ${{ steps.alchemy-auth.outputs.access_token }}
           GOOGLE_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
           KVITBIT_STAGE: ${{ env.KVITBIT_STAGE }}
           KVITBIT_ENV: ${{ env.KVITBIT_ENV }}
-          KVITBIT_BOOTSTRAP_FOUNDATION: ${{ env.BOOTSTRAP_FOUNDATION }}
-          KVITBIT_BOOTSTRAP_FEEDBACK_SECRET: ${{ env.BOOTSTRAP_FEEDBACK_SECRET }}
-          KVITBIT_BOOTSTRAP_ALTCHA_SECRET: ${{ env.BOOTSTRAP_ALTCHA_SECRET }}
-          KVITBIT_BOOTSTRAP_RESEND_SECRET: ${{ env.BOOTSTRAP_RESEND_SECRET }}
-          KVITBIT_BOOTSTRAP_TURBO_CACHE_SECRET: ${{ env.BOOTSTRAP_TURBO_CACHE_SECRET }}
-          KVITBIT_BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET: ${{ env.BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET }}
           KVITBIT_GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
           KVITBIT_GCP_PROJECT_NUMBER: ${{ vars.GCP_PROJECT_NUMBER }}
           KVITBIT_GCP_REGION: ${{ vars.GCP_REGION }}
@@ -508,6 +552,7 @@ jobs:
           KVITBIT_BOT_PROTECTION_MODE: ${{ env.KVITBIT_BOT_PROTECTION_MODE }}
           KVITBIT_PUSH_MODE: ${{ env.KVITBIT_PUSH_MODE }}
           KVITBIT_FCM_PROJECT_ID: ${{ env.KVITBIT_FCM_PROJECT_ID }}
+          KVITBIT_WEBHOOK_MODE: ${{ env.KVITBIT_WEBHOOK_MODE }}
           KVITBIT_ALERT_EMAIL: ${{ vars.KVITBIT_ALERT_EMAIL }}
           KVITBIT_POSTHOG_KEY: ${{ vars.KVITBIT_POSTHOG_KEY }}
           KVITBIT_POSTHOG_HOST: ${{ vars.KVITBIT_POSTHOG_HOST }}
@@ -524,6 +569,8 @@ jobs:
           KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET: ${{ env.KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET }}
           KVITBIT_ENABLE_TURBO_CACHE: ${{ env.KVITBIT_ENABLE_TURBO_CACHE }}
           KVITBIT_ENABLE_SECRETS_KEYS_SECRET: ${{ env.KVITBIT_ENABLE_SECRETS_KEYS_SECRET }}
+          KVITBIT_ENABLE_BANK_MAIL_WEBHOOK_SECRET: ${{ env.KVITBIT_ENABLE_BANK_MAIL_WEBHOOK_SECRET }}
+          KVITBIT_BANK_MAIL_DOMAIN: ${{ env.KVITBIT_BANK_MAIL_DOMAIN }}
           KVITBIT_ENABLE_GITHUB_OAUTH_SECRETS: ${{ env.KVITBIT_ENABLE_GITHUB_OAUTH_SECRETS }}
           KVITBIT_ENABLE_GITLAB_OAUTH_SECRETS: ${{ env.KVITBIT_ENABLE_GITLAB_OAUTH_SECRETS }}
           KVITBIT_ENABLE_CHATGPT_OAUTH_SECRETS: ${{ env.KVITBIT_ENABLE_CHATGPT_OAUTH_SECRETS }}
@@ -553,76 +600,26 @@ jobs:
           if [[ -z "${KVITBIT_MANAGED_GITHUB_REPO:-}" ]]; then
             unset KVITBIT_MANAGED_GITHUB_REPO
           fi
-          if [[ "${BOOTSTRAP_FOUNDATION:-false}" == true || "${BOOTSTRAP_FEEDBACK_SECRET:-false}" == true ||
-                "${BOOTSTRAP_ALTCHA_SECRET:-false}" == true || "${BOOTSTRAP_RESEND_SECRET:-false}" == true ||
-                "${BOOTSTRAP_TURBO_CACHE_SECRET:-false}" == true || "${BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET:-false}" == true ]]; then
+          if [[ "$DEPLOY_STACK" == foundation ]]; then
             unset KVITBIT_MANAGE_NEON_PROJECT KVITBIT_MANAGE_RESEND_DOMAIN KVITBIT_MANAGED_GITHUB_REPO
-          fi
-          selection=()
-          if [ "${BOOTSTRAP_FEEDBACK_SECRET:-false}" = "true" ]; then
-            if [ "${KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET:-false}" != "true" ]; then
-              echo "::error::Set the KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET repository variable to true before bootstrapping the feedback token container."
-              exit 1
+            action=deploy
+            if [ "$DRY_RUN" = "true" ]; then
+              action=plan
             fi
-            # Alchemy evaluates the stack config before selecting the one secret.
-            KVITBIT_IMAGE_DIGEST="sha256:$(printf '%s' "$GITHUB_SHA" | sha256sum | awk '{print $1}')"
-            export KVITBIT_IMAGE_DIGEST
-            selection=(--include "Secret-kvitbit-${KVITBIT_STAGE}-feedback-github-token")
-          elif [ "${BOOTSTRAP_ALTCHA_SECRET:-false}" = "true" ]; then
-            if [ "${KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET:-false}" != "true" ]; then
-              echo "::error::Set the KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET repository variable to true before bootstrapping the ALTCHA HMAC key container."
-              exit 1
-            fi
-            # Alchemy evaluates the stack config before selecting the one secret.
-            KVITBIT_IMAGE_DIGEST="sha256:$(printf '%s' "$GITHUB_SHA" | sha256sum | awk '{print $1}')"
-            export KVITBIT_IMAGE_DIGEST
-            selection=(--include "Secret-kvitbit-${KVITBIT_STAGE}-altcha-hmac-key")
-          elif [ "${BOOTSTRAP_RESEND_SECRET:-false}" = "true" ]; then
-            if [ "${KVITBIT_ENABLE_RESEND_SECRET:-false}" != "true" ]; then
-              echo "::error::Set the KVITBIT_ENABLE_RESEND_SECRET repository variable to true before bootstrapping the Resend API key container."
-              exit 1
-            fi
-            KVITBIT_IMAGE_DIGEST="sha256:$(printf '%s' "$GITHUB_SHA" | sha256sum | awk '{print $1}')"
-            export KVITBIT_IMAGE_DIGEST
-            selection=(--include "Secret-kvitbit-${KVITBIT_STAGE}-resend-api-key")
-          elif [ "${BOOTSTRAP_TURBO_CACHE_SECRET:-false}" = "true" ]; then
-            if [ "${KVITBIT_ENABLE_TURBO_CACHE:-false}" != "true" ]; then
-              echo "::error::Set the KVITBIT_ENABLE_TURBO_CACHE repository variable to true before bootstrapping the Turborepo cache token container."
-              exit 1
-            fi
-            KVITBIT_IMAGE_DIGEST="sha256:$(printf '%s' "$GITHUB_SHA" | sha256sum | awk '{print $1}')"
-            export KVITBIT_IMAGE_DIGEST
-            selection=(--include "Secret-kvitbit-${KVITBIT_STAGE}-turbo-cache-token")
-          elif [ "${BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET:-false}" = "true" ]; then
-            if [ "${KVITBIT_ENABLE_MOBILE_SIGNING_KEY_SECRET:-false}" != "true" ]; then
-              echo "::error::Set the KVITBIT_ENABLE_MOBILE_SIGNING_KEY_SECRET repository variable to true before bootstrapping the mobile updates signing key container."
-              exit 1
-            fi
-            KVITBIT_IMAGE_DIGEST="sha256:$(printf '%s' "$GITHUB_SHA" | sha256sum | awk '{print $1}')"
-            export KVITBIT_IMAGE_DIGEST
-            selection=(--include "Secret-kvitbit-${KVITBIT_STAGE}-mobile-updates-signing-key")
-          fi
-          if [ "$DRY_RUN" = "true" ]; then
-            bunx alchemy plan --stage "$KVITBIT_STAGE" "${selection[@]}"
+            bun --no-env-file src/foundation-deploy.ts "$action" --env-file=/dev/null
           else
-            bunx alchemy deploy --yes --stage "$KVITBIT_STAGE" "${selection[@]}"
+            bunx alchemy plan --stage "$KVITBIT_STAGE"
           fi
 
       - name: Execute production release operation
         id: release
-        if: env.DRY_RUN != 'true' && env.BOOTSTRAP_FOUNDATION != 'true' && env.BOOTSTRAP_FEEDBACK_SECRET != 'true' && env.BOOTSTRAP_ALTCHA_SECRET != 'true' && env.BOOTSTRAP_RESEND_SECRET != 'true' && env.BOOTSTRAP_TURBO_CACHE_SECRET != 'true' && env.BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET != 'true'
+        if: env.DRY_RUN != 'true' && env.DEPLOY_STACK == 'workload'
         env:
           DEPLOYMENT_GH_TOKEN: ${{ github.token }}
           GOOGLE_ACCESS_TOKEN: ${{ steps.alchemy-auth.outputs.access_token }}
           GOOGLE_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
           KVITBIT_STAGE: ${{ env.KVITBIT_STAGE }}
           KVITBIT_ENV: ${{ env.KVITBIT_ENV }}
-          KVITBIT_BOOTSTRAP_FOUNDATION: ${{ env.BOOTSTRAP_FOUNDATION }}
-          KVITBIT_BOOTSTRAP_FEEDBACK_SECRET: ${{ env.BOOTSTRAP_FEEDBACK_SECRET }}
-          KVITBIT_BOOTSTRAP_ALTCHA_SECRET: ${{ env.BOOTSTRAP_ALTCHA_SECRET }}
-          KVITBIT_BOOTSTRAP_RESEND_SECRET: ${{ env.BOOTSTRAP_RESEND_SECRET }}
-          KVITBIT_BOOTSTRAP_TURBO_CACHE_SECRET: ${{ env.BOOTSTRAP_TURBO_CACHE_SECRET }}
-          KVITBIT_BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET: ${{ env.BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET }}
           KVITBIT_GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
           KVITBIT_GCP_PROJECT_NUMBER: ${{ vars.GCP_PROJECT_NUMBER }}
           KVITBIT_GCP_REGION: ${{ vars.GCP_REGION }}
@@ -636,6 +633,7 @@ jobs:
           KVITBIT_BOT_PROTECTION_MODE: ${{ env.KVITBIT_BOT_PROTECTION_MODE }}
           KVITBIT_PUSH_MODE: ${{ env.KVITBIT_PUSH_MODE }}
           KVITBIT_FCM_PROJECT_ID: ${{ env.KVITBIT_FCM_PROJECT_ID }}
+          KVITBIT_WEBHOOK_MODE: ${{ env.KVITBIT_WEBHOOK_MODE }}
           KVITBIT_ALERT_EMAIL: ${{ vars.KVITBIT_ALERT_EMAIL }}
           KVITBIT_POSTHOG_KEY: ${{ vars.KVITBIT_POSTHOG_KEY }}
           KVITBIT_POSTHOG_HOST: ${{ vars.KVITBIT_POSTHOG_HOST }}
@@ -652,6 +650,8 @@ jobs:
           KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET: ${{ env.KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET }}
           KVITBIT_ENABLE_TURBO_CACHE: ${{ env.KVITBIT_ENABLE_TURBO_CACHE }}
           KVITBIT_ENABLE_SECRETS_KEYS_SECRET: ${{ env.KVITBIT_ENABLE_SECRETS_KEYS_SECRET }}
+          KVITBIT_ENABLE_BANK_MAIL_WEBHOOK_SECRET: ${{ env.KVITBIT_ENABLE_BANK_MAIL_WEBHOOK_SECRET }}
+          KVITBIT_BANK_MAIL_DOMAIN: ${{ env.KVITBIT_BANK_MAIL_DOMAIN }}
           KVITBIT_ENABLE_GITHUB_OAUTH_SECRETS: ${{ env.KVITBIT_ENABLE_GITHUB_OAUTH_SECRETS }}
           KVITBIT_ENABLE_GITLAB_OAUTH_SECRETS: ${{ env.KVITBIT_ENABLE_GITLAB_OAUTH_SECRETS }}
           KVITBIT_ENABLE_CHATGPT_OAUTH_SECRETS: ${{ env.KVITBIT_ENABLE_CHATGPT_OAUTH_SECRETS }}
@@ -712,6 +712,11 @@ jobs:
             operation=adopt-active
           fi
 
+          if [[ "$operation" == deploy ]]; then
+            # Foundation grants and secret containers must exist before the workload references them.
+            (cd infra/alchemy && bun --no-env-file src/foundation-deploy.ts deploy --env-file=/dev/null)
+          fi
+
           draft=$(mktemp)
           manifest=$(mktemp)
           trap 'rm -f "$draft" "$manifest"' EXIT
@@ -737,7 +742,9 @@ jobs:
 
   notify-mobile:
     needs: deploy
-    if: github.ref == 'refs/heads/main' && needs.deploy.outputs.source-sha != '' && !inputs.rollback && !inputs.adopt_active && !inputs.dry_run && !inputs.bootstrap_foundation && !inputs.bootstrap_feedback_secret && !inputs.bootstrap_altcha_secret && !inputs.bootstrap_resend_secret && !inputs.bootstrap_turbo_cache_secret && !inputs.bootstrap_mobile_signing_key_secret
+    # Explicit always() && !cancelled() && needs.deploy.result == 'success' is required because
+    # GitHub Actions' implicit success() skips jobs whose transitive ancestor (stage-mobile-ota) was skipped.
+    if: always() && !cancelled() && needs.deploy.result == 'success' && github.ref == 'refs/heads/main' && needs.deploy.outputs.source-sha != '' && !inputs.rollback && !inputs.adopt_active && !inputs.dry_run && inputs.deploy_stack != 'foundation'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

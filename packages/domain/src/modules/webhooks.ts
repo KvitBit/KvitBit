@@ -5,18 +5,35 @@
  * their field annotations, so a description here is public documentation.
  */
 import * as Arr from "effect/Array";
+import * as Context from "effect/Context";
+import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as Struct from "effect/Struct";
+import type { Caller } from "../caller";
+import type { Forbidden, Invalid, NotFound, Unavailable } from "../errors";
+import type { WebhookId } from "../ids";
 import {
   AlertSeverity,
   type AlertTopic,
   ApiKeyCreatedV1,
+  BankMailFeedFailedV1,
+  BankPaymentMatchedV1,
+  BankPaymentUnmatchedV1,
   CarddavServerDamagedV1,
   CarddavServerUnstableV1,
+  ContactCreatedV1,
+  ContactUpdatedV1,
+  DocumentCancelledV1,
   DocumentDeliveryFailedV1,
+  DocumentIssuedV1,
+  DocumentPaidV1,
+  ExpenseCreatedV1,
+  ExpenseDeletedV1,
   ExportFailedV1,
   MemberJoinedV1,
+  PaymentRecordedV1,
+  PaymentRemovedV1,
   RecurringFailedV1,
 } from "./notifications";
 
@@ -40,8 +57,8 @@ const severity = AlertSeverity.annotate({
   description: "How urgent the event is for the workspace.",
 });
 
-/** Each topic's params with public field descriptions; `evolve` keys are the domain fields. */
-const TOPIC_PARAMS = {
+/** Operational and security topic params with public field descriptions. */
+const OPERATIONAL_TOPIC_PARAMS = {
   "document.delivery_failed": DocumentDeliveryFailedV1.mapFields(
     Struct.evolve({
       documentId: (s) => s.annotate({ description: "The document that could not be sent." }),
@@ -93,6 +110,179 @@ const TOPIC_PARAMS = {
       reason: (s) => s.annotate({ description: "Failure code of the latest run." }),
     }),
   ),
+  "bank_payment.matched": BankPaymentMatchedV1.mapFields(
+    Struct.evolve({
+      movementId: (s) => s.annotate({ description: "The matched Bank Movement id." }),
+      bankAccountId: (s) => s.annotate({ description: "The receiving Bank Account id." }),
+      targetKind: (s) =>
+        s.annotate({ description: "Whether the payment settled a document or an expense." }),
+      targetId: (s) => s.annotate({ description: "The settled document or expense id." }),
+      targetLabel: (s) =>
+        s.annotate({ description: "Human-readable document or expense number, if available." }),
+      amount: (s) => s.annotate({ description: "Matched payment amount as a decimal string." }),
+      currency: (s) => s.annotate({ description: "ISO 4217 currency code." }),
+    }),
+  ),
+  "bank_payment.unmatched": BankPaymentUnmatchedV1.mapFields(
+    Struct.evolve({
+      bankAccountId: (s) =>
+        s.annotate({ description: "The Bank Account whose feed received mail." }),
+      movementId: (s) =>
+        s.annotate({
+          description: "The Bank Movement id awaiting review, or `null` on auth/parse failure.",
+        }),
+      inboundLogId: (s) =>
+        s.annotate({ description: "The 14-day inbound log entry id, if recorded." }),
+      reason: (s) => s.annotate({ description: "Why automatic matching did not complete." }),
+      amount: (s) => s.annotate({ description: "Movement amount as a decimal string, if parsed." }),
+      currency: (s) => s.annotate({ description: "ISO 4217 currency code, if parsed." }),
+      variableSymbol: (s) => s.annotate({ description: "Parsed variable symbol, if present." }),
+    }),
+  ),
+  "bank_mail_feed.failed": BankMailFeedFailedV1.mapFields(
+    Struct.evolve({
+      bankAccountId: (s) =>
+        s.annotate({ description: "The Bank Account whose Bank Mail Feed received the email." }),
+      inboundLogId: (s) =>
+        s.annotate({ description: "The 14-day inbound log entry id, if recorded." }),
+      reason: (s) =>
+        s.annotate({
+          description: "Why the inbound bank email failed (`auth_rejected` or `unparseable`).",
+        }),
+    }),
+  ),
+} as const;
+
+/** Document and payment business topic params (ADR-0016). */
+const DOCUMENT_PAYMENT_TOPIC_PARAMS = {
+  "document.issued": DocumentIssuedV1.mapFields(
+    Struct.evolve({
+      documentId: (s) => s.annotate({ description: "The issued document's id." }),
+      kind: (s) =>
+        s.annotate({
+          description: "Document kind, such as `invoice`, `proforma`, or `credit_note`.",
+        }),
+      documentNumber: (s) => s.annotate({ description: "The assigned document number." }),
+      currency: (s) => s.annotate({ description: "ISO 4217 currency code of the document." }),
+      grossAmount: (s) =>
+        s.annotate({ description: "Total gross amount formatted as a decimal string." }),
+      contactName: (s) =>
+        s.annotate({ description: "Buyer display name, or `null` when unavailable." }),
+    }),
+  ),
+  "document.cancelled": DocumentCancelledV1.mapFields(
+    Struct.evolve({
+      documentId: (s) => s.annotate({ description: "The cancelled document's id." }),
+      kind: (s) => s.annotate({ description: "The document's kind." }),
+      documentNumber: (s) =>
+        s.annotate({ description: "The document's number, or `null` when it had none." }),
+      creditNoteId: (s) =>
+        s.annotate({
+          description:
+            "The full credit note id created to cancel a tax document, or `null` for non-tax cancellations.",
+        }),
+    }),
+  ),
+  "document.paid": DocumentPaidV1.mapFields(
+    Struct.evolve({
+      documentId: (s) => s.annotate({ description: "The settled document's id." }),
+      kind: (s) => s.annotate({ description: "The document's kind." }),
+      documentNumber: (s) =>
+        s.annotate({ description: "The document's number, or `null` when it has none." }),
+      currency: (s) => s.annotate({ description: "ISO 4217 currency code of the document." }),
+      grossAmount: (s) =>
+        s.annotate({ description: "Total gross amount formatted as a decimal string." }),
+      paidAmount: (s) =>
+        s.annotate({ description: "Total paid amount formatted as a decimal string." }),
+      settlement: (s) =>
+        s.annotate({ description: "Resulting settlement state (`paid` or `overpaid`)." }),
+    }),
+  ),
+  "payment.recorded": PaymentRecordedV1.mapFields(
+    Struct.evolve({
+      paymentId: (s) => s.annotate({ description: "The recorded payment's id." }),
+      targetKind: (s) =>
+        s.annotate({
+          description: "Whether the payment was recorded on a `document` or `expense`.",
+        }),
+      targetId: (s) => s.annotate({ description: "The target document or expense id." }),
+      documentNumber: (s) =>
+        s.annotate({
+          description:
+            "The target document's number, or `null` for expenses or unnumbered records.",
+        }),
+      currency: (s) => s.annotate({ description: "ISO 4217 currency code of the payment." }),
+      amount: (s) => s.annotate({ description: "Payment amount formatted as a decimal string." }),
+      method: (s) => s.annotate({ description: "Payment method, such as `bank_transfer`." }),
+    }),
+  ),
+  "payment.removed": PaymentRemovedV1.mapFields(
+    Struct.evolve({
+      paymentId: (s) => s.annotate({ description: "The removed payment's id." }),
+      targetKind: (s) =>
+        s.annotate({ description: "Whether the payment belonged to a `document` or `expense`." }),
+      targetId: (s) => s.annotate({ description: "The target document or expense id." }),
+      documentNumber: (s) =>
+        s.annotate({
+          description:
+            "The target document's number, or `null` for expenses or unnumbered records.",
+        }),
+      currency: (s) => s.annotate({ description: "ISO 4217 currency code of the payment." }),
+      amount: (s) => s.annotate({ description: "Removed payment amount as a decimal string." }),
+    }),
+  ),
+} as const;
+
+/** Expense and contact business topic params (ADR-0016). */
+const EXPENSE_CONTACT_TOPIC_PARAMS = {
+  "expense.created": ExpenseCreatedV1.mapFields(
+    Struct.evolve({
+      expenseId: (s) => s.annotate({ description: "The recorded expense's id." }),
+      description: (s) =>
+        s.annotate({ description: "Expense description, or `null` if not yet entered." }),
+      currency: (s) =>
+        s.annotate({ description: "ISO 4217 currency code, or `null` when incomplete." }),
+      amount: (s) =>
+        s.annotate({
+          description: "Expense amount formatted as a decimal string, or `null` when incomplete.",
+        }),
+      supplierName: (s) =>
+        s.annotate({ description: "Supplier display name, or `null` when unset." }),
+    }),
+  ),
+  "expense.deleted": ExpenseDeletedV1.mapFields(
+    Struct.evolve({
+      expenseId: (s) => s.annotate({ description: "The deleted expense's id." }),
+      description: (s) =>
+        s.annotate({ description: "Expense description, or `null` if it had none." }),
+      currency: (s) => s.annotate({ description: "ISO 4217 currency code, or `null` when unset." }),
+      amount: (s) =>
+        s.annotate({
+          description: "Expense amount formatted as a decimal string, or `null` when unset.",
+        }),
+    }),
+  ),
+  "contact.created": ContactCreatedV1.mapFields(
+    Struct.evolve({
+      contactId: (s) => s.annotate({ description: "The new contact's id." }),
+      name: (s) => s.annotate({ description: "The contact's display name." }),
+      ico: (s) => s.annotate({ description: "Company registration number (IČO), or `null`." }),
+    }),
+  ),
+  "contact.updated": ContactUpdatedV1.mapFields(
+    Struct.evolve({
+      contactId: (s) => s.annotate({ description: "The updated contact's id." }),
+      name: (s) => s.annotate({ description: "The contact's current display name." }),
+      ico: (s) => s.annotate({ description: "Company registration number (IČO), or `null`." }),
+    }),
+  ),
+} as const;
+
+/** Each topic's params with public field descriptions; `evolve` keys are the domain fields. */
+const TOPIC_PARAMS = {
+  ...OPERATIONAL_TOPIC_PARAMS,
+  ...DOCUMENT_PAYMENT_TOPIC_PARAMS,
+  ...EXPENSE_CONTACT_TOPIC_PARAMS,
 } as const;
 
 /** When each topic is sent; the event schema's description. */
@@ -105,6 +295,18 @@ const TOPIC_DESCRIPTIONS = {
   "carddav.server_unstable": "Syncing a connected CardDAV address book keeps failing.",
   "carddav.server_damaged":
     "A connected CardDAV address book has failed long enough that its sync schedules are paused.",
+  "bank_payment.matched": "A Bank Movement was automatically matched and recorded as a Payment.",
+  "bank_payment.unmatched": "A Bank Movement requires manual review.",
+  "bank_mail_feed.failed": "An inbound bank email failed authentication or could not be parsed.",
+  "document.issued": "A document was issued in the workspace.",
+  "document.cancelled": "An issued document was cancelled.",
+  "document.paid": "A document transitioned into a paid or overpaid settlement state.",
+  "payment.recorded": "A payment was recorded against a document or expense.",
+  "payment.removed": "A recorded payment was removed from a document or expense.",
+  "expense.created": "An expense was recorded in the workspace.",
+  "expense.deleted": "An expense was deleted from the workspace.",
+  "contact.created": "A contact was created in the workspace.",
+  "contact.updated": "An existing contact was updated in the workspace.",
 } as const satisfies { readonly [T in AlertTopic]: string };
 
 const WORD_SEPARATOR = /[._]/;
@@ -152,6 +354,21 @@ export const WEBHOOK_TOPIC_EVENTS = {
     "carddav.server_damaged",
     TOPIC_PARAMS["carddav.server_damaged"],
   ),
+  "bank_payment.matched": eventOf("bank_payment.matched", TOPIC_PARAMS["bank_payment.matched"]),
+  "bank_payment.unmatched": eventOf(
+    "bank_payment.unmatched",
+    TOPIC_PARAMS["bank_payment.unmatched"],
+  ),
+  "bank_mail_feed.failed": eventOf("bank_mail_feed.failed", TOPIC_PARAMS["bank_mail_feed.failed"]),
+  "document.issued": eventOf("document.issued", TOPIC_PARAMS["document.issued"]),
+  "document.cancelled": eventOf("document.cancelled", TOPIC_PARAMS["document.cancelled"]),
+  "document.paid": eventOf("document.paid", TOPIC_PARAMS["document.paid"]),
+  "payment.recorded": eventOf("payment.recorded", TOPIC_PARAMS["payment.recorded"]),
+  "payment.removed": eventOf("payment.removed", TOPIC_PARAMS["payment.removed"]),
+  "expense.created": eventOf("expense.created", TOPIC_PARAMS["expense.created"]),
+  "expense.deleted": eventOf("expense.deleted", TOPIC_PARAMS["expense.deleted"]),
+  "contact.created": eventOf("contact.created", TOPIC_PARAMS["contact.created"]),
+  "contact.updated": eventOf("contact.updated", TOPIC_PARAMS["contact.updated"]),
 } as const satisfies { readonly [T in AlertTopic]: Schema.Top };
 
 /** A workspace event delivery, discriminated by `topic`. */
@@ -163,6 +380,18 @@ export const WebhookEvent = Schema.Union([
   WEBHOOK_TOPIC_EVENTS["workspace.api_key_created"],
   WEBHOOK_TOPIC_EVENTS["carddav.server_unstable"],
   WEBHOOK_TOPIC_EVENTS["carddav.server_damaged"],
+  WEBHOOK_TOPIC_EVENTS["bank_payment.matched"],
+  WEBHOOK_TOPIC_EVENTS["bank_payment.unmatched"],
+  WEBHOOK_TOPIC_EVENTS["bank_mail_feed.failed"],
+  WEBHOOK_TOPIC_EVENTS["document.issued"],
+  WEBHOOK_TOPIC_EVENTS["document.cancelled"],
+  WEBHOOK_TOPIC_EVENTS["document.paid"],
+  WEBHOOK_TOPIC_EVENTS["payment.recorded"],
+  WEBHOOK_TOPIC_EVENTS["payment.removed"],
+  WEBHOOK_TOPIC_EVENTS["expense.created"],
+  WEBHOOK_TOPIC_EVENTS["expense.deleted"],
+  WEBHOOK_TOPIC_EVENTS["contact.created"],
+  WEBHOOK_TOPIC_EVENTS["contact.updated"],
 ]).annotate({ identifier: "WebhookEvent", title: "Workspace event" });
 export type WebhookEvent = typeof WebhookEvent.Type;
 
@@ -182,3 +411,64 @@ export const WebhookPayload = Schema.Union([WebhookEvent, WebhookTestEvent]).ann
   identifier: "WebhookPayload",
   title: "Kvitbit webhook payload",
 });
+
+export interface WebhookView {
+  readonly id: WebhookId;
+  readonly name: string;
+  readonly url: string;
+  readonly topics: ReadonlyArray<AlertTopic>;
+  readonly enabled: boolean;
+  readonly lastDeliveredAt: string | null;
+  readonly lastError: string | null;
+  readonly createdAt: string;
+}
+
+export interface WebhookCreateInput {
+  readonly name: string;
+  readonly url: string;
+  readonly topics: ReadonlyArray<AlertTopic>;
+}
+
+export interface WebhookPatchInput {
+  readonly name?: string | undefined;
+  readonly url?: string | undefined;
+  readonly topics?: ReadonlyArray<AlertTopic> | undefined;
+  readonly enabled?: boolean | undefined;
+}
+
+export interface WebhookTestResult {
+  readonly delivered: boolean;
+  readonly status: number | null;
+  readonly error: string | null;
+}
+
+type WebhookFail = Unavailable | Forbidden;
+
+/**
+ * `Webhooks` (ADR-0011): Workspace webhook configuration. Owners and admins only; every
+ * create, update, delete and test writes an AuditEntry without the secret. The secret is
+ * generated in core, stored encrypted and returned only by `create`.
+ */
+export class Webhooks extends Context.Service<
+  Webhooks,
+  {
+    readonly list: (caller: Caller) => Effect.Effect<ReadonlyArray<WebhookView>, WebhookFail>;
+    readonly create: (
+      caller: Caller,
+      input: WebhookCreateInput,
+    ) => Effect.Effect<
+      { readonly webhook: WebhookView; readonly secret: string },
+      Invalid | WebhookFail
+    >;
+    readonly update: (
+      caller: Caller,
+      id: WebhookId,
+      patch: WebhookPatchInput,
+    ) => Effect.Effect<WebhookView, Invalid | NotFound | WebhookFail>;
+    readonly remove: (caller: Caller, id: WebhookId) => Effect.Effect<void, NotFound | WebhookFail>;
+    readonly test: (
+      caller: Caller,
+      id: WebhookId,
+    ) => Effect.Effect<WebhookTestResult, NotFound | WebhookFail>;
+  }
+>()("@kvitbit/domain/modules/webhooks") {}

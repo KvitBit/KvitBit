@@ -4,6 +4,7 @@
  * reads Payments and the ReportsSource adapter need. "Live" means `removedAt` is null.
  */
 import type {
+  BankMovementId,
   Conflict,
   DocumentId,
   ExpenseId,
@@ -48,16 +49,25 @@ export class PaymentsRepo extends Context.Service<
       workspaceId: WorkspaceId,
       target: PaymentTargetRef,
     ) => Effect.Effect<ReadonlyArray<PaymentRecord>, StoreUnavailable>;
+    /** Live payments linked to one Bank Movement, oldest first. */
+    readonly liveForMovement: (
+      workspaceId: WorkspaceId,
+      movementId: BankMovementId,
+    ) => Effect.Effect<ReadonlyArray<PaymentRecord>, StoreUnavailable>;
     /** Live document payments through the inclusive cutoff, newest by createdAt then id. */
     readonly latestDocumentActivity: (
       workspaceId: WorkspaceId,
       through: string,
       limit: number,
     ) => Effect.Effect<ReadonlyArray<PaymentRecord>, StoreUnavailable>;
-    /** Live payments with `from <= paidOn <= to`, both directions (ReportsSource, board #397). */
+    /** Live payments with `from <= paidOn <= to` (open bounds when omitted), both directions. */
     readonly paidBetween: (
       workspaceId: WorkspaceId,
-      range: { readonly from: IsoDate; readonly to: IsoDate },
+      range: {
+        readonly from?: IsoDate | undefined;
+        readonly to?: IsoDate | undefined;
+        readonly ids?: ReadonlyArray<string> | undefined;
+      },
     ) => Effect.Effect<ReadonlyArray<PaymentRecord>, StoreUnavailable>;
   }
 >()("@kvitbit/core/modules/payments/repo/PaymentsRepo") {}
@@ -86,6 +96,14 @@ export const PaymentsRepoMemory: Layer.Layer<PaymentsRepo, never, MemoryTables> 
           (rows) => EffectArray.sort(rows, byPaidOn),
         ),
       ),
+      liveForMovement: Effect.fn("PaymentsRepo.liveForMovement")((workspaceId, movementId) =>
+        Effect.map(
+          table.list(workspaceId, {
+            where: { bankMovementId: movementId, removedAt: null },
+          }),
+          (rows) => EffectArray.sort(rows, byPaidOn),
+        ),
+      ),
       latestDocumentActivity: Effect.fn("PaymentsRepo.latestDocumentActivity")(
         (workspaceId, through, limit) =>
           table.list(workspaceId, {
@@ -100,9 +118,18 @@ export const PaymentsRepoMemory: Layer.Layer<PaymentsRepo, never, MemoryTables> 
         Effect.map(
           table.list(workspaceId, {
             where: { removedAt: null },
-            range: { paidOn: { gte: range.from, lte: range.to } },
           }),
-          (rows) => EffectArray.sort(rows, byPaidOn),
+          (rows) =>
+            EffectArray.sort(
+              EffectArray.filter(
+                rows,
+                (row) =>
+                  (range.from === undefined || row.paidOn >= range.from) &&
+                  (range.to === undefined || row.paidOn <= range.to) &&
+                  (range.ids === undefined || range.ids.includes(row.id)),
+              ),
+              byPaidOn,
+            ),
         ),
       ),
     });

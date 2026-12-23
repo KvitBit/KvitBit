@@ -1,7 +1,9 @@
 import type { TaxRegime } from "@kvitbit/domain/contract";
+import { formatDate } from "@kvitbit/ui-port/format";
 import { enumText } from "@kvitbit/ui-port/i18n";
 import * as Str from "effect/String";
-import { Building2, Search } from "lucide-react-native";
+import Building2 from "lucide-react-native/icons/building-complex";
+import Search from "lucide-react-native/icons/search";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import {
@@ -30,20 +32,13 @@ function defaultSeriesPreview(regime: TaxRegime): string {
 export function OnboardingScreen(props: { readonly initialStep?: number }) {
   const { t } = useI18n();
   const wizard = useOnboarding(props.initialStep);
-  const { step, fields, busy, hydrating, progress, errorBanner, updateField } = wizard;
-  const canGoBack = step > 1 && progress === null;
+  const { step, fields, busy, hydrating, errorBanner, updateField } = wizard;
+  const canGoBack = step > 1;
 
   const steps = {
     1: <EntityStep fields={fields} busy={busy} updateField={updateField} entity={wizard.entity} />,
     2: <TaxStep fields={fields} updateField={updateField} />,
-    3: (
-      <BankStep
-        fields={fields}
-        updateField={updateField}
-        busy={busy}
-        showUnsavedNotice={progress === null}
-      />
-    ),
+    3: <BankStep fields={fields} updateField={updateField} busy={busy} />,
   };
 
   return (
@@ -239,24 +234,22 @@ function EntityStep({
 }
 
 function AresBanner({ status }: { readonly status: AresStatus }) {
-  const { t, local } = useI18n();
+  const { t, locale } = useI18n();
   switch (status._tag) {
-    case "found":
-      return status.terminatedOn === null ? (
-        <Banner tone="info" text={t("onboarding.wizard.entity.found")} />
-      ) : (
+    case "found": {
+      if (status.terminatedOn === null) {
+        return <Banner tone="info" text={t("onboarding.wizard.entity.found")} />;
+      }
+      const date = formatDate({ locale, date: status.terminatedOn });
+      return (
         <Banner
           tone="warning"
-          text={local({
-            cs: `ARES: firma má datum zániku (${status.terminatedOn}). Zkontrolujte údaje.`,
-            en: `ARES reports this company terminated on ${status.terminatedOn}. Verify details.`,
-            pl: `Według ARES firma zakończyła działalność ${status.terminatedOn}. Sprawdź dane.`,
-            sk: `Podľa ARES firma zanikla ${status.terminatedOn}. Skontrolujte údaje.`,
-            uk: `Згідно з ARES, компанія припинила діяльність ${status.terminatedOn}. Перевірте дані.`,
-            vi: `Theo ARES, công ty này đã chấm dứt hoạt động vào ngày ${status.terminatedOn}. Hãy kiểm tra lại thông tin.`,
+          text={t("mobile.onboarding.aresReportsThisCompanyTerminated", {
+            date,
           })}
         />
       );
+    }
     case "not_found":
       return <Banner tone="warning" text={t("onboarding.wizard.entity.notFound")} />;
     case "unavailable":
@@ -316,10 +309,8 @@ function BankStep({
   fields,
   updateField,
   busy,
-  showUnsavedNotice,
 }: StepFields & {
   readonly busy: boolean;
-  readonly showUnsavedNotice: boolean;
 }) {
   const { t } = useI18n();
   const { iban, bic, taxRegime } = fields;
@@ -363,11 +354,9 @@ function BankStep({
               numbers: defaultSeriesPreview(taxRegime),
             })}
           </Text>
-          {showUnsavedNotice && (
-            <Text variant="meta" color="onSurfaceVariant">
-              {t("onboarding.wizard.nothingSaved")}
-            </Text>
-          )}
+          <Text variant="meta" color="onSurfaceVariant">
+            {t("onboarding.wizard.nothingSaved")}
+          </Text>
         </Card>
       </Section>
     </>

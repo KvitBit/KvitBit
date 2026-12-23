@@ -28,7 +28,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as EffectRecord from "effect/Record";
 import * as EffectString from "effect/String";
-import { NumberingModule } from "../../packages/core/src/index";
+import { NumberingSeries } from "../../packages/core/src/index";
 import { CoreStore } from "../../packages/core/src/ports";
 import {
   DocumentFixtures,
@@ -67,8 +67,8 @@ const dayIn = (p: Period) => IsoDate.make(`${p}-06-01`);
 const fmt = (p: Period, seq: number) => `${p}-${EffectString.padStart(4, "0")(String(seq))}`;
 const seqOf = (n: string) => Number(EffectString.slice(5)(n));
 
-type FixturesShape = DocumentFixtures["Service"];
-const issuer: Parameters<FixturesShape["putIssuer"]>[0] = {
+type DocumentFixturesService = DocumentFixtures["Service"];
+const issuer: Parameters<DocumentFixturesService["putIssuer"]>[0] = {
   party: {
     workspaceId: WS,
     name: "Dodavatel s.r.o.",
@@ -104,7 +104,7 @@ const issuer: Parameters<FixturesShape["putIssuer"]>[0] = {
   paymentRounding: "none",
   revision: 1,
 };
-const buyer: Parameters<FixturesShape["putContact"]>[1] = {
+const buyer: Parameters<DocumentFixturesService["putContact"]>[1] = {
   party: {
     contactId: BUYER,
     name: "Odběratel a.s.",
@@ -172,7 +172,7 @@ const bump = (m: ModelState, doc: string) => {
   m.rev.set(doc, [...history, (history.at(-1) ?? 0) + 1]);
 };
 
-/** Serial transitions of Numbering.tla (the foreign-key check passes: IInsert runs first). */
+/** Serial transitions of Numbering.tla (deferred FK checked at commit). */
 const modelStep = (m: ModelState, step: Step): Outcome => {
   if (step.op === "issue") {
     let seq = m.counter[step.period];
@@ -184,7 +184,7 @@ const modelStep = (m: ModelState, step: Step): Outcome => {
     m.counter[step.period] = seq + 1;
     m.docNum.set(step.doc, n);
     if (step.from === "draft") bump(m, step.doc);
-    else m.rev.set(step.doc, [2]); // IInsert stores the draft at revision 1, IWrite updates it
+    else m.rev.set(step.doc, [1]); // Direct single-insert numbering commits at revision 1
     return { kind: "committed", number: n };
   }
   const current = m.docNum.get(step.doc);
@@ -215,7 +215,7 @@ const World = DocumentsTestLayer.pipe(Layer.provideMerge(InMemoryPortsLive()));
 const replay = (steps: ReadonlyArray<Step>) =>
   Effect.gen(function* () {
     const documents = yield* Documents;
-    const numbering = yield* NumberingModule.NumberingSeries;
+    const numbering = yield* NumberingSeries;
     const store = yield* CoreStore;
     const fixtures = yield* DocumentFixtures;
     yield* fixtures.putIssuer(issuer);
@@ -295,14 +295,18 @@ const replay = (steps: ReadonlyArray<Step>) =>
         }),
         Effect.catchTags({
           Crash: () => Effect.succeed<Outcome>({ kind: "aborted" }),
-          Conflict: (e) =>
-            e.reason === "duplicate"
-              ? Effect.succeed<Outcome>({ kind: "conflict" })
-              : e.reason === "revision_changed"
-                ? Effect.succeed<Outcome>({ kind: "revision_changed" })
-                : e.reason === "illegal_transition"
-                  ? Effect.succeed<Outcome>({ kind: "illegal" })
-                  : Effect.fail(e),
+          Conflict: (e) => {
+            switch (e.reason) {
+              case "duplicate":
+                return Effect.succeed<Outcome>({ kind: "conflict" });
+              case "revision_changed":
+                return Effect.succeed<Outcome>({ kind: "revision_changed" });
+              case "illegal_transition":
+                return Effect.succeed<Outcome>({ kind: "illegal" });
+              default:
+                return Effect.fail(e);
+            }
+          },
         }),
       );
     };
@@ -524,7 +528,7 @@ describe("Numbering.tla traces on Documents.issue / Documents.edit (serial proje
     expect(r.numbers).toEqual({ d0: "2027-0001", i1: "2027-0003" });
   });
 
-  test("an issue from input commits: its draft row exists before the reservation (IInsert)", async () => {
+  test("an issue from input commits directly at revision 1 with deferred FK check", async () => {
     const r = await runReplay([
       D0,
       { op: "issue", doc: "i3", from: "input", period: "2026" },
@@ -587,4 +591,33 @@ describe("sampled serial traces (property test, not exhaustive)", () => {
     );
     expect(results).toHaveLength(seeds.length);
   }, 60_000);
+});
+
+// Additional serial trace beyond the TLC model, which schedules overrides separately.
+test("an import rolls back allocation on collision and retains both numbers on success", async () => {
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const fixtures = yield* DocumentFixtures;
+      yield* fixtures.putIssuer(issuer);
+      yield* fixtures.putContact(WS, buyer);
+      const numbering = yield* NumberingSeries;
+      yield* numbering.ensureDefaults(WS, ["invoice"]);
+      const documents = yield* Documents;
+      const from = { input: input("2026"), importNumber: "2026-0003" };
+      const denied = yield* Effect.flip(documents.issue({ ...OWNER, role: "member" }, from));
+      expect(denied).toMatchObject({ _tag: "Forbidden", action: "document.overrideNumber" });
+      const issued = yield* documents.issue(OWNER, from);
+      expect(issued.number).toBe("2026-0003");
+      expect(issued.revision).toBe(2);
+      for (const importNumber of ["2026-0001", "2026-0003"]) {
+        const conflict = yield* Effect.flip(documents.issue(OWNER, { ...from, importNumber }));
+        expect(conflict).toMatchObject({ _tag: "Conflict", reason: "duplicate" });
+      }
+      const next = yield* documents.issue(OWNER, { ...from, importNumber: "2026-0002" });
+      expect(next.number).toBe("2026-0002");
+      expect(next.revision).toBe(1);
+      const skipped = yield* documents.issue(OWNER, { input: input("2026") });
+      expect(skipped.number).toBe("2026-0004");
+    }).pipe(Effect.provide(World)),
+  );
 });

@@ -5,12 +5,13 @@
 
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
-import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
-import { Pressable, View } from "react-native";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Animated, Pressable, View } from "react-native";
 import { forkMobileEffect, runMobileEffect } from "../runtime/request-intent";
 import { useTheme } from "../theme/theme-provider";
 import { BackdropModal } from "./backdrop-modal";
 import { Button } from "./button";
+import { MOTION_SPEC, motionEasing, nativeMotionDriver, useReducedMotion } from "./motion";
 import {
   type ConfirmRequest,
   ObstructionContext,
@@ -98,7 +99,7 @@ export function OverlayProvider(props: { readonly children: ReactNode }) {
       <ReportObstructionContext.Provider value={obstructions.report}>
         <ObstructionContext.Provider value={obstructions.covered}>
           {props.children}
-          {toast !== null && <ToastView toast={toast} onDismiss={() => setToast(null)} />}
+          <ToastView toast={toast} onDismiss={() => setToast(null)} />
           <ConfirmDialog dialog={dialog} onClose={close} />
         </ObstructionContext.Provider>
       </ReportObstructionContext.Provider>
@@ -106,30 +107,68 @@ export function OverlayProvider(props: { readonly children: ReactNode }) {
   );
 }
 
-function ToastView(props: { readonly toast: ToastState; readonly onDismiss: () => void }) {
-  const { action } = props.toast;
+const pickToastPhase = (visible: boolean, reducedMotion: boolean) => {
+  if (reducedMotion)
+    return visible ? MOTION_SPEC.toast.reducedEnter : MOTION_SPEC.toast.reducedExit;
+  return visible ? MOTION_SPEC.toast.enter : MOTION_SPEC.toast.exit;
+};
+
+function ToastView(props: { readonly toast: ToastState | null; readonly onDismiss: () => void }) {
+  const placement = useBottomOverlayPlacement();
+  const reducedMotion = useReducedMotion();
+  const [rendered, setRendered] = useState<ToastState | null>(props.toast);
+  const progress = useRef(new Animated.Value(0)).current;
+
+  if (props.toast !== null && props.toast !== rendered) {
+    setRendered(props.toast);
+  }
+
+  useEffect(() => {
+    const visible = props.toast !== null;
+    if (!visible && rendered === null) return;
+    const phase = pickToastPhase(visible, reducedMotion);
+    const anim = Animated.timing(progress, {
+      toValue: visible ? 1 : 0,
+      duration: phase.durationMs,
+      easing: motionEasing[phase.easing],
+      useNativeDriver: nativeMotionDriver(),
+    });
+    anim.start(({ finished }) => {
+      if (finished && !visible) setRendered(null);
+    });
+    return () => anim.stop();
+  }, [props.toast, rendered, reducedMotion, progress]);
+
+  if (rendered === null) return null;
+  const { action } = rendered;
+  const translateY = progress.interpolate({ inputRange: [0, 1], outputRange: [12, 0] });
+  const animatedStyle = reducedMotion
+    ? { opacity: progress }
+    : { opacity: progress, transform: [{ translateY }] };
+
   return (
-    <View
-      accessibilityLiveRegion="polite"
-      className="absolute flex-row items-center gap-3 rounded-control bg-inverse-surface p-4"
-      style={useBottomOverlayPlacement()}
-    >
-      <Text variant="bodyMedium" color="inverseOnSurface" className="flex-1">
-        {props.toast.text}
-      </Text>
-      {action !== undefined && (
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => {
-            action.onPress();
-            props.onDismiss();
-          }}
-        >
-          <Text variant="labelLarge" color="inversePrimary">
-            {action.label}
-          </Text>
-        </Pressable>
-      )}
+    <View accessibilityLiveRegion="polite" className="absolute" style={placement}>
+      <Animated.View
+        className="flex-row items-center gap-3 rounded-control bg-inverse-surface p-4"
+        style={animatedStyle}
+      >
+        <Text variant="bodyMedium" color="inverseOnSurface" className="flex-1">
+          {rendered.text}
+        </Text>
+        {action !== undefined && (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              action.onPress();
+              props.onDismiss();
+            }}
+          >
+            <Text variant="labelLarge" color="inversePrimary">
+              {action.label}
+            </Text>
+          </Pressable>
+        )}
+      </Animated.View>
     </View>
   );
 }
@@ -141,10 +180,16 @@ function ConfirmDialog(props: {
   const theme = useTheme();
   const insets = useWindowInsets();
   const { dialog, onClose } = props;
+  const [rendered, setRendered] = useState<DialogState | null>(dialog);
+  if (dialog !== null && dialog !== rendered) {
+    setRendered(dialog);
+  }
+  const shown = dialog ?? rendered;
   return (
     <BackdropModal
       visible={dialog !== null}
       onClose={() => onClose(false)}
+      onDismissed={() => setRendered(null)}
       backdropStyle={insetPadding({ insets, base: 24 })}
     >
       <View
@@ -152,17 +197,17 @@ function ConfirmDialog(props: {
         className="w-full max-w-xl gap-4 bg-surface-container-high p-6"
         style={{ borderRadius: theme.shape.panel + 12 }}
       >
-        <Text variant="headlineSmall">{dialog?.title ?? ""}</Text>
-        {dialog?.body !== undefined && (
+        <Text variant="headlineSmall">{shown?.title ?? ""}</Text>
+        {shown?.body !== undefined && (
           <Text variant="bodyMedium" color="onSurfaceVariant">
-            {dialog.body}
+            {shown.body}
           </Text>
         )}
         <View className="flex-row justify-end gap-2">
-          <Button kind="text" label={dialog?.cancelLabel ?? ""} onPress={() => onClose(false)} />
+          <Button kind="text" label={shown?.cancelLabel ?? ""} onPress={() => onClose(false)} />
           <Button
-            kind={dialog?.destructive === true ? "danger" : "filled"}
-            label={dialog?.confirmLabel ?? ""}
+            kind={shown?.destructive === true ? "danger" : "filled"}
+            label={shown?.confirmLabel ?? ""}
             onPress={() => onClose(true)}
           />
         </View>

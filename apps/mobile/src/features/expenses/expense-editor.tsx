@@ -2,7 +2,7 @@ import type { VatTreatment } from "@kvitbit/domain/contract";
 import type { AutosaveInput } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
-import { Plus } from "lucide-react-native";
+import Plus from "lucide-react-native/icons/plus";
 import type { ReactNode } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
@@ -11,11 +11,13 @@ import {
   Button,
   Card,
   CurrencySelect,
+  DateField,
   Section,
   SegmentedChoice,
   TextField,
 } from "../../ui";
-import { runFeatureSync } from "../ui-effect";
+import { InfoHint } from "../shared/info-hint";
+import { runFeatureSync } from "../shared/ui-effect";
 import {
   type DeductibilityMode,
   EXPENSE_VAT_TREATMENTS,
@@ -100,6 +102,7 @@ function ExpenseSupplierFields({ form, onFieldChange, onBlur, errMsg }: FormSect
       />
       <TextField
         label={t("common.field.ico")}
+        keyboardType="number-pad"
         value={form.supplierIco}
         onChangeText={(supplierIco) =>
           onFieldChange((f) => ({ ...f, supplierIco, supplierContactId: null }), "text")
@@ -109,6 +112,7 @@ function ExpenseSupplierFields({ form, onFieldChange, onBlur, errMsg }: FormSect
       />
       <TextField
         label={t("common.field.dic")}
+        autoCapitalize="characters"
         value={form.supplierDic}
         onChangeText={(supplierDic) =>
           onFieldChange((f) => ({ ...f, supplierDic, supplierContactId: null }), "text")
@@ -137,6 +141,17 @@ function ExpenseSupplierFields({ form, onFieldChange, onBlur, errMsg }: FormSect
         }
         onBlur={onBlur}
       />
+      <TextField
+        testID="expense-variable-symbol"
+        label={t("expenses.editor.variableSymbol")}
+        labelAction={<InfoHint text={t("expenses.editor.variableSymbolHint")} />}
+        keyboardType="number-pad"
+        maxLength={10}
+        value={form.variableSymbol}
+        onChangeText={(variableSymbol) => onFieldChange((f) => ({ ...f, variableSymbol }), "text")}
+        onBlur={onBlur}
+        error={errMsg("variableSymbol")}
+      />
     </Section>
   );
 }
@@ -145,38 +160,39 @@ function ExpenseDateFields({ form, onFieldChange, onBlur, errMsg }: FormSectionP
   const { t } = useI18n();
   return (
     <Section title={t("common.field.date")}>
-      <TextField
+      <DateField
         label={t("expenses.editor.issueDate")}
-        placeholder="YYYY-MM-DD"
         value={form.issuedOn}
-        onChangeText={(issuedOn) => onFieldChange((f) => ({ ...f, issuedOn }), "text")}
+        onChange={(issuedOn) => onFieldChange((f) => ({ ...f, issuedOn }), "text")}
         onBlur={onBlur}
+        clearable={form.status !== "complete"}
         error={errMsg("issuedOn")}
+        testID="expense-issued-on"
       />
-      <TextField
+      <DateField
         label={t("expenses.editor.taxableSupplyDate")}
-        placeholder="YYYY-MM-DD"
         value={form.taxableSupplyOn}
-        onChangeText={(taxableSupplyOn) =>
-          onFieldChange((f) => ({ ...f, taxableSupplyOn }), "text")
-        }
+        onChange={(taxableSupplyOn) => onFieldChange((f) => ({ ...f, taxableSupplyOn }), "text")}
         onBlur={onBlur}
+        clearable
         error={errMsg("taxableSupplyOn")}
+        testID="expense-taxable-supply-on"
       />
-      <TextField
+      <DateField
         label={t("expenses.editor.dueDate")}
-        placeholder="YYYY-MM-DD"
         value={form.dueOn}
-        onChangeText={(dueOn) => onFieldChange((f) => ({ ...f, dueOn }), "text")}
+        onChange={(dueOn) => onFieldChange((f) => ({ ...f, dueOn }), "text")}
         onBlur={onBlur}
+        clearable
         error={errMsg("dueOn")}
+        testID="expense-due-on"
       />
     </Section>
   );
 }
 
 function ExpenseAmountFields({ form, onFieldChange, onBlur, errMsg }: FormSectionProps) {
-  const { t, local } = useI18n();
+  const { t } = useI18n();
   return (
     <Section title={t("common.field.amount")}>
       <CurrencySelect
@@ -195,48 +211,20 @@ function ExpenseAmountFields({ form, onFieldChange, onBlur, errMsg }: FormSectio
       />
 
       <SegmentedChoice<DeductibilityMode>
-        label={local({
-          cs: "Odpočet DPH",
-          en: "VAT deductibility",
-          pl: "Odliczenie VAT",
-          sk: "Odpočet DPH",
-          uk: "Податковий кредит з ПДВ",
-          vi: "Khấu trừ thuế GTGT",
-        })}
+        label={t("mobile.expenses.vatDeductibility")}
         value={form.deductibilityMode}
         choices={[
           {
             value: "full",
-            label: local({
-              cs: "100 %",
-              en: "Full (100%)",
-              pl: "100 %",
-              sk: "100 %",
-              uk: "100 %",
-              vi: "100 %",
-            }),
+            label: t("mobile.expenses.full100"),
           },
           {
             value: "partial",
-            label: local({
-              cs: "Částečný",
-              en: "Partial %",
-              pl: "Częściowe",
-              sk: "Čiastočný",
-              uk: "Частковий",
-              vi: "Một phần",
-            }),
+            label: t("mobile.expenses.partial"),
           },
           {
             value: "none",
-            label: local({
-              cs: "0 %",
-              en: "None (0%)",
-              pl: "0 %",
-              sk: "0 %",
-              uk: "0 %",
-              vi: "0 %",
-            }),
+            label: t("mobile.expenses.none0"),
           },
         ]}
         onChange={(deductibilityMode) =>
@@ -245,14 +233,7 @@ function ExpenseAmountFields({ form, onFieldChange, onBlur, errMsg }: FormSectio
       />
       {form.deductibilityMode === "partial" && (
         <TextField
-          label={local({
-            cs: "Procento odpočtu (1–99)",
-            en: "Deductible % (1–99)",
-            pl: "Procent odliczenia (1–99)",
-            sk: "Percento odpočtu (1–99)",
-            uk: "Відсоток податкового кредиту (1–99)",
-            vi: "Tỷ lệ khấu trừ % (1–99)",
-          })}
+          label={t("mobile.expenses.deductible199")}
           keyboardType="number-pad"
           value={form.deductiblePercent}
           onChangeText={(deductiblePercent) =>

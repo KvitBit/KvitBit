@@ -1,4 +1,4 @@
-import { canImportData } from "@kvitbit/ui-port/view-models";
+import { canImportData, DocumentListQuery, roleCan } from "@kvitbit/ui-port/view-models";
 /**
  * Documents list screen (`app/w/[ws]/documents/index.tsx`): search, kind/status/settlement/overdue
  * filters, quick create (invoice, proforma, credit note), badges, and tabular currency amounts.
@@ -14,12 +14,12 @@ import {
 } from "@kvitbit/ui-port/api";
 import { documentRowTitle, formatDate, formatMoney } from "@kvitbit/ui-port/format";
 import type { Translator } from "@kvitbit/ui-port/i18n";
-import type { LocalSnapshot, LocalStoreShape, PendingCreate } from "@kvitbit/ui-port/local";
-import { DocumentListQuery } from "@kvitbit/ui-port/view-models";
+import type { LocalSnapshot, LocalStoreService, PendingCreate } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Schema from "effect/Schema";
 import { router, useLocalSearchParams } from "expo-router";
-import { Lock, Plus } from "lucide-react-native";
+import Lock from "lucide-react-native/icons/lock";
+import Plus from "lucide-react-native/icons/plus";
 import type { ReactNode } from "react";
 import { useCallback } from "react";
 import { View } from "react-native";
@@ -33,6 +33,7 @@ import {
   Card,
   EmptyState,
   ListRow,
+  ListRowWithActions,
   ListSkeleton,
   RemoteView,
   Screen,
@@ -59,12 +60,15 @@ export function DocumentsListScreen() {
   const { workspace } = useWorkspace();
   const params = useLocalSearchParams<DocumentListParams>();
   const overdue = param(params.overdue);
+  let parsedOverdue: boolean | undefined;
+  if (overdue === "true") parsedOverdue = true;
+  else if (overdue === "false") parsedOverdue = false;
   const initialQuery = cleanFilters({
     text: param(params.text),
     kind: readFilter(DocumentListQuery.fields.kind, params.kind),
     status: readFilter(DocumentListQuery.fields.status, params.status),
     settlement: readFilter(DocumentListQuery.fields.settlement, params.settlement),
-    overdue: overdue === "true" ? true : overdue === "false" ? false : undefined,
+    overdue: parsedOverdue,
     contact: readFilter(DocumentListQuery.fields.contact, params.contact),
     from: readFilter(DocumentListQuery.fields.from, params.from),
     to: readFilter(DocumentListQuery.fields.to, params.to),
@@ -91,11 +95,11 @@ function DocumentsList({
   const { query, hasFilters, clearFilters } = filters;
   const list = useDocumentPages({ workspaceId: workspace.id, query });
   const localSnapshot = useScopedStoreRemote<LocalSnapshot, UiError>({
-    call: useCallback((store: LocalStoreShape) => store.snapshot(workspace.id), [workspace.id]),
+    call: useCallback((store: LocalStoreService) => store.snapshot(workspace.id), [workspace.id]),
     workspaceId: workspace.id,
     collections: [],
   });
-  const canWrite = workspace.role !== "accountant";
+  const canWrite = roleCan(workspace.role, "document.draft");
 
   const resultCount =
     list.state._tag === "Ready" && !list.hasMore ? list.state.value.length : undefined;
@@ -190,20 +194,11 @@ function PendingDrafts({
   readonly workspace: WorkspaceSummary;
   readonly snapshot: LocalSnapshot;
 }) {
-  const { local } = useI18n();
+  const { t } = useI18n();
   const pendingDocuments = Arr.filter(snapshot.pendingCreates, isEditablePendingDocument);
   if (pendingDocuments.length === 0) return null;
   return (
-    <Section
-      title={local({
-        cs: "Návrhy čekající na synchronizaci",
-        en: "Drafts waiting to sync",
-        pl: "Szkice oczekujące na synchronizację",
-        sk: "Návrhy čakajúce na synchronizáciu",
-        uk: "Чернетки очікують на синхронізацію",
-        vi: "Bản nháp đang chờ đồng bộ",
-      })}
-    >
+    <Section title={t("mobile.documents.draftsWaitingToSync")}>
       <Card density="list">
         {Arr.map(pendingDocuments, (pending) => (
           <ListRow
@@ -211,44 +206,11 @@ function PendingDrafts({
             testID={`pending-document-${pending.intentId}`}
             title={
               pending.input.kind === "invoice"
-                ? local({
-                    cs: "Návrh faktury",
-                    en: "Invoice draft",
-                    pl: "Szkic faktury",
-                    sk: "Návrh faktúry",
-                    uk: "Чернетка рахунку",
-                    vi: "Bản nháp hóa đơn",
-                  })
-                : local({
-                    cs: "Návrh zálohové faktury",
-                    en: "Proforma draft",
-                    pl: "Szkic faktury pro forma",
-                    sk: "Návrh zálohovej faktúry",
-                    uk: "Чернетка проформи",
-                    vi: "Bản nháp hóa đơn tạm tính",
-                  })
+                ? t("mobile.documents.invoiceDraft")
+                : t("mobile.documents.proformaDraft")
             }
-            subtitle={local({
-              cs: "Uloženo v zařízení. Odešle se po připojení.",
-              en: "Saved on this device. It will sync when you reconnect.",
-              pl: "Zapisano na tym urządzeniu. Synchronizacja nastąpi po połączeniu.",
-              sk: "Uložené v zariadení. Synchronizuje sa po pripojení.",
-              uk: "Збережено на цьому пристрої. Синхронізується після відновлення з’єднання.",
-              vi: "Đã lưu trên thiết bị này. Bản nháp sẽ đồng bộ khi có kết nối.",
-            })}
-            badge={
-              <Badge
-                label={local({
-                  cs: "Čeká",
-                  en: "Waiting",
-                  pl: "Oczekuje",
-                  sk: "Čaká",
-                  uk: "Очікує",
-                  vi: "Đang chờ",
-                })}
-                tone="draft"
-              />
-            }
+            subtitle={t("mobile.documents.savedOnThisDeviceIt")}
+            badge={<Badge label={t("mobile.documents.waiting")} tone="draft" />}
             onPress={() =>
               navigate({
                 _tag: "DocumentNew",
@@ -404,38 +366,34 @@ function DocumentRow({
     (doc.settlement === "unpaid" || doc.settlement === "partially_paid");
   const canCopyShareLink = !workspace.closed && isIssuedInvoice;
   return (
-    <View className="flex-row items-center">
-      <View className="min-w-0 flex-1">
-        <ListRow
-          testID={`document-row-${doc.id}`}
-          layout="stacked"
-          chevron={!canCopyShareLink}
-          title={row.title}
-          subtitle={row.meta}
-          trailing={formatMoney(locale, doc.total)}
-          {...(doc.locked ? { leading: Lock } : {})}
-          badge={
-            <View className="flex-row flex-wrap gap-1">
-              {doc.kind !== "invoice" && <Badge label={kind.label} tone={kind.tone} />}
-              <Badge label={status.label} tone={status.tone} />
-              {doc.status === "issued" && <Badge label={settlement.label} tone={settlement.tone} />}
-              {doc.locked && <Badge label={t("enum.badge.locked")} tone="neutral" />}
-            </View>
-          }
-          onPress={() =>
-            navigate({ _tag: "Document", ws: workspace.slug, id: doc.id, tab: "preview" })
-          }
+    <ListRowWithActions
+      testID={`document-row-${doc.id}`}
+      layout="stacked"
+      chevron={!canCopyShareLink}
+      title={row.title}
+      subtitle={row.meta}
+      trailing={formatMoney(locale, doc.total)}
+      {...(doc.locked ? { leading: Lock } : {})}
+      badge={
+        <View className="flex-row flex-wrap gap-1">
+          {doc.kind !== "invoice" && <Badge label={kind.label} tone={kind.tone} />}
+          <Badge label={status.label} tone={status.tone} />
+          {doc.status === "issued" && <Badge label={settlement.label} tone={settlement.tone} />}
+          {doc.locked && <Badge label={t("enum.badge.locked")} tone="neutral" />}
+        </View>
+      }
+      onPress={() => navigate({ _tag: "Document", ws: workspace.slug, id: doc.id, tab: "preview" })}
+      actions={
+        <DocumentQuickActions
+          documentId={doc.id}
+          workspace={workspace}
+          invoiceNumber={doc.number}
+          canRecordPayment={canRecordPayment}
+          canCopyShareLink={canCopyShareLink}
+          onActionComplete={onActionComplete}
+          testID={`document-quick-actions-${doc.id}`}
         />
-      </View>
-      <DocumentQuickActions
-        documentId={doc.id}
-        workspace={workspace}
-        invoiceNumber={doc.number}
-        canRecordPayment={canRecordPayment}
-        canCopyShareLink={canCopyShareLink}
-        onActionComplete={onActionComplete}
-        testID={`document-quick-actions-${doc.id}`}
-      />
-    </View>
+      }
+    />
   );
 }

@@ -32,17 +32,16 @@ import * as EffectString from "effect/String";
 import { VatMath } from "../../../src/engines/vat";
 import {
   DocumentDeliveryReads,
-  DocumentFixtures,
   DocumentPayments,
   type DocumentRecord,
   DocumentsRepo,
-  fakePdfBytes,
   reportFigures,
 } from "../../../src/modules/documents";
 import { NumberingSeries } from "../../../src/modules/numbering";
 import { ReportCompute } from "../../../src/modules/reports";
 import { FxFixings } from "../../../src/shared/fx";
 import { CoreStore, StoreUnavailable } from "../../../src/store/CoreStore";
+import { DocumentFixtures, fakePdfBytes } from "../../../src/testing";
 import { member, WORKSPACE_B, WORKSPACE_A as WS } from "../../helpers";
 import type { Services } from "./fixtures";
 import {
@@ -466,8 +465,8 @@ describe("payments seam", () => {
     expect(EffectArray.map(proforma.related, (r) => [r.relation, r.id])).toEqual([
       ["tax_document_for", ptd.id],
     ]);
-    // Issued from input at revision 2; settle and the PTD link each bump it.
-    expect(proforma.revision).toBe(4);
+    // Issued directly at revision 1; settle and the PTD link each bump it.
+    expect(proforma.revision).toBe(3);
     expect(EffectArray.map(ptdHistory, (e) => e.action)).toEqual(["document.issue"]);
     expect(EffectArray.map(pHistory, (e) => e.action)).toEqual([
       "document.issue",

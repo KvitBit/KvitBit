@@ -19,8 +19,8 @@ import {
   requestWasReplayed,
   setLocation,
   withRevision,
+  withRevisionTag,
 } from "../conventions";
-import { jsonizeAuditEntries, jsonizeDocumentPage, jsonizeDocumentView } from "./documents/jsonize";
 
 export const DocumentsGroupLive = HttpApiBuilder.group(
   Api,
@@ -37,14 +37,14 @@ export const DocumentsGroupLive = HttpApiBuilder.group(
         Effect.fnUntraced(function* ({ query }) {
           const caller = yield* RequestCaller;
           yield* conditionalList(sync, caller, "documents");
-          return yield* Effect.map(documents.list(caller, compact(query)), jsonizeDocumentPage);
+          return yield* documents.list(caller, compact(query));
         }),
       )
       .handle(
         "preview",
         Effect.fnUntraced(function* ({ payload }) {
           const caller = yield* RequestCaller;
-          return yield* Effect.map(documents.preview(caller, payload), jsonizeDocumentView);
+          return yield* documents.preview(caller, payload);
         }),
       )
       .handle("createDraft", createDraftHandler(documents, captureDocument, captureSave))
@@ -53,7 +53,7 @@ export const DocumentsGroupLive = HttpApiBuilder.group(
         "get",
         Effect.fnUntraced(function* ({ params }) {
           const caller = yield* RequestCaller;
-          return yield* Effect.map(documents.get(caller, params.documentId), jsonizeDocumentView);
+          return yield* Effect.flatMap(documents.get(caller, params.documentId), withRevisionTag);
         }),
       )
       .handle("edit", editHandler(documents, captureSave))
@@ -69,16 +69,16 @@ export const DocumentsGroupLive = HttpApiBuilder.group(
         "lock",
         Effect.fnUntraced(function* ({ params }) {
           const caller = yield* RequestCaller;
-          return yield* Effect.map(documents.lock(caller, params.documentId), jsonizeDocumentView);
+          return yield* Effect.flatMap(documents.lock(caller, params.documentId), withRevisionTag);
         }),
       )
       .handle(
         "unlock",
         Effect.fnUntraced(function* ({ params, payload }) {
           const caller = yield* RequestCaller;
-          return yield* Effect.map(
+          return yield* Effect.flatMap(
             documents.unlock(caller, params.documentId, payload.reason),
-            jsonizeDocumentView,
+            withRevisionTag,
           );
         }),
       )
@@ -92,18 +92,12 @@ export const DocumentsGroupLive = HttpApiBuilder.group(
       )
       .handle("previewFinalInvoice", ({ params, payload }) =>
         Effect.flatMap(RequestCaller, (caller) =>
-          Effect.map(
-            documents.previewFinalInvoice(caller, params.documentId, payload),
-            jsonizeDocumentView,
-          ),
+          documents.previewFinalInvoice(caller, params.documentId, payload),
         ),
       )
       .handle("previewCorrection", ({ params, payload }) =>
         Effect.flatMap(RequestCaller, (caller) =>
-          Effect.map(
-            documents.previewCorrection(caller, params.documentId, payload),
-            jsonizeDocumentView,
-          ),
+          documents.previewCorrection(caller, params.documentId, payload),
         ),
       )
       .handle(
@@ -138,10 +132,7 @@ export const DocumentsGroupLive = HttpApiBuilder.group(
         "history",
         Effect.fnUntraced(function* ({ params }) {
           const caller = yield* RequestCaller;
-          return yield* Effect.map(
-            documents.history(caller, params.documentId),
-            jsonizeAuditEntries,
-          );
+          return yield* documents.history(caller, params.documentId);
         }),
       );
   }),
@@ -221,7 +212,7 @@ const createDraftHandler = (
             captureSave(params.workspaceId, view.kind, "created"),
           ),
         ),
-        Effect.map(jsonizeDocumentView),
+        Effect.flatMap(withRevisionTag),
       ),
     ),
   );
@@ -252,7 +243,7 @@ const issueFromInputHandler = (
               payload.send,
             ),
           ),
-          Effect.map(jsonizeDocumentView),
+          Effect.flatMap(withRevisionTag),
         ),
     ),
   );
@@ -273,7 +264,7 @@ const editHandler = (
             view.status === "draft" ? "updated" : "issued",
           ),
         ),
-        Effect.map(jsonizeDocumentView),
+        Effect.flatMap(withRevisionTag),
       ),
     ),
   );
@@ -297,7 +288,7 @@ const issueDraftHandler = (
         Effect.tap((view) =>
           captureDocument("document_issued", params.workspaceId, view.kind, "draft", payload.send),
         ),
-        Effect.map(jsonizeDocumentView),
+        Effect.flatMap(withRevisionTag),
       ),
     ),
   );
@@ -305,13 +296,7 @@ const issueDraftHandler = (
 const cancelHandler = (documents: Documents["Service"]) =>
   HttpApiBuilder.handler(Api, "documents", "cancel", ({ params, headers, payload }) =>
     Effect.flatMap(RequestCaller, (caller) =>
-      Effect.map(
-        documents.cancel(caller, params.documentId, payload, requestOptions(headers)),
-        (result) => ({
-          document: jsonizeDocumentView(result.document),
-          creditNote: result.creditNote === null ? null : jsonizeDocumentView(result.creditNote),
-        }),
-      ),
+      documents.cancel(caller, params.documentId, payload, requestOptions(headers)),
     ),
   );
 
@@ -320,7 +305,7 @@ const correctHandler = (documents: Documents["Service"]) =>
     Effect.flatMap(RequestCaller, (caller) =>
       documents.correct(caller, params.documentId, payload, requestOptions(headers)).pipe(
         Effect.tap((view) => setLocation(documentLocation(params.workspaceId, view.id))),
-        Effect.map(jsonizeDocumentView),
+        Effect.flatMap(withRevisionTag),
       ),
     ),
   );
@@ -330,7 +315,7 @@ const issueFinalInvoiceHandler = (documents: Documents["Service"]) =>
     Effect.flatMap(RequestCaller, (caller) =>
       documents.issueFinalInvoice(caller, params.documentId, payload, requestOptions(headers)).pipe(
         Effect.tap((view) => setLocation(documentLocation(params.workspaceId, view.id))),
-        Effect.map(jsonizeDocumentView),
+        Effect.flatMap(withRevisionTag),
       ),
     ),
   );

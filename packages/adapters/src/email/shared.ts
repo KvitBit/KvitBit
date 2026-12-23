@@ -17,7 +17,7 @@ const bareAddressPattern = /<([^<>]*)>\s*$/;
  * else `undefined`. Anything a mail library could read as several mailboxes (commas,
  * semicolons, groups, quoted names, comments) is refused, so guards fail closed.
  */
-export const singleMailbox = (recipient: string): string | undefined => {
+const singleMailbox = (recipient: string): string | undefined => {
   const trimmed = Str.trim(recipient);
   const named = namedPattern.exec(trimmed);
   const address = Str.trim(named?.[1] ?? trimmed);

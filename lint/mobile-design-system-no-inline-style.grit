@@ -1,0 +1,24 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// Mobile port of `design-system-no-inline-style`: an inline `style={{ ... }}`
+// object sets a property to a fixed string or number. Fixed values belong in
+// `className` or `StyleSheet.create` with `src/ui/tokens.ts`; inline style is
+// for values computed at runtime. Only a bare `style={{...}}` object is read:
+// style arrays and `*Style` props such as `contentContainerStyle` are not
+// checked. Colors belong to `mobile-design-system-no-raw-colors`.
+file($name, $body) where {
+  $body <: r"(?s).*style=\{\{.*",
+  $body <: contains bubble or {
+    JsxSelfClosingElement(attributes=$attributes),
+    JsxOpeningElement(attributes=$attributes)
+  } where {
+    $attributes <: some JsxAttribute(name=r"^style$", initializer=JsxAttributeInitializerClause(value=JsxExpressionAttributeValue(expression=JsObjectExpression(members=$members)))),
+    $members <: some bubble JsPropertyObjectMember(name=$key, value=$value) as $property where {
+      or { $value <: JsStringLiteralExpression(), $value <: JsNumberLiteralExpression() },
+      not $value <: r"^[\"'](?:#(?:[\da-fA-F]{3,4}|[\da-fA-F]{6}|[\da-fA-F]{8})|(?i:rgba?|hsla?)\(.+\))[\"']$",
+      not $key <: JsComputedMemberName(),
+      register_diagnostic(span=$property, message="[mobile-design-system-no-inline-style] style sets a property to a fixed value. Move it into className or StyleSheet.create with a token, and keep inline style for values computed at runtime.", severity="error")
+    }
+  }
+}

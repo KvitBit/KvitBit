@@ -1,6 +1,6 @@
 /**
  * The PWA's file store (ui-port-contracts 5.3 Capture.persist, PWA column): queued receipts live
- * in IndexedDB under `idb:<key>` refs so they survive reloads; other refs are object URLs.
+ * in IndexedDB as `IndexedDbBlob` refs so they survive reloads; other web refs are `ObjectUrl`s.
  * Handlers are attached synchronously in the same turn as `open()` / `transaction()` (ADR-0014).
  */
 import * as Effect from "effect/Effect";
@@ -10,6 +10,12 @@ import * as Schema from "effect/Schema";
 import * as EffectString from "effect/String";
 import { fromMobilePromise, runMobileEffect } from "../../runtime/request-intent";
 import { PlatformOperationFailed, tryPlatform } from "../platform-effect";
+import {
+  type IndexedDbBlobRef,
+  idbBlobStoreKey,
+  indexedDbBlobRef,
+  type SavedFileRef,
+} from "../transfer/http";
 import {
   activeCaptureUserId,
   isCaptureEphemeral,
@@ -114,24 +120,33 @@ registerCapturePurgeHook({
   purgeOtherUsers: purgeOtherUserBlobs,
 });
 
-const read = Effect.fn("BlobStore.read")(function* (ref: string) {
-  if (EffectString.startsWith("idb:")(ref)) {
-    const value = yield* run<unknown>("readonly", (store) => store.get(EffectString.slice(4)(ref)));
-    return value instanceof Blob ? value : null;
+const read = Effect.fn("BlobStore.read")(function* (ref: SavedFileRef) {
+  switch (ref._tag) {
+    case "IndexedDbBlob": {
+      const key = idbBlobStoreKey(ref);
+      const value = yield* run<unknown>("readonly", (store) => store.get(key));
+      return value instanceof Blob ? value : null;
+    }
+    case "ObjectUrl": {
+      const fetch = yield* FetchHttpClient.Fetch;
+      const response = yield* fromMobilePromise(() => fetch(ref.url));
+      return yield* fromMobilePromise(() => response.blob());
+    }
+    case "FileUri":
+    case "UnavailableReceipt":
+      return null;
   }
-  const fetch = yield* FetchHttpClient.Fetch;
-  const response = yield* fromMobilePromise(() => fetch(ref));
-  return yield* fromMobilePromise(() => response.blob());
 });
 
-export const blobOf = (ref: string): Promise<Blob | null> =>
+export const blobOf = (ref: SavedFileRef): Promise<Blob | null> =>
   runMobileEffect(read(ref).pipe(Effect.orElseSucceed(() => null)));
 
 export const putBlob: {
-  (blob: Blob): (key: string) => Promise<string>;
-  (key: string, blob: Blob): Promise<string>;
-} = Fn.dual(2, (key: string, blob: Blob): Promise<string> => {
-  const scopedKey = `${activeCaptureUserId() ?? "anon"}:${key}`;
+  (blob: Blob): (key: string) => Promise<IndexedDbBlobRef>;
+  (key: string, blob: Blob): Promise<IndexedDbBlobRef>;
+} = Fn.dual(2, (key: string, blob: Blob): Promise<IndexedDbBlobRef> => {
+  const ref = indexedDbBlobRef({ userId: activeCaptureUserId() ?? "anon", key });
+  const scopedKey = idbBlobStoreKey(ref);
   return runMobileEffect(
     isCaptureEphemeral()
       ? Effect.fail(
@@ -139,16 +154,24 @@ export const putBlob: {
             cause: "Capture persistence disabled in shared-device mode",
           }),
         )
-      : run("readwrite", (store) => store.put(blob, scopedKey)).pipe(Effect.as(`idb:${scopedKey}`)),
+      : run("readwrite", (store) => store.put(blob, scopedKey)).pipe(Effect.as(ref)),
   );
 });
 
-const remove = Effect.fn("BlobStore.remove")(function* (ref: string) {
-  if (EffectString.startsWith("idb:")(ref)) {
-    yield* Effect.ignore(run("readwrite", (store) => store.delete(EffectString.slice(4)(ref))));
-  } else if (EffectString.startsWith("blob:")(ref)) {
-    yield* tryPlatform(() => URL.revokeObjectURL(ref));
+const remove = Effect.fn("BlobStore.remove")(function* (ref: SavedFileRef) {
+  switch (ref._tag) {
+    case "IndexedDbBlob": {
+      const key = idbBlobStoreKey(ref);
+      yield* Effect.ignore(run("readwrite", (store) => store.delete(key)));
+      return;
+    }
+    case "ObjectUrl":
+      yield* tryPlatform(() => URL.revokeObjectURL(ref.url));
+      return;
+    case "FileUri":
+    case "UnavailableReceipt":
+      return;
   }
 });
 
-export const deleteBlob = (ref: string): Promise<void> => runMobileEffect(remove(ref));
+export const deleteBlob = (ref: SavedFileRef): Promise<void> => runMobileEffect(remove(ref));

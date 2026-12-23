@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { Conflict, Expenses, Forbidden, Unavailable } from "@kvitbit/domain/contract";
+import { Conflict, CurrencyCode, Expenses, Forbidden, Unavailable } from "@kvitbit/domain/contract";
 import { BlobStorage, BlobUnavailable } from "@kvitbit/domain/ports";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
@@ -106,7 +106,9 @@ test("fixing and attachment lookup outages roll back new and edited expenses", a
       const original = yield* record(czkInput);
       const id = expenseId(original);
       const rates = yield* makeExpenses().pipe(Effect.provideService(FxFixings, { fixing: down }));
-      const fx = yield* Effect.flip(rates.record(owner, { ...czkInput, currency: "EUR" }));
+      const fx = yield* Effect.flip(
+        rates.record(owner, { ...czkInput, currency: CurrencyCode.make("EUR") }),
+      );
       expect(fx).toEqual(database);
       const offline = yield* withRepo({ attachmentsOf: down });
       const create = yield* Effect.flip(offline.record(owner, czkInput));

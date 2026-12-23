@@ -7,6 +7,7 @@ import * as HttpEffect from "effect/http/HttpEffect";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { HttpConfig } from "../config";
 import { compact } from "../conventions";
@@ -45,36 +46,37 @@ export const BotProtectionGroupLive = HttpApiBuilder.group(
           res.pipe(HttpServerResponse.setHeader("cache-control", "no-store"), Effect.succeed),
         );
 
-        // NoopBotProtection returns algorithm "NONE" -> 204 No Content so clients skip the widget.
-        if (challenge.parameters.algorithm === "NONE") {
+        // NoopBotProtection returns Option.none() -> 204 No Content so clients skip the widget.
+        if (Option.isNone(challenge)) {
           return HttpServerResponse.empty({
             status: 204,
             headers: { "cache-control": "no-store" },
           });
         }
 
+        const issued = challenge.value;
         const data =
-          challenge.parameters.data === undefined
+          issued.parameters.data === undefined
             ? undefined
-            : yield* Schema.decodeEffect(Schema.JsonObject)(challenge.parameters.data).pipe(
+            : yield* Schema.decodeEffect(Schema.JsonObject)(issued.parameters.data).pipe(
                 Effect.orDie,
               );
         return AltchaChallenge.make({
           parameters: {
-            algorithm: challenge.parameters.algorithm,
-            nonce: challenge.parameters.nonce,
-            salt: challenge.parameters.salt,
-            cost: challenge.parameters.cost,
-            keyLength: challenge.parameters.keyLength,
-            keyPrefix: challenge.parameters.keyPrefix,
+            algorithm: issued.parameters.algorithm,
+            nonce: issued.parameters.nonce,
+            salt: issued.parameters.salt,
+            cost: issued.parameters.cost,
+            keyLength: issued.parameters.keyLength,
+            keyPrefix: issued.parameters.keyPrefix,
             ...compact({
-              memoryCost: challenge.parameters.memoryCost,
-              parallelism: challenge.parameters.parallelism,
-              expiresAt: challenge.parameters.expiresAt,
+              memoryCost: issued.parameters.memoryCost,
+              parallelism: issued.parameters.parallelism,
+              expiresAt: issued.parameters.expiresAt,
               data,
             }),
           },
-          ...compact({ signature: challenge.signature }),
+          ...compact({ signature: issued.signature }),
         });
       }),
     );

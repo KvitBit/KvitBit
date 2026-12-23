@@ -2,7 +2,9 @@
  * One Effect runtime per signed-in session over `@kvitbit/ui-port/local` (`LocalStore` +
  * `LocalSession`, ADR-0014). Composition root only — features import `api-context` / `api-runtime`.
  */
+
 import type { Locale } from "@kvitbit/domain/contract";
+import { LocalRemoteLive, SiteOrigin } from "@kvitbit/local-adapters/remote";
 import { type ApiResult, attempt, err, fromCause } from "@kvitbit/ui-port/api";
 import {
   bearer,
@@ -10,7 +12,13 @@ import {
   layerFetch,
   sessionCookie,
 } from "@kvitbit/ui-port/api/transport";
-import { LocalEngine, LocalMemory, LocalSession, LocalStore } from "@kvitbit/ui-port/local";
+import {
+  ClockLive,
+  LocalEngine,
+  LocalMemory,
+  LocalSession,
+  LocalStore,
+} from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -18,19 +26,25 @@ import * as Fn from "effect/Function";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
+import * as Option from "effect/Option";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
-import { makeMobileLocalLayer, SiteOrigin } from "../local";
-import { ClockLive } from "../local/clock";
-import { LocalRemoteLive, withIfNoneMatch } from "../local/remote";
-import { mobileApiFetch } from "../updates/app-version";
+import { makeMobileLocalLayer } from "../local";
+import { type CaptureBinding, CaptureRuntime } from "../platform/capture/capture-binding";
+import { streamFetch } from "../platform/stream-fetch";
 import type { ApiRunner } from "./api-context";
+import { mobileApiFetch } from "./app-version";
 
 export const credentialsFor = (token: string | null): Credentials =>
   token === null ? sessionCookie : bearer(token);
 
-export type SessionApiRunner = ApiRunner & { readonly dispose: () => Promise<void> };
+export type SessionApiRunner = ApiRunner & {
+  readonly activate: () => Promise<ApiResult<void>>;
+  readonly capture: () => Promise<CaptureBinding | null>;
+  readonly dispose: () => Promise<void>;
+};
 
-export interface ApiRunnerOptions {
+interface ApiRunnerOptions {
   /** Signed-in user id when known at construction time (activates synchronously before first call). */
   readonly userId?: string | null;
   /** Shared-device ephemeral mode (ADR-0014). */
@@ -58,6 +72,9 @@ export const makeSessionApiRunner = (input: SessionApiRunnerInput): SessionApiRu
     run: (call) => runEffect(LocalStore.pipe(Effect.flatMap((store) => store.online(call)))),
     store: (call) => runEffect(LocalStore.pipe(Effect.flatMap(call))),
     session: (call) => runEffect(LocalSession.pipe(Effect.flatMap(call)), false),
+    activate: () => runEffect(Effect.void, true),
+    capture: () =>
+      runtime.runPromise(CaptureRuntime.pipe(Effect.map(Option.getOrNull))).catch(() => null),
     subscribe: (listener) => {
       let active = true;
       const fiber = runtime.runFork(
@@ -94,8 +111,14 @@ export const makeSessionApiRunner = (input: SessionApiRunnerInput): SessionApiRu
         runtime.runFork(Fiber.interrupt(fiber));
       };
     },
-    withToken: (token) =>
-      makeSessionApiRunner({ origin, credentials: credentialsFor(token), acceptLanguage }),
+    withToken: (token, nextUserId) =>
+      makeSessionApiRunner({
+        origin,
+        credentials: credentialsFor(token),
+        acceptLanguage,
+        userId: nextUserId ?? null,
+        ephemeral: true,
+      }),
     dispose: () => runtime.dispose(),
   };
 };
@@ -104,7 +127,7 @@ export const runPersistedSessionLost = (input: {
   readonly origin: string;
   readonly credentials: Credentials;
   readonly acceptLanguage: () => Locale;
-}): Promise<void> => {
+}): Promise<CaptureBinding | null> => {
   const transportLayer = layerFetch({
     baseUrl: input.origin,
     credentials: input.credentials,
@@ -115,12 +138,17 @@ export const runPersistedSessionLost = (input: {
   );
   return runtime
     .runPromise(
-      LocalSession.pipe(
-        Effect.flatMap((s) => s.onSessionLost),
-        Effect.provideServiceEffect(FetchHttpClient.Fetch, mobileApiFetch),
-        Effect.ignore,
-      ),
+      Effect.gen(function* () {
+        const session = yield* LocalSession;
+        yield* session.onSessionLost.pipe(
+          Effect.provideServiceEffect(FetchHttpClient.Fetch, mobileApiFetch),
+          Effect.ignore,
+        );
+        const capture = yield* CaptureRuntime;
+        return Option.getOrNull(capture);
+      }),
     )
+    .catch(() => null)
     .finally(() => runtime.dispose());
 };
 
@@ -139,7 +167,6 @@ function buildRuntime(input: SessionApiRunnerInput) {
     baseUrl: origin,
     credentials,
     acceptLanguage,
-    transformClient: withIfNoneMatch,
   }).pipe(Layer.provideMerge(FetchHttpClient.layer));
   const localLayer =
     (input.userId ?? null) !== null
@@ -164,20 +191,25 @@ function executeInRuntime<A, E>(
 
 /**
  * Isolated in-memory layer for unauthenticated/public/test runners without a `userId`.
- * Never touches AsyncStorage or IndexedDB, so it can never drop a real user's persisted scopes.
+ * Never touches SQLite or IndexedDB, so it can never drop a real user's persisted scopes.
  */
 function makeIsolatedMemoryLayer(origin: string) {
   return LocalMemory.makeOrigin.pipe(
     Effect.flatMap((memOrigin) => LocalMemory.tab(memOrigin, { locksAvailable: false })),
     Effect.map((ports) =>
-      LocalEngine.layer.pipe(
-        Layer.provide(
-          Layer.mergeAll(
-            ports,
-            LocalRemoteLive.pipe(Layer.provide(Layer.succeed(SiteOrigin)(origin))),
-            ClockLive,
+      Layer.merge(
+        LocalEngine.layer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              ports,
+              LocalRemoteLive({ streamFetch }).pipe(
+                Layer.provide(Layer.succeed(SiteOrigin)(origin)),
+              ),
+              ClockLive,
+            ),
           ),
         ),
+        Layer.succeed(CaptureRuntime, Option.none<CaptureBinding>()),
       ),
     ),
     Layer.unwrap,
@@ -186,17 +218,24 @@ function makeIsolatedMemoryLayer(origin: string) {
 
 function makeEnsureActivated(options?: ApiRunnerOptions): Effect.Effect<void, never, LocalSession> {
   const userId = options?.userId ?? null;
+  if (userId === null) return Effect.void;
+  const ephemeral = options?.ephemeral ?? false;
+  const gate = Semaphore.makeUnsafe(1);
   let activated = false;
-  const targetUser = userId ?? "isolated-memory-runner";
-  const isEphemeral = userId === null ? true : (options?.ephemeral ?? false);
-  return Effect.suspend(() => {
-    if (activated) return Effect.void;
-    activated = true;
-    return LocalSession.pipe(
-      Effect.flatMap((s) => s.activate(targetUser, { ephemeral: isEphemeral })),
-      Effect.ignore,
-    );
-  });
+  return gate.withPermits(1)(
+    Effect.suspend(() => {
+      if (activated) return Effect.void;
+      return LocalSession.pipe(
+        Effect.flatMap((s) => s.activate(userId, { ephemeral })),
+        Effect.tap(() =>
+          Effect.sync(() => {
+            activated = true;
+          }),
+        ),
+        Effect.ignore,
+      );
+    }),
+  );
 }
 
 function foldExit<A>(exit: Exit.Exit<ApiResult<A>, never>): ApiResult<A> {

@@ -15,7 +15,10 @@ const DeployWorkflow = Schema.Struct({
     }),
   }),
   jobs: Schema.Struct({
-    deploy: Schema.Struct({ steps: Schema.Array(Step) }),
+    deploy: Schema.Struct({
+      env: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+      steps: Schema.Array(Step),
+    }),
   }),
 });
 
@@ -23,3 +26,18 @@ const decode = Schema.decodeUnknownEffect(DeployWorkflow);
 
 export const parseDeployWorkflow = (yaml: string) =>
   decode(Bun.YAML.parse(yaml)).pipe(Effect.runSync);
+
+const NightlyStep = Schema.Struct({
+  ...Step.fields,
+  uses: Schema.optionalKey(Schema.String),
+  with: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+});
+
+const NightlyWorkflow = Schema.Struct({
+  jobs: Schema.Struct({
+    "release-drift": Schema.Struct({ steps: Schema.Array(NightlyStep) }),
+  }),
+});
+
+export const parseNightlyWorkflow = (yaml: string) =>
+  Schema.decodeUnknownEffect(NightlyWorkflow)(Bun.YAML.parse(yaml)).pipe(Effect.runSync);

@@ -62,6 +62,11 @@ const secretsPlainEnv = (config: KvitbitStackConfig): ReadonlyArray<PlainEnvVar>
     ? []
     : [{ name: "KVITBIT_SECRETS_ACTIVE_KID", value: config.secretsActiveKid }];
 
+const bankMailPlainEnv = (config: KvitbitStackConfig): ReadonlyArray<PlainEnvVar> =>
+  config.bankMailDomain === undefined
+    ? []
+    : [{ name: "KVITBIT_BANK_MAIL_DOMAIN", value: config.bankMailDomain }];
+
 const posthogPlainEnv = (config: KvitbitStackConfig): ReadonlyArray<PlainEnvVar> =>
   config.posthogKey === undefined
     ? []
@@ -80,6 +85,11 @@ const pushPlainEnv = (config: KvitbitStackConfig): ReadonlyArray<PlainEnvVar> =>
   }
   return vars;
 };
+
+const webhookPlainEnv = (config: KvitbitStackConfig): ReadonlyArray<PlainEnvVar> =>
+  config.webhookMode === undefined
+    ? []
+    : [{ name: "KVITBIT_WEBHOOK_MODE", value: config.webhookMode }];
 
 const optionalServerPlainEnv = (config: KvitbitStackConfig): ReadonlyArray<PlainEnvVar> => {
   const optional: ReadonlyArray<readonly [string, string | undefined]> = [
@@ -129,19 +139,16 @@ export const serverPlainEnv = ({
     { name: "KVITBIT_MOBILE_STORAGE_DIR", value: KVITBIT_IMAGE_PATHS.mobileStorageDir },
     ...posthogPlainEnv(config),
     ...secretsPlainEnv(config),
+    ...bankMailPlainEnv(config),
     ...pushPlainEnv(config),
+    ...webhookPlainEnv(config),
     ...optionalServerPlainEnv(config),
   ];
 };
 
 export const serverSecretEnv = (config: KvitbitStackConfig): ReadonlyArray<SecretEnvVar> =>
   Arr.map(secretBindingsForWorkload({ config, workload: "server" }), (secret) => ({
-    // Managed Neon derives this direct URL from the runtime login. The migration
-    // owner URL lives only in the deploy job. Keep the runner variable out of HTTP.
-    name:
-      secret.environmentVariable === "DATABASE_URL_UNPOOLED"
-        ? "SERVER_DATABASE_URL_DIRECT"
-        : secret.environmentVariable,
+    name: secret.environmentVariable,
     valueSource: {
       secretKeyRef: {
         secret: secretResourceName({ projectId: config.projectId, secretId: secret.secretId }),
@@ -173,7 +180,9 @@ export const runnerPlainEnv = ({
     { name: "KVITBIT_SHARE_KEY_VERSION", value: String(config.shareKeyVersion) },
     ...posthogPlainEnv(config),
     ...secretsPlainEnv(config),
+    ...bankMailPlainEnv(config),
     ...pushPlainEnv(config),
+    ...webhookPlainEnv(config),
   ];
 
   if (config.appOrigin !== undefined) {

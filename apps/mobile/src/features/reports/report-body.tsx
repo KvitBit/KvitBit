@@ -14,84 +14,30 @@ const agingTone = (bucket: AgingBucketKey): BadgeTone => {
 };
 
 function IncompleteExpenseNotice({ count }: { readonly count: number | null }) {
-  const { local } = useI18n();
-  const text =
-    count === null
-      ? local({
-          cs: "Počet neúplných nákladů v této odpovědi chybí. Součty mohou neúplné náklady vynechávat.",
-          en: "This response has no incomplete expense count. Totals may exclude incomplete expenses.",
-          pl: "W tej odpowiedzi brakuje liczby niekompletnych wydatków. Sumy mogą je pomijać.",
-          sk: "V tejto odpovedi chýba počet neúplných nákladov. Súhrny ich môžu vynechávať.",
-          uk: "У цій відповіді немає кількості неповних витрат. Підсумки можуть їх не враховувати.",
-          vi: "Phản hồi này không có số lượng chi phí chưa đầy đủ. Tổng có thể chưa tính các chi phí đó.",
-        })
-      : count === 0
-        ? local({
-            cs: "Při vytvoření přehledu nebyly v pracovním prostoru žádné neúplné náklady.",
-            en: "No incomplete expenses were present in this workspace when the report was generated.",
-            pl: "W chwili tworzenia raportu w obszarze roboczym nie było niekompletnych wydatków.",
-            sk: "Pri vytvorení prehľadu neboli v pracovnom priestore žiadne neúplné náklady.",
-            uk: "На момент створення звіту в робочому просторі не було неповних витрат.",
-            vi: "Khi tạo báo cáo, không có chi phí chưa đầy đủ trong không gian làm việc này.",
-          })
-        : local({
-            cs: `V pracovním prostoru je ${count} neúplných nákladů, které tento přehled nezahrnuje.`,
-            en: `${count} incomplete expenses exist in this workspace and are excluded from this report.`,
-            pl: `W obszarze roboczym jest ${count} niekompletnych wydatków, które raport pomija.`,
-            sk: `V pracovnom priestore je ${count} neúplných nákladov, ktoré tento prehľad nezahŕňa.`,
-            uk: `У робочому просторі є ${count} неповних витрат, які не враховано у звіті.`,
-            vi: `Không gian làm việc có ${count} chi phí chưa đầy đủ và báo cáo này không tính chúng.`,
-          });
+  const { t } = useI18n();
+  let text: string;
+  if (count === null) {
+    text = t("mobile.reports.thisResponseHasNoIncomplete");
+  } else if (count === 0) {
+    text = t("mobile.reports.noIncompleteExpensesWerePresent");
+  } else {
+    text = t("mobile.reports.incompleteExpensesExistInThis", { count });
+  }
   return <Banner tone={count === 0 ? "info" : "warning"} text={text} />;
 }
 
-const agingLabel = (local: ReturnType<typeof useI18n>["local"], bucket: AgingBucketKey): string => {
+const agingLabel = (t: ReturnType<typeof useI18n>["t"], bucket: AgingBucketKey): string => {
   switch (bucket) {
     case "not_due":
-      return local({
-        cs: "Před splatností",
-        en: "Not due",
-        pl: "Przed terminem",
-        sk: "Pred splatnosťou",
-        uk: "Термін не настав",
-        vi: "Chưa đến hạn",
-      });
+      return t("mobile.reports.notDue");
     case "1_30":
-      return local({
-        cs: "1–30 dní po splatnosti",
-        en: "1–30 days overdue",
-        pl: "1–30 dni po terminie",
-        sk: "1–30 dní po splatnosti",
-        uk: "1–30 днів прострочення",
-        vi: "Quá hạn 1–30 ngày",
-      });
+      return t("mobile.reports.n130DaysOverdue");
     case "31_60":
-      return local({
-        cs: "31–60 dní po splatnosti",
-        en: "31–60 days overdue",
-        pl: "31–60 dni po terminie",
-        sk: "31–60 dní po splatnosti",
-        uk: "31–60 днів прострочення",
-        vi: "Quá hạn 31–60 ngày",
-      });
+      return t("mobile.reports.n3160DaysOverdue");
     case "61_90":
-      return local({
-        cs: "61–90 dní po splatnosti",
-        en: "61–90 days overdue",
-        pl: "61–90 dni po terminie",
-        sk: "61–90 dní po splatnosti",
-        uk: "61–90 днів прострочення",
-        vi: "Quá hạn 61–90 ngày",
-      });
+      return t("mobile.reports.n6190DaysOverdue");
     case "over_90":
-      return local({
-        cs: "Nad 90 dní po splatnosti",
-        en: "Over 90 days overdue",
-        pl: "Ponad 90 dni po terminie",
-        sk: "Viac ako 90 dní po splatnosti",
-        uk: "Понад 90 днів прострочення",
-        vi: "Quá hạn trên 90 ngày",
-      });
+      return t("mobile.reports.over90DaysOverdue");
   }
 };
 
@@ -100,20 +46,10 @@ function VatSummaryReportBody({
 }: {
   readonly data: Extract<DecodedReport, { report: "vat_summary" }>;
 }) {
-  const { t, local, locale } = useI18n();
+  const { t, locale } = useI18n();
   return (
     <>
-      <Banner
-        tone="info"
-        text={local({
-          cs: "Orientační souhrn DPH v CZK. Nenahrazuje daňové přiznání.",
-          en: "Informational VAT summary in CZK. Not a tax filing.",
-          pl: "Orientacyjne zestawienie VAT w CZK. Nie zastępuje deklaracji podatkowej.",
-          sk: "Orientačný prehľad DPH v CZK. Nenahrádza daňové priznanie.",
-          uk: "Довідковий підсумок ПДВ у CZK. Не замінює податкову декларацію.",
-          vi: "Tổng hợp thuế GTGT bằng CZK chỉ để tham khảo. Không thay thế tờ khai thuế.",
-        })}
-      />
+      <Banner tone="info" text={t("mobile.reports.informationalVatSummaryInCzk")} />
       <IncompleteExpenseNotice count={data.incomplete} />
       <View className="flex-row flex-wrap gap-2">
         <Card className="min-w-35 flex-1">
@@ -239,7 +175,7 @@ function ReceivablesReportBody({
   readonly data: Extract<DecodedReport, { report: "receivables" }>;
   readonly workspaceSlug: WorkspaceSlug;
 }) {
-  const { t, locale, local } = useI18n();
+  const { t, locale } = useI18n();
   return (
     <>
       <View className="flex-row flex-wrap gap-2">
@@ -272,7 +208,7 @@ function ReceivablesReportBody({
           (b) => (
             <Section
               key={b.bucket}
-              title={`${agingLabel(local, b.bucket)} (${b.count})`}
+              title={`${agingLabel(t, b.bucket)} (${b.count})`}
               action={<Badge label={formatMoney(locale, b.total)} tone={agingTone(b.bucket)} />}
             >
               {Arr.map(b.documents, (doc) => (

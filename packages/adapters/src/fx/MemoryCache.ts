@@ -21,11 +21,11 @@ const pragueDate = new Intl.DateTimeFormat("en-CA", {
 });
 
 /** Today's calendar date in Europe/Prague, from the Effect `Clock`. */
-export const pragueToday: Effect.Effect<string> = Effect.map(Clock.currentTimeMillis, (ms) =>
+const pragueToday: Effect.Effect<string> = Effect.map(Clock.currentTimeMillis, (ms) =>
   pragueDate.format(ms),
 );
 
-export const make = (inner: ExchangeRates["Service"]): Effect.Effect<ExchangeRates["Service"]> =>
+const make = (inner: ExchangeRates["Service"]): Effect.Effect<ExchangeRates["Service"]> =>
   Effect.sync(() => {
     const byDate = new Map<IsoDate, CnbFixing>();
 

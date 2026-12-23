@@ -6,6 +6,8 @@
  * this stand-in: it sets the hooks it needs and the rest stay inert. It names
  * every export the app takes from expo-router, whichever file links it first.
  */
+import { mock } from "bun:test";
+import * as Predicate from "effect/Predicate";
 import type { Href, Tabs } from "expo-router";
 import { type ComponentProps, createElement } from "react";
 
@@ -101,3 +103,41 @@ export const expoRouterStandIn = (hooks: Partial<ExpoRouterHooks> = {}) => ({
   ...inertHooks,
   ...hooks,
 });
+
+type ExpoRouterStandIn = ReturnType<typeof expoRouterStandIn>;
+
+type RouterMethods = Partial<
+  Record<keyof typeof unusedExports.router, (...args: never[]) => unknown>
+>;
+
+type ComponentOverride = (...args: never[]) => unknown;
+
+export type ExpoRouterOverrides = Partial<
+  ExpoRouterHooks &
+    Omit<
+      ExpoRouterStandIn,
+      keyof ExpoRouterHooks | "router" | "Redirect" | "Stack" | "Tabs" | "ThemeProvider"
+    > & {
+      readonly router: RouterMethods;
+      readonly Redirect: ComponentOverride;
+      readonly Stack: ComponentOverride;
+      readonly Tabs: ComponentOverride;
+      readonly ThemeProvider: ComponentOverride;
+    }
+>;
+
+/** Replaces `expo-router` with the stand-in, optionally merging custom overrides or a factory. */
+export const installExpoRouterStandIn = (
+  overrides?: ExpoRouterOverrides | (() => ExpoRouterOverrides),
+): void => {
+  mock.module("expo-router", () => {
+    const base = expoRouterStandIn();
+    const resolved = Predicate.isFunction(overrides) ? overrides() : overrides;
+    if (resolved === undefined) return base;
+    return {
+      ...base,
+      ...resolved,
+      router: resolved.router === undefined ? base.router : { ...base.router, ...resolved.router },
+    };
+  });
+};

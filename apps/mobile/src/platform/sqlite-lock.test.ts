@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as TestClock from "effect/testing/TestClock";
 import { makeSqliteLocks } from "./sqlite-lock-factory";
 
 const wait = { wait: true };
@@ -68,6 +69,69 @@ test("runtimes exclude each other until interruption, then a waiter can acquire"
       expect(acquired).toEqual({ _tag: "Acquired", value: 42 });
       expect(held.size).toBe(0);
     }),
+  ));
+
+test("same-process waiters wake immediately on release with zero sleep", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const held = new Set<string>();
+      const blocked = Promise.withResolvers<void>();
+      const native = {
+        tryAcquire: (name: string) => {
+          if (held.has(name)) {
+            blocked.resolve();
+            return Promise.resolve(false);
+          }
+          held.add(name);
+          return Promise.resolve(true);
+        },
+        release: (name: string) => {
+          held.delete(name);
+          return Promise.resolve();
+        },
+      };
+      const locks = makeSqliteLocks(native);
+      const entered = yield* Deferred.make<void>();
+      const allowRelease = yield* Deferred.make<void>();
+      const holder = yield* Effect.forkChild(
+        locks.withLock(
+          "db",
+          wait,
+          Deferred.succeed(entered, undefined).pipe(Effect.andThen(Deferred.await(allowRelease))),
+        ),
+      );
+      yield* Deferred.await(entered);
+      const waiter = yield* Effect.forkChild(locks.withLock("db", wait, Effect.succeed("handoff")));
+      yield* Effect.promise(() => blocked.promise);
+      // Release without ever advancing TestClock: if any sleep were scheduled, join would hang.
+      yield* Deferred.succeed(allowRelease, undefined);
+      yield* Fiber.join(holder);
+      const outcome = yield* Fiber.join(waiter);
+      expect(outcome).toEqual({ _tag: "Acquired", value: "handoff" });
+      expect(held.size).toBe(0);
+    }).pipe(Effect.provide(TestClock.layer())),
+  ));
+
+test("external OS lock falls back to bounded exponential backoff", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      let probes = 0;
+      const locks = makeSqliteLocks({
+        tryAcquire: () => {
+          probes += 1;
+          return Promise.resolve(probes >= 3);
+        },
+        release: () => Promise.resolve(),
+      });
+      const waiter = yield* Effect.forkChild(
+        locks.withLock("external", wait, Effect.succeed("acquired")),
+      );
+      yield* TestClock.adjust("10 millis");
+      yield* TestClock.adjust("20 millis");
+      const outcome = yield* Fiber.join(waiter);
+      expect(outcome).toEqual({ _tag: "Acquired", value: "acquired" });
+      expect(probes).toBe(3);
+    }).pipe(Effect.provide(TestClock.layer())),
   ));
 
 test("failed work keeps its error and releases the lock", async () => {

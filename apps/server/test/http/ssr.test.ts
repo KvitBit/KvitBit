@@ -37,7 +37,7 @@ const TEMPLATE = `<!doctype html>
 </html>`;
 
 const emptyDeps: SsrSessionDeps = {
-  auth: Option.none(),
+  principalResolver: Option.none(),
   workspaces: Option.none(),
   sql: Option.none(),
   feedback: undefined,
@@ -90,7 +90,7 @@ const makeSampleSharedDoc = () =>
       email: "billing@acme.test",
       phone: null,
       web: null,
-      regime: "non_vat",
+      regime: "non_vat_payer",
       bankAccount: null,
     },
     branding: {

@@ -82,6 +82,9 @@ const Check = Schema.Struct({
   command: optional(Schema.String),
   timeoutSeconds: optional(Schema.Finite),
   wideTimeoutSeconds: optional(Schema.Finite),
+  turboSlug: optional(Schema.String),
+  turboInputs: Schema.String.pipe(Schema.Array, optional),
+  needsTlc: optional(Schema.Boolean),
   coveredFiles: Schema.Array(
     Schema.Struct({
       path: Schema.String,
@@ -114,6 +117,7 @@ const isManifest = Schema.is(Manifest);
 
 const isNonEmpty = (value: string | undefined): value is string =>
   value !== undefined && value !== "";
+const TURBO_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const CFG_SPACE = /\s/;
 const CFG_WORD = /[\w!]/;
 
@@ -197,13 +201,13 @@ const cfgChecks = (words: string[]) => {
   const properties = new Set<string>();
   let into: Set<string> | undefined;
   for (const w of words) {
-    if (CFG_KEYWORDS.has(w))
-      into = Str.startsWith("INVARIANT")(w)
-        ? invariants
-        : Str.startsWith("PROPERT")(w)
-          ? properties
-          : undefined;
-    else into?.add(w);
+    if (CFG_KEYWORDS.has(w)) {
+      if (Str.startsWith("INVARIANT")(w)) into = invariants;
+      else if (Str.startsWith("PROPERT")(w)) into = properties;
+      else into = undefined;
+    } else {
+      into?.add(w);
+    }
   }
   return { invariants, properties };
 };
@@ -227,6 +231,7 @@ const validateManifest = Effect.fn("Formal.validateManifest")(function* (manifes
     );
 
   const ids = new Set<string>();
+  const turboSlugs = new Set<string>();
   const exists = Effect.fnUntraced(function* (
     where: string,
     file: string | undefined,
@@ -266,6 +271,17 @@ const validateManifest = Effect.fn("Formal.validateManifest")(function* (manifes
       bad(where, "timeoutSeconds must be a positive number");
     if (check.wideTimeoutSeconds !== undefined && check.wideTimeoutSeconds <= 0)
       bad(where, "wideTimeoutSeconds must be a positive number");
+    if (check.turboSlug !== undefined) {
+      if (!TURBO_SLUG_PATTERN.test(check.turboSlug))
+        bad(where, "turboSlug must be lowercase kebab-case");
+      else if (check.status !== "blocked") {
+        const slugKey = `${check.kind}:${check.turboSlug}`;
+        if (turboSlugs.has(slugKey)) bad(where, `duplicate turboSlug ${slugKey}`);
+        else turboSlugs.add(slugKey);
+      }
+    }
+    if (check.turboInputs !== undefined && !Arr.every(check.turboInputs, isNonEmpty))
+      bad(where, "turboInputs must be a non-empty string array");
 
     if (check.kind === "tlc") {
       yield* exists(where, check.spec, "spec");
@@ -1162,9 +1178,13 @@ const main = Effect.fn("Formal.main")(function* (argv: readonly string[]) {
     out(`toolchain: tla2tools ${tools.tlaVersion} (sha256 verified), java ${tools.javaVersion}`);
 
   const results: CheckResult[] = [];
+  const checkState = (r: CheckResult) => {
+    if (r.skipped !== undefined) return "SKIP";
+    return r.ok ? "PASS" : "FAIL";
+  };
   const report = (r: CheckResult) => {
     results.push(r);
-    const state = r.skipped !== undefined ? "SKIP" : r.ok ? "PASS" : "FAIL";
+    const state = checkState(r);
     out(
       `${state} ${r.id} (${r.seconds.toFixed(1)}s)${r.skipped !== undefined ? ` -- ${r.skipped}` : ""}`,
     );

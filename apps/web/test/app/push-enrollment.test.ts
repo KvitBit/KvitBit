@@ -9,7 +9,7 @@ import {
   webPushDeviceLabel,
 } from "../../src/app/notifications";
 import * as Remote from "../../src/app/remote";
-import * as Account from "../../src/page/settings/account.etsx";
+import * as Account from "../../src/page/settings/account";
 import { mockWire, run } from "../public/wire";
 import { ctxFor } from "../support";
 

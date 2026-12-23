@@ -1,18 +1,19 @@
 import { describe, expect, test } from "bun:test";
 import { Html, HtmlServer } from "@effect/ui/html";
-import { IsoDate, ReportView } from "@kvitbit/domain";
+import { CurrencyCode, IsoDate, ReportView } from "@kvitbit/domain";
 import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
 import * as Arr from "effect/Array";
+import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 
-import { loadReportsPage } from "../../src/app/pages.etsx";
-import * as Reports from "../../src/page/records/reports.etsx";
+import { loadReportsPage } from "../../src/app/pages";
+import * as Reports from "../../src/page/records/reports";
 import {
   normalizeReport,
   periodOptions,
   periodToRange,
   type ReportDataRecord,
-} from "../../src/page/records/shared.etsx";
+} from "../../src/page/records/shared";
 import { ctxFor, DEMO_WORKSPACES, renderPath, signedIn, WS } from "../support";
 
 const dataSlotBarPattern =
@@ -174,14 +175,16 @@ describe("Reports Suite page TEA", () => {
   });
 
   test("normalizes incomplete profit counts and marks older responses unknown", () => {
+    const czk = CurrencyCode.make("CZK");
+    const period = { from: IsoDate.make("2026-01-01"), to: IsoDate.make("2026-12-31") };
     const raw = ReportView.make({
       report: "profit",
-      period: { from: "2026-01-01", to: "2026-12-31" },
+      period,
       rows: [],
       totals: {
-        revenue: { amount: "100.00", currency: "CZK" },
-        expenses: { amount: "20.00", currency: "CZK" },
-        profit: { amount: "80.00", currency: "CZK" },
+        revenue: { amount: BigDecimal.fromStringUnsafe("100.00"), currency: czk },
+        expenses: { amount: BigDecimal.fromStringUnsafe("20.00"), currency: czk },
+        profit: { amount: BigDecimal.fromStringUnsafe("80.00"), currency: czk },
       },
       incomplete: 4,
     });
@@ -192,12 +195,12 @@ describe("Reports Suite page TEA", () => {
     const legacy = normalizeReport(
       ReportView.make({
         report: "profit",
-        period: { from: "2026-01-01", to: "2026-12-31" },
+        period,
         rows: [],
         totals: {
-          revenue: { amount: "100.00", currency: "CZK" },
-          expenses: { amount: "20.00", currency: "CZK" },
-          profit: { amount: "80.00", currency: "CZK" },
+          revenue: { amount: BigDecimal.fromStringUnsafe("100.00"), currency: czk },
+          expenses: { amount: BigDecimal.fromStringUnsafe("20.00"), currency: czk },
+          profit: { amount: BigDecimal.fromStringUnsafe("80.00"), currency: czk },
         },
       }),
       "profit",

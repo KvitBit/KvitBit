@@ -13,8 +13,10 @@
 import {
   MOBILE_MIN_SUPPORTED_JS_API_VERSION,
   MOBILE_MIN_SUPPORTED_VERSION_CODE,
+  makeApiErrorBody,
   type ReleaseInfo,
 } from "@kvitbit/api-contract";
+import * as Arr from "effect/Array";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Signature from "effect/crypto/Signature";
 import * as Effect from "effect/Effect";
@@ -31,7 +33,8 @@ import {
   mobileManifestRoute,
   releaseApkRoute,
 } from "../apiPaths";
-import { MobileConfig, type MobileConfigShape } from "./config";
+import { registerMethodNotAllowed } from "../edge/apiErrors";
+import { MobileConfig, type MobileConfigValues } from "./config";
 import {
   androidPackage,
   apkContentType,
@@ -47,10 +50,11 @@ import {
   parsePublication,
   publicationPrefix,
   releaseApkKey,
+  stagedPublicationPrefix,
 } from "./layout";
 import { buildManifestResponse, type HeaderReader, readManifestRequest } from "./manifest";
 import { loadLatestRelease } from "./releases";
-import { MobileStorage, type MobileStorageShape } from "./storage";
+import { MobileStorage, type MobileStorageService } from "./storage";
 
 const textEncoder = new TextEncoder();
 
@@ -82,11 +86,13 @@ const manifestStorageUnavailable = () =>
   });
 
 const loadManifestPublication = Effect.fnUntraced(function* (
-  storage: MobileStorageShape,
-  prefix: string,
+  storage: MobileStorageService,
+  prefixes: readonly string[],
 ) {
-  const keys = yield* storage.list(prefix).pipe(Effect.mapError(manifestStorageUnavailable));
-  const latestKey = latestPublicationKey(keys);
+  const keyGroups = yield* Effect.forEach(prefixes, (prefix) => storage.list(prefix), {
+    concurrency: "unbounded",
+  }).pipe(Effect.mapError(manifestStorageUnavailable));
+  const latestKey = latestPublicationKey(Arr.flatten(keyGroups));
   if (latestKey === undefined) return;
 
   // An object removed between list and get means there is no update.
@@ -106,7 +112,7 @@ const loadManifestPublication = Effect.fnUntraced(function* (
   );
 });
 
-const handleManifest = (config: MobileConfigShape, storage: MobileStorageShape) =>
+const handleManifest = (config: MobileConfigValues, storage: MobileStorageService) =>
   Effect.fnUntraced(function* (request: HttpServerRequest.HttpServerRequest) {
     const parsed = readManifestRequest({
       headers: headerReaderOf(request),
@@ -119,13 +125,20 @@ const handleManifest = (config: MobileConfigShape, storage: MobileStorageShape) 
       });
     }
 
-    const prefix = publicationPrefix({
+    const target = {
       channel: parsed.channel,
       platform: parsed.platform,
       runtimeVersion: parsed.runtimeVersion,
-    });
+    };
+    const prefixes = [
+      publicationPrefix(target),
+      stagedPublicationPrefix({
+        ...target,
+        jsApiVersion: MOBILE_MIN_SUPPORTED_JS_API_VERSION,
+      }),
+    ];
 
-    const latest = yield* Effect.result(loadManifestPublication(storage, prefix));
+    const latest = yield* Effect.result(loadManifestPublication(storage, prefixes));
     if (latest._tag === "Failure") return latest.failure;
 
     const signingKeyPem = config.signingKeyPem.pipe(
@@ -153,12 +166,12 @@ const handleManifest = (config: MobileConfigShape, storage: MobileStorageShape) 
     });
   });
 
-const handleUpdateAsset = (storage: MobileStorageShape) =>
+const handleUpdateAsset = (storage: MobileStorageService) =>
   Effect.fnUntraced(function* () {
     const params = yield* HttpRouter.params;
     const sha256 = params["sha256"] ?? "";
     if (!isValidSha256(sha256)) {
-      return HttpServerResponse.text("Update asset not found", {
+      return HttpServerResponse.jsonUnsafe(makeApiErrorBody(404, { _tag: "NotFound" }), {
         status: 404,
         headers: noStoreHeaders,
       });
@@ -167,7 +180,7 @@ const handleUpdateAsset = (storage: MobileStorageShape) =>
     const streamResult = yield* Effect.result(storage.getStream(assetKey(sha256)));
     if (streamResult._tag === "Failure") {
       if (streamResult.failure._tag === "MobileStorageNotFound") {
-        return HttpServerResponse.text("Update asset not found", {
+        return HttpServerResponse.jsonUnsafe(makeApiErrorBody(404, { _tag: "NotFound" }), {
           status: 404,
           headers: noStoreHeaders,
         });
@@ -200,7 +213,7 @@ const handleUpdateAsset = (storage: MobileStorageShape) =>
     });
   });
 
-const handleLatestRelease = (config: MobileConfigShape, storage: MobileStorageShape) =>
+const handleLatestRelease = (config: MobileConfigValues, storage: MobileStorageService) =>
   Effect.fnUntraced(function* (request: HttpServerRequest.HttpServerRequest) {
     const lookup = yield* loadLatestRelease(storage);
     if (lookup._tag === "Unavailable") {
@@ -220,7 +233,7 @@ const handleLatestRelease = (config: MobileConfigShape, storage: MobileStorageSh
         return HttpServerResponse.empty({ status: 204, headers: noStoreHeaders });
       }
       return HttpServerResponse.jsonUnsafe(
-        { error: "No Android release published" },
+        makeApiErrorBody(404, { _tag: "NotFound", error: "No Android release published" }),
         { status: 404, headers: noStoreHeaders },
       );
     }
@@ -244,12 +257,12 @@ const handleLatestRelease = (config: MobileConfigShape, storage: MobileStorageSh
     });
   });
 
-const handleReleaseApk = (storage: MobileStorageShape) =>
+const handleReleaseApk = (storage: MobileStorageService) =>
   Effect.fnUntraced(function* () {
     const params = yield* HttpRouter.params;
     const version = params["version"] ?? "";
     if (!isValidReleaseVersion(version)) {
-      return HttpServerResponse.text("Release APK not found", {
+      return HttpServerResponse.jsonUnsafe(makeApiErrorBody(404, { _tag: "NotFound" }), {
         status: 404,
         headers: noStoreHeaders,
       });
@@ -258,7 +271,7 @@ const handleReleaseApk = (storage: MobileStorageShape) =>
     const streamResult = yield* Effect.result(storage.getStream(releaseApkKey(version)));
     if (streamResult._tag === "Failure") {
       if (streamResult.failure._tag === "MobileStorageNotFound") {
-        return HttpServerResponse.text("Release APK not found", {
+        return HttpServerResponse.jsonUnsafe(makeApiErrorBody(404, { _tag: "NotFound" }), {
           status: 404,
           headers: noStoreHeaders,
         });
@@ -285,7 +298,7 @@ const handleReleaseApk = (storage: MobileStorageShape) =>
     });
   });
 
-const handleAssetLinks = (config: MobileConfigShape) => () =>
+const handleAssetLinks = (config: MobileConfigValues) => () =>
   Effect.succeed(
     HttpServerResponse.jsonUnsafe(
       config.androidAssetLinksSha256.length === 0
@@ -320,6 +333,12 @@ export const MobileRoutesLive = HttpRouter.use(
     yield* router.add(...latestReleaseRoute, handleLatestRelease(config, storage));
     yield* router.add(...releaseApkRoute, handleReleaseApk(storage));
     yield* router.add("GET", "/.well-known/assetlinks.json", handleAssetLinks(config));
+    yield* registerMethodNotAllowed(router, [
+      mobileManifestRoute,
+      mobileAssetRoute,
+      latestReleaseRoute,
+      releaseApkRoute,
+    ]);
   }),
 ).pipe(
   HttpRouter.provideRequest(

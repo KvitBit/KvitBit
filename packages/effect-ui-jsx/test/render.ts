@@ -3,7 +3,7 @@ import { HtmlLocator, HtmlPlay } from "@effect/ui/html/testing";
 import { Locator, TestHost } from "@effect/ui/testing";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { Analytics, Page, TrackLike } from "./app.etsx";
+import { Analytics, Page, TrackLike } from "./app";
 
 export const renderDemo = Effect.fn("renderDemo")(function* () {
   const tracked: Array<string> = [];

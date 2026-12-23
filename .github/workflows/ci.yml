@@ -58,7 +58,6 @@ jobs:
               - 'packages/core/src/modules/recurring/**'
               - 'packages/adapters/src/sql/**'
               - 'apps/server/src/persistence/**'
-              - 'packages/adapters/test/sql/contention.postgres.test.ts'
               - 'packages/db/**'
               - '**/*.contention.ts'
               - '.github/workflows/ci.yml'
@@ -326,15 +325,11 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-bun-
       - run: bun install --frozen-lockfile
-      - name: Postgres 17 adapter contention tests
-        run: bun test ./packages/adapters/test/sql/contention.postgres.test.ts
-        env:
-          DATABASE_URL: ${{ env.KVITBIT_CONTENTION_PG_URL }}
-      - name: Additional Postgres 17 contention suites
+      - name: Postgres 17 contention suites
         run: |
           mapfile -t files < <(git ls-files '*.contention.ts')
           if [ "${#files[@]}" -eq 0 ]; then
-            echo "::notice::No additional *.contention.ts suites found."
+            echo "::notice::No *.contention.ts suites found."
             exit 0
           fi
           bun test "${files[@]/#/./}"

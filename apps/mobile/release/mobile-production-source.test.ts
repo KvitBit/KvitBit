@@ -35,44 +35,94 @@ const fixture = `
   git update-ref refs/remotes/origin/main "\${!main_ref}"
 
   export deployed="\${!deployed_ref:-}" fixture_published="\${!published_ref:-}" initial
-  export marker_file="$dir/marker.json" marker_status="$dir/marker.status"
-  export marker_environment="kvitbit-mobile-$marker_channel-android"
-  export GITHUB_REPOSITORY=fixture/repo GITHUB_OUTPUT="$dir/output"
+  export gcs_store="$dir/gcs"
+  mkdir -p "$gcs_store/fixture/release"
+  export KVITBIT_ALCHEMY_STATE_BUCKET=fixture
+  export GITHUB_OUTPUT="$dir/output"
 
-  gh() {
-    case "$2" in
-      */deployments[?]environment="$marker_environment&"*)
-        if [[ -s "$marker_file" ]]; then
-          cat "$marker_file"
-        else
-          jq -n --arg sha "$fixture_published" --arg before "$initial" '
-            if $sha == "" then [] else [{id:8,sha:$sha,payload:{previous_source_sha:$before}}] end'
-        fi
+  ledger_phase="idle"
+  if [[ "$state" != "success" ]]; then
+    ledger_phase="rolling_out"
+  fi
+  jq -n --arg phase "$ledger_phase" --arg deployed "$deployed" --arg before "$initial" \
+    '{phase:$phase,lkgManifest:{sourceSha:$deployed},history:[{sourceSha:$before}]}' \
+    > "$gcs_store/fixture/release/prod.json"
+  printf '1' > "$gcs_store/fixture/release/prod.json.gen"
+
+  if [[ -n "$fixture_published" ]]; then
+    mkdir -p "$gcs_store/fixture/release/mobile/$marker_channel"
+    jq -n --arg sha "$fixture_published" --arg before "$initial" \
+      '{sourceSha:$sha,previousSourceSha:$before,runtime:"",completed:true}' \
+      > "$gcs_store/fixture/release/mobile/$marker_channel/android.json"
+    printf '1' > "$gcs_store/fixture/release/mobile/$marker_channel/android.json.gen"
+  fi
+
+  gcloud() {
+    local cmd="$1"; shift
+    if [[ "$cmd" == "auth" && "$1" == "print-access-token" ]]; then
+      printf 'fixture-token\n'
+      return 0
+    fi
+    [[ "$cmd" == "storage" ]] || return 1
+    local sub="$1"; shift
+    case "$sub" in
+      objects)
+        local action="$1"; shift
+        [[ "$action" == "describe" ]] || return 1
+        local uri="$1"; shift
+        local path="$gcs_store/\${uri#gs://}"
+        [[ -f "$path.gen" ]] || return 1
+        cat "$path.gen"
         ;;
-      */deployments[?]environment=kvitbit-mobile-*)
-        echo '[]'
-        ;;
-      */deployments/8/statuses[?]*)
-        if [[ -e "$marker_status" || ! -s "$marker_file" ]]; then echo '[{"state":"success"}]'; else echo '[]'; fi
-        ;;
-      */deployments/8/statuses)
-        [[ "$*" == *"state=success"* ]]
-        touch "$marker_status"
-        ;;
-      */deployments)
-        jq -e 'select(.environment == "kvitbit-mobile-production-android") | [{id:8,sha:.ref,payload:.payload}]' > "$marker_file"
-        rm -f "$marker_status"
-        ;;
-      */deployments[?]environment=kvitbit-production-backend*)
-        jq -n --arg before "$initial" '[{id:7,payload:{previous_source_sha:$before}}]'
-        ;;
-      */deployments/7/statuses[?]*)
-        jq -n --arg deployed "$deployed" --arg state "$state" '[{state:$state, description:$deployed}]'
+      cat)
+        local uri="$1"
+        local path="$gcs_store/\${uri#gs://}"
+        [[ -f "$path" ]] || return 1
+        cat "$path"
         ;;
       *) return 1 ;;
     esac
   }
-  export -f gh
+  curl() {
+    local body="" url=""
+    local config_stdin
+    config_stdin=$(cat)
+    [[ "$config_stdin" == *'Authorization: Bearer fixture-token'* ]] || return 1
+    while [[ "$#" -gt 0 ]]; do
+      case "$1" in
+        --data-raw) body="$2"; shift 2 ;;
+        --request | --header | --config) shift 2 ;;
+        --silent | --show-error | --fail-with-body) shift ;;
+        http://*|https://*) url="$1"; shift ;;
+        *) shift ;;
+      esac
+    done
+    local query="\${url#*?}"
+    local bkt="\${url#*/b/}"
+    bkt="\${bkt%%/o?*}"
+    local encoded_name="" expected_gen=""
+    local IFS='&'
+    local param
+    for param in $query; do
+      case "$param" in
+        name=*) encoded_name="\${param#name=}" ;;
+        ifGenerationMatch=*) expected_gen="\${param#ifGenerationMatch=}" ;;
+      esac
+    done
+    local decoded_name
+    decoded_name=$(printf '%b' "\${encoded_name//%/\\\\x}")
+    local path="$gcs_store/$bkt/$decoded_name"
+    mkdir -p "$(dirname "$path")"
+    local current_gen=0
+    if [[ -f "$path.gen" ]]; then current_gen="$(cat "$path.gen")"; fi
+    if [[ -n "$expected_gen" && "$expected_gen" != "$current_gen" ]]; then
+      echo "412 Precondition Failed" >&2
+      return 22
+    fi
+    printf '%s' "$body" > "$path"
+    printf '%s' "$((current_gen + 1))" > "$path.gen"
+  }
+  export -f gcloud curl
   if [[ "$verify" == runtime ]]; then
     git checkout --quiet --detach "$plugin"
     MOBILE_RELEASE_RUNTIME=alternate-runtime bash "$REPO/scripts/release/mobile-production-source.sh" --reserve

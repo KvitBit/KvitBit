@@ -1,4 +1,5 @@
 import * as Fn from "effect/Function";
+import { PAYMENT_METHODS } from "../shared/domain-choices";
 /**
  * Pure document editor state, contact/price-list defaults, live VAT/FX calculation via
  * `@kvitbit/ui-port/view-models`, validation, and API payload builders.
@@ -7,7 +8,7 @@ import * as Fn from "effect/Function";
 import {
   type BankAccountId,
   type ContactId,
-  CurrencyCode,
+  type CurrencyCode,
   type DocumentInput,
   type DocumentKind,
   type DocumentPatch,
@@ -24,12 +25,14 @@ import {
   type TaxRegime,
   type VatTreatment,
 } from "@kvitbit/domain/contract";
+import { resolveBilling } from "@kvitbit/domain/engines";
 import { parseIsoDate } from "@kvitbit/ui-port/format";
 import {
   calculate,
   type FxRate,
   type LivePreview,
   type PreviewLine,
+  roleCan,
 } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
@@ -52,7 +55,6 @@ import {
   todayIsoPrague,
   type WorkspaceDefaultsView,
 } from "./codecs";
-import type { TemplateSeed } from "./template-import";
 
 export type EditableDocumentKind = "invoice" | "proforma";
 
@@ -89,16 +91,7 @@ export interface EditorDraft {
   readonly lines: ReadonlyArray<EditorLineDraft>;
 }
 
-export const COMMON_CURRENCIES = Arr.map(["CZK", "EUR", "USD", "GBP", "PLN"], (currency) =>
-  CurrencyCode.make(currency),
-);
-
-export const PAYMENT_METHODS: ReadonlyArray<PaymentMethod> = [
-  "bank_transfer",
-  "cash",
-  "card",
-  "other",
-];
+export { PAYMENT_METHODS };
 
 export const VAT_TREATMENTS: ReadonlyArray<VatTreatment> = [
   "standard",
@@ -196,26 +189,34 @@ export const draftForNew = (params: {
 }): EditorDraft => {
   const today = params.today ?? todayIsoPrague();
   const ws = params.workspaceDefaults;
-  const cd = params.contact?.defaults;
-  const currency = cd?.currency ?? ws.currency;
-  const dueDays = cd?.dueDays ?? ws.dueDays;
-  const preferredSeries =
-    cd?.preferredSeriesByKind?.[params.kind] ?? ws.preferredSeriesByKind[params.kind];
+  const billing = resolveBilling({
+    kind: params.kind,
+    contact: params.contact?.defaults,
+    workspace: {
+      currency: ws.currency,
+      language: ws.language,
+      dueDays: ws.dueDays,
+      paymentMethod: ws.paymentMethod,
+      seriesByKind: ws.preferredSeriesByKind,
+      defaultNote: ws.note,
+    },
+  });
+  const currency = billing.currency.value;
   return {
     kind: params.kind,
     contactId: params.contact?.id ?? null,
     currency,
     issuedOn: today,
     taxableSupplyOn: today,
-    dueOn: addDaysIso(today, dueDays),
-    language: cd?.language ?? ws.language,
-    seriesId: defaultSeriesId(params.seriesList, params.kind, preferredSeries),
+    dueOn: addDaysIso(today, billing.dueDays.value),
+    language: billing.language.value,
+    seriesId: defaultSeriesId(params.seriesList, params.kind, billing.series.value ?? undefined),
     bankAccountId: defaultBankAccountId(params.bankAccounts, currency),
-    paymentMethod: cd?.paymentMethod ?? ws.paymentMethod,
+    paymentMethod: billing.paymentMethod.value,
     pricesIncludeVat: false,
     variableSymbol: "",
     orderNumber: "",
-    note: cd?.defaultNote ?? ws.note ?? "",
+    note: billing.note.value,
     fxMode: "cnb",
     manualFxRate: "",
     manualFxQuantity: "1",
@@ -251,12 +252,10 @@ export const draftFromPendingInput: {
     seriesList: params.seriesList,
   });
   const issuedOn = input.issuedOn ?? base.issuedOn;
-  const dueOn =
-    input.due === undefined
-      ? base.dueOn
-      : "on" in input.due
-        ? input.due.on
-        : addDaysIso(issuedOn, input.due.inDays);
+  let dueOn = base.dueOn;
+  if (input.due !== undefined) {
+    dueOn = "on" in input.due ? input.due.on : addDaysIso(issuedOn, input.due.inDays);
+  }
   return {
     ...base,
     contactId: input.contact,
@@ -320,7 +319,6 @@ export const draftFromDocument: {
       readonly bankAccounts: ReadonlyArray<BankAccountOption>;
       readonly seriesList: ReadonlyArray<NumberingSeriesView>;
       readonly duplicate?: boolean;
-      readonly importedSeed?: TemplateSeed | null;
       readonly today?: IsoDate;
     },
   ): EditorDraft;
@@ -329,7 +327,6 @@ export const draftFromDocument: {
     readonly bankAccounts: ReadonlyArray<BankAccountOption>;
     readonly seriesList: ReadonlyArray<NumberingSeriesView>;
     readonly duplicate?: boolean;
-    readonly importedSeed?: TemplateSeed | null;
     readonly today?: IsoDate;
   }): (doc: DocumentView) => EditorDraft;
 } = Fn.dual(
@@ -341,7 +338,6 @@ export const draftFromDocument: {
       readonly bankAccounts: ReadonlyArray<BankAccountOption>;
       readonly seriesList: ReadonlyArray<NumberingSeriesView>;
       readonly duplicate?: boolean;
-      readonly importedSeed?: TemplateSeed | null;
       readonly today?: IsoDate;
     },
   ): EditorDraft => {
@@ -353,7 +349,7 @@ export const draftFromDocument: {
         key: nextLineKey(),
         itemId: line.item,
         description: line.description,
-        quantity: decimalToInputString(line.quantity),
+        quantity: line.quantity === null ? "1" : decimalToInputString(line.quantity),
         unit: line.unit ?? "",
         unitPrice: decimalToInputString(line.unitPrice),
         treatment: line.treatment,
@@ -364,7 +360,6 @@ export const draftFromDocument: {
     const today = params.today ?? todayIsoPrague();
     const isDuplicate = params.duplicate === true;
     // DocumentView omits these persisted terms. Defaults are suitable only for a new copy.
-    const stored = params.importedSeed ?? undefined;
     return {
       kind,
       contactId: contact.contactId,
@@ -372,25 +367,22 @@ export const draftFromDocument: {
       issuedOn: isDuplicate ? today : doc.dates.issuedOn,
       taxableSupplyOn: isDuplicate ? today : (doc.dates.taxableSupplyOn ?? doc.dates.issuedOn),
       dueOn: isDuplicate ? addDaysIso(today, params.workspaceDefaults.dueDays) : doc.dates.dueOn,
-      language: stored?.language ?? (isDuplicate ? params.workspaceDefaults.language : null),
-      seriesId:
-        stored?.series ??
-        (isDuplicate && stored === undefined
-          ? defaultSeriesId(
-              params.seriesList,
-              kind,
-              params.workspaceDefaults.preferredSeriesByKind[kind],
-            )
-          : null),
+      language: isDuplicate ? params.workspaceDefaults.language : null,
+      seriesId: isDuplicate
+        ? defaultSeriesId(
+            params.seriesList,
+            kind,
+            params.workspaceDefaults.preferredSeriesByKind[kind],
+          )
+        : null,
       bankAccountId:
         issuer.bankAccount?.id ??
-        stored?.bankAccount ??
         (isDuplicate ? defaultBankAccountId(params.bankAccounts, currency) : null),
       paymentMethod: doc.paymentMethod,
-      pricesIncludeVat: stored?.pricesIncludeVat ?? (isDuplicate ? false : null),
-      variableSymbol: stored?.variableSymbol ?? "",
-      orderNumber: stored?.orderNumber ?? "",
-      note: stored?.note ?? "",
+      pricesIncludeVat: isDuplicate ? false : null,
+      variableSymbol: "",
+      orderNumber: "",
+      note: "",
       fxMode: doc.fx?.source === "manual" ? "manual" : "cnb",
       manualFxRate: doc.fx !== null ? decimalToInputString(doc.fx.rate) : "",
       manualFxQuantity: doc.fx !== null ? String(doc.fx.quantity) : "1",
@@ -428,10 +420,16 @@ export const applyContactDefaults: {
     seriesList: ReadonlyArray<NumberingSeriesView>,
   ): EditorDraft => {
     const cd = contact.defaults;
-    const currency = cd.currency ?? workspaceDefaults.currency;
-    const dueDays = cd.dueDays ?? workspaceDefaults.dueDays;
-    const preferredSeries =
-      cd.preferredSeriesByKind?.[draft.kind] ?? workspaceDefaults.preferredSeriesByKind[draft.kind];
+    const billing = resolveBilling({
+      kind: draft.kind,
+      contact: cd,
+      workspace: {
+        currency: workspaceDefaults.currency,
+        dueDays: workspaceDefaults.dueDays,
+        seriesByKind: workspaceDefaults.preferredSeriesByKind,
+      },
+    });
+    const currency = billing.currency.value;
     return {
       ...draft,
       contactId: contact.id,
@@ -440,10 +438,12 @@ export const applyContactDefaults: {
       paymentMethod: cd.paymentMethod ?? draft.paymentMethod,
       dueOn:
         parseIsoDate(draft.issuedOn) !== undefined
-          ? addDaysIso(draft.issuedOn, dueDays)
+          ? addDaysIso(draft.issuedOn, billing.dueDays.value)
           : draft.dueOn,
       bankAccountId: defaultBankAccountId(bankAccounts, currency),
-      seriesId: defaultSeriesId(seriesList, draft.kind, preferredSeries) ?? draft.seriesId,
+      seriesId:
+        defaultSeriesId(seriesList, draft.kind, billing.series.value ?? undefined) ??
+        draft.seriesId,
       note: draft.note === "" && cd.defaultNote !== undefined ? cd.defaultNote : draft.note,
     };
   },
@@ -738,7 +738,7 @@ function patchDocumentSettings(draft: EditorDraft, changed: ChangedEditorField, 
 
 function numberOverrideForPatch(draft: EditorDraft, original: DocumentView, role: Role) {
   const number = Str.trim(draft.overrideNumber);
-  if (original.status === "draft" || (role !== "owner" && role !== "admin")) return;
+  if (original.status === "draft" || !roleCan(role, "document.overrideNumber")) return;
   if (number !== "" && number !== (original.number ?? "")) return number;
 }
 

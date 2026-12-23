@@ -1,3 +1,4 @@
+import { mock } from "bun:test";
 import * as Effect from "effect/Effect";
 import { runMobileEffect } from "../runtime/request-intent";
 
@@ -12,7 +13,7 @@ import { runMobileEffect } from "../runtime/request-intent";
 const nullableString: string | null = null;
 const nullableDate: Date | null = null;
 
-export const expoUpdatesStandIn = {
+const expoUpdatesStandIn = {
   isEnabled: false,
   isEmbeddedLaunch: true,
   runtimeVersion: nullableString,
@@ -37,4 +38,8 @@ export const expoUpdatesStandIn = {
       }),
     ),
   reloadAsync: () => runMobileEffect(Effect.void),
+};
+
+export const installExpoUpdatesStandIn = (): void => {
+  mock.module("expo-updates", () => expoUpdatesStandIn);
 };

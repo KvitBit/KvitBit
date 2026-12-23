@@ -13,11 +13,13 @@ import { orUnavailable } from "../../shared/errors";
 import { FxFixings } from "../../shared/fx";
 import { IdGenerator } from "../../shared/ids";
 import { CoreStore } from "../../store/CoreStore";
+import { Alerts } from "../notifications/emit";
 import { NumberingSeries } from "../numbering";
 import { DocumentActivity } from "./activity";
 import { correct, previewCorrection } from "./corrections";
 import { createDraft, discardDraft, editDraft, preview } from "./drafts";
 import { issueFinalInvoice, previewFinalInvoice } from "./final";
+import { importHistorical } from "./importHistorical";
 import { cancel, editIssued, issue, lock, unlock } from "./lifecycle";
 import { DocumentContacts, DocumentIssuers, DocumentPriceList, DocumentRenderer } from "./ports";
 import { get, history, list, pdf } from "./reads";
@@ -38,7 +40,8 @@ export type DocumentsDeps =
   | DocumentPriceList
   | DocumentRenderer
   | DocumentSender
-  | DocumentActivity;
+  | DocumentActivity
+  | Alerts;
 
 /**
  * `edit` dispatches on the locked row's state (transition table): drafts (P1's `editDraft`),
@@ -95,6 +98,7 @@ const captureDocumentsDeps = Context.pick(
   DocumentRenderer,
   DocumentSender,
   DocumentActivity,
+  Alerts,
 );
 
 const bindDocumentsDeps = Effect.map(Effect.context<DocumentsDeps>(), (buildContext) => {
@@ -103,6 +107,87 @@ const bindDocumentsDeps = Effect.map(Effect.context<DocumentsDeps>(), (buildCont
     Effect.flatMap(Effect.context<never>(), (callSite) =>
       Effect.provideContext(effect, Context.merge(context, callSite)),
     );
+});
+
+type RunDep = <A, E>(effect: Effect.Effect<A, E, DocumentsDeps>) => Effect.Effect<A, E>;
+
+type DocumentsService = Documents["Service"];
+
+const draftAndReadMethods = (
+  run: RunDep,
+  sender: Context.Service.Shape<typeof DocumentSender>,
+): Pick<
+  DocumentsService,
+  | "preview"
+  | "createDraft"
+  | "discardDraft"
+  | "edit"
+  | "get"
+  | "list"
+  | "history"
+  | "pdf"
+  | "send"
+  | "previewSend"
+> => ({
+  preview: Effect.fn("Documents.preview")((caller, input) =>
+    run(enriched(caller, preview(caller, input))),
+  ),
+  createDraft: Effect.fn("Documents.createDraft")((caller, input, opts) =>
+    run(createDraft(caller, input, opts)),
+  ),
+  discardDraft: Effect.fn("Documents.discardDraft")((caller, id, expectedRevision) =>
+    run(discardDraft(caller, id, expectedRevision)),
+  ),
+  edit: Effect.fn("Documents.edit")((caller, id, patch, expectedRevision) =>
+    run(edit(caller, id, patch, expectedRevision)),
+  ),
+  get: Effect.fn("Documents.get")((caller, id) => run(enriched(caller, get(caller, id)))),
+  list: Effect.fn("Documents.list")((caller, q) => run(list(caller, q))),
+  history: Effect.fn("Documents.history")((caller, id) => run(history(caller, id))),
+  pdf: Effect.fn("Documents.pdf")((caller, id, opts) => run(pdf(caller, id, opts))),
+  send: Effect.fn("Documents.send")((caller, id, input, opts) =>
+    sender.send(caller, id, input, opts),
+  ),
+  previewSend: Effect.fn("Documents.previewSend")((caller, id, input) =>
+    sender.previewSend(caller, id, input),
+  ),
+});
+
+const lifecycleMethods = (
+  run: RunDep,
+): Pick<
+  DocumentsService,
+  | "issue"
+  | "importHistorical"
+  | "lock"
+  | "unlock"
+  | "cancel"
+  | "correct"
+  | "previewCorrection"
+  | "issueFinalInvoice"
+  | "previewFinalInvoice"
+> => ({
+  issue: Effect.fn("Documents.issue")((caller, from, opts) => run(issue(caller, from, opts))),
+  importHistorical: Effect.fn("Documents.importHistorical")((caller, input, opts) =>
+    run(importHistorical(caller, input, opts)),
+  ),
+  lock: Effect.fn("Documents.lock")((caller, id) => run(lock(caller, id))),
+  unlock: Effect.fn("Documents.unlock")((caller, id, reason) => run(unlock(caller, id, reason))),
+  cancel: Effect.fn("Documents.cancel")((caller, id, input, opts) =>
+    run(cancel(caller, id, input, opts)),
+  ),
+  correct: Effect.fn("Documents.correct")((caller, id, input, opts) =>
+    run(correct(caller, id, input, opts)),
+  ),
+  previewCorrection: Effect.fn("Documents.previewCorrection")((caller, id, input) =>
+    run(enriched(caller, previewCorrection(caller, id, input))),
+  ),
+  issueFinalInvoice: Effect.fn("Documents.issueFinalInvoice")((caller, proforma, input, opts) =>
+    run(issueFinalInvoice(caller, proforma, input, opts)),
+  ),
+  previewFinalInvoice: Effect.fn("Documents.previewFinalInvoice")((caller, proforma, input) =>
+    run(enriched(caller, previewFinalInvoice(caller, proforma, input))),
+  ),
 });
 
 const make = Effect.gen(function* () {
@@ -116,46 +201,8 @@ const make = Effect.gen(function* () {
    * `request.malformed` + `params.reason` (#430/#478).
    */
   return Documents.of({
-    preview: Effect.fn("Documents.preview")((caller, input) =>
-      run(enriched(caller, preview(caller, input))),
-    ),
-    createDraft: Effect.fn("Documents.createDraft")((caller, input, opts) =>
-      run(createDraft(caller, input, opts)),
-    ),
-    discardDraft: Effect.fn("Documents.discardDraft")((caller, id, expectedRevision) =>
-      run(discardDraft(caller, id, expectedRevision)),
-    ),
-    edit: Effect.fn("Documents.edit")((caller, id, patch, expectedRevision) =>
-      run(edit(caller, id, patch, expectedRevision)),
-    ),
-    get: Effect.fn("Documents.get")((caller, id) => run(enriched(caller, get(caller, id)))),
-    list: Effect.fn("Documents.list")((caller, q) => run(list(caller, q))),
-    history: Effect.fn("Documents.history")((caller, id) => run(history(caller, id))),
-    pdf: Effect.fn("Documents.pdf")((caller, id, opts) => run(pdf(caller, id, opts))),
-    send: Effect.fn("Documents.send")((caller, id, input, opts) =>
-      sender.send(caller, id, input, opts),
-    ),
-    previewSend: Effect.fn("Documents.previewSend")((caller, id, input) =>
-      sender.previewSend(caller, id, input),
-    ),
-    issue: Effect.fn("Documents.issue")((caller, from, opts) => run(issue(caller, from, opts))),
-    lock: Effect.fn("Documents.lock")((caller, id) => run(lock(caller, id))),
-    unlock: Effect.fn("Documents.unlock")((caller, id, reason) => run(unlock(caller, id, reason))),
-    cancel: Effect.fn("Documents.cancel")((caller, id, input, opts) =>
-      run(cancel(caller, id, input, opts)),
-    ),
-    correct: Effect.fn("Documents.correct")((caller, id, input, opts) =>
-      run(correct(caller, id, input, opts)),
-    ),
-    previewCorrection: Effect.fn("Documents.previewCorrection")((caller, id, input) =>
-      run(enriched(caller, previewCorrection(caller, id, input))),
-    ),
-    issueFinalInvoice: Effect.fn("Documents.issueFinalInvoice")((caller, proforma, input, opts) =>
-      run(issueFinalInvoice(caller, proforma, input, opts)),
-    ),
-    previewFinalInvoice: Effect.fn("Documents.previewFinalInvoice")((caller, proforma, input) =>
-      run(enriched(caller, previewFinalInvoice(caller, proforma, input))),
-    ),
+    ...draftAndReadMethods(run, sender),
+    ...lifecycleMethods(run),
   });
 });
 

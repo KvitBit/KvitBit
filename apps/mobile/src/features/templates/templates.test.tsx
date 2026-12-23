@@ -1,8 +1,8 @@
-import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
   IsoDate,
   TemplateId,
-  type TemplateView,
+  TemplateView,
   WorkspaceId,
   WorkspaceSlug,
   type WorkspaceSummary,
@@ -22,18 +22,16 @@ import { ApiProvider } from "../../runtime/api-provider-view";
 import { ApiContext, type ApiRunner } from "../../runtime/api-runtime";
 import { makeAuthFetch } from "../../session/auth-http";
 import { type Session, SessionContext } from "../../session/session-context";
-import { SessionProvider } from "../../session/session-provider";
 import { backButtonsAt } from "../../testing/back-buttons";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { allText, hostTree } from "../../testing/element-tree";
 import { eventually } from "../../testing/eventually";
-import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { expoRouterStandIn, installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { lookupResponse } from "../../testing/lookups";
-import { TestProviders } from "../../testing/providers";
+import { SignedInTestSession, TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
+import { TemplatesProbe } from "../../testing/test-probes";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
-import { PendingWrites } from "../shared/pending-writes";
-import { TemplatesProbe } from "../test-probes";
 import {
   buildScheduleEvery,
   buildTemplateInput,
@@ -50,7 +48,7 @@ import {
 import type { useTemplateActions } from "./template-actions";
 import type { TemplateFormActionsProbeState } from "./template-actions.test-probe";
 
-mock.module("expo-router", () => ({
+installExpoRouterStandIn(() => ({
   ...expoRouterStandIn(),
   router: {
     back: () => undefined,
@@ -62,6 +60,7 @@ mock.module("expo-router", () => ({
 
 const { TemplatesListScreen } = await import("./templates-list-screen");
 const { TemplateDetailScreen } = await import("./template-detail-screen");
+const { SyncScreen } = await import("../sync/sync-screen");
 const { TemplateActionsProbe, TemplateFormActionsProbe } = await import(
   "./template-actions.test-probe"
 );
@@ -84,6 +83,19 @@ const WORKSPACE: WorkspaceSummary = {
 
 const TRAILING_SLASH_RE = /\/$/;
 
+const TemplateViewJson = Schema.toCodecJson(TemplateView);
+const activeScheduleWire = {
+  id: "01937c7a-0000-7000-8000-000000000701",
+  every: { months: 1 },
+  startOn: "2026-11-01",
+  endOn: null,
+  issueAs: "invoice",
+  autoSend: true,
+  nextOccurrence: "2026-12-01",
+  paused: false,
+  pausedReason: null,
+  pausedError: null,
+};
 const activeTemplateWire = {
   id: TPL_1,
   name: "Monthly Hosting",
@@ -108,21 +120,15 @@ const activeTemplateWire = {
       },
     ],
   },
-  schedule: {
-    id: "01937c7a-0000-7000-8000-000000000701",
-    every: { months: 1 },
-    startOn: "2026-11-01",
-    endOn: null,
-    issueAs: "invoice",
-    autoSend: true,
-    nextOccurrence: "2026-12-01",
-    paused: false,
-    pausedReason: null,
-    pausedError: null,
-  },
+  schedule: activeScheduleWire,
 };
 
-const refreshedTemplateWire: TemplateView = {
+const decodeTemplateWire = (wire: Schema.Json): TemplateView =>
+  Effect.runSync(Schema.decodeEffect(TemplateViewJson)(wire));
+
+const activeTemplate = decodeTemplateWire(activeTemplateWire);
+
+const refreshedTemplateWire = {
   ...activeTemplateWire,
   name: "Updated elsewhere",
   revision: 3,
@@ -132,6 +138,7 @@ const refreshedTemplateWire: TemplateView = {
     due: { inDays: 60 },
   },
 };
+const refreshedTemplate = decodeTemplateWire(refreshedTemplateWire);
 
 const decodeTemplateWrite = Schema.decodeUnknownOption(
   Schema.Struct({
@@ -140,7 +147,7 @@ const decodeTemplateWrite = Schema.decodeUnknownOption(
   }),
 );
 
-const makeTemplateUpdateServer = (initial: TemplateView) => {
+const makeTemplateUpdateServer = (initial: typeof activeTemplateWire) => {
   let template = initial;
   const updates: Array<{ readonly ifMatch: string | null; readonly payload: unknown }> = [];
   const server = Bun.serve({
@@ -196,19 +203,20 @@ const pausedTemplateWire = {
   id: TPL_2,
   name: "Quarterly Retainer",
   schedule: {
-    ...activeTemplateWire.schedule,
+    ...activeScheduleWire,
     id: "01937c7a-0000-7000-8000-000000000702",
     every: { months: 3 },
     paused: true,
     pausedReason: "fx.rate_missing" as const,
   },
 };
+const pausedTemplate = decodeTemplateWire(pausedTemplateWire);
 
 describe("templates & recurring model", () => {
   test("decodes template and classifies schedule states and filters", () => {
-    const active = decodeTemplate(activeTemplateWire);
-    const paused = decodeTemplate(pausedTemplateWire);
-    const oneOff = decodeTemplate({ ...activeTemplateWire, schedule: null });
+    const active = decodeTemplate(activeTemplate);
+    const paused = decodeTemplate(pausedTemplate);
+    const oneOff = decodeTemplate({ ...activeTemplate, schedule: null });
 
     if (active === null || paused === null || oneOff === null) {
       throw new Error("Expected all template fixtures to decode");
@@ -364,8 +372,8 @@ describe("templates screens and API integration", () => {
 
   const within = (node: ReactElement) => (
     <TestProviders overlay={recordedOverlay()}>
-      <ApiProvider token="tok" origin={server.url.origin}>
-        <SessionProvider origin={server.url.origin}>
+      <SignedInTestSession origin={server.url.origin}>
+        <ApiProvider token="tok" origin={server.url.origin}>
           <WorkspaceProvider
             workspace={WORKSPACE}
             workspaces={[WORKSPACE]}
@@ -373,8 +381,8 @@ describe("templates screens and API integration", () => {
           >
             {node}
           </WorkspaceProvider>
-        </SessionProvider>
-      </ApiProvider>
+        </ApiProvider>
+      </SignedInTestSession>
     </TestProviders>
   );
 
@@ -792,10 +800,10 @@ describe("templates screens and API integration", () => {
       });
       const loaded = decodeTemplate(
         operation === "paused"
-          ? pausedTemplateWire
+          ? pausedTemplate
           : {
-              ...activeTemplateWire,
-              schedule: operation === "removeSchedule" ? activeTemplateWire.schedule : null,
+              ...activeTemplate,
+              schedule: operation === "removeSchedule" ? activeTemplate.schedule : null,
             },
       );
       if (loaded === null) throw new Error("Missing template");
@@ -855,7 +863,13 @@ describe("templates screens and API integration", () => {
         await root.render(
           <ApiContext.Provider value={api}>
             <TestProviders overlay={overlay}>
-              <PendingWrites workspaceId={WS_ID} />
+              <WorkspaceProvider
+                workspace={WORKSPACE}
+                workspaces={[WORKSPACE]}
+                reload={() => undefined}
+              >
+                <SyncScreen />
+              </WorkspaceProvider>
             </TestProviders>
           </ApiContext.Provider>,
         );
@@ -890,24 +904,32 @@ describe("templates screens and API integration", () => {
         api.store((store) =>
           call({
             ...store,
-            outbox: () =>
-              Effect.succeed([
-                {
-                  id: "detach",
-                  kind: "templates.removeSchedule",
-                  scope: { _tag: "Workspace", workspaceId: WS_ID, userId: "conflicted-removal" },
-                  aggregate: `template:${TPL_1}`,
-                  target: { _tag: "Server", id: TPL_1 },
-                  requestKey: "detach",
-                  expectedRevision: 1,
-                  payload: null,
-                  attempts: 1,
-                  firstSentAt: 1,
-                  createdAt: 1,
-                  seq: 1,
-                  state: { _tag: "Stale", reason: "revisionChanged" },
-                },
-              ]),
+            outbox: (scope) =>
+              Effect.succeed(
+                scope._tag === "Account"
+                  ? []
+                  : [
+                      {
+                        id: "detach",
+                        kind: "templates.removeSchedule",
+                        scope: {
+                          _tag: "Workspace",
+                          workspaceId: WS_ID,
+                          userId: "conflicted-removal",
+                        },
+                        aggregate: `template:${TPL_1}`,
+                        target: { _tag: "Server", id: TPL_1 },
+                        requestKey: "detach",
+                        expectedRevision: 1,
+                        payload: null,
+                        attempts: 1,
+                        firstSentAt: 1,
+                        createdAt: 1,
+                        seq: 1,
+                        state: { _tag: "Stale", reason: "revisionChanged" },
+                      },
+                    ],
+              ),
           }),
         ),
     };
@@ -915,7 +937,13 @@ describe("templates screens and API integration", () => {
       await root.render(
         <ApiContext.Provider value={conflicted}>
           <TestProviders overlay={recordedOverlay()}>
-            <PendingWrites workspaceId={WS_ID} />
+            <WorkspaceProvider
+              workspace={WORKSPACE}
+              workspaces={[WORKSPACE]}
+              reload={() => undefined}
+            >
+              <SyncScreen />
+            </WorkspaceProvider>
           </TestProviders>
         </ApiContext.Provider>,
       );
@@ -937,7 +965,7 @@ describe("templates screens and API integration", () => {
   });
 
   test("trailing body and schedule autosave edits use the updated revision in If-Match", async () => {
-    const loaded = decodeTemplate(activeTemplateWire);
+    const loaded = decodeTemplate(activeTemplate);
     if (loaded === null) throw new Error("Expected decoded template");
     const bodyIfMatches: Array<string | null> = [];
     const scheduleIfMatches: Array<string | null> = [];
@@ -993,7 +1021,7 @@ describe("templates screens and API integration", () => {
     try {
       await root.render(
         <TestProviders overlay={recordedOverlay()}>
-          <SessionProvider origin={trailingServer.url.origin}>
+          <SignedInTestSession origin={trailingServer.url.origin}>
             <ApiProvider token="tok" origin={trailingServer.url.origin}>
               <WorkspaceProvider
                 workspace={WORKSPACE}
@@ -1011,7 +1039,7 @@ describe("templates screens and API integration", () => {
                 />
               </WorkspaceProvider>
             </ApiProvider>
-          </SessionProvider>
+          </SignedInTestSession>
         </TestProviders>,
       );
 
@@ -1063,8 +1091,8 @@ describe("templates screens and API integration", () => {
   });
 
   test("refreshes a clean template body and revision together before saving", async () => {
-    const initial = decodeTemplate(activeTemplateWire);
-    const refreshed = decodeTemplate(refreshedTemplateWire);
+    const initial = decodeTemplate(activeTemplate);
+    const refreshed = decodeTemplate(refreshedTemplate);
     if (initial === null || refreshed === null) throw new Error("Expected decoded templates");
     const fixture = makeTemplateUpdateServer(refreshedTemplateWire);
     const probe = createTemplateActionsProbe(root, fixture.server.url.origin);
@@ -1109,8 +1137,8 @@ describe("templates screens and API integration", () => {
   });
 
   test("keeps a dirty manual template form on its previous revision through refresh", async () => {
-    const initial = decodeTemplate(activeTemplateWire);
-    const refreshed = decodeTemplate(refreshedTemplateWire);
+    const initial = decodeTemplate(activeTemplate);
+    const refreshed = decodeTemplate(refreshedTemplate);
     if (initial === null || refreshed === null) throw new Error("Expected decoded templates");
     const fixture = makeTemplateUpdateServer(refreshedTemplateWire);
     const probe = createTemplateActionsProbe(root, fixture.server.url.origin);
@@ -1146,8 +1174,8 @@ describe("templates screens and API integration", () => {
   });
 
   test("keeps a dirty autosaved template form on its previous revision through refresh", async () => {
-    const initial = decodeTemplate(activeTemplateWire);
-    const refreshed = decodeTemplate(refreshedTemplateWire);
+    const initial = decodeTemplate(activeTemplate);
+    const refreshed = decodeTemplate(refreshedTemplate);
     if (initial === null || refreshed === null) throw new Error("Expected decoded templates");
     const fixture = makeTemplateUpdateServer(refreshedTemplateWire);
     const probe = createTemplateActionsProbe(root, fixture.server.url.origin);

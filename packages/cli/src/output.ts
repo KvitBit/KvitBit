@@ -15,8 +15,7 @@ import * as Str from "effect/String";
 type Json = Schema.Json;
 type JsonObject = Schema.JsonObject;
 
-export const isJsonArray = (value: Json | undefined): value is Schema.JsonArray =>
-  Arr.isArray(value);
+const isJsonArray = (value: Json | undefined): value is Schema.JsonArray => Arr.isArray(value);
 export const isJsonObject = (value: Json | undefined): value is JsonObject =>
   Predicate.isObjectKeyword(value) && !Arr.isArray(value);
 // Encoding a Json value to text cannot fail; the fallback only satisfies the Option.
@@ -26,7 +25,24 @@ const compact = (value: Json) => Option.getOrElse(encodeCompact(value), () => St
 const indented = (value: Json) => Option.getOrElse(encodeIndented(value), () => String(value));
 
 /** Fields that identify a row in a list, in display order. */
-const SUMMARY_FIELDS = ["id", "number", "name", "status", "kind", "ico", "issuedOn", "dueOn"];
+const SUMMARY_FIELDS = [
+  "id",
+  "number",
+  "name",
+  "bookedOn",
+  "direction",
+  "amount",
+  "status",
+  "kind",
+  "ico",
+  "variableSymbol",
+  "counterpartyName",
+  "issuedOn",
+  "dueOn",
+];
+
+const MoneyJson = Schema.Struct({ amount: Schema.String, currency: Schema.String });
+const decodeMoney = Schema.decodeUnknownOption(MoneyJson, { onExcessProperty: "error" });
 
 const scalar = (value: Json): string => {
   if (value === null) return "-";
@@ -45,12 +61,17 @@ export const renderRecord = (record: JsonObject): string => {
   );
 };
 
+const summaryField = (value: Json | undefined): ReadonlyArray<string> => {
+  if (value === undefined) return [];
+  const money = decodeMoney(value);
+  if (Option.isSome(money)) return [`${money.value.amount} ${money.value.currency}`];
+  if (isJsonObject(value) || isJsonArray(value)) return [];
+  return [scalar(value)];
+};
+
 const summaryLine = (item: Json): string => {
   if (!isJsonObject(item)) return scalar(item);
-  const parts = Arr.flatMap(SUMMARY_FIELDS, (field) => {
-    const value = item[field];
-    return value === undefined || isJsonObject(value) || isJsonArray(value) ? [] : [scalar(value)];
-  });
+  const parts = Arr.flatMap(SUMMARY_FIELDS, (field) => summaryField(item[field]));
   return parts.length === 0 ? compact(item) : Arr.join(parts, "  ");
 };
 

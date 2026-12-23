@@ -3,7 +3,7 @@ import { Html, HtmlServer } from "@effect/ui/html";
 import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { Badge } from "../../src/ui/kit.etsx";
+import { Badge } from "../../src/ui/kit";
 
 const Model = Schema.Struct({ clearable: Schema.Boolean });
 const Message = Schema.TaggedStruct("Cleared", {});

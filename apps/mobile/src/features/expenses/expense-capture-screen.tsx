@@ -3,17 +3,15 @@ import { describeError, type UiError } from "@kvitbit/ui-port/api";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import {
-  Camera,
-  FileText,
-  Image as ImageIcon,
-  RefreshCw,
-  Trash2,
-  Upload,
-} from "lucide-react-native";
+import Camera from "lucide-react-native/icons/camera";
+import FileText from "lucide-react-native/icons/file-text";
+import ImageIcon from "lucide-react-native/icons/image";
+import RefreshCw from "lucide-react-native/icons/refresh-cw";
+import Trash2 from "lucide-react-native/icons/trash";
+import Upload from "lucide-react-native/icons/upload";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
-import type { I18n, LocalCopy } from "../../i18n/i18n-context";
+import type { I18n } from "../../i18n/i18n-context";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
 import { fromMobilePromise } from "../../runtime/request-intent";
@@ -30,7 +28,7 @@ import {
   TextField,
   useOverlay,
 } from "../../ui";
-import { runFeatureEffect, runFeatureSync } from "../ui-effect";
+import { runFeatureEffect, runFeatureSync } from "../shared/ui-effect";
 import { captureIssueText } from "./capture-feedback";
 import { type CaptureFailure, type CaptureFile, encodeCaptureJournal } from "./capture-journal";
 import { defaultReceiptPicker, type PickerOutcome, type ReceiptPicker } from "./capture-picker";
@@ -40,7 +38,7 @@ import {
   type CaptureJob,
   canRetryCapture,
 } from "./capture-queue";
-import { captureQueue } from "./capture-queue-instance";
+import { type CaptureQueueInstance, useCaptureQueue } from "./capture-queue-instance";
 import { InAppCameraHost } from "./in-app-camera-view";
 import { formatBytes } from "./model";
 import { useCaptureAccess, useCaptureNetwork } from "./use-expense-capture";
@@ -85,6 +83,7 @@ function CaptureForm(props: CaptureScreenProps & { readonly access: CaptureAcces
   const picker = props.picker ?? defaultReceiptPicker;
   const i18n = useI18n();
   const { t } = i18n;
+  const queue = useCaptureQueue();
   const network = useCaptureNetwork();
   const overlay = useOverlay();
   const [captureId, setCaptureId] = useState(props.captureId);
@@ -94,12 +93,13 @@ function CaptureForm(props: CaptureScreenProps & { readonly access: CaptureAcces
   const [submitting, setSubmitting] = useState(false);
   const busy = useRef(false);
   const [progress, setProgress] = useState<CaptureProgress | null>(null);
-  useCaptureJobs(access, t, setJobs, setBannerError);
+  useCaptureJobs(queue, access, t, setJobs, setBannerError);
   const job = findCaptureJob(jobs, targetExpenseId, captureId);
   const failure = job?.submission?.failure;
   const submitted = job?.submission !== undefined;
   const visibleFields = job?.submission?.fields ?? fields;
   const actions = {
+    queue,
     access,
     targetExpenseId,
     captureId,
@@ -180,6 +180,7 @@ function findCaptureJob(
 }
 
 function useCaptureJobs(
+  queue: CaptureQueueInstance,
   access: CaptureAccess,
   t: I18n["t"],
   setJobs: (jobs: readonly CaptureJob[]) => void,
@@ -189,7 +190,7 @@ function useCaptureJobs(
     let active = true;
     const refresh = () =>
       runFeatureEffect(
-        fromMobilePromise(() => captureQueue.load(access.scope)).pipe(
+        fromMobilePromise(() => queue.load(access.scope)).pipe(
           Effect.match({
             onSuccess: (loaded) => {
               if (active) setJobs(loaded);
@@ -200,7 +201,7 @@ function useCaptureJobs(
           }),
         ),
       );
-    const unsubscribe = captureQueue.subscribe((scope) => {
+    const unsubscribe = queue.subscribe((scope) => {
       if (
         scope.workspaceId === access.scope.workspaceId &&
         scope.principalId === access.scope.principalId
@@ -213,7 +214,7 @@ function useCaptureJobs(
       active = false;
       unsubscribe();
     };
-  }, [access, setBannerError, setJobs, t]);
+  }, [queue, access, setBannerError, setJobs, t]);
 }
 
 interface CaptureProgress {
@@ -222,6 +223,7 @@ interface CaptureProgress {
 }
 
 interface CaptureFormActions {
+  readonly queue: CaptureQueueInstance;
   readonly access: CaptureAccess;
   readonly targetExpenseId: ExpenseId | null;
   readonly captureId: string | undefined;
@@ -280,7 +282,7 @@ const stagePickedReceipts = Effect.fn("ExpenseCapture.stage")(function* (
       return;
     case "Picked": {
       const result = yield* fromMobilePromise(() =>
-        captureQueue.stage(access, targetExpenseId, outcome.files),
+        actions.queue.stage(access, targetExpenseId, outcome.files),
       );
       if (captureId !== undefined && result.job !== undefined) setCaptureId(result.job.key);
       for (const issue of result.issues) setBannerError(captureIssueText(i18n)(issue));
@@ -329,7 +331,7 @@ const submitCapture = Effect.fn("ExpenseCapture.submit")(function* (
     i18n: { t },
   } = actions;
   const result = yield* fromMobilePromise(() =>
-    captureQueue.submit(access, network, jobKey, fields, (key, value) =>
+    actions.queue.submit(access, network, jobKey, fields, (key, value) =>
       setProgress({ key, percent: Math.round(value * 100) }),
     ),
   );
@@ -343,23 +345,9 @@ const submitCapture = Effect.fn("ExpenseCapture.submit")(function* (
 });
 
 const discardCaptureCopy = {
-  title: {
-    cs: "Odstranit místní kopie?",
-    en: "Discard local copies?",
-    pl: "Usunąć kopie lokalne?",
-    sk: "Odstrániť lokálne kópie?",
-    uk: "Видалити локальні копії?",
-    vi: "Xóa các bản sao cục bộ?",
-  },
-  body: {
-    cs: "Přijaté účtenky budou z tohoto zařízení odstraněny.",
-    en: "The queued receipts will be removed from this device.",
-    pl: "Paragony w kolejce zostaną usunięte z tego urządzenia.",
-    sk: "Účtenky v poradí sa z tohto zariadenia odstránia.",
-    uk: "Чеки в черзі буде видалено з цього пристрою.",
-    vi: "Các biên lai đang chờ sẽ bị xóa khỏi thiết bị này.",
-  },
-} satisfies Readonly<Record<string, LocalCopy>>;
+  title: "mobile.expenses.discardLocalCopiesTitle",
+  body: "mobile.expenses.discardLocalCopiesBody",
+} as const;
 
 const discardCapture = Effect.fn("ExpenseCapture.discard")(function* (actions: CaptureFormActions) {
   const {
@@ -369,20 +357,20 @@ const discardCapture = Effect.fn("ExpenseCapture.discard")(function* (actions: C
     overlay,
     setCaptureId,
     setBannerError,
-    i18n: { t, local },
+    i18n: { t },
   } = actions;
   if (!access.canWrite() || job === undefined || busy.current) return;
   const confirmed = yield* fromMobilePromise(() =>
     overlay.confirm({
-      title: local(discardCaptureCopy.title),
-      body: local(discardCaptureCopy.body),
+      title: t(discardCaptureCopy.title),
+      body: t(discardCaptureCopy.body),
       confirmLabel: t("common.action.discard"),
       cancelLabel: t("common.action.cancel"),
       destructive: true,
     }),
   );
   if (!(confirmed && access.canWrite())) return;
-  yield* fromMobilePromise(() => captureQueue.discard(access, job.key)).pipe(
+  yield* fromMobilePromise(() => actions.queue.discard(access, job.key)).pipe(
     Effect.match({
       onFailure: () => setBannerError(t("error.unknown")),
       onSuccess: () => {
@@ -401,7 +389,7 @@ function removeCaptureFile(actions: CaptureFormActions, jobKey: string, fileKey:
     i18n: { t },
   } = actions;
   if (!access.canWrite() || busy.current) return;
-  captureQueue.remove(access, jobKey, fileKey).catch(() => setBannerError(t("error.unknown")));
+  actions.queue.remove(access, jobKey, fileKey).catch(() => setBannerError(t("error.unknown")));
 }
 
 function CaptureFooter({
@@ -450,17 +438,9 @@ function CaptureFailureNotice({
   );
 }
 
-function captureFailureText(failure: CaptureFailure | undefined, { local, text }: I18n) {
+function captureFailureText(failure: CaptureFailure | undefined, { t, text }: I18n) {
   if (failure === undefined) return null;
-  if (failure.kind === "expired")
-    return local({
-      cs: "Uložení se nepodařilo potvrdit. Zkontrolujte, zda už je výdaj v seznamu.",
-      en: "We couldn't confirm the save. Check your Expenses list for this receipt.",
-      pl: "Nie udało się potwierdzić zapisu. Sprawdź, czy ten paragon jest już na liście wydatków.",
-      sk: "Uloženie sa nepodarilo potvrdiť. Skontrolujte, či už je účtenka v zozname nákladov.",
-      uk: "Не вдалося підтвердити збереження. Перевірте, чи є цей чек у списку витрат.",
-      vi: "Không thể xác nhận đã lưu. Hãy kiểm tra xem biên lai này đã có trong danh sách Chi phí chưa.",
-    });
+  if (failure.kind === "expired") return t("mobile.expenses.weCouldntConfirmTheSave");
   return text(describeError(failure.error).text);
 }
 
@@ -578,12 +558,10 @@ function CapturePage({
 
 function CapturePageBadge({ state }: { readonly state: ReturnType<typeof capturePageState> }) {
   const { t } = useI18n();
-  return (
-    <Badge
-      label={t(`enum.captureJob.${state}`)}
-      tone={state === "done" ? "success" : state === "failed" ? "danger" : "info"}
-    />
-  );
+  let tone: "success" | "danger" | "info" = "info";
+  if (state === "done") tone = "success";
+  else if (state === "failed") tone = "danger";
+  return <Badge label={t(`enum.captureJob.${state}`)} tone={tone} />;
 }
 
 function CapturePageStatus({
@@ -629,18 +607,9 @@ function CaptureQuickDetails({
   readonly submitted: boolean;
   readonly updateField: (field: keyof CaptureFields, value: string) => void;
 }) {
-  const { t, local } = useI18n();
+  const { t } = useI18n();
   return (
-    <Section
-      title={local({
-        cs: "Rychlé údaje (nepovinné)",
-        en: "Quick details (optional)",
-        pl: "Podstawowe dane (opcjonalnie)",
-        sk: "Rýchle údaje (nepovinné)",
-        uk: "Основні дані (необов’язково)",
-        vi: "Thông tin nhanh (không bắt buộc)",
-      })}
-    >
+    <Section title={t("mobile.expenses.quickDetailsOptional")}>
       <TextField
         label={t("expenses.editor.supplier")}
         value={visibleFields.supplierName}

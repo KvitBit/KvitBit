@@ -1,4 +1,11 @@
 {
   "extends": "../tsconfig.effect.json",
-  "include": ["**/*.ts", "../lint/**/*.ts", "../knip.ts"]
+  "include": ["**/*.ts", "../lint/**/*.ts", "../knip.config.ts"],
+  // Checked by their own project: the deployed alert workflow helper and its importers.
+  "exclude": [
+    "alert-inbox/workflow/kvitbit-alert-inbox.ts",
+    "alert-inbox/workflow/kvitbit-alert-inbox-lib/**",
+    "alert-inbox/workflow/gcm.test.ts",
+    "alert-inbox/workflow/seed-gcm-investigation.ts"
+  ]
 }

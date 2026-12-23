@@ -12,7 +12,6 @@ import * as Base64 from "effect/encoding/Base64";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import type * as HttpClientResponse from "effect/http/HttpClientResponse";
-import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
@@ -29,15 +28,15 @@ import {
 import { signJwt } from "./jwt";
 import { bytes, type PushSenderService, pushPayload, subtle } from "./shared";
 
-export const FCM_PROVIDER = "fcm";
+const FCM_PROVIDER = "fcm";
 
-export const FcmServiceAccount = Schema.Struct({
+const FcmServiceAccount = Schema.Struct({
   project_id: Schema.optional(Schema.String),
   client_email: Schema.String,
   private_key: Schema.String,
   token_uri: Schema.optional(Schema.String),
 });
-export type FcmServiceAccount = typeof FcmServiceAccount.Type;
+type FcmServiceAccount = typeof FcmServiceAccount.Type;
 
 /** Parses `KVITBIT_FCM_SERVICE_ACCOUNT_JSON`; `None` when fields are missing. */
 const decodeServiceAccount = Schema.decodeUnknownOption(Schema.fromJsonString(FcmServiceAccount));
@@ -82,7 +81,7 @@ const importServiceKey = Effect.fn("Fcm.importServiceKey")(function* (pem: strin
 });
 
 /** RFC 7523 assertion for Google's token endpoint. */
-export const serviceAccountAssertion = Effect.fn("Fcm.assertion")(function* (input: {
+const serviceAccountAssertion = Effect.fn("Fcm.assertion")(function* (input: {
   readonly key: CryptoKey;
   readonly account: FcmServiceAccount;
   readonly nowSeconds: number;
@@ -319,8 +318,3 @@ export const makeFcmPushSender = (
       send,
     });
   });
-
-export const layerFcm = (
-  config: FcmConfig,
-): Layer.Layer<PushSender, never, HttpClient.HttpClient> =>
-  Layer.effect(PushSender, makeFcmPushSender(config));

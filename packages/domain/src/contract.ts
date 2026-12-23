@@ -1,32 +1,450 @@
 /**
- * Browser and React Native safe contract surface (`@kvitbit/domain/contract`): everything in
+ * Contract-only barrel of `@kvitbit/domain`: every value, error, schema, and core service tag
+ * shared between the HTTP/MCP API contract and its consumers. Import from here (never the root
+ * barrel) in `@kvitbit/api-contract` and client packages. Explicit named re-exports cover
  * the package except the driven ports, which only server code provides or consumes.
  */
 
-export * from "./action";
-export * from "./caller";
-export * from "./contact";
-export * from "./currencies";
-export * from "./emailTexts";
-export * from "./errors";
-export * from "./ids";
-export * from "./locale";
-export * from "./modules/audit";
-export * from "./modules/contacts";
-export * from "./modules/documents";
-export * from "./modules/expenses";
-export * from "./modules/notifications";
-export * from "./modules/payments";
-export * from "./modules/reports";
-export * from "./modules/sync";
-export * from "./modules/taxProfile";
-export * from "./modules/taxWorkplaces";
-export * from "./modules/webhooks";
-export * from "./modules/workspaces";
+export { Action, IssueCode } from "./action";
+export type {
+  AccountCaller,
+  InvitationHolderCaller,
+  MemberCaller,
+  ShareLinkVisitorCaller,
+  SystemCaller,
+} from "./caller";
+export { Caller, Channel, SystemJob } from "./caller";
+export { ContactDefaults, ReminderPolicy, resolveDefault } from "./contact";
+export type { CurrencyInfo, CurrencySelectOption } from "./currencies";
+export {
+  filterIsoCurrencies,
+  findIsoCurrency,
+  formatCurrencyLabel,
+  ISO_CURRENCIES,
+  ISO_CURRENCY_CODES,
+  ISO_CURRENCY_OPTIONS,
+  isIsoCurrencyCode,
+} from "./currencies";
+export type { EmailPlaceholder, EmailPurpose } from "./emailTexts";
+export {
+  defaultDocumentEmailMessage,
+  defaultReminderEmailMessage,
+  EMAIL_BODY_MAX,
+  EMAIL_FIELDS,
+  EMAIL_LANGUAGES,
+  EMAIL_PLACEHOLDERS,
+  EMAIL_PURPOSES,
+  EMAIL_SUBJECT_MAX,
+  EmailText,
+  EmailTexts,
+  emailGreeting,
+  formatEmailDate,
+  mergeEmailTexts,
+  renderEmailCopy,
+  resolveEmailText,
+} from "./emailTexts";
+export {
+  Conflict,
+  ConflictReason,
+  CoreError,
+  Forbidden,
+  Invalid,
+  Issue,
+  NotFound,
+  Unavailable,
+  UnavailableDependency,
+} from "./errors";
+export {
+  AddressBookId,
+  AlertEventId,
+  AttachmentId,
+  AuditEntryId,
+  BankAccountId,
+  BankMailFeedId,
+  BankMailInboundLogId,
+  BankMailToken,
+  BankMovementId,
+  ContactId,
+  DeliveryId,
+  DocumentId,
+  ExpenseId,
+  ExportId,
+  InvitationId,
+  InvitationToken,
+  LineId,
+  NotificationDeliveryId,
+  NotificationId,
+  NumberingSeriesId,
+  PaymentId,
+  PersonalWebhookId,
+  PriceListItemId,
+  PushDeviceId,
+  RequestKey,
+  ScheduleId,
+  ShareLinkId,
+  ShareToken,
+  ShareViewId,
+  TemplateId,
+  UserId,
+  VisitorHash,
+  WebhookDeliveryId,
+  WebhookId,
+  WorkspaceId,
+} from "./ids";
+export type { Localized } from "./locale";
+export { byLocale, isLocale, parseLocale } from "./locale";
+export { AuditChange, AuditEntry, RedactedChange, ValueChange } from "./modules/audit";
+export {
+  AllocateBankMovementInput,
+  BankMailDkimStatus,
+  BankMailFeedView,
+  BankMailInboundLogView,
+  BankMailInboundOutcome,
+  BankMailIngestResult,
+  BankMailSpfStatus,
+  BankMailWebhookEnvelope,
+  BankMovementAllocationInput,
+  BankMovementAllocationTarget,
+  BankMovementAllocationView,
+  BankMovementCandidateView,
+  BankMovementDirection,
+  BankMovementQuery,
+  BankMovementReviewReason,
+  BankMovementStatus,
+  BankMovementSummary,
+  BankMovements,
+  BankMovementView,
+  BankProvider,
+  ConfiguredBankMailFeedView,
+  DocumentBankMovementAllocationView,
+  DocumentBankMovementCandidateView,
+  DocumentPossibleDuplicatePaymentView,
+  ExpenseBankMovementAllocationView,
+  ExpenseBankMovementCandidateView,
+  ExpensePossibleDuplicatePaymentView,
+  ForwardingConfirmationInfo,
+  IgnoreBankMovementInput,
+  PossibleDuplicatePaymentView,
+  ReopenBankMovementInput,
+  UnconfiguredDomainBankMailFeedView,
+  UnprovisionedBankMailFeedView,
+  UpdateBankMailFeedInput,
+} from "./modules/bankMovements";
+export {
+  ContactAddress,
+  ContactInput,
+  ContactRole,
+  Contacts,
+  ContactView,
+  PriceList,
+  PriceListItemInput,
+  PriceListItemView,
+} from "./modules/contacts";
+export type { CorrectionInput, SendOptions, SendPreview } from "./modules/documents";
+export {
+  AdvanceDeduction,
+  ContactSnapshot,
+  CreateDraftInput,
+  DeliveryStatus,
+  DocumentAddress,
+  DocumentDetailView,
+  DocumentInput,
+  DocumentPatch,
+  DocumentQuery,
+  DocumentRelation,
+  DocumentSnapshot,
+  DocumentSummary,
+  Documents,
+  DocumentView,
+  DueInput,
+  FxOverride,
+  HistoricalDocumentInput,
+  IssuerBankAccount,
+  IssuerSnapshot,
+  LineView,
+  RecurringOrigin,
+} from "./modules/documents";
+export type { TemplateSchedule } from "./modules/expenses";
+export {
+  AttachmentView,
+  Deductibility,
+  ExpenseFxView,
+  ExpenseInput,
+  ExpensePatch,
+  ExpenseQuery,
+  ExpenseSettlement,
+  ExpenseStatus,
+  ExpenseSummary,
+  ExpenseSupplierCountry,
+  ExpenseSupplierRef,
+  ExpenseSupplierView,
+  Expenses,
+  ExpenseVatLineInput,
+  ExpenseVatLineView,
+  ExpenseView,
+  RecurringRunView,
+  ScheduleView,
+  SelfAssessedTreatment,
+  TemplateCreateInput,
+  TemplateInput,
+  Templates,
+  TemplateView,
+} from "./modules/expenses";
+export type {
+  PushDeviceRecord,
+  PushDeviceRegistration,
+  PushTestResult,
+  UnknownAlertParams,
+} from "./modules/notifications";
+export {
+  AlertEventStatus,
+  AlertParams,
+  AlertSeverity,
+  AlertTopic,
+  ApiKeyCreatedV1,
+  BankMailFeedFailedV1,
+  BankPaymentMatchedV1,
+  BankPaymentUnmatchedV1,
+  CarddavServerDamagedV1,
+  CarddavServerUnstableV1,
+  ContactCreatedV1,
+  ContactUpdatedV1,
+  DigestMode,
+  DocumentCancelledV1,
+  DocumentDeliveryFailedV1,
+  DocumentIssuedV1,
+  DocumentPaidV1,
+  decodeAlertParams,
+  ExpenseCreatedV1,
+  ExpenseDeletedV1,
+  ExportFailedV1,
+  MemberJoinedV1,
+  NotificationChannel,
+  NotificationDeliveryStatus,
+  PaymentRecordedV1,
+  PaymentRemovedV1,
+  PersonalChannel,
+  PushDevices,
+  PushPlatform,
+  RecurringFailedV1,
+  TOPIC_DEFAULT_ENABLED,
+  TOPIC_SCHEMAS,
+  topicDefaultEnabled,
+} from "./modules/notifications";
+export type { RecordPaymentInput } from "./modules/payments";
+export {
+  Payments,
+  PaymentTarget,
+  PaymentView,
+  PublicShareLinks,
+  SharedDocumentView,
+  ShareViewEvent,
+} from "./modules/payments";
+export type { ReportQuery } from "./modules/reports";
+export {
+  AgingBucket,
+  AmountRow,
+  AmountRowGroup,
+  AmountTotals,
+  CashflowPoint,
+  CashflowView,
+  DashboardActivity,
+  DashboardView,
+  Dpfdp7FilingType,
+  Dpfdp7TaxExportQuery,
+  Dpfdp7TaxExportView,
+  Dphdp3Field,
+  Dphdp3FilingType,
+  Dphdp3TaxExportQuery,
+  Dphdp3TaxExportView,
+  Dphkh1FilingType,
+  Dphkh1TaxExportQuery,
+  Dphkh1TaxExportView,
+  DphshvFilingType,
+  DphshvTaxExportQuery,
+  DphshvTaxExportView,
+  ExpensesView,
+  ExportJobView,
+  FxRateView,
+  IncomeExpenseMode,
+  isCorrectiveFiling,
+  MonthlyTaxExportPeriod,
+  ProfitRow,
+  ProfitView,
+  QuarterlyTaxExportPeriod,
+  ReceivableRow,
+  ReceivablesView,
+  ReportKind,
+  ReportPeriod,
+  Reports,
+  ReportView,
+  RevenueView,
+  TAX_FILING_TYPES,
+  TaxExportPeriod,
+  TaxExportProfileUse,
+  TaxExportQuery,
+  TaxExportView,
+  TaxExportWarning,
+  TaxExportWarningCode,
+  TaxExportWireQuery,
+  TaxFilingType,
+  TaxForm,
+  TaxOfficeCode,
+  TaxSubjectType,
+  TaxSummaryKey,
+  TaxSummaryLine,
+  VatLine,
+  VatSource,
+  VatSummaryView,
+  VatTaxExportPeriod,
+  YearlyTaxExportPeriod,
+} from "./modules/reports";
+export type { ChangeFeedQuery } from "./modules/sync";
+export {
+  CHANGE_FEED_LIMIT_DEFAULT,
+  CHANGE_FEED_LIMIT_MAX,
+  ChangeEntry,
+  ChangeFeedPage,
+  ChangeOp,
+  SYNC_COLLECTIONS,
+  Sync,
+  SyncCollection,
+  WORKSPACE_LOOKUPS,
+  WorkspaceLookup,
+} from "./modules/sync";
+export {
+  BirthNumber,
+  CzNaceCode,
+  TaxAdvances,
+  TaxChild,
+  TaxChildId,
+  TaxChildOrder,
+  TaxChildYear,
+  TaxCzk,
+  TaxDeductions,
+  TaxDisability,
+  TaxFilingDefaults,
+  TaxMonths,
+  TaxPersonName,
+  TaxPersonTitle,
+  TaxProfile,
+  TaxProfiles,
+  TaxProfileView,
+  TaxProfileYear,
+  TaxSpouse,
+  TaxWorkplaceCode,
+  TaxYearKey,
+} from "./modules/taxProfile";
+export { compatibleWorkplace, TAX_WORKPLACES, workplaceOffice } from "./modules/taxWorkplaces";
+export type {
+  WebhookCreateInput,
+  WebhookPatchInput,
+  WebhookTestResult,
+  WebhookView,
+} from "./modules/webhooks";
+export {
+  WEBHOOK_TEST_TOPIC,
+  WEBHOOK_TOPIC_EVENTS,
+  WebhookEvent,
+  WebhookPayload,
+  Webhooks,
+  WebhookTestEvent,
+} from "./modules/webhooks";
+export type { AccessEvent } from "./modules/workspaces";
+export {
+  BankAccountInput,
+  BankAccountView,
+  BrandingPatch,
+  InvitationPeek,
+  InvitationRole,
+  InvitationStatus,
+  InvitationView,
+  IssuingEntity,
+  IssuingEntityPatch,
+  MemberView,
+  NewWorkspace,
+  NumberingSeriesView,
+  PaymentRounding,
+  ProvisionSeriesInput,
+  ProvisionWorkspaceInput,
+  RegistryResult,
+  ReminderSchedule,
+  SeriesByKind,
+  TaxRegimePeriod,
+  WorkspaceAddress,
+  WorkspaceBranding,
+  WorkspaceDefaults,
+  WorkspaceSettingsPatch,
+  WorkspaceSummary,
+  Workspaces,
+  WorkspaceView,
+} from "./modules/workspaces";
 export * as MoneyMath from "./money";
-export * from "./registerEntry";
-export * from "./scope";
-export * from "./shared";
-export * from "./theme";
-export * from "./vat";
-export * from "./vocabulary";
+export { type OnClaimError, RequestOptions } from "./ports";
+export {
+  formatRegisterEntry,
+  localizeRegisterEntry,
+  parseRegisterEntry,
+  RegisterEntry,
+  TRADE_REGISTER_ENTRY,
+} from "./registerEntry";
+export { SCOPE_AREAS, Scope, ScopeArea, ScopeLevel } from "./scope";
+export type { FileDownload } from "./shared";
+export {
+  ScheduleRule,
+  STATUTORY_CODES,
+  StatutoryCode,
+  StatutoryNote,
+  VatBreakdown,
+  VatBucket,
+} from "./shared";
+export {
+  CANONICAL_THEME_PRESET_IDS,
+  CANONICAL_THEME_PRESET_SEEDS,
+  CanonicalThemePresetId,
+  CanonicalThemePresetIdFromInput,
+  DEFAULT_THEME_PRESET,
+  DEFAULT_THEME_STYLE,
+  Hex,
+  LEGACY_THEME_PRESET_ALIASES,
+  normalizeThemePresetId,
+  ThemeContrast,
+  ThemeMode,
+  ThemePreference,
+  ThemePreferenceInput,
+  ThemePresetId,
+  ThemePresetIdFromInput,
+  ThemePresetIdInput,
+  ThemeSource,
+  ThemeSourceInput,
+  ThemeStyle,
+  toLegacyThemePresetId,
+} from "./theme";
+export { VatRatePercent } from "./vat";
+export {
+  AddressBookHealth,
+  AddressBookKind,
+  BrandingImage,
+  ClientRef,
+  ContactsBackend,
+  CurrencyCode,
+  DeliveryPurpose,
+  DocumentKind,
+  DocumentSettlement,
+  DocumentStatus,
+  EntityKind,
+  ImageRef,
+  IsoDate,
+  LineInput,
+  LOCALES,
+  Locale,
+  Money,
+  Page,
+  PageRequest,
+  PaymentMethod,
+  PdfTemplate,
+  Role,
+  TaxRegime,
+  VatTreatment,
+  WorkspaceSlug,
+} from "./vocabulary";

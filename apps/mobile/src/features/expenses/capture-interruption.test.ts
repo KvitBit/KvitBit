@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { ExpenseId, Invalid, WorkspaceSummary } from "@kvitbit/domain/contract";
+import { ExpenseId, ExpenseInput, Invalid, WorkspaceSummary } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
@@ -9,7 +9,7 @@ import * as Order from "effect/Order";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type { CaptureStorage } from "../../platform/capture/capture-storage-port";
-import { done, failed } from "../../platform/transfer/http";
+import { done, failed, fileUriRef, type SavedFileRef } from "../../platform/transfer/http";
 import {
   type CaptureAccess,
   type CaptureFields,
@@ -36,6 +36,7 @@ const expenseId = ExpenseId.make("01937c7a-0000-7000-8000-000000000002");
 const content = { a: Uint8Array.of(37, 80, 68, 70, 100), b: Uint8Array.of(37, 80, 68, 70, 200) };
 const hash = (bytes: Uint8Array) => new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
 const noProgress = () => undefined;
+const refKey = (ref: SavedFileRef) => (ref._tag === "FileUri" ? ref.uri : ref._tag);
 const rejectedFile = Invalid.make({
   issues: [{ path: ["attachment"], code: "attachment.type_rejected" }],
 });
@@ -52,7 +53,7 @@ const decodeScope = Fn.flow(
   Effect.runSync,
 );
 const encodePayload = Fn.flow(
-  Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown)),
+  Schema.encodeEffect(Schema.fromJsonString(Schema.toCodecJson(ExpenseInput))),
   Effect.runSync,
 );
 
@@ -135,7 +136,7 @@ for (const scenario of scenarios) {
           read: (file) =>
             readReceipt(file, (ref) =>
               Effect.sync(() => {
-                const bytes = localBytes.get(ref);
+                const bytes = localBytes.get(refKey(ref));
                 if (bytes === undefined) throw new Error("Missing staged receipt");
                 return bytes.slice();
               }).pipe(Effect.runPromise),
@@ -144,11 +145,11 @@ for (const scenario of scenarios) {
             Effect.sync(() => {
               const ref = `staged:${key}`;
               localBytes.set(ref, bytes.slice());
-              return ref;
+              return fileUriRef(ref);
             }).pipe(Effect.runPromise),
           removeBytes: (ref) =>
             Effect.sync(() => {
-              boundary("file cleanup", () => localBytes.delete(ref));
+              boundary("file cleanup", () => localBytes.delete(refKey(ref)));
             }).pipe(Effect.runPromise),
         });
       const network: CaptureNetwork = {
@@ -163,7 +164,7 @@ for (const scenario of scenarios) {
         upload: async ({ headers, path, file }) =>
           boundary("upload request", () => {
             expect(path).toEndWith(`/expenses/${expenseId}/attachments`);
-            const bytes = localBytes.get(file.ref);
+            const bytes = localBytes.get(refKey(file.ref));
             if (bytes === undefined) throw new Error("Missing bytes for upload");
             const sha = hash(bytes);
             expect(file.sha256).toBe(sha);
@@ -184,7 +185,7 @@ for (const scenario of scenarios) {
         const ref = `source:${index}`;
         localBytes.set(ref, bytes);
         return {
-          ref,
+          ref: fileUriRef(ref),
           name: `receipt-${index}.pdf`,
           contentType: "application/pdf",
           size: bytes.length,

@@ -81,8 +81,10 @@ test("the legacy tool names, schemas, and annotations match the published contra
     annotations,
   }));
   const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
-  // record_expense advertises contact, IČO and manual supplier details including country.
+  // Closed domain schemas + ADR-0016 notification tools + ADR-0015 record_expense fields +
+  // ValueChange|RedactedChange (WS-04A), SystemJob.AddressBookHealth (ADR-0017), WS-04B1 expanded schemas,
+  // WS-06B server filters, and WS-07A create IDs.
   expect(CryptoHasher.hash("sha256", Effect.runSync(encode(snapshot)), "hex")).toBe(
-    "d1c63608e04d0552f14cf1a3bd088a0d3ccd6da15cdda27a1b652ca390f1517e",
+    "4db191ea391923156603badb5b6ba037e5b790ef389e130367a107fdb147b645",
   );
 });

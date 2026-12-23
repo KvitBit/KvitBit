@@ -32,6 +32,6 @@ describe("MCP methods documented in /docs/mcp", () => {
     const documented = await Promise.all(Arr.map(MCP_METHODS, errorCode));
     expect(Arr.filter(documented, (code) => code === METHOD_NOT_FOUND)).toEqual([]);
     expect(await errorCode("prompts/list")).toBe(METHOD_NOT_FOUND);
-    expect(await errorCode("resources/subscribe")).toBe(METHOD_NOT_FOUND);
+    expect(await errorCode("logging/setLevel")).toBe(METHOD_NOT_FOUND);
   }, 30_000);
 });

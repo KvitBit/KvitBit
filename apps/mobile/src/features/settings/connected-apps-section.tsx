@@ -1,11 +1,11 @@
 import type { ConnectedAppView } from "@kvitbit/api-contract";
 import type { WorkspaceId } from "@kvitbit/domain/contract";
 import { inWorkspace } from "@kvitbit/ui-port/api";
+import { formatInstantDate } from "@kvitbit/ui-port/format";
 import type { OnlineClient } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
-import * as Str from "effect/String";
-import { Unplug } from "lucide-react-native";
+import Unplug from "lucide-react-native/icons/unplug";
 import { useCallback, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
@@ -24,7 +24,7 @@ import {
   useOverlay,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
-import { forkFeatureEffect } from "../ui-effect";
+import { forkFeatureEffect } from "../shared/ui-effect";
 import { canRevokeConnectedApp } from "./permissions";
 import { type FormErrorState, formErrorFrom, noFormError } from "./settings-feedback";
 
@@ -160,7 +160,7 @@ function ConnectedAppCard(props: {
   readonly busy: boolean;
   readonly onRevoke: () => void;
 }) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const { app, revocable, busy, onRevoke } = props;
   return (
     <Card>
@@ -175,9 +175,11 @@ function ConnectedAppCard(props: {
         <Badge label={t(`enum.accessMode.${app.access}`)} tone="info" />
       </View>
       <Text variant="meta" color="onSurfaceVariant">
-        {t("common.field.created")}: {Str.slice(0, 10)(app.createdAt)} ·{" "}
+        {t("common.field.created")}: {formatInstantDate({ locale, instant: app.createdAt })} ·{" "}
         {t("common.field.lastUsed")}:{" "}
-        {app.lastUsedAt === null ? t("common.time.never") : Str.slice(0, 10)(app.lastUsedAt)}
+        {app.lastUsedAt === null
+          ? t("common.time.never")
+          : formatInstantDate({ locale, instant: app.lastUsedAt })}
       </Text>
       {revocable && (
         <View className="flex-row flex-wrap items-center gap-2">

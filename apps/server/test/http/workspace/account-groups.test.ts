@@ -271,9 +271,16 @@ describe("themes group", () => {
       "lightHigh",
       "lightMedium",
     ]);
+
+    // Canonical "cobalt" and legacy "sand" alias resolve identically (ADR-0013)
+    const cobaltRes = await resolve({ source: { _tag: "Preset", id: "cobalt" } });
+    const sandRes = await resolve({ source: { _tag: "Preset", id: "sand" } });
+    expect(cobaltRes.status).toBe(200);
+    expect(sandRes.status).toBe(200);
+    expect(decodeTheme(await cobaltRes.json())).toEqual(decodeTheme(await sandRes.json()));
   });
 
-  test("resolves MaterialThemeBuilder JSON, emits theme.low_contrast warning, and rejects invalid/oversized files", async () => {
+  test("resolves MaterialThemeBuilder JSON, emits theme.low_contrast warning, respects contrast, and rejects invalid/oversized files", async () => {
     // Get valid light & dark role maps from a seed resolution
     const baseTheme = decodeTheme(
       await (await resolve({ source: { _tag: "Seed", seed: "#0F5D42" } })).json(),
@@ -296,21 +303,28 @@ describe("themes group", () => {
     expect(resolved.warnings).toBeUndefined();
 
     // Low-contrast MTB JSON is accepted with theme.low_contrast warning (rule T2)
-    const lowContrastRes = await resolve({
-      source: {
-        _tag: "MaterialThemeBuilder",
-        json: {
-          ...mtbJson,
-          schemes: {
-            ...mtbJson.schemes,
-            light: { ...mtbJson.schemes.light, primary: "#FFFFFF", onPrimary: "#FEFEFE" },
-          },
-        },
+    const lowContrastMtb = {
+      ...mtbJson,
+      schemes: {
+        ...mtbJson.schemes,
+        light: { ...mtbJson.schemes.light, primary: "#FFFFFF", onPrimary: "#FEFEFE" },
       },
+    };
+    const lowContrastRes = await resolve({
+      source: { _tag: "MaterialThemeBuilder", json: lowContrastMtb },
     });
     expect(lowContrastRes.status).toBe(200);
     const lowContrast = decodeTheme(await lowContrastRes.json());
     expect(lowContrast.warnings).toEqual(["theme.low_contrast"]);
+
+    // Requesting contrast: "high" audits lightHigh/darkHigh (generated from seed) rather than light
+    const highContrastRes = await resolve({
+      source: { _tag: "MaterialThemeBuilder", json: lowContrastMtb },
+      contrast: "high",
+    });
+    expect(highContrastRes.status).toBe(200);
+    const highContrast = decodeTheme(await highContrastRes.json());
+    expect(highContrast.warnings).toBeUndefined();
 
     // Invalid seed in MTB JSON -> 422 theme.seed_invalid
     const badSeed = await resolve({

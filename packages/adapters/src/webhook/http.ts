@@ -13,7 +13,7 @@ import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
-import { isForbiddenAddress } from "./address";
+import { isPublicAddress } from "../egress/address";
 import type { WebhookSenderService } from "./local";
 import { signedHeaders } from "./sign";
 
@@ -36,7 +36,7 @@ export const validateWebhookUrl = Effect.fn("validateWebhookUrl")(function* (raw
   if (url.username !== "" || url.password !== "") return yield* rejected("credentials in URL");
   const host = Str.toLowerCase(Str.replace(BRACKETS, "")(url.hostname));
   if (isLocalName(host)) return yield* rejected(FORBIDDEN_ADDRESS);
-  if (IP_LITERAL.test(host) && isForbiddenAddress(host)) {
+  if (IP_LITERAL.test(host) && !isPublicAddress(host)) {
     return yield* rejected(FORBIDDEN_ADDRESS);
   }
   return url;
@@ -46,7 +46,7 @@ export const validateWebhookUrl = Effect.fn("validateWebhookUrl")(function* (raw
 const guardedLookup: LookupFunction = (hostname, options, callback) => {
   dnsLookup(hostname, { ...options, all: true }, (error, addresses: Array<LookupAddress>) => {
     if (error !== null) return callback(error, []);
-    if (addresses.length === 0 || Arr.some(addresses, (a) => isForbiddenAddress(a.address))) {
+    if (addresses.length === 0 || Arr.some(addresses, (a) => !isPublicAddress(a.address))) {
       return callback(new Error(FORBIDDEN_ADDRESS), []);
     }
     if (options.all === true) return callback(null, addresses);
@@ -84,16 +84,20 @@ const post = ({ url, body, headers, timeoutMs }: PostInput) =>
     return Effect.sync(() => req.destroy());
   });
 
-const classify = (outcome: PostOutcome) => {
+const classify = (outcome: PostOutcome, durationMs: number) => {
   if (outcome._tag === "error") {
     return outcome.error.message === FORBIDDEN_ADDRESS
-      ? Effect.fail(rejected(FORBIDDEN_ADDRESS))
-      : Effect.fail(WebhookNotAccepted.make({ cause: outcome.error }));
+      ? Effect.fail(WebhookRejected.make({ reason: FORBIDDEN_ADDRESS, durationMs }))
+      : Effect.fail(WebhookNotAccepted.make({ durationMs, cause: outcome.error }));
   }
   const { status } = outcome;
-  if (status >= 200 && status < 300) return Effect.succeed({ status });
-  if (status >= 300 && status < 400) return Effect.fail(rejected("redirects are not followed"));
-  return Effect.fail(WebhookNotAccepted.make({ status }));
+  if (status >= 200 && status < 300) return Effect.succeed({ status, durationMs });
+  if (status >= 300 && status < 400) {
+    return Effect.fail(
+      WebhookRejected.make({ reason: "redirects are not followed", status, durationMs }),
+    );
+  }
+  return Effect.fail(WebhookNotAccepted.make({ status, durationMs }));
 };
 
 /** Signs and POSTs each webhook over HTTPS with the SSRF guard. */
@@ -103,7 +107,8 @@ export const makeHttpWebhookSender = (
   enabled: true,
   send: Effect.fn("HttpWebhookSender.send")(function* (message: OutboundWebhook) {
     const url = yield* validateWebhookUrl(message.url);
-    const timestamp = String(Math.floor((yield* Clock.currentTimeMillis) / 1000));
+    const startedAt = yield* Clock.currentTimeMillis;
+    const timestamp = String(Math.floor(startedAt / 1000));
     const headers = yield* signedHeaders({ message, timestamp });
     const outcome = yield* post({
       url,
@@ -111,6 +116,8 @@ export const makeHttpWebhookSender = (
       headers,
       timeoutMs: opts.timeoutMs ?? DEFAULT_TIMEOUT_MS,
     });
-    return yield* classify(outcome);
+    const finishedAt = yield* Clock.currentTimeMillis;
+    const durationMs = Math.max(0, Math.round(finishedAt - startedAt));
+    return yield* classify(outcome, durationMs);
   }),
 });

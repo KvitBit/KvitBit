@@ -54,8 +54,7 @@ export const taxProfile = {
 
   "settings.taxProfile.year.title": "Thông tin theo năm",
   "settings.taxProfile.year.label": "Năm tính thuế",
-  "settings.taxProfile.year.intro":
-    "Thông tin cho một năm tính thuế. Số tháng là số tháng điều kiện được đáp ứng.",
+  "settings.taxProfile.year.intro": "Số tháng là số tháng điều kiện được đáp ứng.",
   "settings.taxProfile.year.activityMonths": "Số tháng kinh doanh",
   "settings.taxProfile.year.spouseMonths": "Số tháng giảm trừ cho vợ/chồng",
   "settings.taxProfile.year.spouseZtppMonths": "Trong đó, số tháng vợ/chồng có thẻ ZTP/P",

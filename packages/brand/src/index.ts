@@ -2,9 +2,7 @@ export type { BrandAssetPath } from "./assets";
 export { brandAssetPaths, brandAssets } from "./assets";
 export type {
   LoaderFrame,
-  LoaderFrameOptions,
   LoaderMasterGeometry,
-  LoaderPoint,
   LoaderSvgOptions,
   LoaderUnitFrame,
 } from "./loader";
@@ -12,14 +10,12 @@ export {
   LOADER_BEAT_MS,
   LOADER_GRID_HEIGHT,
   LOADER_GRID_WIDTH,
-  LOADER_STEM_CYCLE_MS,
   LOADER_UNIT_CYCLE_MS,
   LOADER_VIEW_BOX,
   loaderMasters,
   loaderSvg,
   sampleLoaderFrame,
 } from "./loader";
-export type { LoaderClock } from "./loader-intro";
 export {
   LOADER_INTRO_MS,
   LOADER_REST_FRAME,
@@ -29,7 +25,6 @@ export {
   sampleLoaderClockFrame,
   sampleLoaderRunFrame,
 } from "./loader-intro";
-export type { LoaderSettlePlan } from "./loader-settle";
 export {
   LOADER_SETTLE_MS,
   planLoaderSettle,
@@ -47,14 +42,7 @@ export {
 } from "./mark";
 export type { PatternDefOptions, PatternOptions } from "./pattern";
 export { PATTERN_TILE_SIZE, PATTERN_VIEW_BOX, t4PatternDef, t4PatternSvg } from "./pattern";
-export type {
-  Affine,
-  SplashRevealFrame,
-  SplashRevealLayout,
-  SplashRevealPhase,
-  SplashRevealStrip,
-  SplashRevealTuning,
-} from "./splash-reveal";
+export type { Affine, SplashRevealFrame, SplashRevealLayout } from "./splash-reveal";
 export {
   applyAffine,
   invertAffine,

@@ -125,11 +125,15 @@ export const matchesType: {
  * undecided (or matching) passes on to storage, which fails it as too large. Call `verdict()`
  * after the stream was consumed; an empty or short stream is decided on what arrived.
  */
-const sniffingImpl = (contentType: string, bytes: Stream.Stream<Uint8Array>, maxBytes: number) => {
+const sniffingImpl = <E = never>(
+  contentType: string,
+  bytes: Stream.Stream<Uint8Array, E>,
+  maxBytes: number,
+) => {
   const sniffer = snifferFor(contentType);
   let decided: boolean | undefined;
   let consumed = 0;
-  const stream = Stream.takeWhile(bytes, (chunk: Uint8Array) => {
+  const stream: Stream.Stream<Uint8Array, E> = Stream.takeWhile(bytes, (chunk: Uint8Array) => {
     if (decided === undefined && consumed < maxBytes) {
       const allowed = chunk.subarray(0, Math.max(0, maxBytes - consumed));
       decided = sniffer.feed(allowed);
@@ -140,13 +144,19 @@ const sniffingImpl = (contentType: string, bytes: Stream.Stream<Uint8Array>, max
   return { stream, verdict: () => decided ?? sniffer.end() };
 };
 export const sniffing: {
-  (
-    bytes: Stream.Stream<Uint8Array>,
+  <E = never>(
+    bytes: Stream.Stream<Uint8Array, E>,
     maxBytes: number,
-  ): (contentType: string) => ReturnType<typeof sniffingImpl>;
-  (
+  ): (contentType: string) => {
+    readonly stream: Stream.Stream<Uint8Array, E>;
+    readonly verdict: () => boolean;
+  };
+  <E = never>(
     contentType: string,
-    bytes: Stream.Stream<Uint8Array>,
+    bytes: Stream.Stream<Uint8Array, E>,
     maxBytes: number,
-  ): ReturnType<typeof sniffingImpl>;
+  ): {
+    readonly stream: Stream.Stream<Uint8Array, E>;
+    readonly verdict: () => boolean;
+  };
 } = Fn.dual(3, sniffingImpl);

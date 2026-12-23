@@ -153,7 +153,11 @@ export const formatExact: {
       minimumFractionDigits: 1,
       maximumFractionDigits: 1,
     });
-    const sample = format.formatToParts(d.negative ? -1234567.5 : zero ? 0.5 : 1234567.5);
+    const sampleValue = (() => {
+      if (d.negative) return -1234567.5;
+      return zero ? 0.5 : 1234567.5;
+    })();
+    const sample = format.formatToParts(sampleValue);
     return renderExactParts(sample, d, intl.useGrouping, minGroupDigits);
   },
 );

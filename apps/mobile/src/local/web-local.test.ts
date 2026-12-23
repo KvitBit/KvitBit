@@ -1,13 +1,22 @@
 import { describe, expect, test } from "bun:test";
+import type {
+  CoordinationEnvironment,
+  IdbEnvironment,
+  KeyValueEnvironment,
+  LockRequester,
+  NoticeChannel,
+} from "@kvitbit/local-adapters/browser";
+import { makeSite } from "@kvitbit/local-adapters/remote";
 import {
   KeyValue,
-  type KeyValueShape,
+  type KeyValueService,
   LocalCoordination,
-  type LocalCoordinationShape,
+  type LocalCoordinationService,
   LocalPersistence,
-  type LocalPersistenceShape,
+  type LocalPersistenceService,
   type StorageScope,
 } from "@kvitbit/ui-port/local";
+import { olderDetails } from "@kvitbit/ui-port/testing";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -15,17 +24,9 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
-import { olderDetails } from "../../../../packages/ui-port/test/local/backfill.testkit";
-
-import {
-  type CoordinationEnvironment,
-  layer as coordinationLayer,
-  type LockRequester,
-  type NoticeChannel,
-} from "./coordination.web";
-import { type IdbEnvironment, layer as idbLayer } from "./idb/persistence.web";
-import { type KeyValueEnvironment, layer as kvLayer } from "./key-value.web";
-import { makeSite } from "./remote/site";
+import { layer as coordinationLayer } from "./coordination.web";
+import { layer as kvLayer } from "./key-value.web";
+import { layer as idbLayer } from "./persistence.web";
 
 const asIdb = <T, V>(value: V): T => {
   const erased: unknown = value;
@@ -312,7 +313,7 @@ describe("mobile web local adapters", () => {
   test("key-value.web reads, writes, removes, and tolerates missing/throwing storage", async () => {
     const local = new MemoryStorage();
     const session = new MemoryStorage();
-    const runKv = <A>(env: KeyValueEnvironment, fn: (kv: KeyValueShape) => Effect.Effect<A>) =>
+    const runKv = <A>(env: KeyValueEnvironment, fn: (kv: KeyValueService) => Effect.Effect<A>) =>
       Effect.runPromise(
         Effect.gen(function* () {
           const kv = yield* KeyValue;
@@ -371,7 +372,7 @@ describe("mobile web local adapters", () => {
   test("coordination.web acquires exclusive locks, handles busy/abort, and fails closed without locks", async () => {
     const runCoord = <A, E>(
       env: CoordinationEnvironment,
-      fn: (coord: LocalCoordinationShape) => Effect.Effect<A, E>,
+      fn: (coord: LocalCoordinationService) => Effect.Effect<A, E>,
     ) =>
       Effect.runPromise(
         Effect.gen(function* () {
@@ -433,7 +434,7 @@ describe("mobile web local adapters", () => {
     };
     const scope: StorageScope = { _tag: "Workspace", userId: "u1", workspaceId: "w1" };
 
-    const runIdb = <A, E>(fn: (p: LocalPersistenceShape) => Effect.Effect<A, E>) =>
+    const runIdb = <A, E>(fn: (p: LocalPersistenceService) => Effect.Effect<A, E>) =>
       Effect.runPromise(
         Effect.gen(function* () {
           const p = yield* LocalPersistence;
@@ -551,7 +552,7 @@ test("PWA resumes a failed batch and opens older expenses and drafts offline", a
   const result = await adapter.pipe(olderDetails, Effect.runPromise);
   expect(result).toEqual({
     offset: 50,
-    firstOnSecondPage: { id: "e-5-5", status: "complete" },
+    firstOnSecondPage: { id: "0193a000-0000-7000-8000-000005000005", status: "complete" },
     cursor: null,
     draft: "0193a000-0000-7000-8000-000000000108",
     source: "cache",
@@ -563,7 +564,7 @@ test("PWA resumes a failed batch and opens older expenses and drafts offline", a
 }, 30000);
 
 test("mobile LocalRemote exposes exactly the approved operations", async () => {
-  const { LocalRemoteLive } = await import("./remote");
+  const { LocalRemoteLive } = await import("@kvitbit/local-adapters/remote");
   const { LocalRemote, LOCAL_POLICY } = await import("@kvitbit/ui-port/local");
   const { layer, sessionCookie } = await import("@kvitbit/ui-port/api/transport");
   const FetchHttpClient = await import("effect/http/FetchHttpClient");
@@ -576,7 +577,7 @@ test("mobile LocalRemote exposes exactly the approved operations", async () => {
   }).pipe(Layer.provideMerge(FetchHttpClient.layer));
   const client = await Effect.runPromise(
     LocalRemote.useSync((r) => r.online(() => Effect.void)).pipe(
-      Effect.provide(LocalRemoteLive.pipe(Layer.provide(transport))),
+      Effect.provide(LocalRemoteLive().pipe(Layer.provide(transport))),
     ),
   );
   for (const [group, ops] of Rec.toEntries(LOCAL_POLICY)) {

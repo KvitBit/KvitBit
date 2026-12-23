@@ -1,13 +1,21 @@
 import { expect, test } from "bun:test";
 import {
   LocalClock,
-  LocalEngine,
   LocalMemory,
   LocalPersistence,
   LocalRemote,
   RETAIN_AFTER_LOSS_MS,
   RETAIN_AFTER_NEWEST_MS,
 } from "@kvitbit/ui-port/local";
+import {
+  LocalEngineTesting,
+  makeServer,
+  clock as makeTestClock,
+  remoteOf,
+  USER,
+  WS,
+  WS2,
+} from "@kvitbit/ui-port/testing";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -15,13 +23,6 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
 import type * as SqlClient from "effect/sql/SqlClient";
-import {
-  makeServer,
-  remoteOf,
-  USER,
-  WS,
-  WS2,
-} from "../../../../packages/ui-port/test/local/support";
 import { database } from "../testing/sqlite";
 import { sqlitePersistence } from "./sqlite-persistence";
 
@@ -30,13 +31,13 @@ const create = (workspaceId = WS) => ({ workspaceId, payload: { name: "Sample" }
 
 const fixture = Effect.fnUntraced(function* (a: SqlClient.SqlClient, b: SqlClient.SqlClient) {
   const origin = yield* LocalMemory.makeOrigin;
-  const clock = yield* LocalMemory.clock(1_700_000_000_000);
+  const clock = yield* makeTestClock(1_700_000_000_000);
   const server = makeServer();
   const remote = yield* remoteOf(server);
   const open = Effect.fnUntraced(function* (sql: SqlClient.SqlClient) {
     const persistence = yield* sqlitePersistence(sql);
     const ports = yield* LocalMemory.tab(origin, { locksAvailable: true });
-    const engine = yield* LocalEngine.makeEngine.pipe(
+    const engine = yield* LocalEngineTesting.makeEngine.pipe(
       Effect.provideService(LocalPersistence, persistence),
       Effect.provideService(LocalClock, clock),
       Effect.provideService(LocalRemote, remote),
@@ -44,8 +45,8 @@ const fixture = Effect.fnUntraced(function* (a: SqlClient.SqlClient, b: SqlClien
     );
     return {
       engine,
-      session: LocalEngine.makeSession(engine),
-      store: LocalEngine.makeStore(engine),
+      session: LocalEngineTesting.makeSession(engine),
+      store: LocalEngineTesting.makeStore(engine),
     };
   });
   const parent = yield* Scope.Scope;
@@ -101,17 +102,17 @@ test("a clock rollback clamps both persisted timestamps before the newest-intent
       yield* session.onSessionLost;
       yield* clock.advance(-RETAIN_AFTER_NEWEST_MS);
       const now = yield* clock.now;
-      yield* LocalEngine.tick(engine);
+      yield* LocalEngineTesting.tick(engine);
       const stored = yield* disk.open(scope);
       const stamp = yield* stored.readLostAt;
       expect(stamp).toEqual(Option.some(now));
       expect((yield* stored.readOutbox)[0]?.createdAt).toBe(now);
       yield* clock.advance(RETAIN_AFTER_NEWEST_MS - 1);
-      yield* LocalEngine.tick(engine);
+      yield* LocalEngineTesting.tick(engine);
       const inside = yield* disk.scopes;
       expect(inside).toEqual([scope]);
       yield* clock.advance(1);
-      yield* LocalEngine.tick(engine);
+      yield* LocalEngineTesting.tick(engine);
       const remaining = yield* disk.scopes;
       expect(remaining).toEqual([]);
     }),
@@ -130,13 +131,13 @@ test("a 401 pauses delivery until the same user resumes with the original reques
       const rows = yield* stored.readOutbox;
       const pending = Option.getOrThrow(Arr.head(rows));
       expect(pending.state._tag).toBe("NeedsSignIn");
-      const paused = yield* Ref.get(engine.paused);
+      const paused = (yield* Ref.get(engine.session)).paused;
       expect(paused).toBe(true);
-      yield* LocalEngine.tick(engine);
+      yield* LocalEngineTesting.tick(engine);
       expect(server.sent).toHaveLength(1);
       const next = yield* restart;
       yield* next.session.activate(USER);
-      yield* LocalEngine.drainAll(next.engine);
+      yield* LocalEngineTesting.drainAll(next.engine);
       expect(Arr.map(server.sent, (row) => row.requestKey)).toEqual([
         pending.requestKey,
         pending.requestKey,
@@ -157,7 +158,7 @@ test("another account retires the previous user's pending work without sending i
       expect(before).toEqual([scope]);
       const next = yield* restart;
       yield* next.session.activate("user-2");
-      yield* LocalEngine.drainAll(next.engine);
+      yield* LocalEngineTesting.drainAll(next.engine);
       const after = yield* disk.scopes;
       expect(after).toEqual([]);
       expect(server.sent).toEqual([]);
@@ -213,7 +214,7 @@ test("shared-device writes go directly to the server and leave retained work unt
       const next = yield* restart;
       yield* next.session.activate(USER, { ephemeral: true });
       expect((yield* next.store.write("contacts.create", create(WS2)))._tag).toBe("Confirmed");
-      yield* LocalEngine.tick(next.engine);
+      yield* LocalEngineTesting.tick(next.engine);
       yield* next.session.signOut("keepUnsynced");
       expect(Arr.map(server.sent, (row) => row.scope)).toEqual([{ ...scope, workspaceId: WS2 }]);
       const remaining = yield* disk.scopes;
@@ -231,7 +232,7 @@ test("unreadable work blocks online mutations and new enqueues", () =>
       yield* session.activate(USER);
       yield* queue;
       yield* sql`UPDATE local_intent SET body='unreadable'`;
-      const denied = yield* LocalEngine.guard(engine, {
+      const denied = yield* LocalEngineTesting.guard(engine, {
         group: "contacts",
         endpoint: "archive",
         method: "POST",

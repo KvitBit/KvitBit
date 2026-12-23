@@ -1,7 +1,7 @@
 /**
- * Command palette copy, English: the source of truth for `CommandId`. Kept out of `MessageKey`
- * because the palette ships in Czech and English only; other locales read English (`sk` reads
- * Czech). `keywords` are extra search terms, space separated, never shown.
+ * Command palette copy, English: the source of truth for `CommandId`. Translated across all 6
+ * `Locale`s (`cs`, `en`, `pl`, `sk`, `uk`, `vi`). `keywords` are extra search terms, space
+ * separated, never shown.
  */
 
 export interface CommandCopy {
@@ -72,6 +72,10 @@ export const commands = {
   "nav.overdue": { title: "Show overdue invoices", keywords: "late unpaid due" },
   "nav.templates": { title: "Go to templates", keywords: "recurring schedules" },
   "nav.expenses": { title: "Go to expenses", keywords: "costs receipts bills" },
+  "nav.bankMovements": {
+    title: "Go to bank movements",
+    keywords: "bank payments matching reconciliation",
+  },
   "nav.contacts": { title: "Go to contacts", keywords: "customers suppliers clients" },
   "nav.priceList": { title: "Go to price list", keywords: "products services items" },
   "report.revenue": { title: "Revenue report", keywords: "income sales" },

@@ -1,13 +1,13 @@
-import { expect, mock, test } from "bun:test";
+import { expect, test } from "bun:test";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import type { ReactElement } from "react";
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import { find, findAll, hostTree } from "../../testing/element-tree";
-import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
 
-mock.module("expo-router", expoRouterStandIn);
+installExpoRouterStandIn();
 
 const { ImportDetailsSheet } = await import("./import-preview");
 

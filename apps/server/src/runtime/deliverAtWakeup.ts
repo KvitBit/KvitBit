@@ -8,7 +8,6 @@
  * `Sharding.pollStorage` then. An idle worker with no future rows runs no periodic SQL.
  */
 import * as Arr from "effect/Array";
-import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as MessageStorage from "effect/cluster/MessageStorage";
 import type * as ShardId from "effect/cluster/ShardId";
@@ -22,12 +21,13 @@ import * as Effect from "effect/Effect";
 import * as FiberHandle from "effect/FiberHandle";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as SqlClient from "effect/sql/SqlClient";
+import type * as SqlClient from "effect/sql/SqlClient";
+import { resolveNeonClusterStorage, type WakeupDelayRow } from "./neonClusterStorage";
 
 /** Floor for a timer, so a due row that cannot be delivered never hot-loops the read. */
-export const MIN_WAKEUP_DELAY_MS = 5_000;
+const MIN_WAKEUP_DELAY_MS = 5_000;
 /** When the next-wakeup query fails, read again after this delay instead of parking. */
-export const WAKEUP_RETRY_DELAY_MS = 60_000;
+const WAKEUP_RETRY_DELAY_MS = 60_000;
 
 /**
  * One replaceable in-process timer that calls `Sharding.pollStorage` when it fires. The poll
@@ -67,7 +67,7 @@ export const StorageWakeupLive: Layer.Layer<StorageWakeup> = Layer.effect(
  * After a worker replacement, API servers keep the old address until their next runner discovery
  * (1 minute), and a push to it is dropped. One read after that window delivers what they stored.
  */
-export const CATCH_UP_POLL_DELAY: Duration.Duration = Duration.minutes(2);
+const CATCH_UP_POLL_DELAY: Duration.Duration = Duration.minutes(2);
 
 /** Binds the timer to `Sharding.pollStorage` and schedules the catch-up read; build after `Sharding`. */
 export const StorageWakeupPollLive: Layer.Layer<never, never, StorageWakeup | Sharding.Sharding> =
@@ -80,11 +80,6 @@ export const StorageWakeupPollLive: Layer.Layer<never, never, StorageWakeup | Sh
     }),
   );
 
-interface WakeupRow {
-  readonly deliver_in_ms: number | string | null;
-  readonly reclaim_in_ms: number | string | null;
-}
-
 const toDelay = (value: number | string | null): Option.Option<number> =>
   value === null ? Option.none() : Option.some(Number(value));
 
@@ -96,7 +91,7 @@ const toDelay = (value: number | string | null): Option.Option<number> =>
 export const CLAIM_RECHECK_DELAY_MS = 30_000;
 
 /** Earliest delay of either candidate; `none` when neither exists. */
-export const earliestDelay = (row: WakeupRow): Option.Option<number> => {
+export const earliestDelay = (row: WakeupDelayRow): Option.Option<number> => {
   const recheck = Option.map(toDelay(row.reclaim_in_ms), (ms) =>
     Math.min(ms, CLAIM_RECHECK_DELAY_MS),
   );
@@ -104,47 +99,16 @@ export const earliestDelay = (row: WakeupRow): Option.Option<number> => {
   return Arr.isArrayNonEmpty(delays) ? Option.some(Math.min(...delays)) : Option.none();
 };
 
-/**
- * Mirrors the claim filter of `SqlMessageStorage.unprocessedMessages` (pg dialect, default
- * `cluster_` tables): the earliest `deliver_at` of an unclaimed row (one that fell due between the
- * read and this query is already due, so the 5s floor applies), or a claim that turns reclaimable
- * 10 minutes after `last_read`. Both delays are milliseconds from now.
- */
-const makeNextWakeupQuery = (sql: SqlClient.SqlClient) =>
-  Effect.fn("StorageWakeup.nextDelay")(function* (shards: Arr.NonEmptyReadonlyArray<string>) {
-    const now = yield* Clock.currentTimeMillis;
-    const rows = yield* sql<WakeupRow>`
-      WITH pending AS (
-        SELECT m.deliver_at, m.last_read
-        FROM cluster_messages m
-        WHERE ${sql.in("m.shard_id", shards)}
-        AND m.processed = FALSE
-        AND NOT EXISTS (
-          SELECT 1 FROM cluster_replies r
-          WHERE r.request_id = m.request_id
-          AND (r.kind = 0 OR r.acked = FALSE)
-        )
-      )
-      SELECT
-        (SELECT (MIN(deliver_at) - ${now})::float8 FROM pending
-          WHERE deliver_at IS NOT NULL AND last_read IS NULL)
-          AS deliver_in_ms,
-        (SELECT (EXTRACT(EPOCH FROM (MIN(last_read) + INTERVAL '10 minutes' - LOCALTIMESTAMP)) * 1000)::float8
-          FROM pending WHERE last_read IS NOT NULL)
-          AS reclaim_in_ms
-    `;
-    return Option.flatMap(Arr.head(rows), earliestDelay);
-  });
-
 type UnprocessedOptions = Parameters<
   MessageStorage.MessageStorage["Service"]["unprocessedMessages"]
 >[1];
 
 const makeWakeupMessageStorage = Effect.gen(function* () {
   const inner = yield* MessageStorage.MessageStorage;
-  const sql = (yield* SqlClient.SqlClient).withoutTransforms();
+  const clusterStorage = yield* resolveNeonClusterStorage;
   const wakeup = yield* StorageWakeup;
-  const nextDelay = makeNextWakeupQuery(sql);
+  const nextDelay = (shards: Arr.NonEmptyReadonlyArray<string>) =>
+    clusterStorage.nextWakeupRow(shards).pipe(Effect.map(Option.flatMap(earliestDelay)));
   const rearm = (shards: ReadonlyArray<string>) =>
     Arr.isReadonlyArrayNonEmpty(shards)
       ? nextDelay(shards).pipe(

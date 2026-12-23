@@ -1,9 +1,18 @@
 import { describe, expect, test } from "bun:test";
 import { Router } from "@effect/ui";
-import { ContactId, DocumentId, DocumentSummary, WorkspaceId } from "@kvitbit/domain/contract";
+import {
+  ContactId,
+  CurrencyCode,
+  DocumentId,
+  DocumentSummary,
+  IsoDate,
+  PriceListItemId,
+  WorkspaceId,
+} from "@kvitbit/domain/contract";
 import { recentsKey } from "@kvitbit/ui-port/commands";
 import { EMPTY_SNAPSHOT } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
+import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
@@ -12,7 +21,7 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 
 import type { Failure } from "../../src/app/api";
-import { refreshable } from "../../src/app/pages.etsx";
+import { refreshable } from "../../src/app/pages";
 import {
   loadPalette,
   preferencesPatch,
@@ -34,7 +43,7 @@ import { Message, type Model } from "../../src/app/root";
 import { BrowserRoutes, href } from "../../src/app/routing";
 import type { SessionState } from "../../src/app/session";
 import { demoId } from "../../src/demo/shell";
-import { init, Navigate, update } from "../../src/main.etsx";
+import { init, Navigate, update } from "../../src/main";
 import { mockWire } from "../public/wire";
 import { anonymous, DEMO_WORKSPACE, signedIn, testRunApi, WS } from "../support";
 
@@ -45,11 +54,18 @@ const ARCHIVED_ID = demoId(0xc02);
 const DOCUMENT_ID = demoId(0xd01);
 
 const contactRow = (id: string, name: string, archived: boolean) => ({
-  id,
+  id: ContactId.make(id),
+  roles: ["customer" as const] as const,
   name,
   ico: "27074358",
+  dic: null,
+  legalForm: null,
+  address: { street: null, city: null, postalCode: null, country: "CZ" },
   billingEmails: ["billing@example.cz"],
+  phone: null,
+  note: null,
   archived,
+  registryFetchedAt: null,
   defaults: {},
   revision: 1,
 });
@@ -62,18 +78,33 @@ const SNAPSHOT: PaletteSnapshot = {
   ],
   documents: [
     DocumentSummary.make({
-      id: DOCUMENT_ID,
+      id: DocumentId.make(DOCUMENT_ID),
       number: "2026-0042",
       kind: "invoice",
       status: "issued",
       locked: false,
       settlement: "unpaid",
-      issuedOn: "2026-11-02",
-      contact: { name: "Acme Corp" },
+      overdue: false,
+      issuedOn: IsoDate.make("2026-11-02"),
+      dueOn: IsoDate.make("2026-11-16"),
+      contact: { id: ContactId.make(CONTACT_ID), name: "Acme Corp" },
+      total: { amount: BigDecimal.fromStringUnsafe("1000"), currency: CurrencyCode.make("CZK") },
       revision: 4,
     }),
   ],
-  priceListItems: [{ id: demoId(0xe01), name: "Consulting", unit: "h", revision: 1 }],
+  priceListItems: [
+    {
+      id: PriceListItemId.make(demoId(0xe01)),
+      name: "Consulting",
+      description: null,
+      unit: "h",
+      unitPrice: BigDecimal.fromStringUnsafe("1000"),
+      currency: CurrencyCode.make("CZK"),
+      vat: null,
+      archived: false,
+      revision: 1,
+    },
+  ],
   incomplete: [],
 };
 

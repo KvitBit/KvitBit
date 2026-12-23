@@ -9,10 +9,13 @@ import {
   DocumentRenderer,
   InvitationTokens,
   ReportPdfRenderer,
-  type ReportsModule,
+  type ReportViewData,
   ShareLinkKeys,
 } from "@kvitbit/core";
+import { CoreReposMemory, InMemoryCorePorts } from "@kvitbit/core/testing";
 import {
+  BankAccountId,
+  BankMailFeedId,
   ContactId,
   ContactSnapshot,
   CurrencyCode,
@@ -28,7 +31,7 @@ import {
   ShareToken,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
-import { BlobKey, BlobStorage, EmailSender } from "@kvitbit/domain/ports";
+import { BankMailTokens, BlobKey, BlobStorage, EmailSender } from "@kvitbit/domain/ports";
 import * as BigDecimal from "effect/BigDecimal";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
@@ -43,6 +46,7 @@ import * as Workflow from "effect/workflow/Workflow";
 import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
 import { BotProtectionLive } from "../../src/app";
 import {
+  BootRuntimeConfig,
   composeRuntimeEnvLayers,
   loadBootRuntimeConfig,
   loadBotProtectionConfig,
@@ -58,6 +62,7 @@ import {
   EmailSenderLive,
   type EmailWiringConfig,
   EmailWiringConfigSchema,
+  makeBankMailTokensLayer,
   makeBlobStorageLayer,
   makeEmailSenderLayer,
   makeInvitationTokensLayer,
@@ -71,6 +76,8 @@ import {
 } from "../../src/wiring/attachmentInventory";
 import { DeliveryJobsLive } from "../../src/wiring/workflows";
 import { NoQueriesSqlLive } from "./no-queries-sql";
+
+const BANK_MAIL_ADDRESS_RE = /^bank\.[a-z0-9]{32}@kvitbit\.com$/;
 
 const money = (amount: string, currency = "CZK"): Money => ({
   amount: BigDecimal.fromStringUnsafe(amount),
@@ -108,7 +115,7 @@ const sampleDocumentView = (currency: "CZK" | "EUR" = "CZK"): DocumentView => ({
     web: "https://dodavatel.cz",
     regime: "vat_payer",
     bankAccount: {
-      id: "01950000-0000-7000-8000-000000000004",
+      id: BankAccountId.make("01950000-0000-7000-8000-000000000004"),
       name: "Hlavní",
       currency: CurrencyCode.make(currency),
       accountNumber: "19-2000145399/0800",
@@ -202,6 +209,7 @@ describe("wiring: secrets (HKDF ShareLinkKeys & InvitationTokens)", () => {
             authSecret: secret,
             shareKeyVersion: 3,
             appOrigin: "https://kvitbit.com///",
+            bankMail: { configured: false },
           }),
         ),
       ),
@@ -234,6 +242,34 @@ describe("wiring: secrets (HKDF ShareLinkKeys & InvitationTokens)", () => {
       218, 205, 9, 3, 189, 15, 128, 237, 14, 32, 88, 182, 43, 170, 251, 45, 33, 1, 86, 220, 77, 248,
       187, 68, 22, 237, 29, 92, 151, 75, 247, 184,
     ]);
+  });
+
+  test("BankMailTokens derives deterministic 32-char dot-prefixed addresses and hashes per (feedId, epoch)", async () => {
+    const secret = Redacted.make("bank-mail-hkdf-secret");
+    const feedId = BankMailFeedId.make("01950000-0000-7000-8000-000000000088");
+
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const tokens = yield* BankMailTokens;
+        const e1a = yield* tokens.derive(feedId, 1);
+        const e1b = yield* tokens.derive(feedId, 1);
+        const e2 = yield* tokens.derive(feedId, 2);
+        const hashed = yield* tokens.hash(e1a.token);
+        return { domain: tokens.domain, e1a, e1b, e2, hashed };
+      }).pipe(
+        Effect.provide(
+          makeBankMailTokensLayer(secret, { configured: true, domain: "kvitbit.com" }),
+        ),
+      ),
+    );
+
+    expect(result.domain).toBe("kvitbit.com");
+    expect(result.e1a).toEqual(result.e1b);
+    expect(result.e1a.address).toMatch(BANK_MAIL_ADDRESS_RE);
+    expect(result.e2.address).toMatch(BANK_MAIL_ADDRESS_RE);
+    expect(result.e1a.token).not.toBe(result.e2.token);
+    expect(result.e1a.tokenHash).toBe(result.hashed);
+    expect(result.e1a.tokenHash).toHaveLength(64);
   });
 });
 
@@ -355,7 +391,7 @@ describe("wiring: email & SMTP URL parsing", () => {
     expect(upgraded.success.blob.driver).toBe("gcs");
     expect(upgraded.success.botProtection).toEqual({
       mode: "altcha",
-      hmacKey: "synthetic-altcha-hmac-key",
+      hmacKey: Redacted.make("synthetic-altcha-hmac-key"),
     });
 
     // Worker does not serve HTTP/bot-protection routes and boots in production without ALTCHA_HMAC_KEY,
@@ -498,16 +534,26 @@ describe("wiring: email & SMTP URL parsing", () => {
         ).toContain(`Invalid runtime config (${expectedKey}):`);
       }
 
-      // Bare ConfigProvider.fromEnv also rejects empty exact KVITBIT_ALLOW_LOCAL_BLOBS alone.
-      const bareEmptyExact = await loadWithLayer(
+      // Bare ConfigProvider.fromEnv rejects declared forbidden opt-out flags, and makeRuntimeEnvLayer
+      // preserves empty-string opt-outs losslessly via RawEnv without crawling ConfigProvider internals.
+      const bareForbidden = await loadWithLayer(
         workload,
         ConfigProvider.layer(
-          ConfigProvider.fromEnv({ env: { ...validProdEnv, KVITBIT_ALLOW_LOCAL_BLOBS: "" } }),
+          ConfigProvider.fromEnv({ env: { ...validProdEnv, KVITBIT_ALLOW_LOCAL_BLOBS: "true" } }),
         ),
       );
-      expect(bareEmptyExact._tag).toBe("Failure");
-      if (bareEmptyExact._tag !== "Failure") throw new Error("Expected the asserted result");
-      expect(String(bareEmptyExact.failure)).toContain(
+      expect(bareForbidden._tag).toBe("Failure");
+      if (bareForbidden._tag !== "Failure") throw new Error("Expected the asserted result");
+      expect(String(bareForbidden.failure)).toContain(
+        "Invalid runtime config (KVITBIT_ALLOW_LOCAL_BLOBS):",
+      );
+      const rawEmptyExact = await loadWith(
+        { ...validProdEnv, KVITBIT_ALLOW_LOCAL_BLOBS: "" },
+        workload,
+      );
+      expect(rawEmptyExact._tag).toBe("Failure");
+      if (rawEmptyExact._tag !== "Failure") throw new Error("Expected the asserted result");
+      expect(String(rawEmptyExact.failure)).toContain(
         "Invalid runtime config (KVITBIT_ALLOW_LOCAL_BLOBS):",
       );
 
@@ -607,7 +653,9 @@ describe("wiring: email & SMTP URL parsing", () => {
           { idempotencyKey: "parity-space-1" },
         ),
       ),
-      Effect.provide(EmailSenderLive.pipe(Layer.provideMerge(spaceLayer))),
+      Effect.provide(
+        EmailSenderLive.pipe(Layer.provide(Layer.succeed(BootRuntimeConfig, spaceBoot))),
+      ),
       Effect.runPromise,
     );
     expect(spaceBoot.env).toBe("development");
@@ -716,7 +764,7 @@ describe("wiring: email & SMTP URL parsing", () => {
     });
     expect(await loadLiveBotMode(prodOk)).toMatchObject({
       _tag: "Success",
-      success: { mode: "altcha", hmacKey: "synthetic-key" },
+      success: { mode: "altcha", hmacKey: Redacted.make("synthetic-key") },
     });
 
     // Staging/preview with explicit KVITBIT_BOT_PROTECTION_MODE=none resolves NoopBotProtection & "none".
@@ -733,7 +781,7 @@ describe("wiring: email & SMTP URL parsing", () => {
       const noopChallenge = await buildNoopCheck(explicitNone);
       expect(noopChallenge._tag).toBe("Success");
       if (noopChallenge._tag !== "Success") throw new Error("Expected the asserted result");
-      expect(noopChallenge.success.parameters.algorithm).toBe("NONE");
+      expect(noopChallenge.success._tag).toBe("None");
     }
 
     // Development with whitespace-only ALTCHA_HMAC_KEY resolves "none" in BOTH layers (never passing whitespace to ALTCHA).
@@ -749,7 +797,7 @@ describe("wiring: email & SMTP URL parsing", () => {
     const devNoop = await buildNoopCheck(devWhitespace);
     expect(devNoop._tag).toBe("Success");
     if (devNoop._tag !== "Success") throw new Error("Expected the asserted result");
-    expect(devNoop.success.parameters.algorithm).toBe("NONE");
+    expect(devNoop.success._tag).toBe("None");
   });
 });
 
@@ -762,8 +810,6 @@ describe("wiring: blob storage", () => {
         const layer = makeBlobStorageLayer({
           driver: "local",
           localDir: dir,
-          gcsBucket: Option.none(),
-          gcsProject: Option.none(),
         });
         const bytes = new TextEncoder().encode("hello blob");
         const key = BlobKey.make("exports/ws-1/test.txt");
@@ -794,9 +840,7 @@ describe("wiring: blob storage", () => {
   test("gcs driver fails with ConfigError when KVITBIT_BLOB_BUCKET is absent", async () => {
     const layer = makeBlobStorageLayer({
       driver: "gcs",
-      localDir: "/tmp/unused",
-      gcsBucket: Option.none(),
-      gcsProject: Option.none(),
+      bucket: "",
     });
     const exit = await Effect.runPromiseExit(layer.pipe(Layer.build, Effect.scoped));
     expect(exit._tag).toBe("Failure");
@@ -861,7 +905,9 @@ test("delivery reconciliation leaves a workflow suspended when failed is false",
 }, 30_000);
 
 describe("wiring: PDF renderers (DocumentRenderer, ReportPdfRenderer, BrandingPreview)", () => {
-  const pdfLayer = makePdfRenderersLayer(FakePdfEngine);
+  const pdfLayer = makePdfRenderersLayer(FakePdfEngine).pipe(
+    Layer.provide(CoreReposMemory.pipe(Layer.provideMerge(InMemoryCorePorts()))),
+  );
 
   test("DocumentRenderer computes SPAYD QR for CZK and EPC QR for EUR and renders PDF bytes", async () => {
     const czkModel = documentViewToRenderModel(sampleDocumentView("CZK"));
@@ -887,7 +933,7 @@ describe("wiring: PDF renderers (DocumentRenderer, ReportPdfRenderer, BrandingPr
   test("ReportPdfRenderer renders all 6 report kinds", async () => {
     const period = { from: IsoDate.make("2026-01-01"), to: IsoDate.make("2026-12-31") };
     const wsId = WorkspaceId.make("01950000-0000-7000-8000-000000000003");
-    const views: ReadonlyArray<ReportsModule.ReportViewData> = [
+    const views: ReadonlyArray<ReportViewData> = [
       {
         report: "revenue",
         period,
@@ -895,6 +941,7 @@ describe("wiring: PDF renderers (DocumentRenderer, ReportPdfRenderer, BrandingPr
         rows: [
           {
             key: "2026-01",
+            group: { _tag: "Month", month: "2026-01" },
             label: "2026-01",
             count: 2,
             net: money("1000"),

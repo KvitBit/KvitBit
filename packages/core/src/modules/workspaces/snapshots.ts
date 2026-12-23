@@ -23,8 +23,8 @@ import * as Layer from "effect/Layer";
 import * as EffectRecord from "effect/Record";
 import type { WorkspaceBillingDefaults, WorkspaceReminderPolicy } from "../../shared/overrides";
 import type { StoreUnavailable } from "../../store/CoreStore";
+import { NumberingSeries } from "../numbering/service";
 import type { BankAccountViewFields, Branding, IssuingEntity, PaymentRounding } from "./model";
-import { WorkspaceSeries } from "./ports";
 import { WorkspacesRepo } from "./repo";
 import { regimeOn } from "./rules";
 
@@ -69,12 +69,12 @@ export class WorkspaceSnapshots extends Context.Service<
 export const WorkspaceSnapshotsLive: Layer.Layer<
   WorkspaceSnapshots,
   never,
-  WorkspacesRepo | WorkspaceSeries
+  WorkspacesRepo | NumberingSeries
 > = Layer.effect(
   WorkspaceSnapshots,
   Effect.gen(function* () {
     const repo = yield* WorkspacesRepo;
-    const series = yield* WorkspaceSeries;
+    const series = yield* NumberingSeries;
     const view = (
       account: { readonly id: BankAccountId; readonly currency: string },
       byCurrency: Readonly<Record<string, BankAccountId>>,
@@ -83,7 +83,7 @@ export const WorkspaceSnapshotsLive: Layer.Layer<
       get: Effect.fn("WorkspaceSnapshots.get")(function* (workspaceId, asOf) {
         const row = yield* repo.getWorkspace(workspaceId);
         const value = yield* repo.listBankAccounts(workspaceId);
-        const accounts = EffectArray.filter(value, (a) => !a.archived);
+        const accounts = EffectArray.filter(value, (a) => a.archivedAt === null);
         const configuredSeries = yield* series.list(workspaceId, asOf);
         const seriesByKind = Fn.pipe(
           configuredSeries,
@@ -126,7 +126,7 @@ export const WorkspaceSnapshotsLive: Layer.Layer<
       bankAccount: Effect.fn("WorkspaceSnapshots.bankAccount")(function* (workspaceId, id) {
         const account = yield* repo.getBankAccount(workspaceId, id);
         const row = yield* repo.getWorkspace(workspaceId);
-        if (account.archived) {
+        if (account.archivedAt !== null) {
           return yield* NotFound.make({ entity: "BankAccount", id });
         }
         return {

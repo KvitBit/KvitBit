@@ -1,0 +1,1649 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "ab803345-6609-48e3-8db7-98930b780819",
+  "prevIds": [
+    "140d7cd3-2524-47d7-a698-710f890908a3"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "contact_sync_state"
+      ],
+      "writes": [
+        "s|tbl|public.contact_sync_state",
+        "n|tbl|public.contact_sync_state",
+        "e|tbl|public.contact_sync_state",
+        "n|rel|public.contact_sync_state",
+        "n|type|public.contact_sync_state",
+        "n|rel|public.contact_sync_state_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "address_book_health_states"
+      ],
+      "writes": [
+        "s|tbl|public.address_book_health_states",
+        "n|tbl|public.address_book_health_states",
+        "e|tbl|public.address_book_health_states",
+        "n|rel|public.address_book_health_states",
+        "n|type|public.address_book_health_states",
+        "n|rel|public.address_book_health_states_pkey"
+      ],
+      "reads": [
+        "n|sch|public",
+        "n|enum|public.address_book_health"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "workspace_contacts_backend"
+      ],
+      "writes": [
+        "s|tbl|public.workspace_contacts_backend",
+        "n|tbl|public.workspace_contacts_backend",
+        "e|tbl|public.workspace_contacts_backend",
+        "n|rel|public.workspace_contacts_backend",
+        "n|type|public.workspace_contacts_backend",
+        "n|rel|public.workspace_contacts_backend_pkey"
+      ],
+      "reads": [
+        "n|sch|public",
+        "n|enum|public.contacts_backend"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "workspace_default_bank_accounts"
+      ],
+      "writes": [
+        "s|tbl|public.workspace_default_bank_accounts",
+        "n|tbl|public.workspace_default_bank_accounts",
+        "e|tbl|public.workspace_default_bank_accounts",
+        "n|rel|public.workspace_default_bank_accounts",
+        "n|type|public.workspace_default_bank_accounts",
+        "n|rel|public.workspace_default_bank_accounts_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "contacts",
+        "search_text"
+      ],
+      "writes": [
+        "s|col|public.contacts.search_text",
+        "n|col|public.contacts.search_text",
+        "e|col|public.contacts.search_text"
+      ],
+      "reads": [
+        "n|tbl|public.contacts",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "price_list_items",
+        "search_text"
+      ],
+      "writes": [
+        "s|col|public.price_list_items.search_text",
+        "n|col|public.price_list_items.search_text",
+        "e|col|public.price_list_items.search_text"
+      ],
+      "reads": [
+        "n|tbl|public.price_list_items",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "deliveries",
+        "attempted_provider"
+      ],
+      "writes": [
+        "s|col|public.deliveries.attempted_provider",
+        "n|col|public.deliveries.attempted_provider",
+        "e|col|public.deliveries.attempted_provider"
+      ],
+      "reads": [
+        "n|tbl|public.deliveries",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "documents",
+        "variable_symbol_normalized"
+      ],
+      "writes": [
+        "s|col|public.documents.variable_symbol_normalized",
+        "n|col|public.documents.variable_symbol_normalized",
+        "e|col|public.documents.variable_symbol_normalized"
+      ],
+      "reads": [
+        "n|tbl|public.documents",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "documents",
+        "search_text"
+      ],
+      "writes": [
+        "s|col|public.documents.search_text",
+        "n|col|public.documents.search_text",
+        "e|col|public.documents.search_text"
+      ],
+      "reads": [
+        "n|tbl|public.documents",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "expenses",
+        "variable_symbol_normalized"
+      ],
+      "writes": [
+        "s|col|public.expenses.variable_symbol_normalized",
+        "n|col|public.expenses.variable_symbol_normalized",
+        "e|col|public.expenses.variable_symbol_normalized"
+      ],
+      "reads": [
+        "n|tbl|public.expenses",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "request_log",
+        "status"
+      ],
+      "writes": [
+        "s|col|public.request_log.status",
+        "n|col|public.request_log.status",
+        "e|col|public.request_log.status"
+      ],
+      "reads": [
+        "n|tbl|public.request_log",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "request_log",
+        "claim_txid"
+      ],
+      "writes": [
+        "s|col|public.request_log.claim_txid",
+        "n|col|public.request_log.claim_txid",
+        "e|col|public.request_log.claim_txid"
+      ],
+      "reads": [
+        "n|tbl|public.request_log",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "contacts",
+        "contacts_workspace_search_text_idx"
+      ],
+      "writes": [
+        "s|idx|public.contacts_workspace_search_text_idx",
+        "n|idx|public.contacts_workspace_search_text_idx",
+        "e|idx|public.contacts_workspace_search_text_idx",
+        "n|rel|public.contacts_workspace_search_text_idx"
+      ],
+      "reads": [
+        "n|tbl|public.contacts",
+        "n|sch|public",
+        "n|col|public.contacts.workspace_id",
+        "n|col|public.contacts.search_text"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "price_list_items",
+        "price_list_items_workspace_search_text_idx"
+      ],
+      "writes": [
+        "s|idx|public.price_list_items_workspace_search_text_idx",
+        "n|idx|public.price_list_items_workspace_search_text_idx",
+        "e|idx|public.price_list_items_workspace_search_text_idx",
+        "n|rel|public.price_list_items_workspace_search_text_idx"
+      ],
+      "reads": [
+        "n|tbl|public.price_list_items",
+        "n|sch|public",
+        "n|col|public.price_list_items.workspace_id",
+        "n|col|public.price_list_items.search_text"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "documents",
+        "documents_workspace_vs_normalized_idx"
+      ],
+      "writes": [
+        "s|idx|public.documents_workspace_vs_normalized_idx",
+        "n|idx|public.documents_workspace_vs_normalized_idx",
+        "e|idx|public.documents_workspace_vs_normalized_idx",
+        "n|rel|public.documents_workspace_vs_normalized_idx"
+      ],
+      "reads": [
+        "n|tbl|public.documents",
+        "n|sch|public",
+        "n|col|public.documents.workspace_id",
+        "n|col|public.documents.variable_symbol_normalized"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "documents",
+        "documents_workspace_search_text_idx"
+      ],
+      "writes": [
+        "s|idx|public.documents_workspace_search_text_idx",
+        "n|idx|public.documents_workspace_search_text_idx",
+        "e|idx|public.documents_workspace_search_text_idx",
+        "n|rel|public.documents_workspace_search_text_idx"
+      ],
+      "reads": [
+        "n|tbl|public.documents",
+        "n|sch|public",
+        "n|col|public.documents.workspace_id",
+        "n|col|public.documents.search_text"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "expenses",
+        "expenses_workspace_vs_normalized_idx"
+      ],
+      "writes": [
+        "s|idx|public.expenses_workspace_vs_normalized_idx",
+        "n|idx|public.expenses_workspace_vs_normalized_idx",
+        "e|idx|public.expenses_workspace_vs_normalized_idx",
+        "n|rel|public.expenses_workspace_vs_normalized_idx"
+      ],
+      "reads": [
+        "n|tbl|public.expenses",
+        "n|sch|public",
+        "n|col|public.expenses.workspace_id",
+        "n|col|public.expenses.variable_symbol_normalized"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "address_book_health_states",
+        "address_book_health_states_next_probe_at_idx"
+      ],
+      "writes": [
+        "s|idx|public.address_book_health_states_next_probe_at_idx",
+        "n|idx|public.address_book_health_states_next_probe_at_idx",
+        "e|idx|public.address_book_health_states_next_probe_at_idx",
+        "n|rel|public.address_book_health_states_next_probe_at_idx"
+      ],
+      "reads": [
+        "n|tbl|public.address_book_health_states",
+        "n|sch|public",
+        "n|col|public.address_book_health_states.next_probe_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "memberships",
+        "memberships_one_active_owner"
+      ],
+      "writes": [
+        "s|idx|public.memberships_one_active_owner",
+        "n|idx|public.memberships_one_active_owner",
+        "e|idx|public.memberships_one_active_owner",
+        "n|rel|public.memberships_one_active_owner"
+      ],
+      "reads": [
+        "n|tbl|public.memberships",
+        "n|sch|public",
+        "n|col|public.memberships.workspace_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "contact_sync_state"
+      ],
+      "writes": [
+        "s|fk|public.contact_sync_state.contact_sync_state_contact_fk",
+        "n|fk|public.contact_sync_state.contact_sync_state_contact_fk",
+        "e|fk|public.contact_sync_state.contact_sync_state_contact_fk",
+        "n|con|public.contact_sync_state.contact_sync_state_contact_fk"
+      ],
+      "reads": [
+        "n|tbl|public.contact_sync_state",
+        "n|sch|public",
+        "n|tbl|public.contacts",
+        "n|sch|public",
+        "n|col|public.contact_sync_state.workspace_id",
+        "n|col|public.contact_sync_state.contact_id",
+        "n|col|public.contacts.workspace_id",
+        "n|col|public.contacts.id",
+        "e|uniqueness|public.contacts.id.workspace_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "address_book_health_states"
+      ],
+      "writes": [
+        "s|fk|public.address_book_health_states.address_book_health_states_book_fk",
+        "n|fk|public.address_book_health_states.address_book_health_states_book_fk",
+        "e|fk|public.address_book_health_states.address_book_health_states_book_fk",
+        "n|con|public.address_book_health_states.address_book_health_states_book_fk"
+      ],
+      "reads": [
+        "n|tbl|public.address_book_health_states",
+        "n|sch|public",
+        "n|tbl|public.address_books",
+        "n|sch|public",
+        "n|col|public.address_book_health_states.workspace_id",
+        "n|col|public.address_book_health_states.address_book_id",
+        "n|col|public.address_books.workspace_id",
+        "n|col|public.address_books.id",
+        "e|uniqueness|public.address_books.id.workspace_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "workspace_contacts_backend"
+      ],
+      "writes": [
+        "s|fk|public.workspace_contacts_backend.workspace_contacts_backend_workspace_id_workspaces_id_fkey",
+        "n|fk|public.workspace_contacts_backend.workspace_contacts_backend_workspace_id_workspaces_id_fkey",
+        "e|fk|public.workspace_contacts_backend.workspace_contacts_backend_workspace_id_workspaces_id_fkey",
+        "n|con|public.workspace_contacts_backend.workspace_contacts_backend_workspace_id_workspaces_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.workspace_contacts_backend",
+        "n|sch|public",
+        "n|tbl|public.workspaces",
+        "n|sch|public",
+        "n|col|public.workspace_contacts_backend.workspace_id",
+        "n|col|public.workspaces.id",
+        "e|uniqueness|public.workspaces.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "workspace_contacts_backend"
+      ],
+      "writes": [
+        "s|fk|public.workspace_contacts_backend.workspace_contacts_backend_book_fk",
+        "n|fk|public.workspace_contacts_backend.workspace_contacts_backend_book_fk",
+        "e|fk|public.workspace_contacts_backend.workspace_contacts_backend_book_fk",
+        "n|con|public.workspace_contacts_backend.workspace_contacts_backend_book_fk"
+      ],
+      "reads": [
+        "n|tbl|public.workspace_contacts_backend",
+        "n|sch|public",
+        "n|tbl|public.address_books",
+        "n|sch|public",
+        "n|col|public.workspace_contacts_backend.workspace_id",
+        "n|col|public.workspace_contacts_backend.address_book_id",
+        "n|col|public.address_books.workspace_id",
+        "n|col|public.address_books.id",
+        "e|uniqueness|public.address_books.id.workspace_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "workspace_default_bank_accounts"
+      ],
+      "writes": [
+        "s|fk|public.workspace_default_bank_accounts.workspace_default_bank_accounts_workspace_id_workspaces_id_fkey",
+        "n|fk|public.workspace_default_bank_accounts.workspace_default_bank_accounts_workspace_id_workspaces_id_fkey",
+        "e|fk|public.workspace_default_bank_accounts.workspace_default_bank_accounts_workspace_id_workspaces_id_fkey",
+        "n|con|public.workspace_default_bank_accounts.workspace_default_bank_accounts_workspace_id_workspaces_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.workspace_default_bank_accounts",
+        "n|sch|public",
+        "n|tbl|public.workspaces",
+        "n|sch|public",
+        "n|col|public.workspace_default_bank_accounts.workspace_id",
+        "n|col|public.workspaces.id",
+        "e|uniqueness|public.workspaces.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "workspace_default_bank_accounts"
+      ],
+      "writes": [
+        "s|fk|public.workspace_default_bank_accounts.workspace_default_bank_accounts_account_fk",
+        "n|fk|public.workspace_default_bank_accounts.workspace_default_bank_accounts_account_fk",
+        "e|fk|public.workspace_default_bank_accounts.workspace_default_bank_accounts_account_fk",
+        "n|con|public.workspace_default_bank_accounts.workspace_default_bank_accounts_account_fk"
+      ],
+      "reads": [
+        "n|tbl|public.workspace_default_bank_accounts",
+        "n|sch|public",
+        "n|tbl|public.bank_accounts",
+        "n|sch|public",
+        "n|col|public.workspace_default_bank_accounts.workspace_id",
+        "n|col|public.workspace_default_bank_accounts.bank_account_id",
+        "n|col|public.bank_accounts.workspace_id",
+        "n|col|public.bank_accounts.id",
+        "e|uniqueness|public.bank_accounts.id.workspace_id"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "request_log"
+      ],
+      "writes": [
+        "s|ck|public.request_log.request_log_status_values",
+        "n|ck|public.request_log.request_log_status_values",
+        "e|ck|public.request_log.request_log_status_values",
+        "n|con|public.request_log.request_log_status_values"
+      ],
+      "reads": [
+        "n|tbl|public.request_log",
+        "n|sch|public",
+        "n|col|public.request_log.status"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "bank_accounts"
+      ],
+      "writes": [
+        "s|ck|public.bank_accounts.bank_accounts_iban_not_null",
+        "n|ck|public.bank_accounts.bank_accounts_iban_not_null",
+        "e|ck|public.bank_accounts.bank_accounts_iban_not_null",
+        "n|con|public.bank_accounts.bank_accounts_iban_not_null"
+      ],
+      "reads": [
+        "n|tbl|public.bank_accounts",
+        "n|sch|public",
+        "n|col|public.bank_accounts.iban"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "contact_sync_state",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "address_book_health_states",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "workspace_contacts_backend",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "workspace_default_bank_accounts",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_sync_state",
+        "name": "workspace_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_sync_state",
+        "name": "contact_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_sync_state",
+        "name": "remote_href",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_sync_state",
+        "name": "remote_etag",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_sync_state",
+        "name": "particulars_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_sync_state",
+        "name": "remote_missing_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_sync_state",
+        "name": "cached_name",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_sync_state",
+        "name": "cached_street",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_sync_state",
+        "name": "cached_city",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_sync_state",
+        "name": "cached_postal_code",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_sync_state",
+        "name": "cached_country",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_sync_state",
+        "name": "cached_phone",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_sync_state",
+        "name": "cached_note",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_sync_state",
+        "name": "cached_search_text",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_sync_state",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contacts",
+        "name": "search_text",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "price_list_items",
+        "name": "search_text",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "deliveries",
+        "name": "attempted_provider",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "documents",
+        "name": "variable_symbol_normalized",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "documents",
+        "name": "search_text",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "expenses",
+        "name": "variable_symbol_normalized",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "request_log",
+        "name": "status",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'completed'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "request_log",
+        "name": "claim_txid",
+        "type": "bigint",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "address_book_health_states",
+        "name": "workspace_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "address_book_health_states",
+        "name": "address_book_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "address_book_health_states",
+        "name": "health",
+        "type": "address_book_health",
+        "typeSchema": "public",
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'healthy'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "address_book_health_states",
+        "name": "outage_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "address_book_health_states",
+        "name": "unstable_since",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "address_book_health_states",
+        "name": "consecutive_failures",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "address_book_health_states",
+        "name": "probe_attempt",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "address_book_health_states",
+        "name": "last_probe_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "address_book_health_states",
+        "name": "next_probe_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "address_book_health_states",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspace_contacts_backend",
+        "name": "workspace_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspace_contacts_backend",
+        "name": "contacts_backend",
+        "type": "contacts_backend",
+        "typeSchema": "public",
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'builtin'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspace_contacts_backend",
+        "name": "address_book_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspace_contacts_backend",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspace_default_bank_accounts",
+        "name": "workspace_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspace_default_bank_accounts",
+        "name": "currency",
+        "type": "char(3)",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspace_default_bank_accounts",
+        "name": "bank_account_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contacts",
+        "name": "contacts_workspace_search_text_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "workspace_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "search_text",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "price_list_items",
+        "name": "price_list_items_workspace_search_text_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "workspace_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "search_text",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "documents",
+        "name": "documents_workspace_vs_normalized_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "workspace_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "variable_symbol_normalized",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"variable_symbol_normalized\" is not null",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "documents",
+        "name": "documents_workspace_search_text_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "workspace_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "search_text",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "expenses",
+        "name": "expenses_workspace_vs_normalized_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "workspace_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "variable_symbol_normalized",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"variable_symbol_normalized\" is not null and \"removed_at\" is null",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "address_book_health_states",
+        "name": "address_book_health_states_next_probe_at_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "next_probe_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "memberships",
+        "name": "memberships_one_active_owner",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "workspace_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": "\"role\" = 'owner' and \"removed_at\" is null",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_sync_state",
+        "name": "contact_sync_state_contact_fk",
+        "nameExplicit": true,
+        "columns": [
+          "workspace_id",
+          "contact_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "contacts",
+        "columnsTo": [
+          "workspace_id",
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "address_book_health_states",
+        "name": "address_book_health_states_book_fk",
+        "nameExplicit": true,
+        "columns": [
+          "workspace_id",
+          "address_book_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "address_books",
+        "columnsTo": [
+          "workspace_id",
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspace_contacts_backend",
+        "name": "workspace_contacts_backend_workspace_id_workspaces_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "workspace_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "workspaces",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspace_contacts_backend",
+        "name": "workspace_contacts_backend_book_fk",
+        "nameExplicit": true,
+        "columns": [
+          "workspace_id",
+          "address_book_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "address_books",
+        "columnsTo": [
+          "workspace_id",
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "NO ACTION",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspace_default_bank_accounts",
+        "name": "workspace_default_bank_accounts_workspace_id_workspaces_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "workspace_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "workspaces",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspace_default_bank_accounts",
+        "name": "workspace_default_bank_accounts_account_fk",
+        "nameExplicit": true,
+        "columns": [
+          "workspace_id",
+          "bank_account_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "bank_accounts",
+        "columnsTo": [
+          "workspace_id",
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "NO ACTION",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_sync_state",
+        "name": "contact_sync_state_pkey",
+        "columns": [
+          "workspace_id",
+          "contact_id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "address_book_health_states",
+        "name": "address_book_health_states_pkey",
+        "columns": [
+          "workspace_id",
+          "address_book_id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspace_default_bank_accounts",
+        "name": "workspace_default_bank_accounts_pkey",
+        "columns": [
+          "workspace_id",
+          "currency"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspace_contacts_backend",
+        "name": "workspace_contacts_backend_pkey",
+        "columns": [
+          "workspace_id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "request_log",
+        "name": "request_log_status_values",
+        "value": "\"status\" in ('pending', 'completed')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "bank_accounts",
+        "name": "bank_accounts_iban_not_null",
+        "value": "\"iban\" is not null",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspace_contacts_backend",
+        "name": "workspace_contacts_backend_byo_has_book",
+        "value": "(\"contacts_backend\" = 'byo') = (\"address_book_id\" is not null)",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

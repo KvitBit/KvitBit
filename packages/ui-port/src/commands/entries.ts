@@ -11,7 +11,7 @@ import * as Result from "effect/Result";
 import type { LocalSnapshot } from "../local/store";
 import { COMMANDS } from "./catalog";
 import { availability, isContextual } from "./context";
-import { commandCopy, copyLocale, otherCopyLocale, paletteText } from "./copy";
+import { commandCopy, fallbackCopyLocales, paletteText } from "./copy";
 import { type PaletteRecord, recordEntries } from "./entity-actions";
 import { buildIndex, type Entry, type SearchIndex } from "./search";
 import type { Availability, CommandSpec, PaletteContext } from "./types";
@@ -42,16 +42,25 @@ const commandEntry = (
   state: Exclude<Availability, { readonly _tag: "Hidden" }>,
   context: PaletteContext,
 ): Entry<PaletteItem> => {
-  const copy = copyLocale(context.locale);
-  const own = commandCopy(spec.id, copy);
-  const other = commandCopy(spec.id, otherCopyLocale(copy));
+  const own = commandCopy(spec.id, context.locale);
+  const fallbacks = Arr.map(fallbackCopyLocales(context.locale), (locale) =>
+    commandCopy(spec.id, locale),
+  );
+  const [primaryFallback, ...extraFallbacks] = fallbacks;
   return {
     key: `cmd:${spec.id}`,
     section: sectionOf(spec),
     title: own.title,
-    alt: other.title,
+    alt: primaryFallback?.title ?? "",
     detail: "",
-    keywords: `${own.keywords} ${other.keywords}`,
+    keywords: Arr.join(
+      [
+        own.keywords,
+        ...Arr.map(fallbacks, (entry) => entry.keywords),
+        ...Arr.map(extraFallbacks, (entry) => entry.title),
+      ],
+      " ",
+    ),
     quick: spec.quick,
     context: isContextual(spec, context),
     value: { _tag: "Command", spec, availability: state },
@@ -72,7 +81,7 @@ const workspaceEntry =
   (workspace: PaletteWorkspace): Entry<PaletteItem> => ({
     key: `workspace:${workspace.id}`,
     section: "workspaces",
-    title: paletteText(copyLocale(context.locale))("palette.entity.switchTo", {
+    title: paletteText(context.locale)("palette.entity.switchTo", {
       name: workspace.name,
     }),
     alt: workspace.name,
@@ -96,7 +105,7 @@ const records = (sources: PaletteSources): ReadonlyArray<Entry<PaletteItem>> =>
     ? []
     : Arr.map(
         recordEntries(sources.snapshot, {
-          copy: copyLocale(sources.context.locale),
+          copy: sources.context.locale,
           focus: sources.context.subject,
         }),
         (entry): Entry<PaletteItem> => ({

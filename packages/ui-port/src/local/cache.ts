@@ -5,18 +5,30 @@
  */
 
 import { PAGE_LIMIT_MAX } from "@kvitbit/api-contract";
+import type { IsoDate } from "@kvitbit/domain/contract";
+import { pragueDate } from "@kvitbit/domain/engines";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
-import * as Str from "effect/String";
 
 import { stringifyJson } from "../json";
 import type { CacheCoverage, CachePlan, ChangesReply, ListReply } from "./ports";
-import { backfillKey, Progress } from "./progress";
-import { CachedCollection, type CachedList, type CachedRecord, type Checkpoint } from "./schema";
+import { Progress } from "./progress";
+import {
+  CachedCollection,
+  type CachedList,
+  type CachedRecord,
+  type Checkpoint,
+  type CollectionProgress,
+  type LookupSnapshot,
+  type SavedView,
+} from "./schema";
 import type { ListQuery } from "./specs";
+
+const SAVED_VIEW_MAX_COUNT = 32;
+const SAVED_VIEW_MAX_BYTES = 512 * 1024;
 
 export const emptyPlan: CachePlan = {
   putRecords: [],
@@ -47,25 +59,17 @@ const mergeRecord = (
 /** A cached record the feed reported newer: served offline, refetched online. */
 const markStale = (record: CachedRecord): CachedRecord => ({ ...record, stale: true });
 
-const pragueDateFormat = new Intl.DateTimeFormat("en-CA", {
-  timeZone: "Europe/Prague",
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-});
-
-/** YYYYMMDD in Europe/Prague (matches server documents tag `${watermark}.${pragueDay}`). */
-const pragueDay = (now: number): string => Str.replaceAll("-", "")(pragueDateFormat.format(now));
-
-const PRAGUE_DAY_TAG = /\.(\d{8})"?$/;
-
-/** Whether a cached list is fresh: not marked stale, and not past Prague midnight for documents. */
+/** Whether a cached list is fresh: not marked stale, and still on its Prague date for documents. */
 const isListFresh = (list: CachedList, now: number): boolean => {
   if (list.stale !== false) return false;
-  if (list.collection === "documents" && list.tag !== null) {
-    const match = PRAGUE_DAY_TAG.exec(list.tag);
-    if (match !== null && match[1] !== pragueDay(now)) return false;
-  }
+  if (list.collection === "documents") return list.validForDate === pragueDate(now);
+  return true;
+};
+
+/** Whether a collection progress marker is fresh (not stale and still valid for today's Prague date). */
+const isProgressFresh = (progress: CollectionProgress, now: number): boolean => {
+  if (progress.stale) return false;
+  if (progress.collection === "documents") return progress.validForDate === pragueDate(now);
   return true;
 };
 
@@ -117,6 +121,7 @@ const planList = (
     collection,
     key,
     tag: reply.tag,
+    validForDate: collection === "documents" ? pragueDate(now) : null,
     body: reply.body,
     ids: reply.ids,
     stale: false,
@@ -149,7 +154,7 @@ const planList = (
 
 /** One confirmed record (a `get`, or a queued write's reply). */
 const planRecord = (
-  collection: CachedRecord["collection"],
+  collection: CachedCollection,
   id: string,
   revision: number,
   body: Schema.Json,
@@ -157,6 +162,18 @@ const planRecord = (
 ): CachePlan => ({
   ...emptyPlan,
   putRecords: [{ collection, id, revision, body, stale: false, storedAt: now }],
+});
+
+/** One versioned lookup snapshot update (generation-checked inside storage transactions). */
+const planLookup = (
+  id: string,
+  generation: number,
+  body: Schema.Json,
+  now: number,
+  validForDate: IsoDate | null = null,
+): CachePlan => ({
+  ...emptyPlan,
+  putLookup: { id, generation, body, stale: false, validForDate, storedAt: now },
 });
 
 const planRemove = (collection: CachedCollection, id: string): CachePlan => ({
@@ -195,7 +212,6 @@ const planChanges = (page: ChangesPage, after: string, now: number): CachePlan =
   };
 };
 
-/** The head cursor taken before full list reads (bootstrap, read-sync contract item 2). */
 /** The head cursor taken right after a wipe, so it commits only onto an empty checkpoint. */
 const planCheckpoint = (
   cursor: string,
@@ -229,23 +245,28 @@ const upsertedRefs = (
 export interface CacheState {
   readonly records: ReadonlyMap<string, CachedRecord>;
   readonly lists: ReadonlyMap<string, CachedList>;
+  readonly lookups: ReadonlyMap<string, LookupSnapshot>;
+  readonly progress: ReadonlyMap<CachedCollection, CollectionProgress>;
+  readonly views: ReadonlyMap<string, SavedView>;
   readonly checkpoint: Option.Option<Checkpoint>;
 }
 
 export const emptyCache: CacheState = {
   records: new Map(),
   lists: new Map(),
+  lookups: new Map(),
+  progress: new Map(),
+  views: new Map(),
   checkpoint: Option.none(),
 };
 
-const recordKey = (collection: CachedRecord["collection"], id: string): string =>
-  `${collection}/${id}`;
+const recordKey = (collection: CachedCollection, id: string): string => `${collection}/${id}`;
 
-const coverage = (state: CacheState, key: string): CacheCoverage => ({
+const coverage = (state: CacheState): CacheCoverage => ({
   checkpoint: state.checkpoint,
-  markers: Arr.getSomes(
+  progress: Arr.getSomes(
     Arr.map(CachedCollection.literals, (collection) =>
-      Option.fromNullishOr(state.lists.get(recordKey(collection, key))),
+      Option.fromNullishOr(state.progress.get(collection)),
     ),
   ),
 });
@@ -257,13 +278,6 @@ const applyRecords = (
   const next = new Map(records);
   for (const record of plan.putRecords) {
     const key = recordKey(record.collection, record.id);
-    // Without Web Locks two tabs can both refresh the same lookup snapshot. Neither
-    // response may resurrect a field the other lost. Drop both on a generation race.
-    if (record.collection === "lookups" && record.revision !== (next.get(key)?.revision ?? 0) + 1) {
-      const current = next.get(key);
-      if (current !== undefined) next.set(key, { ...current, body: null, stale: true });
-      continue;
-    }
     Option.map(mergeRecord(Option.fromNullishOr(next.get(key)), record), (row) =>
       next.set(key, row),
     );
@@ -276,6 +290,35 @@ const applyRecords = (
   return next;
 };
 
+/**
+ * Without Web Locks two tabs can both refresh the same lookup snapshot. Neither response may
+ * resurrect a field the other lost. Drop both on a generation race.
+ */
+const mergeLookup = (
+  existing: Option.Option<LookupSnapshot>,
+  incoming: LookupSnapshot,
+): Option.Option<LookupSnapshot> => {
+  const expected = Option.match(existing, { onNone: () => 1, onSome: (row) => row.generation + 1 });
+  if (incoming.generation !== expected) {
+    return Option.map(existing, (row) => ({ ...row, body: null, stale: true }));
+  }
+  return Option.some(incoming);
+};
+
+const applyLookups = (
+  lookups: ReadonlyMap<string, LookupSnapshot>,
+  plan: CachePlan,
+): ReadonlyMap<string, LookupSnapshot> => {
+  if (plan.putLookup === undefined && plan.deleteLookup === undefined) return lookups;
+  const next = new Map(lookups);
+  if (plan.putLookup !== undefined) {
+    const merged = mergeLookup(Option.fromNullishOr(next.get(plan.putLookup.id)), plan.putLookup);
+    Option.map(merged, (row) => next.set(row.id, row));
+  }
+  if (plan.deleteLookup !== undefined) next.delete(plan.deleteLookup);
+  return next;
+};
+
 const applyLists = (
   lists: ReadonlyMap<string, CachedList>,
   plan: CachePlan,
@@ -283,8 +326,7 @@ const applyLists = (
   const next = new Map(lists);
   for (const list of plan.putLists) next.set(recordKey(list.collection, list.key), list);
   for (const [key, list] of next) {
-    if (plan.staleLists.includes(list.collection))
-      next.set(key, Progress.invalidateList(list, plan));
+    if (plan.staleLists.includes(list.collection)) next.set(key, { ...list, stale: true });
   }
   for (const [key, list] of next) {
     const dropped = Arr.some(
@@ -296,7 +338,62 @@ const applyLists = (
   return next;
 };
 
-/** The reference semantics of `ScopeStorage.commitCache`: what every adapter must store. */
+const applyProgress = (
+  progress: ReadonlyMap<CachedCollection, CollectionProgress>,
+  plan: CachePlan,
+): ReadonlyMap<CachedCollection, CollectionProgress> => {
+  if (plan.putProgress === undefined && plan.staleLists.length === 0) return progress;
+  const next = new Map(progress);
+  if (plan.putProgress !== undefined) next.set(plan.putProgress.collection, plan.putProgress);
+  for (const collection of plan.staleLists) {
+    const current = next.get(collection);
+    if (current !== undefined) next.set(collection, Progress.invalidate(current, plan));
+  }
+  return next;
+};
+
+/** Bounded view set (at most 32 entries and 512 Ki UTF-16 code units), newest first. */
+const boundViews = (
+  existing: ReadonlyArray<SavedView>,
+  incoming: SavedView,
+): ReadonlyArray<SavedView> => {
+  const candidates = [incoming, ...Arr.filter(existing, (row) => row.key !== incoming.key)];
+  let remaining = SAVED_VIEW_MAX_BYTES;
+  return Arr.take(
+    Arr.filter(candidates, (row) => {
+      const size = stringifyJson(row).length;
+      if (size > remaining) return false;
+      remaining -= size;
+      return true;
+    }),
+    SAVED_VIEW_MAX_COUNT,
+  );
+};
+
+/** Whether a committed checkpoint transition invalidates all saved views. */
+const viewsClearedByCheckpoint = (
+  current: Option.Option<Checkpoint>,
+  next: Option.Option<Checkpoint>,
+): boolean => {
+  if (Option.isNone(next)) return false;
+  if (Option.isNone(current)) return true;
+  return current.value.cursor !== next.value.cursor || current.value.viewTag !== next.value.viewTag;
+};
+
+const applyViews = (
+  views: ReadonlyMap<string, SavedView>,
+  current: Option.Option<Checkpoint>,
+  plan: CachePlan,
+): ReadonlyMap<string, SavedView> => {
+  if (plan.view !== undefined) {
+    if (plan.view.value === null) return new Map();
+    const bounded = boundViews(Array.from(views.values()), plan.view.value);
+    return new Map(Arr.map(bounded, (row) => [row.key, row] as const));
+  }
+  if (viewsClearedByCheckpoint(current, plan.checkpoint)) return new Map();
+  return views;
+};
+
 /**
  * Whether the checkpoint moved since the plan's read began (see `CachePlan.readAtCursor`). A read
  * that began with no checkpoint counts as moved: the head cursor a rehydrate commits later would
@@ -313,51 +410,25 @@ const movedSinceRead = (current: Option.Option<Checkpoint>, plan: CachePlan): bo
       ) !== cursor,
   });
 
-// All adapters compare and merge under the same transaction as the feed cursor.
-// Bound the checkpoint because even an unrelated record read opens it.
-const mergeView = (
+const guardView = (
   current: Option.Option<Checkpoint>,
   view: NonNullable<CachePlan["view"]>,
 ): CachePlan => {
   if (Option.isNone(current)) return emptyPlan;
   const checkpoint = current.value;
   if (checkpoint.cursor !== view.cursor || checkpoint.viewTag !== view.tag) return emptyPlan;
-  const { value } = view;
-  if (value === null)
+  if (view.value === null) {
     return {
       ...emptyPlan,
+      view,
       checkpoint: Option.some({
         cursor: checkpoint.cursor,
         syncedAt: checkpoint.syncedAt,
         tag: null,
       }),
     };
-  const views = [value, ...Arr.filter(checkpoint.views ?? [], (row) => row.key !== value.key)];
-  let remaining = 512 * 1024;
-  const bounded = Arr.take(
-    Arr.filter(views, (row) => {
-      const size = stringifyJson(row).length;
-      if (size > remaining) return false;
-      remaining -= size;
-      return true;
-    }),
-    32,
-  );
-  return { ...emptyPlan, checkpoint: Option.some({ ...checkpoint, views: bounded }) };
-};
-
-// An unconditional check after bootstrap may confirm the very same cursor.
-const preserveViews = (current: Option.Option<Checkpoint>, plan: CachePlan): CachePlan => {
-  if (Option.isNone(current) || Option.isNone(plan.checkpoint)) return plan;
-  const previous = current.value;
-  const next = plan.checkpoint.value;
-  if (
-    previous.views === undefined ||
-    next.cursor !== previous.cursor ||
-    next.viewTag !== previous.viewTag
-  )
-    return plan;
-  return { ...plan, checkpoint: Option.some({ ...next, views: previous.views }) };
+  }
+  return { ...emptyPlan, view };
 };
 
 const checkpointRaced = (current: Option.Option<Checkpoint>, plan: CachePlan): boolean =>
@@ -370,42 +441,52 @@ const checkpointRaced = (current: Option.Option<Checkpoint>, plan: CachePlan): b
       ) !== cursor,
   });
 
+const stalePutLookup = (
+  lookup: LookupSnapshot | undefined,
+  raced: boolean,
+): LookupSnapshot | undefined =>
+  lookup === undefined ? undefined : { ...lookup, stale: true, raced };
+
 /**
  * The plan as it may commit over `current`: reads that raced a feed page land stale, and a
  * checkpoint whose base cursor changed (a wipe or another tab's page) is not stored.
  */
 const guardPlan = (current: Option.Option<Checkpoint>, plan: CachePlan): CachePlan => {
-  if (plan.view !== undefined) return mergeView(current, plan.view);
+  if (plan.view !== undefined) return guardView(current, plan.view);
   // Without a checkpoint we cannot distinguish first bootstrap from a workspace
   // wipe. Even a stale outbox reply would be visible to an offline reader.
   if (Option.isNone(current) && Option.isSome(plan.readAtCursor)) {
     return emptyPlan;
   }
   if (plan.backfill === "batch" && movedSinceRead(current, plan)) return emptyPlan;
-  const read = movedSinceRead(current, plan)
+  const read: CachePlan = movedSinceRead(current, plan)
     ? {
         ...plan,
         putRecords: Arr.map(plan.putRecords, (record) => ({
           ...markStale(record),
           raced: Option.isSome(current),
         })),
+        putLookup: stalePutLookup(plan.putLookup, Option.isSome(current)),
         putLists: [],
+        putProgress: undefined,
       }
     : plan;
   if (checkpointRaced(current, read)) return { ...read, checkpoint: Option.none() };
-  return preserveViews(current, read);
+  return read;
 };
 
 const applyCachePlan = (state: CacheState, raw: CachePlan): CacheState => {
   const plan = guardPlan(state.checkpoint, raw);
   if (plan.progressAfter !== undefined) {
-    const { collection, key, previous } = plan.progressAfter;
-    const saved = state.lists.get(recordKey(collection, key)) ?? null;
-    if (stringifyJson(saved) !== stringifyJson(previous)) return state;
+    const saved = state.progress.get(plan.progressAfter.collection) ?? null;
+    if (!Progress.sameProgress(saved, plan.progressAfter.previous)) return state;
   }
   return {
     records: applyRecords(state.records, plan),
     lists: applyLists(state.lists, plan),
+    lookups: applyLookups(state.lookups, plan),
+    progress: applyProgress(state.progress, plan),
+    views: applyViews(state.views, state.checkpoint, plan),
     checkpoint: Option.orElse(plan.checkpoint, () => state.checkpoint),
   };
 };
@@ -419,23 +500,26 @@ const readAt = (plan: CachePlan, cursor: string | null): CachePlan => ({
 // Saved views, lookup refreshes and backfill handle quota in the engine. A generic retry
 // after clearing the cache would discard unrelated collection progress.
 const preserveOnQuota = (plan: CachePlan) =>
-  plan.backfill !== undefined ||
-  plan.view !== undefined ||
-  Arr.some(plan.putRecords, (row) => row.collection === "lookups");
+  plan.backfill !== undefined || plan.view !== undefined || plan.putLookup !== undefined;
 
 export const CachePlanner = {
-  backfillKey,
-  invalidateList: Progress.invalidateList,
+  invalidateProgress: Progress.invalidate,
+  sameProgress: Progress.sameProgress,
   coverage,
   preserveOnQuota,
   mergeRecord,
+  mergeLookup,
+  boundViews,
+  viewsClearedByCheckpoint,
   markStale,
   isListFresh,
+  isProgressFresh,
   listHolds,
   defaultQuery,
   listKey,
   planList,
   planRecord,
+  planLookup,
   planRemove,
   planChanges,
   planCheckpoint,

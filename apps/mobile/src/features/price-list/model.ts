@@ -6,14 +6,21 @@ import {
   type PriceListItemView,
   VatTreatment,
 } from "@kvitbit/domain/contract";
-import type { LocalStoreShape, RecordRef } from "@kvitbit/ui-port/local";
+import {
+  type LocalStoreService,
+  type RecordRef,
+  type RecordSyncState,
+  recordIdOf,
+} from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import type { OverlaidRow, PendingRecord } from "../shared/use-pending-records";
 
 export interface PriceListItemRecord {
   readonly id: PriceListItemId;
@@ -40,13 +47,6 @@ export interface PriceListFormState {
 }
 
 export type PriceListFormErrorCode = "name_required" | "price_invalid" | "currency_invalid";
-
-export const PRICE_LIST_CURRENCIES: ReadonlyArray<CurrencyCode> = [
-  CurrencyCode.make("CZK"),
-  CurrencyCode.make("EUR"),
-  CurrencyCode.make("USD"),
-  CurrencyCode.make("GBP"),
-];
 
 export const VAT_TREATMENTS: ReadonlyArray<VatTreatment> = [
   "standard",
@@ -159,8 +159,8 @@ export const buildPriceListInput = (form: PriceListFormState): PriceListItemInpu
     name: Str.trim(form.name),
     description: emptyToNull(form.description),
     unit: emptyToNull(form.unit),
-    unitPrice: normalizeDecimalInput(form.unitPrice),
-    currency: Str.toUpperCase(Str.trim(form.currency)),
+    unitPrice: BigDecimal.fromStringUnsafe(normalizeDecimalInput(form.unitPrice)),
+    currency: CurrencyCode.make(Str.toUpperCase(Str.trim(form.currency))),
     vat: form.vat,
   });
 
@@ -169,7 +169,7 @@ export const reloadPriceListItem = ({
   workspaceId,
   editingId,
 }: {
-  readonly store: Pick<LocalStoreShape, "list">;
+  readonly store: Pick<LocalStoreService, "list">;
   readonly workspaceId: WorkspaceId;
   readonly editingId: PriceListItemId;
 }) =>
@@ -195,19 +195,22 @@ const decodePendingItem = Schema.decodeUnknownOption(
   }),
 );
 
-export function pendingPriceListForm({
-  head,
-  latest,
-}: import("../shared/use-pending-records").PendingRecord): PriceListFormState | null {
+export function pendingPriceListForm({ head, latest }: PendingRecord): PriceListFormState | null {
   const decoded = decodePendingItem(latest.payload);
   if (Option.isNone(decoded)) return null;
   const item = decoded.value;
-  const editingId =
-    head.target === null
-      ? { pendingIntentId: head.id }
-      : head.target._tag === "Server"
-        ? Option.getOrNull(Schema.decodeOption(PriceListItemId)(head.target.id))
-        : null;
+  const minted = head.target === null ? recordIdOf(head) : null;
+  let editingId: PriceListItemId | { readonly pendingIntentId: typeof head.id } | null = null;
+  if (head.target === null) {
+    editingId =
+      minted !== null
+        ? Option.getOrElse(Schema.decodeOption(PriceListItemId)(minted), () => ({
+            pendingIntentId: head.id,
+          }))
+        : { pendingIntentId: head.id };
+  } else if (head.target._tag === "Server") {
+    editingId = Option.getOrNull(Schema.decodeOption(PriceListItemId)(head.target.id));
+  }
   if (editingId === null) return null;
   return {
     ...item,
@@ -218,3 +221,83 @@ export function pendingPriceListForm({
     queuedIntentId: latest.id,
   };
 }
+
+/** One identity-stable price list row (ADR-0018 L2). */
+export interface PriceListRowModel {
+  /** The permanent UUIDv7 id: the React key from optimistic create through confirmation. */
+  readonly id: string;
+  /** What the row shows: the confirmed item with any queued input applied in place. */
+  readonly item: PriceListItemRecord;
+  readonly sync: RecordSyncState;
+  /** The queued input to continue editing, when an intent is still pending. */
+  readonly pendingForm: PriceListFormState | null;
+}
+
+const appliedForm = (item: PriceListItemRecord, form: PriceListFormState): PriceListItemRecord => ({
+  ...item,
+  name: form.name,
+  description: form.description === "" ? null : form.description,
+  unit: form.unit === "" ? null : form.unit,
+  unitPrice: Option.getOrElse(BigDecimal.fromString(form.unitPrice), () => item.unitPrice),
+  currency: form.currency,
+  vat: form.vat,
+});
+
+const pendingOnlyItem = (id: string, form: PriceListFormState | null) =>
+  Option.flatMap(Option.fromNullOr(form), (pending) =>
+    Option.map(
+      Schema.decodeOption(PriceListItemId)(id),
+      (decoded): PriceListItemRecord =>
+        appliedForm(
+          {
+            id: decoded,
+            name: pending.name,
+            description: null,
+            unit: null,
+            unitPrice: BigDecimal.fromBigInt(0n),
+            currency: pending.currency,
+            vat: pending.vat,
+            archived: false,
+            revision: 0,
+          },
+          pending,
+        ),
+    ),
+  );
+
+const matchesSearch = (item: PriceListItemRecord, searchText: string): boolean => {
+  const query = Str.toLowerCase(Str.trim(searchText));
+  return query === "" || Str.includes(query)(Str.toLowerCase(item.name));
+};
+
+// A confirmed row shows its pending edit; a pending-only create comes from its form alone.
+const shownItem = (
+  row: OverlaidRow<PriceListItemRecord>,
+  pendingForm: PriceListFormState | null,
+): Option.Option<PriceListItemRecord> => {
+  if (row.record === null) return pendingOnlyItem(row.id, pendingForm);
+  return Option.some(pendingForm === null ? row.record : appliedForm(row.record, pendingForm));
+};
+
+/**
+ * Overlays queued price list intents on the confirmed rows: an edit decorates its row in place,
+ * an offline create is a row under its permanent id. A queued create the list query would filter
+ * out stays hidden only by the search text.
+ */
+export const priceListRows = ({
+  rows,
+  searchText,
+}: {
+  readonly rows: ReadonlyArray<OverlaidRow<PriceListItemRecord>>;
+  readonly searchText: string;
+}): ReadonlyArray<PriceListRowModel> =>
+  Arr.filterMap(rows, (row) => {
+    const pendingForm = row.pendingRecord === null ? null : pendingPriceListForm(row.pendingRecord);
+    const visible = Option.filter(
+      shownItem(row, pendingForm),
+      (item) => row.record !== null || matchesSearch(item, searchText),
+    );
+    return Option.isSome(visible)
+      ? Result.succeed({ id: row.id, item: visible.value, sync: row.sync, pendingForm })
+      : Result.failVoid;
+  });

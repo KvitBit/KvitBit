@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { WebhookView, WorkspaceNotificationPreferences } from "@kvitbit/api-contract";
 import {
   WebhookId,
@@ -14,31 +14,29 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import { act, type ReactNode } from "react";
-import { makeApiRunner } from "../../runtime/api-client-runtime";
+import { makeSessionApiRunner } from "../../runtime/api-client-runtime";
 import { ApiContext, type ApiRunner } from "../../runtime/api-context";
 import { clientRoot, waitForRender } from "../../testing/client-root";
-import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
+import { installPartialUiShim, restoreRealUi, uiShim } from "../../testing/ui-stand-in";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
-import { uiShim } from "../documents/test-ui-shim";
 
-mock.module("expo-router", () => expoRouterStandIn());
+installExpoRouterStandIn();
 const overlay = recordedOverlay();
-const realUi = { ...(await import("../../ui")) };
 const { WorkspaceNotifications } = await import("./workspace-notifications");
 const { WebhooksPanel } = await import("./webhooks");
 describe("mounted notifications refresh", () => {
   beforeAll(() => {
-    mock.module("../../ui", () => ({
-      ...realUi,
+    installPartialUiShim({
       SwitchRow: uiShim.SwitchRow,
       TextField: uiShim.TextField,
       Button: uiShim.Button,
-    }));
+    });
   });
   afterAll(() => {
-    mock.module("../../ui", () => realUi);
+    restoreRealUi();
   });
 
   const WORKSPACE: WorkspaceSummary = {
@@ -58,6 +56,7 @@ describe("mounted notifications refresh", () => {
     url: "https://example.test/hook",
     topics: ["member.joined"],
     enabled: true,
+    previousSecretExpiresAt: null,
     lastDeliveredAt: null,
     lastError: null,
     createdAt: "2026-11-30T10:00:00Z",
@@ -97,13 +96,24 @@ describe("mounted notifications refresh", () => {
   );
 
   const watchedRunner = (origin: string) => {
-    const base = makeApiRunner(origin, sessionCookie, () => "en");
+    const base = makeSessionApiRunner({
+      origin,
+      credentials: sessionCookie,
+      acceptLanguage: () => "en",
+      userId: "test-user",
+      ephemeral: true,
+    });
     const listeners = new Set<Parameters<ApiRunner["subscribe"]>[0]>();
     let completed = 0;
     const runner: ApiRunner = {
       ...base,
       run: async (call) => {
         const result = await base.run(call);
+        completed += 1;
+        return result;
+      },
+      store: async (call) => {
+        const result = await base.store(call);
         completed += 1;
         return result;
       },
@@ -217,28 +227,44 @@ describe("mounted notifications refresh", () => {
         label: "initial workspace notification controls",
       });
 
-      const firstToggle = root
-        .container()
-        .querySelector<HTMLInputElement>('input[type="checkbox"]');
-      expect(firstToggle).not.toBeNull();
-      await act(() => firstToggle?.click());
+      const firstToggle = () =>
+        root.container().querySelector<HTMLInputElement>('input[type="checkbox"]');
+      expect(firstToggle()).not.toBeNull();
+      expect(firstToggle()?.checked).toBe(true);
+      await act(() => firstToggle()?.click());
+      expect(firstToggle()?.checked).toBe(false);
+      expect(firstToggle()?.disabled).toBe(false);
       await Deferred.await(patchStarted).pipe(Effect.runPromise);
 
-      preferences = workspacePreferences(false);
+      preferences = {
+        preferences: [
+          {
+            topic: "member.joined",
+            channel: "email",
+            enabled: false,
+            mandatory: false,
+            digestMode: "instant",
+            inherited: false,
+          },
+        ],
+      };
       await api.notifyCache();
       await waitForRender({
-        check: () => preferenceReads === 2,
+        check: () => preferenceReads === 2 && api.completed() === 2,
         attempts: 100,
         label: "cache refresh during pending preference edit",
       });
-      expect(hasText("Custom for this workspace")).toBe(false);
+      expect(firstToggle()?.checked).toBe(false);
+      expect(Str.split("Custom for this workspace")(text()).length - 1).toBe(1);
 
       Deferred.succeed(patchGate, undefined).pipe(Effect.runSync);
       await waitForRender({
-        check: () => hasText("Custom for this workspace"),
+        check: () => api.completed() === 3,
         attempts: 100,
         label: "saved preference edit",
       });
+      expect(firstToggle()?.checked).toBe(false);
+      expect(hasText("Custom for this workspace")).toBe(true);
     } finally {
       Deferred.succeed(patchGate, undefined).pipe(Effect.runSync);
       await root.render(null);
@@ -404,7 +430,11 @@ describe("mounted notifications refresh", () => {
 
       await act(() => toggle()?.click());
       await waitForRender({
-        check: () => patches === 1 && toggle()?.checked === false && toggle()?.disabled === false,
+        check: () =>
+          patches === 1 &&
+          api.completed() === 2 &&
+          toggle()?.checked === false &&
+          toggle()?.disabled === false,
         attempts: 100,
         label: "confirmed webhook toggle",
       });
@@ -466,7 +496,7 @@ describe("mounted notifications refresh", () => {
 
       await act(() => toggle()?.click());
       await waitForRender({
-        check: () => patches === 1 && hasText("Custom for this workspace"),
+        check: () => patches === 1 && api.completed() === 2 && hasText("Custom for this workspace"),
         attempts: 100,
         label: "confirmed preferences",
       });

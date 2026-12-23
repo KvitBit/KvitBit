@@ -1,19 +1,19 @@
 import { describe, expect, test } from "bun:test";
-import type { KeyValueShape, LocalStoreShape } from "@kvitbit/ui-port/local";
+import type { KeyValueService, LocalStoreService } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Option from "effect/Option";
 
 import type { PageCommand } from "../../src/app/commands";
-import * as Android from "../../src/page/public/android.etsx";
-import * as Onboarding from "../../src/page/public/onboarding.etsx";
+import * as Android from "../../src/page/public/android";
+import * as Onboarding from "../../src/page/public/onboarding";
 import { anonymous, ctxFor, signedIn } from "../support";
 import { testRunApi } from "../support/local-store";
 import { mockWire, run } from "./wire";
 
 const runWith = <M>(
   command: PageCommand<M> | undefined,
-  store: Partial<LocalStoreShape>,
+  store: Partial<LocalStoreService>,
 ): Promise<M> => {
   if (command?._tag !== "Effect") throw new Error("Expected a page effect command");
   return Effect.runPromise(
@@ -85,7 +85,7 @@ describe("Android release manifest over LocalStore.site", () => {
 
 const memoryKeyValue = () => {
   const entries = new Map<string, string>();
-  const keyValue: KeyValueShape = {
+  const keyValue: KeyValueService = {
     localPresence: (key) => Effect.sync(() => Option.some(entries.has(`local:${key}`))),
     get: (area, key) => Effect.sync(() => Option.fromNullishOr(entries.get(`${area}:${key}`))),
     set: (area, key, value) =>

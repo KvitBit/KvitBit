@@ -11,7 +11,7 @@ export interface OAuthCallbackInput {
 
 export const oauthCallbackFor = (provider: OAuthProviderId): string => `kvitbit://auth/${provider}`;
 
-export const isOAuthCallback = ({ provider, href }: OAuthCallbackInput): boolean => {
+const isOAuthCallback = ({ provider, href }: OAuthCallbackInput): boolean => {
   const base = oauthCallbackFor(provider);
   return href === base || Str.startsWith(`${base}?`)(href);
 };
@@ -50,5 +50,3 @@ export const isGoogleCallback = (href: string): boolean =>
   isOAuthCallback({ provider: "google", href });
 export const googleCallbackCode = (href: string): string | null =>
   oauthCallbackCode({ provider: "google", href });
-export const googleCallbackError = (href: string): OAuthMobileError =>
-  oauthCallbackError({ provider: "google", href });

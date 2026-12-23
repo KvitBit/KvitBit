@@ -15,20 +15,16 @@ import {
   Workspaces,
   WorkspaceView,
 } from "@kvitbit/domain/contract";
-import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as HttpEffect from "effect/http/HttpEffect";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
-import * as Option from "effect/Option";
-import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import { encodeJson } from "../../persistence/codec";
 import { SyncBroadcaster } from "../../runtime/syncBroadcaster";
 import { compact, conditionalGet } from "../conventions";
 import { toBrandingView } from "./branding";
 import { changeStream, recheckFactory } from "./changeStream";
-import { jsonizeTemplate } from "./records/json";
 
 const denied = { _tag: "Denied" } as const;
 const SeriesValues = NumberingSeriesView.pipe(Schema.Array);
@@ -63,13 +59,6 @@ const lookup = <S extends Schema.Top>(
     Effect.catchTag("Forbidden", () => Effect.succeed(denied)),
   );
 
-const bankAccountsOf = (view: WorkspaceView) => {
-  const bankAccounts = Option.getOrNull(Record.get(view, "bankAccounts"));
-  return Arr.isArray(bankAccounts)
-    ? Arr.map(bankAccounts, (account) => BankAccountView.make(account))
-    : [];
-};
-
 const currentLookups = Effect.fnUntraced(function* (
   caller: Parameters<Workspaces["Service"]["current"]>[0],
   query: {
@@ -84,7 +73,7 @@ const currentLookups = Effect.fnUntraced(function* (
       Effect.all(
         {
           workspace: lookupResult(query.workspace, WorkspaceView, view),
-          bankAccounts: lookupResult(query.bankAccounts, BankAccountValues, bankAccountsOf(view)),
+          bankAccounts: lookupResult(query.bankAccounts, BankAccountValues, view.bankAccounts),
           branding: Effect.flatMap(toBrandingView(view), (value) =>
             lookupResult(query.branding, BrandingView, value),
           ),
@@ -117,11 +106,7 @@ const readLookups = Effect.fnUntraced(function* (
   const [series, templateValues] = yield* Effect.all(
     [
       lookup(query.series, SeriesValues, workspaces.listSeries(caller)),
-      lookup(
-        query.templates,
-        TemplateValues,
-        Effect.map(templates.list(caller), Arr.map(jsonizeTemplate)),
-      ),
+      lookup(query.templates, TemplateValues, templates.list(caller)),
     ],
     { concurrency: 1 },
   );

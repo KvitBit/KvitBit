@@ -6,7 +6,7 @@ import * as Schema from "effect/Schema";
 import { type PageContext, RouteCases } from "../../app/page";
 import { href } from "../../app/routing";
 
-// Kept out of documents.etsx so the route switch can key the lazily loaded page.
+// Kept out of documents.tsx so the route switch can key the lazily loaded page.
 const Route = RouteCases.Documents;
 type Route = typeof Route.Type;
 

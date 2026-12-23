@@ -5,7 +5,7 @@ import { useI18n } from "../../i18n/i18n-provider";
 import { type StoreCall, useApi } from "../../runtime/api-runtime";
 import { fromMobilePromise } from "../../runtime/request-intent";
 import { useOverlay } from "../../ui";
-import { runFeatureEffect } from "../ui-effect";
+import { runFeatureEffect } from "./ui-effect";
 
 /** Only the latest explicit reload of the same, untouched draft may clear a conflict. */
 export function useConflictReload({

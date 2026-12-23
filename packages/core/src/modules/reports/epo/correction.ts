@@ -4,8 +4,8 @@
  * earlier EPO files a DPHDP3 D/E or DPHSHV N filing is computed against.
  */
 import type {
-  TaxExportQuery,
   TaxExportWarning,
+  TaxExportWireQuery,
   TaxFilingType,
   TaxForm,
 } from "@kvitbit/domain/contract";
@@ -13,7 +13,16 @@ import { isCorrectiveFiling, TAX_FILING_TYPES } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as Fn from "effect/Function";
 import * as EffectString from "effect/String";
-import type { EpoContext, EpoCorrection } from "./model";
+import type {
+  Dpfdp7Correction,
+  Dphdp3Correction,
+  Dphdp3Query,
+  Dphkh1Correction,
+  DphshvCorrection,
+  DphshvQuery,
+  EpoContext,
+  EpoCorrection,
+} from "./model";
 import { taxpayerDic } from "./party";
 import type { EpoPeriod } from "./period";
 import { type FiledForm, type FiledVeta, readFiledForm, vetyNamed } from "./previous";
@@ -91,7 +100,7 @@ export const reasonRecords = (reason: string | undefined): ReadonlyArray<XmlElem
 const outOfRange = (value: number | undefined, min: number) =>
   value !== undefined && (value < min || value > AMOUNT_MAX);
 
-const valueIssues = (q: TaxExportQuery): ReadonlyArray<QueryIssue> => {
+const valueIssues = (q: TaxExportWireQuery): ReadonlyArray<QueryIssue> => {
   const issues: Array<QueryIssue> = [];
   if (q.callReference !== undefined && !CALL_REFERENCE.test(q.callReference)) {
     issues.push({ path: "callReference", reason: "call_reference_format" });
@@ -114,9 +123,9 @@ const valueIssues = (q: TaxExportQuery): ReadonlyArray<QueryIssue> => {
 
 /** A corrective field the form and filing type do not use is rejected, not ignored. */
 export const correctionIssues: {
-  (filingType: TaxFilingType): (q: TaxExportQuery) => ReadonlyArray<QueryIssue>;
-  (q: TaxExportQuery, filingType: TaxFilingType): ReadonlyArray<QueryIssue>;
-} = Fn.dual(2, (q: TaxExportQuery, filingType: TaxFilingType): ReadonlyArray<QueryIssue> => {
+  (filingType: TaxFilingType): (q: TaxExportWireQuery) => ReadonlyArray<QueryIssue>;
+  (q: TaxExportWireQuery, filingType: TaxFilingType): ReadonlyArray<QueryIssue>;
+} = Fn.dual(2, (q: TaxExportWireQuery, filingType: TaxFilingType): ReadonlyArray<QueryIssue> => {
   const uses = isCorrectiveFiling(filingType) ? USES[q.form] : [];
   const unused = EffectArray.filter(
     FIELDS,
@@ -137,11 +146,32 @@ export const NO_CORRECTION: EpoCorrection = {
   lastKnownLoss: 0,
 };
 
-export const correctionOf = (q: TaxExportQuery): EpoCorrection => ({
+export const dphdp3CorrectionOf = (
+  q: Pick<TaxExportWireQuery, "discoveredOn" | "reason" | "previousFilings">,
+): Dphdp3Correction => ({
   discoveredOn: q.discoveredOn,
-  callReference: q.callReference,
   reason: q.reason,
   previousFilings: q.previousFilings ?? [],
+});
+
+export const dphkh1CorrectionOf = (
+  q: Pick<TaxExportWireQuery, "discoveredOn" | "callReference">,
+): Dphkh1Correction => ({
+  discoveredOn: q.discoveredOn,
+  callReference: q.callReference,
+});
+
+export const dphshvCorrectionOf = (
+  q: Pick<TaxExportWireQuery, "previousFilings">,
+): DphshvCorrection => ({
+  previousFilings: q.previousFilings ?? [],
+});
+
+export const dpfdp7CorrectionOf = (
+  q: Pick<TaxExportWireQuery, "discoveredOn" | "reason" | "lastKnownTax" | "lastKnownLoss">,
+): Dpfdp7Correction => ({
+  discoveredOn: q.discoveredOn,
+  reason: q.reason,
   lastKnownTax: q.lastKnownTax,
   lastKnownLoss: q.lastKnownLoss ?? 0,
 });
@@ -152,10 +182,30 @@ export const isCorrective = (ctx: EpoContext): boolean => isCorrectiveFiling(ctx
 export const isDeltaFiling = (ctx: EpoContext): boolean =>
   isCorrective(ctx) && (ctx.query.form === "DPHDP3" || ctx.query.form === "DPHSHV");
 
+const triggerOf = (
+  query: EpoContext["query"],
+): {
+  readonly discoveredOn: TaxExportWireQuery["discoveredOn"];
+  readonly callReference: string | undefined;
+} => {
+  switch (query.form) {
+    case "DPHKH1":
+      return {
+        discoveredOn: query.correction.discoveredOn,
+        callReference: query.correction.callReference,
+      };
+    case "DPHDP3":
+    case "DPFDP7":
+      return { discoveredOn: query.correction.discoveredOn, callReference: undefined };
+    case "DPHSHV":
+      return { discoveredOn: undefined, callReference: undefined };
+  }
+};
+
 /** `d_zjist` (and DPHKH1 `c_jed_vyzvy`) for a corrective filing's VetaD. */
 export const triggerAttrs = (ctx: EpoContext): ReadonlyArray<XmlAttr> => {
   if (!isCorrective(ctx)) return [];
-  const { discoveredOn, callReference } = ctx.query.correction;
+  const { discoveredOn, callReference } = triggerOf(ctx.query);
   return [
     ["d_zjist", discoveredOn === undefined ? undefined : epoDate(discoveredOn)],
     ["c_jed_vyzvy", callReference],
@@ -164,7 +214,7 @@ export const triggerAttrs = (ctx: EpoContext): ReadonlyArray<XmlAttr> => {
 
 // DPHKH1 N/E: "buď d_zjist anebo č.j. výzvy" (DPHKH1.txt, d_zjist); Kvitbit asks for exactly one.
 const triggerMissing = (ctx: EpoContext): TaxExportWarning | null => {
-  const { discoveredOn, callReference } = ctx.query.correction;
+  const { discoveredOn, callReference } = triggerOf(ctx.query);
   if (ctx.query.form === "DPHKH1") {
     return (discoveredOn === undefined) === (callReference === undefined)
       ? { code: "kh_trigger_required", severity: "error" }
@@ -177,7 +227,7 @@ const triggerMissing = (ctx: EpoContext): TaxExportWarning | null => {
 export const triggerWarnings = (ctx: EpoContext): ReadonlyArray<TaxExportWarning> => {
   if (!isCorrective(ctx) || ctx.query.form === "DPHSHV") return [];
   const missing = triggerMissing(ctx);
-  const { discoveredOn } = ctx.query.correction;
+  const { discoveredOn } = triggerOf(ctx.query);
   // Reasons are found after the period starts and never in the future.
   const future =
     discoveredOn !== undefined &&
@@ -322,9 +372,9 @@ const REQUIRED: PreviousSet = {
  * opravné one replaced.
  */
 export const previousSet: {
-  (spec: PreviousSpec): (ctx: EpoContext) => PreviousSet;
-  (ctx: EpoContext, spec: PreviousSpec): PreviousSet;
-} = Fn.dual(2, (ctx: EpoContext, spec: PreviousSpec): PreviousSet => {
+  (spec: PreviousSpec): (ctx: EpoContext<Dphdp3Query | DphshvQuery>) => PreviousSet;
+  (ctx: EpoContext<Dphdp3Query | DphshvQuery>, spec: PreviousSpec): PreviousSet;
+} = Fn.dual(2, (ctx: EpoContext<Dphdp3Query | DphshvQuery>, spec: PreviousSpec): PreviousSet => {
   const texts = ctx.query.correction.previousFilings;
   if (texts.length === 0) return REQUIRED;
   const checked = EffectArray.map(texts, (text, i) => checkText(ctx, spec, text, i + 1));

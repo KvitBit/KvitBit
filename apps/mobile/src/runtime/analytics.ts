@@ -1,4 +1,6 @@
+import { Routes } from "@kvitbit/ui-port/view-models";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type { PostHogConfig, Properties } from "posthog-js/dist/module.slim.no-external.js";
@@ -14,57 +16,24 @@ interface AnalyticsConfig {
 }
 
 interface PageviewSdk {
-  init(apiKey: string, options: Partial<PostHogConfig>): unknown;
-  capture(event: "$pageview", properties: Properties): unknown;
+  readonly init: (apiKey: string, options: Partial<PostHogConfig>) => unknown;
+  readonly capture: (event: "$pageview", properties: Properties) => unknown;
 }
 
 const MAX_PENDING_PAGEVIEWS = 32;
 
 const pathOnly = (path: string): string => Str.split(pathOnlyPattern)(path)[0];
 
-const ROUTE_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
-  [/^\/(i|s|share|invite|invitations)\/[^/]+$/, "/$1/[token]"],
-  [/^\/auth\/(verify|magic|reset)\/[^/]+$/, "/auth/$1/[token]"],
-  [/^\/auth\/[^/]+\/[^/]+$/, "/auth/[kind]/[token]"],
-  [/^\/(reset-password|magic-link)\/[^/]+$/, "/$1/[token]"],
-  [/^\/consent\/[^/]+$/, "/consent/[id]"],
-  [/^\/w\/[^/]+$/, "/w/[id]"],
-  [
-    /^\/w\/[^/]+\/(documents|templates|expenses|contacts|price-list|reports|settings|more|account)$/,
-    "/w/[id]/$1",
-  ],
-  [/^\/w\/[^/]+\/documents\/new\/[^/]+$/, "/w/[id]/documents/new/[kind]"],
-  [/^\/w\/[^/]+\/documents\/[^/]+\/edit$/, "/w/[id]/documents/[id]/edit"],
-  [/^\/w\/[^/]+\/expenses\/capture$/, "/w/[id]/expenses/capture"],
-  [/^\/w\/[^/]+\/(documents|templates|expenses|contacts)\/[^/]+$/, "/w/[id]/$1/[id]"],
-  [/^\/w\/[^/]+\/reports\/[^/]+$/, "/w/[id]/reports/[report]"],
-  [/^\/w\/[^/]+\/settings\/[^/]+$/, "/w/[id]/settings/[section]"],
-  [/^\/w\/[^/]+\/account\/[^/]+$/, "/w/[id]/account/[tab]"],
-  [/^\/account\/[^/]+$/, "/account/[tab]"],
-  [/^\/error\/[^/]+$/, "/error/[kind]"],
-];
-
-const PUBLIC_PATHS = new Set([
-  "/",
-  "/sign-in",
-  "/sign-up",
-  "/check-email",
-  "/reset-password",
-  "/onboarding",
-  "/passkey-setup",
-]);
-
 const analyticsPathname = (path: string): string => {
-  const input = pathOnly(path);
   const base = Str.slice(0, -1)(ROUTE_BASE);
-  const local =
-    input === base ? "/" : Str.startsWith(ROUTE_BASE)(input) ? Str.slice(base.length)(input) : "";
+  const parsed = Routes.fromPath(path, ROUTE_BASE);
+  if (Option.isSome(parsed)) return `${base}${Routes.analyticsTemplate(parsed.value)}`;
+  const input = pathOnly(path);
+  let local = "";
+  if (input === base) local = "/";
+  else if (Str.startsWith(ROUTE_BASE)(input)) local = Str.slice(base.length)(input);
   const pathname = local === "/" ? local : Str.replace(pathnamePattern, "")(local);
-  if (PUBLIC_PATHS.has(pathname)) return base + pathname;
-  for (const [pattern, template] of ROUTE_PATTERNS) {
-    if (pattern.test(pathname)) return base + Str.replace(pattern, template)(pathname);
-  }
-  return `${base}/[id]`;
+  return Routes.isAnalyticsTemplate(pathname) ? `${base}${pathname}` : `${base}/[id]`;
 };
 
 const resolveApiHost = ({
@@ -177,7 +146,7 @@ export const createPageviewTracker = ({
     const pathname = pathOnly(path);
     if (pathname === lastPath || sdk === null) return;
     lastPath = pathname;
-    const safePath = analyticsPathname(pathname);
+    const safePath = analyticsPathname(path);
     if (sdk !== undefined) {
       forkMobileEffect(capture(sdk, safePath));
       return;

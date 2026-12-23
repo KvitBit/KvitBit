@@ -3,8 +3,11 @@ import type { CoreError, Issue } from "@kvitbit/domain/contract";
 import {
   AttachmentId,
   Conflict,
+  CurrencyCode,
   ExpenseId,
+  ExpenseInput,
   Expenses,
+  ExpenseView,
   Forbidden,
   IsoDate,
   NotFound,
@@ -16,7 +19,9 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
-import { decodeSummary } from "../../../src/modules/expenses";
+import * as Schema from "effect/Schema";
+import { canonicalJson } from "../../../src/shared/canonicalJson";
+import { sha256Hex } from "../../../src/shared/hash";
 import { CoreStore } from "../../../src/store/CoreStore";
 import { FixtureRates, member, WORKSPACE_A } from "../../helpers";
 import { TestCaller } from "../../helpers/callerContext";
@@ -35,6 +40,22 @@ import {
   SUPPLIER_CONTACT_B,
   scenario,
 } from "./fixtures";
+
+const dec = BigDecimal.fromStringUnsafe;
+type MalformedExpenseInput = Omit<ExpenseInput, "total"> & {
+  readonly total: number;
+  readonly bogus?: boolean;
+};
+const recordRaw = (input: MalformedExpenseInput) =>
+  Effect.flatMap(Expenses, (expenses) =>
+    Effect.flatMap(TestCaller, (caller) => {
+      const call: ReturnType<typeof expenses.record> = Reflect.apply(expenses.record, expenses, [
+        caller,
+        input,
+      ]);
+      return call;
+    }),
+  );
 
 const fmt = (d: BigDecimal.BigDecimal | null | undefined) =>
   d === null || d === undefined ? String(d) : d.pipe(BigDecimal.normalize, BigDecimal.format);
@@ -71,6 +92,7 @@ describe("Expenses.record", () => {
       name: "Dodavatel s.r.o.",
       ico: "27074358",
       dic: "CZ27074358",
+      country: "CZ",
     });
     const buckets = view.totals?.buckets ?? [];
     expect(EffectArray.map(buckets, (b) => [b.treatment, fmt(b.ratePercent), fmt(b.vat)])).toEqual([
@@ -100,7 +122,7 @@ describe("Expenses.record", () => {
   test("incomplete skips every check: an empty Expense is valid", async () => {
     const exit = await record({
       status: "incomplete",
-      vat: [{ treatment: "standard", base: "1", vat: "999" }],
+      vat: [{ treatment: "standard", base: dec("1"), vat: dec("999") }],
     }).pipe(Effect.map(fields), scenario);
     expect(Exit.isSuccess(exit)).toBe(true);
     if (!Exit.isSuccess(exit)) return;
@@ -110,12 +132,12 @@ describe("Expenses.record", () => {
   });
 
   test("the VAT breakdown must add up to the gross", async () => {
-    const exit = await scenario(record({ ...czkInput, total: "122.00" }));
+    const exit = await scenario(record({ ...czkInput, total: dec("122.00") }));
     const issues = issuesOf(exit);
     expect(issues).toEqual([
       {
         path: ["vat"],
-        code: "request.malformed",
+        code: "expense.vat_invalid",
         params: { reason: "vat_total_mismatch", expected: "122", actual: "121" },
       },
     ]);
@@ -125,8 +147,8 @@ describe("Expenses.record", () => {
     const exit = await scenario(
       record({
         ...czkInput,
-        total: "50.005",
-        vat: [{ treatment: "outside_scope", base: "45.005", vat: "5" }],
+        total: dec("50.005"),
+        vat: [{ treatment: "outside_scope", base: dec("45.005"), vat: dec("5") }],
       }),
     );
     const issues = issuesOf(exit);
@@ -139,7 +161,7 @@ describe("Expenses.record", () => {
 
   test("a receipt with a single total is one outside_scope bucket", async () => {
     const { vat: _vat, ...input } = czkInput;
-    const exit = await record({ ...input, total: "99.90" }).pipe(Effect.map(fields), scenario);
+    const exit = await record({ ...input, total: dec("99.90") }).pipe(Effect.map(fields), scenario);
     expect(Exit.isSuccess(exit)).toBe(true);
     if (!Exit.isSuccess(exit)) return;
     const buckets = exit.value.totals?.buckets ?? [];
@@ -149,8 +171,8 @@ describe("Expenses.record", () => {
     expect(fmt(exit.value.deductibleVat?.amount)).toBe("0");
   });
 
-  test("malformed open fields are request.malformed", async () => {
-    const exit = await scenario(record({ ...czkInput, total: 121 }));
+  test("malformed fields are request.malformed", async () => {
+    const exit = await scenario(recordRaw({ ...czkInput, total: 121 }));
     const issues = issuesOf(exit);
     expect(EffectArray.map(issues, (i) => i.code)).toEqual(["request.malformed"]);
   });
@@ -170,18 +192,54 @@ describe("Expenses.record", () => {
     );
     expect(Exit.isSuccess(exit)).toBe(true);
     if (!Exit.isSuccess(exit)) return;
-    expect(exit.value.again).toEqual(exit.value.first);
+    const encodeView = Schema.encodeEffect(Schema.toCodecJson(ExpenseView));
+    expect(Effect.runSync(encodeView(exit.value.again))).toEqual(
+      Effect.runSync(encodeView(exit.value.first)),
+    );
     expect(exit.value.count).toBe(1);
     // The same key with a different payload is Conflict{idempotency_mismatch} (rule C3).
     expect(exit.value.other.pipe(withoutStackTrace)).toEqual(
       Exit.fail(Conflict.make({ reason: "idempotency_mismatch" })),
     );
   });
+
+  test("idempotency fingerprint stability: closed ExpenseInput encodes identically to wire JSON", async () => {
+    const wirePayload = {
+      status: "complete",
+      supplier: { contact: SUPPLIER_CONTACT },
+      supplierDocumentNumber: "FV-2026-001",
+      variableSymbol: "2026001",
+      issuedOn: "2026-11-20",
+      taxableSupplyOn: "2026-11-19",
+      dueOn: "2026-12-04",
+      currency: "CZK",
+      total: "121",
+      vat: [{ treatment: "standard", base: "100", vat: "21" }],
+      deductibility: "full",
+      category: "software",
+      tags: ["saas"],
+      note: "monthly",
+    } as const;
+    const codec = Schema.toCodecJson(ExpenseInput);
+    const decoded = Effect.runSync(Schema.decodeEffect(codec)(wirePayload));
+    const reencoded = Effect.runSync(Schema.encodeEffect(codec)(decoded));
+    expect(reencoded).toEqual(wirePayload);
+    const [expectedHash, actualHash] = await Effect.runPromise(
+      Effect.all(
+        [
+          sha256Hex(canonicalJson(["Expenses.record", wirePayload])),
+          sha256Hex(canonicalJson(["Expenses.record", reencoded])),
+        ],
+        { concurrency: 1 },
+      ),
+    );
+    expect(actualHash).toBe(expectedHash);
+  });
 });
 
 describe("input decoding", () => {
   test("unknown keys and wrong types are request.malformed at their paths", async () => {
-    const exit = await scenario(record({ ...czkInput, total: 121, bogus: true }));
+    const exit = await scenario(recordRaw({ ...czkInput, total: 121, bogus: true }));
     const issues = issuesOf(exit);
     expect(EffectArray.map(issues, (i) => [i.code, issuePath(i.path)])).toEqual(
       expect.arrayContaining([
@@ -191,20 +249,12 @@ describe("input decoding", () => {
     );
   });
 
-  test("open fields must be plain JSON", async () => {
-    const exit = await scenario(record({ ...czkInput, total: BigDecimal.fromStringUnsafe("121") }));
-    const issues = issuesOf(exit);
-    expect(EffectArray.map(issues, (i) => [i.code, i.path.length])).toEqual([
-      ["request.malformed", 0],
-    ]);
-  });
-
-  test("a reused key with a changed payload conflicts even when the new payload is invalid", async () => {
+  test("a reused key with a changed payload conflicts even when the new payload fails validation", async () => {
     const exit = await scenario(
       Effect.gen(function* () {
         const recordWithRequestKey = recordWithKey("key-2");
         yield* recordWithRequestKey(czkInput);
-        return yield* Effect.exit(recordWithRequestKey({ ...czkInput, total: "nope" }));
+        return yield* Effect.exit(recordWithRequestKey({ ...czkInput, total: dec("999") }));
       }),
     );
     expect(exit).toEqual(
@@ -213,7 +263,7 @@ describe("input decoding", () => {
   });
 
   test("an incomplete Expense shows its total before a currency is chosen", async () => {
-    const exit = await record({ status: "incomplete", total: "99.90" }).pipe(
+    const exit = await record({ status: "incomplete", total: dec("99.90") }).pipe(
       Effect.map(fields),
       scenario,
     );
@@ -381,6 +431,7 @@ describe("authorization and Workspace scoping", () => {
           name: "Dodavatel s.r.o.",
           ico: "27074358",
           dic: "CZ27074358",
+          country: "CZ",
         },
         { contactId: null, name: "Foreign GmbH", country: "DE", ico: null, dic: "DE123" },
       ]),
@@ -519,10 +570,10 @@ describe("deductibility, reverse charge and FX", () => {
   test("reverse charge: supplier VAT 0, the recipient self-assesses at the tax point's rate", async () => {
     const exit = await record({
       ...czkInput,
-      total: "1000.00",
+      total: dec("1000.00"),
       vat: [
-        { treatment: "reverse_charge", base: "600.00" },
-        { treatment: "reverse_charge", base: "400.00", selfAssessed: "reduced" },
+        { treatment: "reverse_charge", base: dec("600.00") },
+        { treatment: "reverse_charge", base: dec("400.00"), selfAssessed: "reduced" },
       ],
     }).pipe(Effect.map(fields), scenario);
     expect(Exit.isSuccess(exit)).toBe(true);
@@ -545,7 +596,14 @@ describe("deductibility, reverse charge and FX", () => {
     const exit = await scenario(
       record({
         ...czkInput,
-        vat: [{ treatment: "standard", base: "100.00", vat: "21.00", selfAssessed: "reduced" }],
+        vat: [
+          {
+            treatment: "standard",
+            base: dec("100.00"),
+            vat: dec("21.00"),
+            selfAssessed: "reduced",
+          },
+        ],
       }),
     );
     const issues = issuesOf(exit);
@@ -557,10 +615,10 @@ describe("deductibility, reverse charge and FX", () => {
   test("a non-CZK Expense stores the CNB fixing for its tax point and CZK amounts", async () => {
     const exit = await record({
       ...czkInput,
-      currency: "EUR",
-      total: "121.00",
+      currency: CurrencyCode.make("EUR"),
+      total: dec("121.00"),
       // A Sunday tax point carries back to the Friday fixing.
-      taxableSupplyOn: "2026-11-22",
+      taxableSupplyOn: IsoDate.make("2026-11-22"),
     }).pipe(Effect.map(fields), scenario);
     expect(Exit.isSuccess(exit)).toBe(true);
     if (!Exit.isSuccess(exit)) return;
@@ -582,16 +640,28 @@ describe("deductibility, reverse charge and FX", () => {
     const exit = await scenario(
       Effect.gen(function* () {
         const missing = yield* Effect.exit(
-          record({ ...czkInput, currency: "USD", taxableSupplyOn: "2026-11-22" }),
+          record({
+            ...czkInput,
+            currency: CurrencyCode.make("USD"),
+            taxableSupplyOn: IsoDate.make("2026-11-22"),
+          }),
         );
         const rates = yield* FixtureRates;
         yield* Ref.set(rates.unavailable, true);
         // The USD attempt fetched the fixing for 2026-11-22: it is read through the cache.
         const cached = yield* Effect.exit(
-          record({ ...czkInput, currency: "EUR", taxableSupplyOn: "2026-11-22" }),
+          record({
+            ...czkInput,
+            currency: CurrencyCode.make("EUR"),
+            taxableSupplyOn: IsoDate.make("2026-11-22"),
+          }),
         );
         const down = yield* Effect.exit(
-          record({ ...czkInput, currency: "EUR", taxableSupplyOn: "2026-11-21" }),
+          record({
+            ...czkInput,
+            currency: CurrencyCode.make("EUR"),
+            taxableSupplyOn: IsoDate.make("2026-11-21"),
+          }),
         );
         const exitResult = yield* Effect.exit(record(czkInput));
         const czkStillWorks = Exit.isSuccess(exitResult);
@@ -622,7 +692,11 @@ describe("FX stability and self-assessment scope", () => {
     const exit = await scenario(
       Effect.gen(function* () {
         const testCaller = yield* TestCaller;
-        const eur = { ...czkInput, currency: "EUR", taxableSupplyOn: "2026-11-22" };
+        const eur = {
+          ...czkInput,
+          currency: CurrencyCode.make("EUR"),
+          taxableSupplyOn: IsoDate.make("2026-11-22"),
+        };
         const result = yield* record(eur);
         const id = expenseId(result);
         const s = yield* Expenses;
@@ -631,7 +705,7 @@ describe("FX stability and self-assessment scope", () => {
         const editResult = yield* s.edit(testCaller, id, { note: "paid by card" }, 1);
         const noted = fields(editResult);
         const moved = yield* Effect.exit(
-          s.edit(testCaller, id, { taxableSupplyOn: "2026-11-21" }, 2),
+          s.edit(testCaller, id, { taxableSupplyOn: IsoDate.make("2026-11-21") }, 2),
         );
         return {
           fx: noted.fx?.fixingDate,
@@ -653,10 +727,13 @@ describe("FX stability and self-assessment scope", () => {
     const exit = await scenario(
       Effect.gen(function* () {
         const testCaller = yield* TestCaller;
-        const result = yield* record({ ...czkInput, taxableSupplyOn: "2026-11-22" });
+        const result = yield* record({
+          ...czkInput,
+          taxableSupplyOn: IsoDate.make("2026-11-22"),
+        });
         const id = expenseId(result);
         const s = yield* Expenses;
-        yield* s.edit(testCaller, id, { currency: "EUR" }, 1);
+        yield* s.edit(testCaller, id, { currency: CurrencyCode.make("EUR") }, 1);
         const store = yield* CoreStore;
         const audit = yield* store.audit.history(WORKSPACE_A, { entity: "Expense", id });
         return EffectArray.map(audit[1]?.changes ?? [], (c) => c.path);
@@ -668,8 +745,8 @@ describe("FX stability and self-assessment scope", () => {
   test("an intra-EU acquisition of goods is self-assessed like reverse charge", async () => {
     const exit = await record({
       ...czkInput,
-      total: "500.00",
-      vat: [{ treatment: "exempt_intra_eu_goods", base: "500.00", selfAssessed: "reduced" }],
+      total: dec("500.00"),
+      vat: [{ treatment: "exempt_intra_eu_goods", base: dec("500.00"), selfAssessed: "reduced" }],
     }).pipe(Effect.map(fields), scenario);
     expect(Exit.isSuccess(exit)).toBe(true);
     if (!Exit.isSuccess(exit)) return;
@@ -703,13 +780,12 @@ describe("Expenses.list", () => {
           s.list(testCaller, { incomplete: true, cursor: first.nextCursor ?? "" }),
         );
         const garbage = yield* Effect.exit(s.list(testCaller, { cursor: "%%%" }));
-        const ids = (p: typeof first) =>
-          EffectArray.map(p.items, (i) => ExpenseId.make(decodeSummary(i).id));
+        const ids = (p: typeof first) => EffectArray.map(p.items, (i) => ExpenseId.make(i.id));
         return {
           first: ids(first),
           second: ids(second),
           end: second.nextCursor,
-          incomplete: EffectArray.map(incomplete.items, (i) => decodeSummary(i).status),
+          incomplete: EffectArray.map(incomplete.items, (i) => i.status),
           mismatch: mismatch.pipe(
             issuesOf,
             EffectArray.map((i) => i.code),
@@ -731,5 +807,39 @@ describe("Expenses.list", () => {
     expect(v.incomplete).toEqual(["incomplete"]);
     expect(v.mismatch).toEqual(["page.cursor_mismatch"]);
     expect(v.garbage).toEqual(["request.malformed"]);
+  });
+
+  test("Expenses.record accepts client-minted UUIDv7 id, replays cleanly, and rejects collisions", async () => {
+    const clientId = ExpenseId.make("0193aaaa-0000-7000-8000-000000000005");
+    const exit = await scenario(
+      Effect.gen(function* () {
+        const created = yield* recordWithKey("expense-client-id-1")({
+          ...czkInput,
+          id: clientId,
+        });
+        const replayed = yield* recordWithKey("expense-client-id-1")({
+          ...czkInput,
+          id: clientId,
+        });
+        const collision = yield* Effect.flip(record({ ...czkInput, id: clientId }));
+        const crossWs = yield* record({
+          ...czkInput,
+          supplier: { contact: SUPPLIER_CONTACT_B },
+          id: clientId,
+        }).pipe(asCaller(ownerB), Effect.flip);
+        return {
+          createdId: expenseId(created),
+          replayedId: expenseId(replayed),
+          collision,
+          crossWs,
+        };
+      }),
+    );
+    expect(Exit.isSuccess(exit)).toBe(true);
+    if (!Exit.isSuccess(exit)) return;
+    expect(exit.value.createdId).toBe(clientId);
+    expect(exit.value.replayedId).toBe(clientId);
+    expect(exit.value.collision).toMatchObject({ _tag: "Conflict", reason: "duplicate" });
+    expect(exit.value.crossWs).toMatchObject({ _tag: "Conflict", reason: "duplicate" });
   });
 });

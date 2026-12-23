@@ -13,6 +13,7 @@ const storedExpense = (
     {
       ...purchase,
       supplier: null,
+      variableSymbol: null,
       status: "complete",
       paid: d("0"),
       payments: 0,
@@ -65,7 +66,7 @@ test("November US subscription reconciles the stored Expense with the VAT summar
     { row: 63, record: "Veta6", column: "total", attribute: "odp_zocelk", valueCzk: "40" },
     { row: 64, record: "Veta6", column: "total", attribute: "dano_da", valueCzk: "40" },
   ]);
-  expect(kh.view.dphdp3Rows).toBeUndefined();
+  expect("dphdp3Rows" in kh.view).toBe(false);
   expect(summaryOf(dp.view)).toEqual({
     output_vat: "80",
     input_vat: "40",

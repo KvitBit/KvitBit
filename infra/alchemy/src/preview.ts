@@ -2,6 +2,7 @@ import * as Compute from "@alchemy.run/gcp/Compute";
 import * as IAM from "@alchemy.run/gcp/IAM";
 import * as Run from "@alchemy.run/gcp/Run";
 import * as Storage from "@alchemy.run/gcp/Storage";
+import { DATABASE_ROLE_ENV_VARS } from "@kvitbit/config-contract";
 import * as Output from "alchemy/Output";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
@@ -31,6 +32,8 @@ export interface PreviewStackConfig {
   readonly secretsKeys: string;
   readonly mailpitPassword: string;
   readonly sweepIntervalSeconds: number;
+  readonly bankMailDomain?: string | undefined;
+  readonly bankMailWebhookSecret?: string | undefined;
 }
 
 const previewIdPattern = /^[a-z0-9][a-z0-9-]{1,20}$/;
@@ -55,8 +58,20 @@ export const loadPreviewStackConfig: Effect.Effect<PreviewStackConfig, Config.Co
       Config.withDefault("alchemy-state-kvitbit-preview"),
     );
     const imageRef = yield* Config.String("KVITBIT_PREVIEW_IMAGE_REF");
-    const databaseUrl = yield* Config.String("DATABASE_URL");
-    const runnerDatabaseUrlUnpooled = yield* Config.String("RUNNER_DATABASE_URL_UNPOOLED");
+    const databaseUrl = yield* Config.option(Config.String(DATABASE_ROLE_ENV_VARS.APP_POOL)).pipe(
+      Effect.flatMap((primary) =>
+        Option.isSome(primary) ? Effect.succeed(primary.value) : Config.String("DATABASE_URL"),
+      ),
+    );
+    const runnerDatabaseUrlUnpooled = yield* Config.option(
+      Config.String(DATABASE_ROLE_ENV_VARS.RUNNER_DIRECT),
+    ).pipe(
+      Effect.flatMap((primary) =>
+        Option.isSome(primary)
+          ? Effect.succeed(primary.value)
+          : Config.String("RUNNER_DATABASE_URL_UNPOOLED"),
+      ),
+    );
     const betterAuthSecret = yield* Config.String("BETTER_AUTH_SECRET");
     const altchaHmacKey = yield* Config.String("ALTCHA_HMAC_KEY");
     const secretsKeys = yield* Config.String("KVITBIT_SECRETS_KEYS");
@@ -64,6 +79,12 @@ export const loadPreviewStackConfig: Effect.Effect<PreviewStackConfig, Config.Co
     const sweepIntervalSeconds = yield* Config.option(
       Config.Int("KVITBIT_PREVIEW_SWEEP_INTERVAL_SECONDS"),
     ).pipe(Effect.map(Option.getOrElse(() => 15)));
+    const bankMailDomain = yield* Config.option(Config.String("KVITBIT_BANK_MAIL_DOMAIN")).pipe(
+      Effect.map(Option.getOrUndefined),
+    );
+    const bankMailWebhookSecret = yield* Config.option(
+      Config.String("KVITBIT_BANK_MAIL_WEBHOOK_SECRET"),
+    ).pipe(Effect.map(Option.getOrUndefined));
 
     return {
       previewId,
@@ -80,6 +101,8 @@ export const loadPreviewStackConfig: Effect.Effect<PreviewStackConfig, Config.Co
       secretsKeys,
       mailpitPassword,
       sweepIntervalSeconds,
+      bankMailDomain,
+      bankMailWebhookSecret,
     };
   });
 
@@ -157,17 +180,14 @@ KVITBIT_SMTP_URL=smtp://127.0.0.1:1025
 EMAIL_FROM=Kvitbit Preview <noreply@kvitbit.test>
 KVITBIT_BLOB_DRIVER=gcs
 KVITBIT_BLOB_BUCKET=${blobsBucket}
-KVITBIT_MOBILE_STORAGE_DRIVER=gcs
-KVITBIT_MOBILE_ASSETS_BUCKET=${blobsBucket}
 KVITBIT_PUSH_MODE=disabled
 KVITBIT_WEBHOOK_MODE=capture
 KVITBIT_SECRETS_ACTIVE_KID=k1
 KVITBIT_SECRETS_KEYS=${config.secretsKeys}
 KVITBIT_PREVIEW_SWEEP_INTERVAL_SECONDS=${config.sweepIntervalSeconds}
-APP_ORIGIN=${names.serverOrigin}
-DATABASE_URL=${config.runnerDatabaseUrlUnpooled}
+${config.bankMailDomain !== undefined ? `KVITBIT_BANK_MAIL_DOMAIN=${config.bankMailDomain}\n` : ""}APP_ORIGIN=${names.serverOrigin}
+${DATABASE_ROLE_ENV_VARS.RUNNER_DIRECT}=${config.runnerDatabaseUrlUnpooled}
 BETTER_AUTH_SECRET=${config.betterAuthSecret}
-RUNNER_PORT=34431
 ENVEOF
 printf 'HOST=%s\n' "$HOST_IP" >> /run/kvitbit/worker.env
 chmod 0600 /run/kvitbit/worker.env
@@ -263,18 +283,28 @@ export const declarePreviewStack = Effect.fn("KvitbitPreviewStack.declare")(func
             { name: "EMAIL_FROM", value: "Kvitbit Preview <noreply@kvitbit.test>" },
             { name: "KVITBIT_BLOB_DRIVER", value: "gcs" },
             { name: "KVITBIT_BLOB_BUCKET", value: blobsBucket.bucketName },
-            { name: "KVITBIT_MOBILE_STORAGE_DRIVER", value: "gcs" },
-            { name: "KVITBIT_MOBILE_ASSETS_BUCKET", value: blobsBucket.bucketName },
             { name: "KVITBIT_BOT_PROTECTION_MODE", value: "altcha" },
             { name: "KVITBIT_PUSH_MODE", value: "disabled" },
             { name: "KVITBIT_WEBHOOK_MODE", value: "capture" },
             { name: "KVITBIT_SECRETS_ACTIVE_KID", value: "k1" },
             { name: "KVITBIT_SECRETS_KEYS", value: config.secretsKeys },
             { name: "APP_ORIGIN", value: names.serverOrigin },
-            { name: "DATABASE_URL", value: config.databaseUrl },
-            { name: "SERVER_DATABASE_URL_DIRECT", value: config.runnerDatabaseUrlUnpooled },
+            { name: DATABASE_ROLE_ENV_VARS.APP_POOL, value: config.databaseUrl },
+            {
+              name: DATABASE_ROLE_ENV_VARS.APP_DIRECT_LISTEN,
+              value: config.runnerDatabaseUrlUnpooled,
+            },
             { name: "BETTER_AUTH_SECRET", value: config.betterAuthSecret },
             { name: "ALTCHA_HMAC_KEY", value: config.altchaHmacKey },
+            ...(config.bankMailDomain !== undefined && config.bankMailWebhookSecret !== undefined
+              ? [
+                  { name: "KVITBIT_BANK_MAIL_DOMAIN", value: config.bankMailDomain },
+                  {
+                    name: "KVITBIT_BANK_MAIL_WEBHOOK_SECRET",
+                    value: config.bankMailWebhookSecret,
+                  },
+                ]
+              : []),
           ],
           startupProbe: {
             httpGet: { path: "/healthz", port: 8080 },

@@ -1,8 +1,10 @@
 import { expect, test } from "bun:test";
 import * as BunFileSystem from "@effect/platform-bun/BunFileSystem";
+import * as BunServices from "@effect/platform-bun/BunServices";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Str from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
 import { makeConvergence } from "../src/release/convergence";
 import { ReleaseError, type ReleaseLedger, type ReleaseManifest } from "../src/release/ledger";
@@ -54,6 +56,7 @@ function harness(initial?: ReleaseLedger) {
     snapshots: { create: () => record("snapshot") },
     migrations: { pending: () => Effect.succeed(1), migrate: () => record("migrate") },
     alchemy: {
+      restorable: () => Effect.void,
       stage: () => record("stage"),
       activate: (release) => record(`activate:${release.releaseId}`),
     },
@@ -125,6 +128,7 @@ test("keeps the recovery target when automatic rollback also fails", async () =>
   const orchestrator = makeReleaseOrchestrator({
     ...fixture.ports,
     alchemy: {
+      restorable: () => Effect.void,
       stage: () => Effect.fail(ReleaseError.make({ message: "stage failed" })),
       activate: () => Effect.fail(ReleaseError.make({ message: "restore failed" })),
     },
@@ -237,6 +241,50 @@ test("default rollback steps through older healthy releases without reactivating
   ).toBe("newest");
 });
 
+const newestRefusal = /^pre-split-newer is not restorable$/;
+
+test("rollback refuses a release the current graph cannot restore before claiming the ledger", async () => {
+  const legacy = manifest("pre-split-newer");
+  const fixture = harness({
+    generation: "1",
+    phase: "idle",
+    lkgManifest: manifest("newest"),
+    candidateManifest: null,
+    history: [legacy, candidate, manifest("pre-split-older")],
+  });
+  const orchestrator = makeReleaseOrchestrator({
+    ...fixture.ports,
+    alchemy: {
+      ...fixture.ports.alchemy,
+      restorable: (release) =>
+        Str.startsWith("pre-split")(release.releaseId)
+          ? Effect.fail(ReleaseError.make({ message: `${release.releaseId} is not restorable` }))
+          : Effect.void,
+    },
+  });
+
+  await expect(orchestrator.rollback(legacy.releaseId).pipe(Effect.runPromise)).rejects.toThrow(
+    newestRefusal,
+  );
+  expect(fixture.events).toEqual([]);
+  expect(fixture.ledger().generation).toBe("1");
+
+  // A default rollback passes over the newest history entry when it cannot be restored.
+  expect((await orchestrator.rollback().pipe(Effect.runPromise)).lkgManifest).toEqual(candidate);
+  expect(fixture.events).toEqual([
+    "rolling_back",
+    "activate:candidate",
+    "converge",
+    "active-smoke",
+    "idle",
+  ]);
+
+  // With only unrestorable releases left, the refusal names the newest one.
+  fixture.events.length = 0;
+  await expect(orchestrator.rollback().pipe(Effect.runPromise)).rejects.toThrow(newestRefusal);
+  expect(fixture.events).toEqual([]);
+});
+
 test.each(["rolling_out", "promoted"] as const)(
   "recovers %s before starting a new deployment",
   async (phase) => {
@@ -303,10 +351,10 @@ test("binds a release ID to its first accepted manifest even after rollback", as
   expect(retried.lkgManifest).toEqual(candidate);
 });
 
-test("recovery persists strict intent for a legacy adoption seed", async () => {
+test("explicit adopt() finishes a seeded adopting ledger via strict adoption and commits idle", async () => {
   const fixture = harness({
     generation: "1",
-    phase: "rolling_back",
+    phase: "adopting",
     lkgManifest: stable,
     candidateManifest: stable,
     history: [],
@@ -317,21 +365,16 @@ test("recovery persists strict intent for a legacy adoption seed", async () => {
       ...fixture.ports.alchemy,
       adopt: () =>
         Effect.sync(() => {
-          expect(fixture.ledger().adopting).toBe(true);
+          expect(fixture.ledger().phase).toBe("adopting");
           fixture.events.push("strict-adoption");
         }),
     },
   })
-    .rollback(stable.releaseId)
+    .adopt(stable)
     .pipe(Effect.runPromise);
-  expect(fixture.events).toEqual([
-    "rolling_back",
-    "strict-adoption",
-    "converge",
-    "active-smoke",
-    "idle",
-  ]);
-  expect(result.adopting).toBeUndefined();
+  expect(fixture.events).toEqual(["strict-adoption", "converge", "active-smoke", "idle"]);
+  expect(result.phase).toBe("idle");
+  expect(result.candidateManifest).toBeNull();
 });
 
 test.each(["rolling_out", "promoted"] as const)(
@@ -356,11 +399,10 @@ test.each(["rolling_out", "promoted"] as const)(
   },
 );
 
-test("recovery preserves strict adoption until the initial release converges", async () => {
+test("recovery finishes an interrupted adopting ledger via strict adoption until convergence", async () => {
   const fixture = harness({
     generation: "1",
-    phase: "rolling_back",
-    adopting: true,
+    phase: "adopting",
     lkgManifest: stable,
     candidateManifest: stable,
     history: [],
@@ -378,17 +420,17 @@ test("recovery preserves strict adoption until the initial release converges", a
     .rollback(stable.releaseId)
     .pipe(Effect.runPromise);
   expect(fixture.events).toEqual(["strict-adoption", "converge", "active-smoke", "idle"]);
-  expect(result.adopting).toBeUndefined();
+  expect(result.phase).toBe("idle");
 });
 
 test("an incomplete declared runner fleet blocks promotion and the LKG commit", async () => {
   const fixture = harness();
-  const actualConvergence = makeConvergence({
+  const actualConvergence = await makeConvergence({
     stage: "prod",
     project: "fixture",
     region: "fixture",
     shell: () => Effect.succeed("kvitbit-prod-runner-0"),
-  });
+  }).pipe(Effect.provide(BunServices.layer), Effect.runPromise);
   const twoRunners = { ...candidate, inputs: { KVITBIT_RUNNER_COUNT: "2" } };
   const orchestrator = makeReleaseOrchestrator({
     ...fixture.ports,
@@ -615,7 +657,7 @@ test("release ancestry distinguishes a known commit from an unresolved commit", 
       Effect.result,
     );
     expect(unknown._tag).toBe("Failure");
-  }).pipe(Effect.runPromise));
+  }).pipe(Effect.provide(BunServices.layer), Effect.runPromise));
 
 test("automatic traffic restoration invalidates the soak of the restored LKG", () =>
   Effect.gen(function* () {

@@ -7,8 +7,8 @@ import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import * as Dashboard from "../../src/page/documents/dashboard.etsx";
-import { DocumentSummaryData, fmtMoney } from "../../src/page/documents/shared.etsx";
+import * as Dashboard from "../../src/page/documents/dashboard";
+import { DocumentSummaryData, fmtMoney } from "../../src/page/documents/shared";
 import { ctxFor, renderPath, WS } from "../support";
 import { runCommand, sessionWithRole } from "./fixtures";
 
@@ -151,11 +151,11 @@ describe("Dashboard page (Screen 08)", () => {
   test("renders KPI cards in a 2-column tile grid from 360px container width with overflow-safe typography", async () => {
     const { html } = await renderLoaded("en", sampleDashboard);
     expect(html).toContain(
-      'class="grid grid-cols-1 gap-3 @[360px]:grid-cols-2 @[760px]:grid-cols-4" data-slot="dashboard-kpis"',
+      'class="grid grid-cols-1 gap-3 @kpi:grid-cols-2 @split:grid-cols-4" data-slot="dashboard-kpis"',
     );
     expect(html).toContain("@container min-w-0");
-    expect(html).toContain("@[180px]:text-xl");
-    expect(html).toContain("whitespace-normal @[180px]:whitespace-nowrap");
+    expect(html).toContain("@card-compact:text-xl");
+    expect(html).toContain("whitespace-normal @card-compact:whitespace-nowrap");
   });
 
   test("init loads dashboard and recent documents", () => {

@@ -3,12 +3,15 @@
  */
 
 import type {
+  ConflictReason,
   ContactId,
   ContactRole,
   CurrencyCode,
   IsoDate,
+  IssueCode,
   Locale,
   PaymentMethod,
+  UnavailableDependency,
   VatTreatment,
 } from "@kvitbit/domain/contract";
 
@@ -65,7 +68,13 @@ export interface ImportWarning {
   readonly message: string;
 }
 
+interface PreviousRegistration {
+  readonly ico: string | null;
+  readonly note: string | null;
+}
+
 export interface ImportedContact {
+  readonly previousRegistration?: PreviousRegistration | undefined;
   readonly externalId: string;
   readonly name: string;
   readonly roles: readonly [ContactRole, ...Array<ContactRole>];
@@ -134,6 +143,11 @@ export interface ImportedExpenseVatLine {
 }
 
 export interface ImportedExpense {
+  readonly previousFields?:
+    | (PreviousRegistration & {
+        readonly vatLines: ReadonlyArray<ImportedExpenseVatLine>;
+      })
+    | undefined;
   readonly externalId: string;
   readonly supplierExternalId?: string | undefined;
   readonly supplierManual?:
@@ -199,7 +213,69 @@ export interface ImportExecutionResult {
   readonly warnings: ReadonlyArray<ImportWarning>;
 }
 
-export interface ProviderExportStep {
+export type ImportItemKind = "contact" | "document" | "expense" | "payment";
+
+type ImportItemDisposition =
+  | "pending"
+  | "in_progress"
+  | "fulfilled"
+  | "skipped"
+  | "blocked"
+  | "stopped";
+
+export type ImportOperation =
+  | "contact.lookup"
+  | "contact.probe"
+  | "contact.save"
+  | "document.import"
+  | "document.issue"
+  | "document.get"
+  | "document.edit"
+  | "document.cancel"
+  | "expense.record"
+  | "payment.record";
+
+type ImportEffect =
+  | "started"
+  | "matched"
+  | "committed"
+  | "replayed"
+  | "noop"
+  | "rejected"
+  | "unknown";
+
+export type ImportBlockReason =
+  | "contact.rejected"
+  | "document.missing_contact"
+  | "document.blocked"
+  | "document.skipped"
+  | "expense.blocked"
+  | "expense.skipped";
+
+export type ImportReason =
+  | ImportBlockReason
+  | IssueCode
+  | `conflict.${ConflictReason}`
+  | `unavailable.${UnavailableDependency}`
+  | "forbidden"
+  | "not_found"
+  | "unknown";
+
+export interface ImportEvent {
+  readonly kind: ImportItemKind;
+  readonly ordinal: number;
+  readonly disposition: ImportItemDisposition;
+  readonly operation?: ImportOperation | undefined;
+  readonly effect?: ImportEffect | undefined;
+  readonly reason?: ImportReason | undefined;
+  readonly retryAfterSeconds?: number | undefined;
+  readonly created?: number | undefined;
+  readonly warning?: ImportWarning | undefined;
+  readonly key?: string | undefined;
+  readonly recordId?: string | undefined;
+}
+
+interface ProviderExportStep {
   readonly label: string;
   readonly path: string;
   readonly choice: string;

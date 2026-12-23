@@ -63,7 +63,7 @@ const emailBodyHtml = (text: string): string => {
   );
 };
 
-export const plainDeliveryEmail = ({ subject, body }: ResolvedCopy): RenderedEmail => {
+const plainDeliveryEmail = ({ subject, body }: ResolvedCopy): RenderedEmail => {
   const text = body ?? subject;
   return { subject, html: emailBodyHtml(text), text };
 };
@@ -71,12 +71,14 @@ export const plainDeliveryEmail = ({ subject, body }: ResolvedCopy): RenderedEma
 export const renderDeliveryEmail =
   (render: RenderDeliveryEmail) =>
   (row: DeliveryRecord, copy: ResolvedCopy, attachmentSize: number) => {
-    const amount = row.emailAmount;
-    if (amount === undefined) return Effect.succeed(plainDeliveryEmail(copy));
+    const version = row.formatVersion ?? (row.emailAmount === undefined ? 1 : 2);
+    if (version === 1 || row.emailAmount === undefined) {
+      return Effect.succeed(plainDeliveryEmail(copy));
+    }
     return render({
       row,
       copy,
-      amount,
+      amount: row.emailAmount,
       attachmentSize,
       daysOverdue: Math.max(0, daysBetween(row.dueOn, pragueDate(Date.parse(row.createdAt)))),
     });

@@ -2,15 +2,21 @@
  * `WorkspacesRepo` over `workspaces`, `issuing_entities`, `tax_regime_periods`,
  * `workspace_slug_aliases`, `memberships`, `invitations` and `bank_accounts`.
  */
-import { WorkspacesModule, WorkspacesRepo } from "@kvitbit/core";
-import { StoreUnavailable, UniqueViolation } from "@kvitbit/core/ports";
+import {
+  DEFAULT_BRANDING,
+  MEMBERSHIP_USER_UNIQUE,
+  PaymentRounding,
+  SLUG_ALIAS_UNIQUE,
+  StoredImageRef,
+  WorkspacesRepo,
+} from "@kvitbit/core";
+import { type StoreUnavailable, UniqueViolation } from "@kvitbit/core/ports";
 import {
   BankAccountId,
   Conflict,
   CurrencyCode,
   EmailTexts,
   Hex,
-  ImageRef,
   InvitationId,
   InvitationRole,
   InvitationStatus,
@@ -49,8 +55,6 @@ type MembershipRow = Option.Option.Value<
 type InvitationRow = Effect.Success<ReturnType<WorkspacesRepo["Service"]["getInvitation"]>>;
 type BankAccountRow = Effect.Success<ReturnType<WorkspacesRepo["Service"]["getBankAccount"]>>;
 
-const { MEMBERSHIP_USER_UNIQUE, SLUG_ALIAS_UNIQUE } = WorkspacesModule;
-
 const invalidStoredValue = () => new Error("Invalid stored value");
 
 const readEmailTexts = parseJson(Schema.NullOr(EmailTexts));
@@ -68,13 +72,13 @@ const decodeNullableString = decodeStored(Schema.NullOr(Schema.String));
 const decodeTaxRegime = decodeStored(TaxRegime);
 const decodeLocale = decodeStored(Locale);
 const decodePaymentMethod = decodeStored(PaymentMethod);
-const decodePaymentRounding = decodeStored(WorkspacesModule.PaymentRounding);
+const decodePaymentRounding = decodeStored(PaymentRounding);
 const decodePdfTemplate = decodeStored(PdfTemplate);
 const decodeInvitationRole = decodeStored(InvitationRole);
 const decodeInvitationStatus = decodeStored(InvitationStatus);
 const decodeRole = decodeStored(Role);
 const decodeTheme = decodeBranding(ThemeSource);
-const decodeImageRef = decodeBranding(ImageRef);
+const decodeImageRef = decodeBranding(StoredImageRef);
 
 const writeWorkspaceChildren: NonNullable<TableSpec<WorkspaceRow>["writeChildren"]> = Effect.fn(
   "WorkspacesRepo.writeWorkspaceChildren",
@@ -115,17 +119,37 @@ const writeWorkspaceChildren: NonNullable<TableSpec<WorkspaceRow>["writeChildren
     yield* sql`insert into tax_regime_periods ${sql.insert(regimeRows)}`;
   }
   if (mode === "update") {
-    const defaultIds = EffectRecord.values(row.bankAccountByCurrency);
+    yield* sql`delete from workspace_default_bank_accounts where workspace_id = ${row.id}`;
+  }
+  const defaultEntries = EffectRecord.toEntries(row.bankAccountByCurrency);
+  if (Arr.isArrayNonEmpty(defaultEntries)) {
+    const defaultRows = Arr.map(defaultEntries, ([currency, bankAccountId]) => ({
+      workspace_id: row.id,
+      currency,
+      bank_account_id: bankAccountId,
+    }));
+    yield* sql`insert into workspace_default_bank_accounts ${sql.insert(defaultRows)}`;
+  }
+  // ADR-0013 expand dual-write: mirror defaults to bank_accounts.is_default for rollback/export parity
+  // without bumping bank_accounts.revision. Clear old defaults first to respect the unique partial index.
+  const defaultIds = Arr.map(defaultEntries, ([, bankAccountId]) => bankAccountId);
+  if (Arr.isArrayNonEmpty(defaultIds)) {
     yield* sql`
-          update bank_accounts set is_default = false
-          where workspace_id = ${row.id} and is_default = true
-        `;
-    if (defaultIds.length > 0) {
-      yield* sql`
-            update bank_accounts set is_default = true
-            where workspace_id = ${row.id} and id in ${sql.in(defaultIds)} and archived_at is null
-          `;
-    }
+      update bank_accounts
+      set is_default = false
+      where workspace_id = ${row.id} and is_default = true and id not in ${sql.in(defaultIds)}
+    `;
+    yield* sql`
+      update bank_accounts
+      set is_default = true
+      where workspace_id = ${row.id} and is_default = false and id in ${sql.in(defaultIds)}
+    `;
+  } else if (mode === "update") {
+    yield* sql`
+      update bank_accounts
+      set is_default = false
+      where workspace_id = ${row.id} and is_default = true
+    `;
   }
 });
 
@@ -207,9 +231,7 @@ const decodeWorkspace = (
     },
     branding: {
       pdfTemplate: decodePdfTemplate(row["pdf_template"]),
-      accentColor: Hex.make(
-        decodeString(row["accent_color"] ?? WorkspacesModule.DEFAULT_BRANDING.accentColor),
-      ),
+      accentColor: Hex.make(decodeString(row["accent_color"] ?? DEFAULT_BRANDING.accentColor)),
       footerText: decodeNullableString(row["footer_text"] ?? null),
       theme: row["theme_source"] === null ? null : decodeTheme(row["theme_source"]),
       logo: row["logo"] === null ? null : decodeImageRef(row["logo"]),
@@ -238,9 +260,9 @@ const decodeWorkspaces: TableSpec<WorkspaceRow>["decode"] = Effect.fn(
           order by effective_from asc, position asc
         `,
       sql<DbRow>`
-          select workspace_id, currency, id
-          from bank_accounts
-          where workspace_id in ${sql.in(ids)} and is_default = true and archived_at is null
+          select workspace_id, currency, bank_account_id as id
+          from workspace_default_bank_accounts
+          where workspace_id in ${sql.in(ids)}
         `,
     ],
     { concurrency: 1 },
@@ -398,30 +420,19 @@ const bankAccountSpec: TableSpec<BankAccountRow> = {
     ],
     ", ",
   ),
-  decode: Effect.fn("WorkspacesRepo.decodeBankAccounts")(function* (rows) {
-    const decoded: BankAccountRow[] = [];
-    for (const row of rows) {
-      const id = BankAccountId.make(decodeString(row["id"]));
-      if (row["iban"] === null) {
-        // Core bank accounts require an IBAN. The domestic account number cannot stand in for it.
-        return yield* StoreUnavailable.make({
-          cause: new Error(`Bank account ${id} has no stored IBAN`),
-        });
-      }
-      decoded.push({
-        id,
-        workspaceId: decodeWorkspaceId(row["workspace_id"]),
-        revision: Number(row["revision"]),
-        name: decodeNullableString(row["label"] ?? null),
-        iban: decodeString(row["iban"]),
-        bic: decodeNullableString(row["bic"] ?? null),
-        currency: CurrencyCode.make(decodeString(row["currency"])),
-        archived: row["archived_at"] !== null && row["archived_at"] !== undefined,
-        createdAt: decodeString(row["created_at"]),
-      });
-    }
-    return decoded;
-  }),
+  decode: decodeEach(
+    (row): BankAccountRow => ({
+      id: BankAccountId.make(decodeString(row["id"])),
+      workspaceId: decodeWorkspaceId(row["workspace_id"]),
+      revision: Number(row["revision"]),
+      name: decodeNullableString(row["label"] ?? null),
+      iban: decodeString(row["iban"]),
+      bic: decodeNullableString(row["bic"] ?? null),
+      currency: CurrencyCode.make(decodeString(row["currency"])),
+      archivedAt: decodeNullableString(row["archived_at"] ?? null),
+      createdAt: decodeString(row["created_at"]),
+    }),
+  ),
   encode: (row) => ({
     id: row.id,
     workspace_id: row.workspaceId,
@@ -429,7 +440,7 @@ const bankAccountSpec: TableSpec<BankAccountRow> = {
     iban: row.iban,
     bic: row.bic,
     currency: row.currency,
-    archived_at: row.archived ? DateTime.formatIso(DateTime.nowUnsafe()) : null,
+    archived_at: row.archivedAt,
     created_at: row.createdAt,
   }),
 };
@@ -607,6 +618,11 @@ const membershipOperations = (
       if (rows.length === 0) {
         return yield* missedMemberCas(sql, row.workspaceId, row.userId, row.id);
       }
+      // Rule S7: soft-delete does not fire ON DELETE CASCADE, so clear per-Workspace overrides explicitly.
+      yield* unavailable(
+        sql`delete from workspace_notification_preferences
+            where workspace_id = ${row.workspaceId} and user_id = ${row.userId}`,
+      );
     }),
   };
 };
@@ -715,12 +731,7 @@ export const WorkspacesRepoSql: Layer.Layer<WorkspacesRepo, never, SqlClient.Sql
         updateInvitation: invitations.update,
 
         listBankAccounts: Effect.fn("WorkspacesRepo.listBankAccounts")((workspaceId) =>
-          // Core omits archived accounts. Skip legacy rows it cannot decode.
-          bankAccounts.select(
-            workspaceId,
-            sql`archived_at is null or iban is not null`,
-            sql`order by created_at asc, id asc`,
-          ),
+          bankAccounts.select(workspaceId, undefined, sql`order by created_at asc, id asc`),
         ),
         getBankAccount: Effect.fn("WorkspacesRepo.getBankAccount")((workspaceId, id) =>
           bankAccounts.get(workspaceId, id),

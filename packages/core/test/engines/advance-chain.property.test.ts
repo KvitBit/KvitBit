@@ -39,16 +39,17 @@ import { ContactsRepoMemory } from "../../src/modules/contacts/repo";
 import { DocumentPayments } from "../../src/modules/documents";
 import { DeliveriesRepoMemory } from "../../src/modules/documents/deliveries/repo";
 import { LineViewData } from "../../src/modules/documents/view";
-import { ExpenseRecordsLive, ExpensesRepoMemory } from "../../src/modules/expenses";
+import { ExpenseRecordsLive } from "../../src/modules/expenses";
+import { ExpensesRepoMemory } from "../../src/modules/expenses/repo";
 import { NumberingSeries } from "../../src/modules/numbering";
-import { PaymentsRepoMemory } from "../../src/modules/payments";
+import { PaymentsRepoMemory } from "../../src/modules/payments/repo";
 import { ReportCompute } from "../../src/modules/reports";
 import { ReportsSource } from "../../src/modules/reports/source";
 import { ShareLinksRepoMemory } from "../../src/modules/sharelinks/repo";
 import { TaxProfilesRepoMemory } from "../../src/modules/taxProfile/repo";
 import { WorkspacesRepoMemory } from "../../src/modules/workspaces/repo";
 import { CoreStore } from "../../src/store/CoreStore";
-import { WORKSPACE_A } from "../helpers";
+import { WORKSPACE_A } from "../helpers/callers";
 import { CZK, EUR, fixing, invoiceInput, scenario } from "../modules/documents/fixtures";
 import { rng } from "./random";
 
@@ -246,7 +247,10 @@ const chain = (seed: number) => {
     const total = BigInt(Math.max(1, Math.round(Number(gross) * paidShare)));
     const cuts = Array.from({ length: paymentCount - 1 }, () =>
       BigInt(r.int(1, Math.max(1, Number(total) - 1))),
-    ).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    ).sort((a, b) => {
+      if (a < b) return -1;
+      return a > b ? 1 : 0;
+    });
     const parts = EffectArray.filter(
       EffectArray.map(
         [...cuts, total],
@@ -375,7 +379,11 @@ const splitOracle = (proforma: DocumentView, paid: bigint) => {
   }));
   let left = paid - EffectArray.reduce(raw, 0n, (a, r) => a + r.floor);
   const shares = EffectArray.map(raw, (r) => r.floor);
-  for (const r of [...raw].sort((a, b) => (a.rem === b.rem ? a.i - b.i : a.rem > b.rem ? -1 : 1))) {
+  const byRemainder = [...raw].sort((a, b) => {
+    if (a.rem === b.rem) return a.i - b.i;
+    return a.rem > b.rem ? -1 : 1;
+  });
+  for (const r of byRemainder) {
     if (left <= 0n) break;
     shares[r.i] = (shares[r.i] ?? 0n) + 1n;
     left--;

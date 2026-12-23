@@ -1,6 +1,7 @@
 import { dispositionFileName } from "@kvitbit/ui-port";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
+import * as Stream from "effect/Stream";
 import { siteOk } from "./api";
 
 export const browserOrigin = () => {
@@ -17,6 +18,46 @@ export const leaveApp = (url: string) =>
   });
 
 export const currentSearch = () => globalThis.location?.search ?? "";
+
+export const documentCookie = (): string | undefined =>
+  globalThis.document === undefined ? undefined : document.cookie;
+
+/** Browser-only: writes a lax 1-year cookie visible to SSR requests. */
+export const writeDocumentCookie = (input: {
+  readonly name: string;
+  readonly value: string;
+}): void => {
+  if (globalThis.document !== undefined) {
+    document.cookie = `${input.name}=${encodeURIComponent(input.value)}; path=/; max-age=31536000; samesite=lax`;
+  }
+};
+
+export const browserLanguages = (): ReadonlyArray<string> | undefined =>
+  globalThis.navigator === undefined ? undefined : (navigator.languages ?? [navigator.language]);
+
+export const browserOnline: Effect.Effect<boolean> = Effect.sync(
+  () => globalThis.navigator?.onLine ?? true,
+);
+
+export const browserPlatform = (): string => {
+  if (globalThis.navigator === undefined) return "";
+  const platform: string = navigator.platform;
+  return platform.length > 0 ? platform : navigator.userAgent;
+};
+
+export const browserServiceWorker = (): ServiceWorkerContainer | undefined =>
+  globalThis.navigator?.serviceWorker;
+
+export const browserUserAgent = (): string =>
+  globalThis.navigator === undefined ? "" : navigator.userAgent;
+
+export const documentVisible: Stream.Stream<Event> = Stream.suspend(() =>
+  globalThis.document === undefined
+    ? Stream.empty
+    : Stream.fromEventListener<Event>(document, "visibilitychange").pipe(
+        Stream.filter(() => document.visibilityState === "visible"),
+      ),
+);
 
 export const writeClipboard = Effect.fn("writeClipboard")(function* (text: string) {
   const clipboard = globalThis.navigator?.clipboard;

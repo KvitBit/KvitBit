@@ -80,7 +80,7 @@ export interface ReportDocument {
 }
 
 /** A counterparty's tax identity: DIČ or EU VAT ID as entered, IČO, ISO 3166-1 alpha-2 country. */
-export interface ReportCounterparty {
+interface ReportCounterparty {
   readonly dic: string | null;
   readonly ico: string | null;
   readonly country: string;
@@ -141,8 +141,10 @@ export interface ReportExpense {
 }
 
 export interface DateRange {
-  readonly from: IsoDate;
-  readonly to: IsoDate;
+  readonly from?: IsoDate | undefined;
+  readonly to?: IsoDate | undefined;
+  /** Optional ID restriction for paginated archive reads. */
+  readonly ids?: ReadonlyArray<string> | undefined;
 }
 
 type ActivityOrder = Pick<DashboardActivity, "at" | "id">;
@@ -156,7 +158,7 @@ export const compareActivity: {
   return a.id < b.id ? 1 : -1;
 });
 
-export interface ReportsSourceShape {
+export interface ReportsSourceService {
   readonly recentActivity: (
     workspaceId: WorkspaceId,
     kinds: ReadonlySet<DashboardActivity["kind"]>,
@@ -208,7 +210,7 @@ export interface TaxRegimePeriod {
   readonly regime: TaxRegime;
 }
 
-export class ReportsSource extends Context.Service<ReportsSource, ReportsSourceShape>()(
+export class ReportsSource extends Context.Service<ReportsSource, ReportsSourceService>()(
   "@kvitbit/core/modules/reports/source/ReportsSource",
 ) {}
 
@@ -242,8 +244,11 @@ const EMPTY: ReportsSourceData = {
   taxProfiles: [],
 };
 
-const inRange = (date: IsoDate | null, range: DateRange) =>
-  date !== null && range.from <= date && date <= range.to;
+const inRange = (id: string, date: IsoDate | null, range: DateRange) =>
+  date !== null &&
+  (range.from === undefined || range.from <= date) &&
+  (range.to === undefined || date <= range.to) &&
+  (range.ids === undefined || range.ids.includes(id));
 
 /** Test control of `ReportsSourceMemory`: the rows it serves (any order) and an outage flag. */
 export class ReportsSourceFake extends Context.Service<
@@ -279,7 +284,7 @@ const makeFake = Effect.gen(function* () {
 /** In-memory `ReportsSource` serving the rows seeded through `ReportsSourceFake`. */
 export const ReportsSourceMemory: Layer.Layer<ReportsSource | ReportsSourceFake> =
   ReportsSourceFake.pipe(
-    Effect.map((fake): ReportsSourceShape => {
+    Effect.map((fake): ReportsSourceService => {
       const read = Effect.fn("read")(function* <A>(f: (d: ReportsSourceData) => A) {
         if (yield* Ref.get(fake.unavailable)) {
           return yield* StoreUnavailable.make({});
@@ -294,7 +299,7 @@ export const ReportsSourceMemory: Layer.Layer<ReportsSource | ReportsSourceFake>
           read((d) =>
             EffectArray.filter(
               d.documents,
-              (row) => row.workspaceId === workspaceId && inRange(row[range.field], range),
+              (row) => row.workspaceId === workspaceId && inRange(row.id, row[range.field], range),
             ),
           ),
         openReceivables: (workspaceId) =>
@@ -311,14 +316,14 @@ export const ReportsSourceMemory: Layer.Layer<ReportsSource | ReportsSourceFake>
           read((d) =>
             EffectArray.filter(
               d.payments,
-              (row) => row.workspaceId === workspaceId && inRange(row.paidOn, range),
+              (row) => row.workspaceId === workspaceId && inRange(row.id, row.paidOn, range),
             ),
           ),
         expenses: (workspaceId, range) =>
           read((d) =>
             EffectArray.filter(
               d.expenses,
-              (row) => row.workspaceId === workspaceId && inRange(row[range.field], range),
+              (row) => row.workspaceId === workspaceId && inRange(row.id, row[range.field], range),
             ),
           ),
         incompleteExpenses: (workspaceId) =>

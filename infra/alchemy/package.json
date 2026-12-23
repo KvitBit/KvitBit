@@ -3,6 +3,13 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "exports": {
+    "./config": "./src/config.ts",
+    "./deploy-preflight": "./src/deploy-preflight.ts",
+    "./env": "./src/env.ts",
+    "./release/ledger": "./src/release/ledger.ts",
+    "./release/migration-contracts": "./src/release/migration-contracts.ts"
+  },
   "scripts": {
     "lint": "biome check --error-on-warnings .",
     "typecheck": "effect-tsgo tsc -p tsconfig.json",
@@ -10,8 +17,8 @@
     "test:suite": ":",
     "test:selfhost": "bun test test/selfhost.test.ts",
     "test:stack": "BUN_JSC_useFTLJIT=false bun test test/stack.test.ts",
-    "test:mail": "bun test test/mail-forwarder.test.ts",
-    "test:infra": "bun test test/bootstrap-stage.test.ts test/cloudflare-edge.test.ts test/monitoring-provider.test.ts test/preview.test.ts test/turbo-cache.test.ts test/custom-providers.test.ts test/cloudflare-dns-adoption.test.ts test/neon.test.ts test/state-encryption.test.ts test/release-adapters.test.ts test/release-cli.test.ts test/release-cloud-run.test.ts test/server-revision-restore.test.ts test/release-convergence.test.ts test/release-drift.test.ts test/release-ledger.test.ts test/release-replay.test.ts test/release.test.ts",
+    "test:mail": "bun test test/mail-forwarder.test.ts test/bank-mail.test.ts",
+    "test:infra": "bun test test/bootstrap-stage.test.ts test/foundation-deploy.test.ts test/edge-cutback.test.ts test/cloudflare-edge.test.ts test/edge-providers.test.ts test/monitoring-provider.test.ts test/preview.test.ts test/turbo-cache.test.ts test/custom-providers.test.ts test/cloudflare-dns-adoption.test.ts test/neon.test.ts test/state-encryption.test.ts test/mobile-production-source-gcs.test.ts test/release-adapters.test.ts test/release-cli.test.ts test/release-cloud-run.test.ts test/server-revision-restore.test.ts test/release-convergence.test.ts test/release-drift.test.ts test/release-ledger.test.ts test/release-replay.test.ts test/release.test.ts",
     "plan": "bunx alchemy plan",
     "release": "bun src/release/cli.ts",
     "deploy": "bunx alchemy deploy",
@@ -26,6 +33,9 @@
     "@distilled.cloud/neon": "1.0.0-rc.23",
     "@effect/platform-bun": "4.2.1",
     "@effect/platform-node": "4.2.1",
+    "@kvitbit/config-contract": "workspace:*",
+    "@kvitbit/edge-worker": "workspace:*",
+    "@kvitbit/mail-forwarder": "workspace:*",
     "alchemy": "2.0.0-beta.88",
     "effect": "4.2.1"
   }

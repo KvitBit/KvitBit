@@ -13,14 +13,16 @@ import * as Schema from "effect/Schema";
 import type * as Stream from "effect/Stream";
 
 import type { UiError } from "../api/errors";
-import type { ViewRead } from "./facade";
+import type { Intercept } from "./facade";
 import type { OnlineCall, OnlineClient } from "./online";
 import type {
   CachedCollection,
   CachedList,
   CachedRecord,
   Checkpoint,
+  CollectionProgress,
   Intent,
+  LookupSnapshot,
   Reply,
   SavedView,
   StorageScope,
@@ -72,8 +74,7 @@ export interface CachePlan {
   /** Compare progress inside the transaction, including invalidations without a feed move. */
   readonly progressAfter?: {
     readonly collection: CachedCollection;
-    readonly key: string;
-    readonly previous: CachedList | null;
+    readonly previous: CollectionProgress | null;
   };
   readonly putRecords: ReadonlyArray<CachedRecord>;
   readonly deleteRecords: ReadonlyArray<{
@@ -93,8 +94,14 @@ export interface CachePlan {
     readonly collection: CachedCollection;
     readonly id: string;
   }>;
+  /** Dedicated versioned lookup snapshot update (generation-checked inside the transaction). */
+  readonly putLookup?: LookupSnapshot | undefined;
+  /** Removes a lookup snapshot by id. */
+  readonly deleteLookup?: string | undefined;
+  /** Dedicated backfill / delta-repair progress update for one collection. */
+  readonly putProgress?: CollectionProgress | undefined;
   readonly checkpoint: Option.Option<Checkpoint>;
-  /** Merge one reply inside the checkpoint transaction, or forget all views on denial. */
+  /** Merge one saved view inside the checkpoint transaction, or forget all views on denial. */
   readonly view?: {
     readonly cursor: string;
     readonly tag: string;
@@ -117,24 +124,12 @@ export interface CachePlan {
 /** One atomic observation of the feed head and durable collection progress. */
 export interface CacheCoverage {
   readonly checkpoint: Option.Option<Checkpoint>;
-  readonly markers: ReadonlyArray<CachedList>;
+  readonly progress: ReadonlyArray<CollectionProgress>;
 }
 
-/** Only the identity and revision needed to continue an open editor in another tab. */
-export const RecordConfirmations = Schema.Array(
-  Schema.Struct({
-    intentId: Schema.String,
-    collection: Schema.Literals(["priceListItems", "expenses"]),
-    createIntentId: Schema.optionalKey(Schema.String),
-    id: Schema.String,
-    revision: Schema.Int,
-  }),
-);
-export type RecordConfirmations = typeof RecordConfirmations.Type;
 export type OutboxUpdate<A> = (
   current: ReadonlyArray<Intent>,
-  confirmations: RecordConfirmations,
-) => readonly [ReadonlyArray<Intent>, A, (RecordConfirmations | undefined)?];
+) => readonly [ReadonlyArray<Intent>, A];
 
 /**
  * One scope's database. Every method is one transaction; `updateOutbox` runs `f` synchronously
@@ -143,20 +138,32 @@ export type OutboxUpdate<A> = (
  */
 export interface ScopeStorage {
   readonly readRecord: (
-    collection: CachedRecord["collection"],
+    collection: CachedCollection,
     id: string,
   ) => Effect.Effect<Option.Option<CachedRecord>, StorageError>;
   readonly readList: (
     collection: CachedCollection,
     key: string,
   ) => Effect.Effect<Option.Option<CachedList>, StorageError>;
-  readonly readCoverage: (key: string) => Effect.Effect<CacheCoverage, StorageError>;
+  readonly readLookup: (id: string) => Effect.Effect<Option.Option<LookupSnapshot>, StorageError>;
+  readonly readProgress: (
+    collection: CachedCollection,
+  ) => Effect.Effect<Option.Option<CollectionProgress>, StorageError>;
+  readonly readView: (key: string) => Effect.Effect<Option.Option<SavedView>, StorageError>;
+  readonly readCoverage: Effect.Effect<CacheCoverage, StorageError>;
   readonly readCheckpoint: Effect.Effect<Option.Option<Checkpoint>, StorageError>;
   readonly commitCache: (plan: CachePlan) => Effect.Effect<void, StorageError>;
   readonly readOutbox: Effect.Effect<ReadonlyArray<Intent>, StorageError>;
-  readonly readConfirmations: Effect.Effect<RecordConfirmations, StorageError>;
   /** Strict durability. `f` returns the next rows and a result; it must not throw or yield. */
   readonly updateOutbox: <A>(f: OutboxUpdate<A>) => Effect.Effect<A, StorageError>;
+  /**
+   * Atomically reduces the outbox and applies the derived local cache plan (if any) in one
+   * synchronous strict-durability transaction (ADR-0018 `OverlayMonotone`).
+   */
+  readonly settle: <A>(
+    f: OutboxUpdate<A>,
+    cachePlan?: (result: A) => CachePlan | null,
+  ) => Effect.Effect<A, StorageError>;
   /** Deletes every cached record, list and the checkpoint; the outbox stays. */
   readonly wipeCache: Effect.Effect<void, StorageError>;
   /**
@@ -179,7 +186,7 @@ export type PersistenceEvent =
   /** `onclose`/`UnknownError` reopen: the scope's cache was wiped as suspect. */
   | { readonly _tag: "Reopened"; readonly scope: StorageScope };
 
-export interface LocalPersistenceShape {
+export interface LocalPersistenceService {
   readonly open: (scope: StorageScope) => Effect.Effect<ScopeStorage, StorageError>;
   /** Closes the connection (if open) and deletes the scope's database. */
   readonly drop: (scope: StorageScope) => Effect.Effect<void, StorageError>;
@@ -227,7 +234,7 @@ export interface StoreNotice {
   readonly epoch?: number;
 }
 
-export interface LocalCoordinationShape {
+export interface LocalCoordinationService {
   /** `false` when Web Locks is missing: no intent may be persisted (fail closed). */
   readonly locksAvailable: boolean;
   /**
@@ -329,7 +336,7 @@ export interface RemotePushEvent {
 }
 
 /** The server, as the store sees it: every reply classified, every body encoded JSON. */
-export interface LocalRemoteShape {
+export interface LocalRemoteService {
   readonly lookups: (
     workspaceId: WorkspaceId,
     tags: Partial<Record<keyof WorkspaceLookups, string>>,
@@ -365,13 +372,13 @@ export interface LocalRemoteShape {
   /** The typed client minus store-owned endpoints; `guard` runs before every call. */
   readonly online: (
     guard: (call: OnlineCall) => Effect.Effect<void, UiError>,
-    read?: ViewRead,
+    intercept?: Intercept,
   ) => OnlineClient;
   readonly site: (request: SiteRequest) => Effect.Effect<SiteResponse, UiError>;
 }
 
 /** Browser key-value storage for preferences and small keys (ui-port-contracts 5.4, `KeyValue`). */
-export interface KeyValueShape {
+export interface KeyValueService {
   /** None means storage could not be read. Only Some(false) confirms absence. */
   readonly localPresence: (key: string) => Effect.Effect<Option.Option<boolean>>;
   readonly get: (area: "local" | "session", key: string) => Effect.Effect<Option.Option<string>>;
@@ -380,28 +387,29 @@ export interface KeyValueShape {
 }
 
 /** The current clock and id source, injected so the reducer and its replay stay deterministic. */
-export interface LocalClockShape {
+export interface LocalClockService {
   readonly now: Effect.Effect<number>;
   /** A UUIDv7, for intent ids and request keys. */
   readonly uuid: Effect.Effect<string>;
 }
 
-export class LocalPersistence extends Context.Service<LocalPersistence, LocalPersistenceShape>()(
+export class LocalPersistence extends Context.Service<LocalPersistence, LocalPersistenceService>()(
   "@kvitbit/ui-port/local/ports/LocalPersistence",
 ) {}
 
-export class LocalCoordination extends Context.Service<LocalCoordination, LocalCoordinationShape>()(
-  "@kvitbit/ui-port/local/ports/LocalCoordination",
-) {}
+export class LocalCoordination extends Context.Service<
+  LocalCoordination,
+  LocalCoordinationService
+>()("@kvitbit/ui-port/local/ports/LocalCoordination") {}
 
-export class LocalRemote extends Context.Service<LocalRemote, LocalRemoteShape>()(
+export class LocalRemote extends Context.Service<LocalRemote, LocalRemoteService>()(
   "@kvitbit/ui-port/local/ports/LocalRemote",
 ) {}
 
-export class KeyValue extends Context.Service<KeyValue, KeyValueShape>()(
+export class KeyValue extends Context.Service<KeyValue, KeyValueService>()(
   "@kvitbit/ui-port/local/ports/KeyValue",
 ) {}
 
-export class LocalClock extends Context.Service<LocalClock, LocalClockShape>()(
+export class LocalClock extends Context.Service<LocalClock, LocalClockService>()(
   "@kvitbit/ui-port/local/ports/LocalClock",
 ) {}

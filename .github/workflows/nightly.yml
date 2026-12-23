@@ -91,15 +91,11 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-bun-
       - run: bun install --frozen-lockfile
-      - name: Postgres 17 adapter contention tests
-        run: bun test ./packages/adapters/test/sql/contention.postgres.test.ts
-        env:
-          DATABASE_URL: ${{ env.KVITBIT_CONTENTION_PG_URL }}
-      - name: Additional Postgres 17 contention suites
+      - name: Postgres 17 contention suites
         run: |
           mapfile -t files < <(git ls-files '*.contention.ts')
           if [ "${#files[@]}" -eq 0 ]; then
-            echo "::notice::No additional *.contention.ts suites found."
+            echo "::notice::No *.contention.ts suites found."
             exit 0
           fi
           bun test "${files[@]/#/./}"
@@ -142,8 +138,9 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun scripts/turbo-run.ts @kvitbit/mobile#test:core @kvitbit/mobile#test:features --concurrency=2
 
+  # Runs as GCP_DRIFT_SERVICE_ACCOUNT (ADR-0003): read-only grants, impersonable only from main.
   release-drift:
-    if: github.event_name == 'schedule'
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -174,6 +171,16 @@ jobs:
         with:
           bun-version: 1.4.2
       - run: bun install --frozen-lockfile
+      # Without a service account the auth action federates as the bare GitHub principal and only
+      # fails later on Secret Manager.
+      - name: Require the drift service account
+        env:
+          DRIFT_SERVICE_ACCOUNT: ${{ vars.GCP_DRIFT_SERVICE_ACCOUNT }}
+        run: |
+          if [[ -z "$DRIFT_SERVICE_ACCOUNT" ]]; then
+            echo "::error::Set the GCP_DRIFT_SERVICE_ACCOUNT repository variable (ADR-0003)."
+            exit 1
+          fi
       - uses: google-github-actions/auth@v3
         with:
           project_id: ${{ vars.GCP_PROJECT_ID }}
@@ -193,14 +200,15 @@ jobs:
             printf '::add-mask::%s\n' "${value//%/%25}" >&2
             printf '%s' "$value"
           }
-          NEON_API_KEY=$(load_credential kvitbit-prod-neon-drift-api-key)
+          # The deploy job's credentials; the drift account may read only these payloads.
+          NEON_API_KEY=$(load_credential kvitbit-prod-neon-api-key)
           export NEON_API_KEY
           if [[ "$KVITBIT_MANAGE_RESEND_DOMAIN" == true ]]; then
-            RESEND_API_KEY=$(load_credential kvitbit-prod-resend-drift-api-key)
+            RESEND_API_KEY=$(load_credential kvitbit-prod-resend-api-key)
             export RESEND_API_KEY
           fi
           if [[ -n "$KVITBIT_MANAGED_GITHUB_REPO" ]]; then
-            GH_TOKEN=$(load_credential kvitbit-prod-github-drift-access-token)
+            GH_TOKEN=$(load_credential kvitbit-prod-github-access-token)
             export GH_TOKEN
           else
             unset KVITBIT_MANAGED_GITHUB_REPO

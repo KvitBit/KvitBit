@@ -1,0 +1,22 @@
+{
+  "name": "@kvitbit/local-adapters",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./remote": "./src/remote/index.ts",
+    "./browser": "./src/browser/index.ts"
+  },
+  "scripts": {
+    "lint": "biome check --error-on-warnings .",
+    "typecheck": "effect-tsgo tsc -p tsconfig.json",
+    "test": "bun test --pass-with-no-tests",
+    "test:suite": ":"
+  },
+  "dependencies": {
+    "@kvitbit/api-contract": "workspace:*",
+    "@kvitbit/domain": "workspace:*",
+    "@kvitbit/ui-port": "workspace:*",
+    "effect": "4.2.1"
+  }
+}

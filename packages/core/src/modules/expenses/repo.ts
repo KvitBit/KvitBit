@@ -7,6 +7,7 @@
 import type {
   AttachmentId,
   Conflict,
+  ContactId,
   ExpenseId,
   ExpenseStatus,
   IsoDate,
@@ -16,8 +17,10 @@ import type {
 import * as EffectArray from "effect/Array";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Fn from "effect/Function";
 import * as Layer from "effect/Layer";
 import type * as Option from "effect/Option";
+import * as EffectString from "effect/String";
 import type { StoreUnavailable, UniqueViolation } from "../../store/CoreStore";
 import type { Collection } from "../../store/tables";
 import { defineCollection, MemoryTables } from "../../store/tables";
@@ -46,6 +49,8 @@ export const AttachmentsTable = defineCollection<AttachmentRow>({
 export interface ExpensePageRequest {
   /** Only this status; absent: every status. */
   readonly status?: ExpenseStatus | undefined;
+  /** Only expenses linked to this supplier contact; absent: every supplier. */
+  readonly supplierContactId?: ContactId | undefined;
   /** Keyset: ids strictly below this one (newest first). */
   readonly beforeId?: ExpenseId | undefined;
   readonly limit: number;
@@ -86,13 +91,14 @@ export class ExpensesRepo extends Context.Service<
       { readonly row: ExpenseRow; readonly attachments: ReadonlyArray<AttachmentRow> },
       NotFound | StoreUnavailable
     >;
-    /** Live complete Expenses whose `field` falls in [from, to]. */
+    /** Live complete Expenses whose `field` falls in [from, to] (open bounds when omitted). */
     readonly completeIn: (
       workspaceId: WorkspaceId,
       range: {
         readonly field: "issuedOn" | "taxPoint";
-        readonly from: IsoDate;
-        readonly to: IsoDate;
+        readonly from?: IsoDate | undefined;
+        readonly to?: IsoDate | undefined;
+        readonly ids?: ReadonlyArray<string> | undefined;
       },
     ) => Effect.Effect<ReadonlyArray<ExpenseRow>, StoreUnavailable>;
     readonly countIncomplete: (workspaceId: WorkspaceId) => Effect.Effect<number, StoreUnavailable>;
@@ -123,33 +129,44 @@ export class ExpensesRepo extends Context.Service<
       workspaceId: WorkspaceId,
       expenseIds: ReadonlyArray<ExpenseId>,
     ) => Effect.Effect<ReadonlyArray<AttachmentRow>, StoreUnavailable>;
+    /** Live Expenses matching normalized variableSymbol (or supplierDocumentNumber digits when variableSymbol is null). */
+    readonly findByVariableSymbol: (
+      workspaceId: WorkspaceId,
+      normalizedVs: string,
+    ) => Effect.Effect<ReadonlyArray<ExpenseRow>, StoreUnavailable>;
   }
 >()("@kvitbit/core/modules/expenses/repo/ExpensesRepo") {}
 
-const pageRows = (
+const pageRows = Effect.fn("ExpensesRepo.pageRows")(function* (
   expenses: Collection<ExpenseRow>,
   workspaceId: WorkspaceId,
   request: ExpensePageRequest,
-) => {
+) {
   const where =
     request.status === undefined
       ? { removedAt: null }
       : { removedAt: null, status: request.status };
-  const query = {
+  const base = {
     where,
     orderBy: ["id"],
     direction: "desc",
-    limit: request.limit,
   } as const;
-  return expenses
-    .list(
-      workspaceId,
-      request.beforeId === undefined
-        ? query
-        : { ...query, range: { id: { lt: request.beforeId } } },
-    )
-    .pipe(Effect.map((rows) => EffectArray.filter(rows, (row) => row.removedAt === null)));
-};
+  const withLimit =
+    request.supplierContactId === undefined ? { ...base, limit: request.limit } : base;
+  const query =
+    request.beforeId === undefined
+      ? withLimit
+      : { ...withLimit, range: { id: { lt: request.beforeId } } };
+  const rows = yield* expenses.list(workspaceId, query);
+  const live = EffectArray.filter(
+    rows,
+    (row) =>
+      row.removedAt === null &&
+      (request.supplierContactId === undefined ||
+        row.supplier?.contactId === request.supplierContactId),
+  );
+  return request.supplierContactId === undefined ? live : live.slice(0, request.limit);
+});
 
 const withAttachmentCounts = (
   rows: ReadonlyArray<ExpenseRow>,
@@ -165,9 +182,17 @@ const withAttachmentCounts = (
 type ExpenseReportRange = Parameters<ExpensesRepo["Service"]["completeIn"]>[1];
 
 const fallsInRange = (row: ExpenseRow, range: ExpenseReportRange) => {
+  if (range.ids !== undefined && !range.ids.includes(row.id)) return false;
   const date = range.field === "issuedOn" ? row.issuedOn : (row.figures?.taxPoint ?? null);
-  return date !== null && date >= range.from && date <= range.to;
+  return (
+    date !== null &&
+    (range.from === undefined || date >= range.from) &&
+    (range.to === undefined || date <= range.to)
+  );
 };
+
+const NON_DIGITS_RE = /\D+/g;
+const LEADING_ZEROS_RE = /^0+/;
 
 /** In-memory `ExpensesRepo` on `MemoryTables` (tests). */
 export const ExpensesRepoMemory: Layer.Layer<ExpensesRepo, never, MemoryTables> = MemoryTables.pipe(
@@ -210,7 +235,23 @@ export const ExpensesRepoMemory: Layer.Layer<ExpensesRepo, never, MemoryTables> 
       insertAttachment: attachments.insert,
       removeAttachment: (ws, id, rev) => attachments.remove(ws, id, rev),
       attachmentsOf,
+      findByVariableSymbol: Effect.fn("ExpensesRepo.findByVariableSymbol")((ws, normalizedVs) =>
+        Effect.map(expenses.list(ws, { where: { removedAt: null } }), (rows) =>
+          EffectArray.filter(rows, (row) => matchesExpenseVs(row, normalizedVs)),
+        ),
+      ),
     };
   }),
   Layer.effect(ExpensesRepo),
 );
+
+function matchesExpenseVs(row: ExpenseRow, normalizedVs: string): boolean {
+  const source = row.variableSymbol ?? row.supplierDocumentNumber;
+  if (source === null) return false;
+  const clean = Fn.pipe(
+    source,
+    EffectString.replace(NON_DIGITS_RE, ""),
+    EffectString.replace(LEADING_ZEROS_RE, ""),
+  );
+  return clean !== "" && clean === normalizedVs;
+}

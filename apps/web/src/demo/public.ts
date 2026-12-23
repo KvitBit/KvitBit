@@ -77,22 +77,21 @@ const buildShareFixture = (token: string): unknown | null => {
   const currency = isEur ? "EUR" : "CZK";
 
   const amounts = shareAmounts(isProforma, isCreditNote, isEur);
+  const kind = shareKind(isProforma, isCreditNote);
+  const number = shareNumber(isProforma, isCreditNote, isEur);
+  const settlement = shareSettlement(isPaid, isCreditNote);
+  const issuedOn = isOverdue ? "2026-09-01" : "2026-11-10";
+  const lineAmount = shareLineAmount(isCreditNote, isEur);
 
   const raw = {
-    kind: isProforma ? "proforma" : isCreditNote ? "credit_note" : "invoice",
-    number: isProforma
-      ? "ZF-2026-0018"
-      : isCreditNote
-        ? "OD-2026-0003"
-        : isEur
-          ? "2026-0043"
-          : "2026-0042",
+    kind,
+    number,
     status: "issued",
-    settlement: isPaid ? "paid" : isCreditNote ? "credited" : "unpaid",
+    settlement,
     taxDocument: !isProforma,
     dates: {
-      issuedOn: isOverdue ? "2026-09-01" : "2026-11-10",
-      taxableSupplyOn: isProforma ? null : isOverdue ? "2026-09-01" : "2026-11-10",
+      issuedOn,
+      taxableSupplyOn: isProforma ? null : issuedOn,
       dueOn: isOverdue ? "2026-09-15" : "2026-11-24",
     },
     issuer: {
@@ -145,6 +144,7 @@ const buildShareFixture = (token: string): unknown | null => {
     lines: [
       {
         id: demoId(401),
+        item: null,
         description: isCreditNote
           ? "Dobropis: návrh vizuální identity"
           : "Návrh vizuální identity a typografie",
@@ -152,8 +152,9 @@ const buildShareFixture = (token: string): unknown | null => {
         unit: "ks",
         unitPrice: isEur ? "1500.00" : "40000.00",
         ratePercent: isProforma ? "0" : "21",
-        amount: isCreditNote ? (isEur ? "-1500.00" : "-40000.00") : isEur ? "1500.00" : "40000.00",
+        amount: lineAmount,
         treatment: isProforma ? "outside_scope" : "standard",
+        deducts: null,
       },
     ],
     totals: {
@@ -174,7 +175,7 @@ const buildShareFixture = (token: string): unknown | null => {
       vatCzk: isEur ? { amount: "7938.00", currency: "CZK" } : null,
     },
     statutoryNotes: isProforma
-      ? [{ code: "proforma.not_tax_document", text: "Zálohová faktura není daňovým dokladem." }]
+      ? [{ code: "proforma_not_tax_document", text: "Zálohová faktura není daňovým dokladem." }]
       : [],
     paymentQr: sharePaymentQr(isPaid || isCreditNote, isEur),
     language: isEur ? "en" : "cs",
@@ -192,84 +193,133 @@ const buildShareFixture = (token: string): unknown | null => {
   return wire(shareCodec, raw);
 };
 
+const shareKind = (isProforma: boolean, isCreditNote: boolean) => {
+  if (isProforma) return "proforma";
+  if (isCreditNote) return "credit_note";
+  return "invoice";
+};
+
+const shareNumber = (isProforma: boolean, isCreditNote: boolean, isEur: boolean) => {
+  if (isProforma) return "ZF-2026-0018";
+  if (isCreditNote) return "OD-2026-0003";
+  return isEur ? "2026-0043" : "2026-0042";
+};
+
+const shareSettlement = (isPaid: boolean, isCreditNote: boolean) => {
+  if (isPaid) return "paid";
+  if (isCreditNote) return "credited";
+  return "unpaid";
+};
+
+const shareLineAmount = (isCreditNote: boolean, isEur: boolean) => {
+  const base = isEur ? "1500.00" : "40000.00";
+  return isCreditNote ? `-${base}` : base;
+};
+
+const shareNetAmount = (isCreditNote: boolean, isEur: boolean) => {
+  if (isCreditNote) return "-40000.00";
+  return isEur ? "1500.00" : "40000.00";
+};
+
+const shareVatAmount = (isProforma: boolean, isCreditNote: boolean, isEur: boolean) => {
+  if (isProforma) return "0.00";
+  if (isCreditNote) return "-8400.00";
+  return isEur ? "315.00" : "8400.00";
+};
+
+const shareGrossAmount = (isProforma: boolean, isCreditNote: boolean, isEur: boolean) => {
+  if (isCreditNote) return "-48400.00";
+  if (isEur) return "1815.00";
+  return isProforma ? "40000.00" : "48400.00";
+};
+
 const shareAmounts = (isProforma: boolean, isCreditNote: boolean, isEur: boolean) => ({
-  net: isCreditNote ? "-40000.00" : isEur ? "1500.00" : "40000.00",
-  vat: isProforma ? "0.00" : isCreditNote ? "-8400.00" : isEur ? "315.00" : "8400.00",
-  gross: isCreditNote ? "-48400.00" : isEur ? "1815.00" : isProforma ? "40000.00" : "48400.00",
+  net: shareNetAmount(isCreditNote, isEur),
+  vat: shareVatAmount(isProforma, isCreditNote, isEur),
+  gross: shareGrossAmount(isProforma, isCreditNote, isEur),
 });
 
-const sharePaymentQr = (settled: boolean, isEur: boolean) =>
-  settled
-    ? null
-    : isEur
-      ? {
-          format: "epc",
-          payload: Arr.join(
-            [
-              "BCD",
-              "002",
-              "1",
-              "SCT",
-              "FIOBCZPPXXX",
-              "Novak Design s.r.o.",
-              "CZ9320100000002000145399",
-              "EUR1815.00",
-              "",
-              "20260043",
-            ],
-            "\n",
-          ),
-        }
-      : {
-          format: "spayd",
-          payload:
-            "SPD*1.0*ACC:CZ9320100000002000145399*AM:48400.00*CC:CZK*X-VS:20260042*MSG:Faktura 2026-0042",
-        };
+const sharePaymentQr = (settled: boolean, isEur: boolean) => {
+  if (settled) return null;
+  if (isEur) {
+    return {
+      format: "epc",
+      payload: Arr.join(
+        [
+          "BCD",
+          "002",
+          "1",
+          "SCT",
+          "FIOBCZPPXXX",
+          "Novak Design s.r.o.",
+          "CZ9320100000002000145399",
+          "EUR1815.00",
+          "",
+          "20260043",
+        ],
+        "\n",
+      ),
+    };
+  }
+  return {
+    format: "spayd",
+    payload:
+      "SPD*1.0*ACC:CZ9320100000002000145399*AM:48400.00*CC:CZK*X-VS:20260042*MSG:Faktura 2026-0042",
+  };
+};
+
+const invitationStatusFor = (token: string) => {
+  switch (token) {
+    case "demo-expired":
+      return "expired";
+    case "demo-revoked":
+      return "revoked";
+    case "demo-accepted":
+      return "accepted";
+    default:
+      return "pending";
+  }
+};
 
 const buildInvitationFixture = (token: string): unknown | null => {
   if (token === "not-found") return null;
-  const invStatus =
-    token === "demo-expired"
-      ? "expired"
-      : token === "demo-revoked"
-        ? "revoked"
-        : token === "demo-accepted"
-          ? "accepted"
-          : "pending";
   return wire(InvitationPeek, {
     workspaceName: DEMO_WORKSPACE.name,
     inviterName: "Petr Svoboda",
     role: "member",
     email: DEMO_USER.email,
-    status: invStatus,
+    status: invitationStatusFor(token),
     expiresAt: "2026-12-01T12:00:00Z",
   });
 };
 
+const consentWorkspacesFor = (consentId: string) => {
+  if (consentId === "demo-empty") return [];
+  if (consentId === "demo-accountant") {
+    return [
+      {
+        id: DEMO_WORKSPACE.id,
+        name: DEMO_WORKSPACE.name,
+        role: "accountant" as const,
+        maxAccess: "read" as const,
+        grantableScopes: [...READ_SCOPES],
+        offerableScopes: [...READ_SCOPES],
+      },
+    ];
+  }
+  return Arr.map(DEMO_WORKSPACES, (w) => ({
+    id: w.id,
+    name: w.name,
+    role: w.role,
+    maxAccess: "read_write" as const,
+    grantableScopes: [...ALL_SCOPES],
+    offerableScopes: [...ALL_SCOPES],
+  }));
+};
+
 const buildConsentFixture = (consentId: string): unknown | null => {
   if (consentId === "expired") return null;
-  const workspaces =
-    consentId === "demo-empty"
-      ? []
-      : consentId === "demo-accountant"
-        ? [
-            {
-              id: DEMO_WORKSPACE.id,
-              name: DEMO_WORKSPACE.name,
-              role: "accountant" as const,
-              maxAccess: "read" as const,
-              grantableScopes: [...READ_SCOPES],
-              offerableScopes: [...READ_SCOPES],
-            },
-          ]
-        : Arr.map(DEMO_WORKSPACES, (w) => ({
-            id: w.id,
-            name: w.name,
-            role: w.role,
-            maxAccess: "read_write" as const,
-            grantableScopes: [...ALL_SCOPES],
-            offerableScopes: [...ALL_SCOPES],
-          }));
+  const workspaces = consentWorkspacesFor(consentId);
 
   return wire(ConsentView, {
     client: {
@@ -334,6 +384,59 @@ const decodeWorkspace = Schema.decodeUnknownOption(
     name: Schema.optionalKey(Schema.String),
   }),
 );
+const decodeProvisionWorkspace = Schema.decodeUnknownOption(
+  Schema.Struct({
+    workspace: Schema.Struct({
+      slug: Schema.optionalKey(WorkspaceSlug),
+      name: Schema.optionalKey(Schema.String),
+    }),
+  }),
+);
+
+const createdWorkspaceResponse = (slug: WorkspaceSlug | undefined, name: string | undefined) => {
+  const workspaceName = name ?? "Nový prostor";
+  const created = wire(WorkspaceView, {
+    id: demoId(105),
+    slug: slug ?? "novy-prostor",
+    name: workspaceName,
+    closed: false,
+    issuingEntity: {
+      name: workspaceName,
+      ico: null,
+      dic: null,
+      legalForm: null,
+      address: { street: "", city: "", postalCode: "", country: "CZ" },
+      registerEntry: null,
+      email: null,
+      phone: null,
+      web: null,
+    },
+    taxRegime: "non_vat_payer",
+    taxRegimeHistory: [{ regime: "non_vat_payer", effectiveFrom: "2026-01-01" }],
+    defaults: {
+      currency: "CZK",
+      language: "cs",
+      dueDays: 14,
+      paymentMethod: "bank_transfer",
+      defaultNote: null,
+      paymentRounding: "none",
+      paymentTaxDocumentAutoSend: true,
+      preferredSeriesByKind: {},
+    },
+    reminderPolicy: { enabled: true, proformas: false, offsetsDays: [3, 10, 30] },
+    bankAccounts: [],
+    branding: {
+      pdfTemplate: "classic",
+      accentColor: "#111111",
+      footerText: null,
+      theme: null,
+      logo: null,
+      stamp: null,
+    },
+    revision: 1,
+  });
+  return isStatus(created) ? created : status(201, created);
+};
 
 const publicConfigRoutes: ReadonlyArray<DemoRoute> = [
   {
@@ -494,14 +597,23 @@ const consentRoutes: ReadonlyArray<DemoRoute> = [
   },
 ];
 
+const stripWhitespace = Str.replace(/\s+/g, "");
+const icoPattern = /^\d{8}$/;
+
 const onboardingRoutes: ReadonlyArray<DemoRoute> = [
   {
     method: "GET",
     path: "/api/v1/registry/companies/:ico",
     respond: ({ params }) => {
-      const ico = params["ico"] ?? "";
+      const ico = stripWhitespace(params["ico"] ?? "");
       if (ico === "99999999") {
         return status(503, { _tag: "Unavailable", dependency: "company_registry" });
+      }
+      if (!icoPattern.test(ico)) {
+        return status(422, {
+          _tag: "Invalid",
+          issues: [{ path: ["ico"], code: "ico.checksum" }],
+        });
       }
       const hit = DEMO_COMPANIES.get(ico);
       if (hit === undefined) {
@@ -510,27 +622,22 @@ const onboardingRoutes: ReadonlyArray<DemoRoute> = [
       return wire(RegistryResult, hit);
     },
   },
+  // Atomic workspace provisioning (onboarding)
+  {
+    method: "POST",
+    path: "/api/v1/workspaces/provision",
+    respond: ({ body }) => {
+      const input = Option.getOrUndefined(decodeProvisionWorkspace(body));
+      return createdWorkspaceResponse(input?.workspace.slug, input?.workspace.name);
+    },
+  },
   // Workspace creation (onboarding)
   {
     method: "POST",
     path: "/api/v1/workspaces",
     respond: ({ body }) => {
       const input = Option.getOrUndefined(decodeWorkspace(body));
-      const created = wire(WorkspaceView, {
-        id: demoId(105),
-        slug: input?.slug ?? "novy-prostor",
-        name: input?.name ?? "Nový prostor",
-        branding: {
-          pdfTemplate: "classic",
-          accentColor: "#111111",
-          footerText: null,
-          theme: null,
-          logo: null,
-          stamp: null,
-        },
-        revision: 1,
-      });
-      return isStatus(created) ? created : status(201, created);
+      return createdWorkspaceResponse(input?.slug, input?.name);
     },
   },
 ];

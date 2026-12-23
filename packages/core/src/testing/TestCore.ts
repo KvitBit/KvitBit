@@ -9,7 +9,7 @@
  * - `TestCoreFakes`: `UserDirectoryFake` (directory users), `CaptureInvitationDelivery`,
  *   `InvitationTokensFake`, `BrandingPreviewFake`, `DocumentRendererFake` (renders in
  *   `DocumentFixtures.renders`), `FakeReportPdfRenderer`, `DeliveryJobsMemory` (started jobs in
- *   `StartedDeliveries`), `FakeExportWorkflow`, `ShareLinkKeysTest`.
+ *   `StartedDeliveries`), `FakeExportWorkflow`, `ShareLinkKeysTest`, disabled push/webhook ports.
  *
  * The delivery steps and the delivery reconcile (`deliver`, `reconcileStaleDeliveries`, J1a)
  * run on this context as they do on CoreLive's: `DeliveriesRepoMemory` answers the reconcile's
@@ -19,38 +19,36 @@
  */
 import * as Layer from "effect/Layer";
 import { CoreModulesLive } from "../compose/CoreLive";
-import {
-  AddressBookProbeJobsMemory,
-  AddressBooksRepoMemory,
-  ContactsBackendRepoMemory,
-  FakeRemoteBookLayer,
-  SecretBoxTest,
-} from "../modules/addressBooks";
-import { ContactsRepoMemory } from "../modules/contacts";
-import {
-  DeliveriesRepoMemory,
-  DeliveryJobsMemory,
-  DocumentRendererFake,
-  DocumentsRepoMemory,
-} from "../modules/documents";
-import { ExpensesRepoMemory } from "../modules/expenses";
-import {
-  AlertJobsMemory,
-  NotificationSettingsRepoMemory,
-  NotificationsRepoMemory,
-  NotificationTimersMemory,
-} from "../modules/notifications";
-import { NumberingSeriesRepoMemory } from "../modules/numbering";
-import { PaymentsRepoMemory } from "../modules/payments";
-import { PriceListRepoMemory } from "../modules/pricelist";
-import { RecurringRepoMemory, RecurringWakeupsMemory } from "../modules/recurring";
-import {
-  ExportsRepoMemory,
-  FakeExportWorkflow,
-  FakeReportPdfRenderer,
-  FxFixingCacheMemory,
-} from "../modules/reports";
-import { ShareLinkKeysTest, ShareLinksRepoMemory } from "../modules/sharelinks";
+import { FakeRemoteBookLayer, SecretBoxTest } from "../modules/addressBooks/fakes";
+import { AddressBookProbeJobsMemory } from "../modules/addressBooks/jobs";
+import { AddressBooksRepoMemory, ContactsBackendRepoMemory } from "../modules/addressBooks/repo";
+import { BankMovementsRepoMemory } from "../modules/bankMovements/repo";
+import { BankMailTokensFake } from "../modules/bankMovements/seams";
+import { ContactsRepoMemory } from "../modules/contacts/repo";
+import { ApiKeyGeneratorFake } from "../modules/credentials/ports";
+import { CredentialsRepoMemory } from "../modules/credentials/repo";
+import { DeliveryJobsMemory } from "../modules/documents/deliveries/jobs";
+import { DeliveriesRepoMemory } from "../modules/documents/deliveries/repo";
+import { DocumentRendererFake } from "../modules/documents/fakes";
+import { DocumentsRepoMemory } from "../modules/documents/repo";
+import { ExpensesRepoMemory } from "../modules/expenses/repo";
+import { PushDevicesRepoMemory } from "../modules/notifications/devices-repo";
+import { AlertJobsMemory } from "../modules/notifications/jobs";
+import { PersonalWebhooksRepoMemory } from "../modules/notifications/personal-webhooks-repo";
+import { NotificationsRepoMemory } from "../modules/notifications/repo";
+import { NotificationSettingsRepoMemory } from "../modules/notifications/settings-repo";
+import { NotificationTimersMemory } from "../modules/notifications/timers";
+import { WebhooksRepoMemory } from "../modules/notifications/webhooks-repo";
+import { NumberingSeriesRepoMemory } from "../modules/numbering/repo";
+import { PaymentsRepoMemory } from "../modules/payments/repo";
+import { PriceListRepoMemory } from "../modules/pricelist/repo";
+import { RecurringRepoMemory } from "../modules/recurring/repo";
+import { RecurringWakeupsMemory } from "../modules/recurring/wakeups";
+import { ExportsRepoMemory, FakeExportWorkflow } from "../modules/reports/exports";
+import { FxFixingCacheMemory } from "../modules/reports/fxcache";
+import { FakeReportPdfRenderer } from "../modules/reports/renderer";
+import { ShareLinkKeysTest } from "../modules/sharelinks/ports";
+import { ShareLinksRepoMemory } from "../modules/sharelinks/repo";
 import { TaxProfilesRepoMemory } from "../modules/taxProfile/repo";
 import {
   BrandingPreviewFake,
@@ -58,9 +56,16 @@ import {
   type DirectoryUser,
   InvitationTokensFake,
   UserDirectoryFake,
-  WorkspacesRepoMemory,
-} from "../modules/workspaces";
+} from "../modules/workspaces/ports";
+import { WorkspacesRepoMemory } from "../modules/workspaces/repo";
 import { InMemoryCorePorts, type InMemoryPortsOptions } from "./inMemoryPorts";
+import {
+  DisabledPushSender,
+  DisabledWebhookSender,
+  PushTokenCipherTest,
+  WebhookSecretCipherTest,
+  WebhookSecretGeneratorTest,
+} from "./ports";
 
 /** Every `CoreRepos` port on MemoryTables (and the in-memory FX cache). */
 export const CoreReposMemory = Layer.mergeAll(
@@ -81,6 +86,11 @@ export const CoreReposMemory = Layer.mergeAll(
   FxFixingCacheMemory,
   NotificationsRepoMemory,
   NotificationSettingsRepoMemory,
+  PushDevicesRepoMemory,
+  WebhooksRepoMemory,
+  PersonalWebhooksRepoMemory,
+  BankMovementsRepoMemory,
+  CredentialsRepoMemory,
 );
 
 /** Fakes for the external ports apps/server implements, with their controls. */
@@ -101,6 +111,13 @@ export const TestCoreFakes = (users: ReadonlyArray<DirectoryUser> = []) =>
     ShareLinkKeysTest,
     FakeRemoteBookLayer,
     SecretBoxTest,
+    BankMailTokensFake(),
+    ApiKeyGeneratorFake,
+    DisabledPushSender,
+    PushTokenCipherTest,
+    DisabledWebhookSender,
+    WebhookSecretCipherTest,
+    WebhookSecretGeneratorTest,
   );
 
 export interface TestCoreOptions extends InMemoryPortsOptions {

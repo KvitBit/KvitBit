@@ -8,7 +8,8 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { useCallback, useMemo, useRef, useState } from "react";
-import { useApi } from "../../runtime/api-runtime";
+import { type ApiRunner, editorWrite, useApi } from "../../runtime/api-runtime";
+import { forkFeatureEffect } from "../shared/ui-effect";
 import {
   type AutosaveAdapterResult,
   autosaveOutcomeFromError,
@@ -16,7 +17,6 @@ import {
   type WriteAdapter,
   whileCurrent,
 } from "../shared/use-autosave";
-import { forkFeatureEffect } from "../ui-effect";
 
 export type Preferences = typeof NotificationPreferences.Type;
 type QuietHours = Preferences["quietHours"];
@@ -37,6 +37,15 @@ const withEmailEnabled = (payload: Patch, enabled: boolean): Patch => ({
   preferences: Arr.map(payload.preferences ?? [], (p) => ({ ...p, enabled })),
 });
 
+const writeNotificationPreferences = (api: ApiRunner, payload: Patch) =>
+  Effect.promise(() =>
+    api.store((store) =>
+      store
+        .write("notifications.updatePreferences", { payload })
+        .pipe(Effect.flatMap(editorWrite({ store, scope: { _tag: "Account" } }))),
+    ),
+  );
+
 /** Optimistic account PATCHes; a failure reverts only its own field. */
 function useOptimisticPrefs(loaded: Preferences) {
   const api = useApi();
@@ -48,9 +57,7 @@ function useOptimisticPrefs(loaded: Preferences) {
       setError(null);
       forkFeatureEffect(
         Effect.gen(function* () {
-          const result = yield* Effect.promise(() =>
-            api.run((client) => client.notifications.updatePreferences({ payload })),
-          );
+          const result = yield* writeNotificationPreferences(api, payload);
           if (result._tag === "Ok") return;
           setPrefs(revert);
           onFail();
@@ -136,12 +143,12 @@ function useQuietHoursAutosave({
           const before = prefsRef.current.quietHours;
           publishPrefs((p) => ({ ...p, quietHours: next }));
           publishError(null);
-          const result = yield* Effect.promise(() =>
-            api.run((client) =>
-              client.notifications.updatePreferences({ payload: { quietHours: next } }),
-            ),
-          );
-          if (result._tag === "Ok") return { _tag: "Confirmed" };
+          const result = yield* writeNotificationPreferences(api, { quietHours: next });
+          if (result._tag === "Ok") {
+            return result.value._tag === "Queued"
+              ? { _tag: "Queued", intentId: result.value.intent.id }
+              : { _tag: "Confirmed" };
+          }
           publishPrefs((p) => ({ ...p, quietHours: before }));
           publishError(result.error);
           return autosaveOutcomeFromError(result.error);

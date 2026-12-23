@@ -29,6 +29,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -48,9 +49,6 @@ const InvalidBotProofReason = Schema.Literals([
   "replayed",
 ]);
 
-/** Why a proof was refused. Logged by the edge; the HTTP answer carries only the tag (B3). */
-export type InvalidBotProofReason = typeof InvalidBotProofReason.Type;
-
 /** The payload is missing, malformed, for another scope, expired, wrong, or already used. */
 export class InvalidBotProof extends Schema.TaggedError<
   InvalidBotProof,
@@ -69,7 +67,10 @@ export class BotProtectionUnavailable extends Schema.TaggedError<
 export class BotProtection extends Context.Service<
   BotProtection,
   {
-    readonly issue: (scope: BotScope) => Effect.Effect<BotChallenge, BotProtectionUnavailable>;
+    /** `Option.none()` when bot protection is disabled (e.g. `NoopBotProtection`). */
+    readonly issue: (
+      scope: BotScope,
+    ) => Effect.Effect<Option.Option<BotChallenge>, BotProtectionUnavailable>;
     /**
      * Checks HMAC, proof of work and expiry, then consumes the challenge once (atomic Postgres
      * insert). `payload` is the raw `X-Altcha` header: base64 of `{ challenge, solution }`.
@@ -84,7 +85,7 @@ export class BotProtection extends Context.Service<
 // --- Options ---------------------------------------------------------------------------------
 
 /** Key derivation for the proof of work. ARGON2ID is the ADR 0002 preference. */
-export type AltchaAlgorithm = "ARGON2ID" | "PBKDF2/SHA-256";
+type AltchaAlgorithm = "ARGON2ID" | "PBKDF2/SHA-256";
 
 export interface AltchaOptions {
   /** HMAC secret that signs challenges. */
@@ -107,7 +108,7 @@ export interface AltchaOptions {
  * does not exist yet); until it runs these values are provisional, and `cost`, `memoryCost`
  * and `keyPrefix` are tuned together from its measurements.
  */
-export const ALTCHA_DEFAULTS = {
+const ALTCHA_DEFAULTS = {
   ttlSeconds: 300,
   algorithm: "ARGON2ID",
   cost: 2,
@@ -235,10 +236,11 @@ const issueChallenge = (
             parallelism: settings.parallelism,
           }
         : challengeOptions;
-    return yield* Effect.tryPromise({
+    const challenge = yield* Effect.tryPromise({
       try: () => createChallenge(signedOptions),
       catch: (cause) => BotProtectionUnavailable.make({ cause }),
     });
+    return Option.some(challenge);
   });
 
 const verifyChallenge = (signing: ChallengeSigning, sql: SqlClient.SqlClient) =>
@@ -311,24 +313,13 @@ export const AltchaBotProtectionConfig = (
   );
 
 /**
- * Self-host opt-out and tests. `issue` returns an empty challenge the edge never sends (it
- * answers 204 for Noop installs); `verify` accepts every payload.
+ * Self-host opt-out and tests. `issue` returns `Option.none()` (the edge answers 204 so clients
+ * skip the widget); `verify` accepts every payload.
  */
 export const NoopBotProtection: Layer.Layer<BotProtection> = Layer.succeed(
   BotProtection,
   BotProtection.of({
-    issue: Effect.fn("BotProtection.issue")(() =>
-      Effect.succeed({
-        parameters: {
-          algorithm: "NONE",
-          nonce: "",
-          salt: "",
-          cost: 0,
-          keyLength: 0,
-          keyPrefix: "",
-        },
-      }),
-    ),
+    issue: Effect.fn("BotProtection.issue")(() => Effect.succeedNone),
     verify: Effect.fn("BotProtection.verify")(() => Effect.void),
   }),
 );

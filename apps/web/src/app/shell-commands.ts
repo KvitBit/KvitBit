@@ -9,8 +9,9 @@ import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { ViewerPreferences } from "./viewer-preferences";
 
-export type ShellServices = LocalStore | LocalSession;
+export type ShellServices = LocalStore | LocalSession | ViewerPreferences;
 
 class ShellOperation {
   readonly effect: Effect.Effect<unknown, never, ShellServices>;
@@ -29,16 +30,16 @@ export class RunShell extends Command.Service<RunShell>()("@kvitbit/web/RunShell
     Effect.gen(function* () {
       const store = yield* LocalStore;
       const session = yield* LocalSession;
+      const prefs = yield* ViewerPreferences;
       return ({ operation }) =>
         operation.effect.pipe(
           Effect.provideService(LocalStore, store),
           Effect.provideService(LocalSession, session),
+          Effect.provideService(ViewerPreferences, prefs),
         );
     }),
   );
 }
-
-export type ShellCommand<Message> = Command.Command<Message, RunShell>;
 
 const shellCommandImpl = <Message>(
   message: Schema.Codec<Message, unknown, never, never>,

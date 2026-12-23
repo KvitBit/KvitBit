@@ -71,6 +71,35 @@ export const settings = {
   "settings.bankAccounts.removeTitle": "Видалити цей банківський рахунок?",
   "settings.bankAccounts.replacement": "Банківський рахунок на заміну",
 
+  "settings.bankMailFeed.title": "Поштовий прийом банківських платежів",
+  "settings.bankMailFeed.intro":
+    "Надсилайте листи зі сповіщеннями про транзакції від вашого банку для автоматичного зіставлення платежів.",
+  "settings.bankMailFeed.enabled": "Увімкнути автоматичне визначення платежів",
+  "settings.bankMailFeed.notConfigured": "Не налаштовано на цьому сервері.",
+  "settings.bankMailFeed.address": "Адреса для отримання листів",
+  "settings.bankMailFeed.copyAddress": "Скопіювати адресу",
+  "settings.bankMailFeed.copied": "Адресу скопійовано.",
+  "settings.bankMailFeed.rotate": "Змінити адресу",
+  "settings.bankMailFeed.rotateTitle": "Змінити адресу прийому?",
+  "settings.bankMailFeed.rotateBody":
+    "Поточна адреса одразу перестане працювати. Оновіть адресу в налаштуваннях банку.",
+  "settings.bankMailFeed.rotated": "Адресу прийому змінено.",
+  "settings.bankMailFeed.allowForwarded": "Дозволити переслані листи",
+  "settings.bankMailFeed.allowForwardedHint":
+    "Приймати сповіщення, переслані з вашої поштової скриньки (наприклад, Gmail або Seznam).",
+  "settings.bankMailFeed.allowedSenders": "Дозволені відправники пересилання",
+  "settings.bankMailFeed.allowedSendersHint": "Одна адреса електронної пошти або домен на рядок.",
+  "settings.bankMailFeed.monetaFloorHint":
+    "Moneta Money Bank надсилає поштові сповіщення лише для сум від 100 CZK.",
+  "settings.bankMailFeed.lastReceived": "Востаннє отримано: {date}",
+  "settings.bankMailFeed.logsTitle": "Останні вхідні листи (14 днів)",
+  "settings.bankMailFeed.logsEmpty": "За останні 14 днів не зафіксовано жодного листа.",
+  "settings.bankMailFeed.logAuthPassed": "SPF/DKIM підтверджено",
+  "settings.bankMailFeed.logAuthFailed": "Помилка SPF/DKIM",
+  "settings.bankMailFeed.forwardingConfirm": "Підтвердження пересилання від {email}",
+  "settings.bankMailFeed.forwardingApprove": "Підтвердити пересилання",
+  "settings.bankMailFeed.forwardingCode": "Код підтвердження: {code}",
+
   "settings.branding.title": "Брендинг",
   "settings.branding.logo": "Логотип",
   "settings.branding.stamp": "Печатка й підпис",
@@ -150,8 +179,7 @@ export const settings = {
 
   "settings.dangerZone.title": "Небезпечна зона",
   "settings.dangerZone.transfer": "Передати право власності",
-  "settings.dangerZone.transferBody":
-    "Виберіть учасника, який стане власником. Ви станете адміністратором.",
+  "settings.dangerZone.transferBody": "Ви станете адміністратором.",
   "settings.dangerZone.transferPick": "Новий власник",
   "settings.dangerZone.transferConfirm": "Передати право власності користувачу {name}?",
   "settings.dangerZone.close": "Закрити робочий простір",
@@ -163,8 +191,6 @@ export const settings = {
   "settings.dangerZone.export": "Експортувати всі дані",
 
   "settings.apiKeys.title": "Ключі API",
-  "settings.apiKeys.intro":
-    "Ключі API дозволяють скриптам та інтеграціям діяти від вашого імені в межах вибраних дозволів.",
   "settings.apiKeys.create": "Створити ключ API",
   "settings.apiKeys.name": "Назва ключа",
   "settings.apiKeys.expiry": "Термін дії",
@@ -181,7 +207,7 @@ export const settings = {
   "settings.apiKeys.cappedByRole": "Ви можете надати не більше дозволів, ніж має ваша роль.",
 
   "settings.connectedApps.title": "Підключені застосунки",
-  "settings.connectedApps.intro": "ШІ-асистенти та інші застосунки, підключені через MCP.",
+  "settings.connectedApps.intro": "Через MCP.",
   "settings.connectedApps.member": "Підключив(-ла) {name}",
   "settings.connectedApps.revokeTitle": "Відключити {name}?",
   "settings.connectedApps.revokeBody": "Застосунок негайно втратить доступ.",

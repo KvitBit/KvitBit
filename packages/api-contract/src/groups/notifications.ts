@@ -7,15 +7,13 @@ import {
   AlertSeverity,
   AlertTopic,
   DigestMode,
-  Forbidden,
-  Invalid,
-  NotFound,
   NotificationChannel,
   NotificationId,
   Page,
+  PersonalWebhookId,
   PushDeviceId,
   PushPlatform,
-  Unavailable,
+  WebhookDeliveryId,
   WebhookId,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
@@ -24,8 +22,32 @@ import * as HttpApiGroup from "effect/http-api/HttpApiGroup";
 import * as HttpApiSchema from "effect/http-api/HttpApiSchema";
 import * as OpenApi from "effect/http-api/OpenApi";
 import * as Schema from "effect/Schema";
+import {
+  ForbiddenHttpError,
+  InvalidHttpError,
+  NotFoundHttpError,
+  UnavailableHttpError,
+} from "../error-envelope";
 import { IfNoneMatchHeaders, NoContent, PageQueryFields } from "../http";
 import { Authentication, EdgeGuard, SessionOnly, WorkspaceMember } from "../security";
+import {
+  PersonalWebhookCreated,
+  PersonalWebhookCreateInput,
+  PersonalWebhookPatchInput,
+  PersonalWebhookRotateResponse,
+  PersonalWebhooks,
+  PersonalWebhookView,
+  WebhookCreate,
+  WebhookCreated,
+  WebhookDeliveriesPage,
+  WebhookPatch,
+  WebhookRedeliverResponse,
+  WebhookRotateInput,
+  WebhookRotateResponse,
+  Webhooks,
+  WebhookTestResult,
+  WebhookView,
+} from "../webhooks";
 import { WorkspaceParams } from "./shared";
 
 export const NotificationView = Schema.Struct({
@@ -109,66 +131,44 @@ export const WorkspaceNotificationPreferences = Schema.Struct({
 /** `inherit: true` drops the override for that topic/channel. */
 export const WorkspaceNotificationPreferencesPatch = Schema.Struct({
   preferences: Schema.NonEmptyArray(
-    Schema.Struct({
-      topic: AlertTopic,
-      channel: NotificationChannel,
-      enabled: Schema.Boolean,
-      digestMode: Schema.optional(DigestMode),
-      inherit: Schema.optional(Schema.Boolean),
-    }),
+    Schema.Union([
+      Schema.Struct({
+        topic: AlertTopic,
+        channel: NotificationChannel,
+        inherit: Schema.Literal(true),
+      }),
+      Schema.Struct({
+        topic: AlertTopic,
+        channel: NotificationChannel,
+        enabled: Schema.Boolean,
+        digestMode: Schema.optional(DigestMode),
+        inherit: Schema.optional(Schema.Literal(false)),
+      }),
+    ]),
   ),
 });
 
-/** A signed outbound webhook (ADR-0011). The secret is returned once, by `createWebhook`. */
-export const WebhookView = Schema.Struct({
-  id: WebhookId,
-  name: Schema.String,
-  url: Schema.String,
-  topics: Schema.Array(AlertTopic),
-  enabled: Schema.Boolean,
-  lastDeliveredAt: Schema.NullOr(Schema.String),
-  lastError: Schema.NullOr(Schema.String),
-  createdAt: Schema.String,
-});
-export type WebhookView = typeof WebhookView.Type;
-
-export const Webhooks = Schema.Struct({ webhooks: Schema.Array(WebhookView) });
-
-const WebhookName = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120));
-const WebhookUrl = Schema.String.check(
-  Schema.isMaxLength(2048),
-  Schema.isPattern(/^https:\/\/[^\s]+$/),
-);
-
-export const WebhookCreate = Schema.Struct({
-  name: WebhookName,
-  url: WebhookUrl,
-  topics: Schema.NonEmptyArray(AlertTopic),
-});
-
-/** Shown once; store it to verify `X-Kvitbit-Signature`. */
-export const WebhookCreated = Schema.Struct({ webhook: WebhookView, secret: Schema.String });
-
-export const WebhookPatch = Schema.Struct({
-  name: Schema.optional(WebhookName),
-  url: Schema.optional(WebhookUrl),
-  topics: AlertTopic.pipe(Schema.NonEmptyArray, Schema.optional),
-  enabled: Schema.optional(Schema.Boolean),
-});
-
-export const WebhookTestResult = Schema.Struct({
-  delivered: Schema.Boolean,
-  status: Schema.NullOr(Schema.Int),
-  error: Schema.NullOr(Schema.String),
-});
-
 const WebhookParams = { ...WorkspaceParams, webhookId: WebhookId };
+const WebhookDeliveryParams = { ...WebhookParams, deliveryId: WebhookDeliveryId };
+const PersonalWebhookParams = { webhookId: PersonalWebhookId };
+const PersonalWebhookDeliveryParams = {
+  webhookId: PersonalWebhookId,
+  deliveryId: WebhookDeliveryId,
+};
 
 export const SystemNoticeView = Schema.Struct({
   id: Schema.String,
+  version: Schema.NonEmptyString,
   dismissible: Schema.Boolean,
   severity: Schema.Literals(["info", "warning", "critical"]),
-  text: Schema.Struct({ cs: Schema.String, en: Schema.String }),
+  text: Schema.Struct({
+    cs: Schema.String,
+    en: Schema.String,
+    pl: Schema.optional(Schema.String),
+    sk: Schema.optional(Schema.String),
+    uk: Schema.optional(Schema.String),
+    vi: Schema.optional(Schema.String),
+  }),
 });
 
 export const SystemNotices = Schema.Struct({ notices: Schema.Array(SystemNoticeView) });
@@ -205,7 +205,7 @@ export const VapidPublicKey = Schema.Struct({
   transports: PushTransports,
 });
 
-const Errors = [Unavailable.schema, Forbidden.schema] as const;
+const Errors = [UnavailableHttpError, ForbiddenHttpError] as const;
 
 export class NotificationsGroup extends HttpApiGroup.make("notifications")
   .add(
@@ -215,7 +215,7 @@ export class NotificationsGroup extends HttpApiGroup.make("notifications")
         unread: Schema.optional(Schema.Literals(["true", "false"])),
       },
       success: NotificationPage,
-      error: [Invalid.schema, ...Errors],
+      error: [InvalidHttpError, ...Errors],
     }).annotate(OpenApi.Summary, "List my notifications"),
   )
   .add(
@@ -229,7 +229,7 @@ export class NotificationsGroup extends HttpApiGroup.make("notifications")
     HttpApiEndpoint.post("markRead", "/notifications/:id/read", {
       params: { id: NotificationId },
       success: NoContent,
-      error: [NotFound.schema, ...Errors],
+      error: [NotFoundHttpError, ...Errors],
     }).annotate(OpenApi.Summary, "Mark a notification read"),
   )
   .add(
@@ -248,7 +248,7 @@ export class NotificationsGroup extends HttpApiGroup.make("notifications")
     HttpApiEndpoint.patch("updatePreferences", "/account/notification-preferences", {
       payload: NotificationPreferencesPatch,
       success: NotificationPreferences,
-      error: [Invalid.schema, ...Errors],
+      error: [InvalidHttpError, ...Errors],
     }).annotate(OpenApi.Summary, "Update notification preferences"),
   )
   .add(
@@ -268,7 +268,7 @@ export class NotificationsGroup extends HttpApiGroup.make("notifications")
       headers: { "x-kvitbit-push-intent": Schema.optionalKey(Schema.Literal("user")) },
       payload: PushDeviceRegistration,
       success: PushDeviceView,
-      error: [Invalid.schema, ...Errors],
+      error: [InvalidHttpError, ...Errors],
     }).annotate(OpenApi.Summary, "Register or refresh a push device"),
   )
   .add(
@@ -276,14 +276,14 @@ export class NotificationsGroup extends HttpApiGroup.make("notifications")
       headers: { "x-kvitbit-push-intent": Schema.optionalKey(Schema.Literal("user")) },
       params: { id: PushDeviceId },
       success: NoContent,
-      error: [NotFound.schema, ...Errors],
+      error: [NotFoundHttpError, ...Errors],
     }).annotate(OpenApi.Summary, "Remove a push device"),
   )
   .add(
     HttpApiEndpoint.post("testPushDevice", "/account/push-devices/:id/test", {
       params: { id: PushDeviceId },
       success: PushTestResult,
-      error: [NotFound.schema, ...Errors],
+      error: [NotFoundHttpError, ...Errors],
     }).annotate(OpenApi.Summary, "Send a test push to a device"),
   )
   .add(
@@ -292,13 +292,93 @@ export class NotificationsGroup extends HttpApiGroup.make("notifications")
       error: Errors,
     }).annotate(OpenApi.Summary, "Get the Web Push VAPID public key"),
   )
+  .add(
+    HttpApiEndpoint.get("listPersonalWebhooks", "/notifications/webhooks", {
+      success: PersonalWebhooks,
+      error: Errors,
+    }).annotate(OpenApi.Summary, "List my personal webhooks"),
+  )
+  .add(
+    HttpApiEndpoint.post("createPersonalWebhook", "/notifications/webhooks", {
+      payload: PersonalWebhookCreateInput,
+      success: PersonalWebhookCreated,
+      error: [InvalidHttpError, ...Errors],
+    }).annotate(OpenApi.Summary, "Create a personal webhook"),
+  )
+  .add(
+    HttpApiEndpoint.patch("updatePersonalWebhook", "/notifications/webhooks/:webhookId", {
+      params: PersonalWebhookParams,
+      payload: PersonalWebhookPatchInput,
+      success: PersonalWebhookView,
+      error: [InvalidHttpError, NotFoundHttpError, ...Errors],
+    }).annotate(OpenApi.Summary, "Update a personal webhook"),
+  )
+  .add(
+    HttpApiEndpoint.delete("deletePersonalWebhook", "/notifications/webhooks/:webhookId", {
+      params: PersonalWebhookParams,
+      success: NoContent,
+      error: [NotFoundHttpError, ...Errors],
+    }).annotate(OpenApi.Summary, "Delete a personal webhook"),
+  )
+  .add(
+    HttpApiEndpoint.post("testPersonalWebhook", "/notifications/webhooks/:webhookId/test", {
+      params: PersonalWebhookParams,
+      success: WebhookTestResult,
+      error: [NotFoundHttpError, ...Errors],
+    }).annotate(OpenApi.Summary, "Send a signed test event to a personal webhook"),
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "rotatePersonalWebhookSecret",
+      "/notifications/webhooks/:webhookId/rotate-secret",
+      {
+        params: PersonalWebhookParams,
+        payload: WebhookRotateInput,
+        success: PersonalWebhookRotateResponse,
+        error: [InvalidHttpError, NotFoundHttpError, ...Errors],
+      },
+    ).annotate(OpenApi.Summary, "Rotate a personal webhook signing secret"),
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "expirePersonalWebhookPreviousSecret",
+      "/notifications/webhooks/:webhookId/expire-previous-secret",
+      {
+        params: PersonalWebhookParams,
+        success: PersonalWebhookView,
+        error: [NotFoundHttpError, ...Errors],
+      },
+    ).annotate(OpenApi.Summary, "Expire a personal webhook previous signing secret immediately"),
+  )
+  .add(
+    HttpApiEndpoint.get(
+      "listPersonalWebhookDeliveries",
+      "/notifications/webhooks/:webhookId/deliveries",
+      {
+        params: PersonalWebhookParams,
+        query: PageQueryFields,
+        success: WebhookDeliveriesPage,
+        error: [InvalidHttpError, NotFoundHttpError, ...Errors],
+      },
+    ).annotate(OpenApi.Summary, "List personal webhook deliveries"),
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "redeliverPersonalWebhookDelivery",
+      "/notifications/webhooks/:webhookId/deliveries/:deliveryId/redeliver",
+      {
+        params: PersonalWebhookDeliveryParams,
+        success: WebhookRedeliverResponse,
+        error: [NotFoundHttpError, ...Errors],
+      },
+    ).annotate(OpenApi.Summary, "Redeliver a personal webhook delivery"),
+  )
   .middleware(SessionOnly)
   .middleware(EdgeGuard)
   .middleware(Authentication) {}
 
 /**
- * Per-Workspace notification overrides and Workspace webhooks (ADR-0011). Session only.
- * Overrides are the caller's own; webhooks need owner or admin and write an AuditEntry.
+ * Per-Workspace notification overrides (ADR-0011). Session only; overrides are the caller's own.
  */
 export class WorkspaceNotificationsGroup extends HttpApiGroup.make("workspaceNotifications")
   .add(
@@ -313,9 +393,20 @@ export class WorkspaceNotificationsGroup extends HttpApiGroup.make("workspaceNot
       params: WorkspaceParams,
       payload: WorkspaceNotificationPreferencesPatch,
       success: WorkspaceNotificationPreferences,
-      error: [Invalid.schema, ...Errors],
+      error: [InvalidHttpError, ...Errors],
     }).annotate(OpenApi.Summary, "Update my notification overrides for a workspace"),
   )
+  .prefix("/workspaces/:workspaceId")
+  .middleware(WorkspaceMember)
+  .middleware(SessionOnly)
+  .middleware(EdgeGuard)
+  .middleware(Authentication) {}
+
+/**
+ * Workspace webhooks (ADR-0011, ADR-0016): accessible via session, API key, CLI, or MCP with
+ * `webhooks:read` / `webhooks:write` scopes and owner or admin role.
+ */
+export class WorkspaceWebhooksGroup extends HttpApiGroup.make("workspaceWebhooks")
   .add(
     HttpApiEndpoint.get("listWebhooks", "/webhooks", {
       params: WorkspaceParams,
@@ -328,7 +419,7 @@ export class WorkspaceNotificationsGroup extends HttpApiGroup.make("workspaceNot
       params: WorkspaceParams,
       payload: WebhookCreate,
       success: WebhookCreated,
-      error: [Invalid.schema, ...Errors],
+      error: [InvalidHttpError, ...Errors],
     }).annotate(OpenApi.Summary, "Create a workspace webhook"),
   )
   .add(
@@ -336,25 +427,62 @@ export class WorkspaceNotificationsGroup extends HttpApiGroup.make("workspaceNot
       params: WebhookParams,
       payload: WebhookPatch,
       success: WebhookView,
-      error: [Invalid.schema, NotFound.schema, ...Errors],
+      error: [InvalidHttpError, NotFoundHttpError, ...Errors],
     }).annotate(OpenApi.Summary, "Update a workspace webhook"),
   )
   .add(
     HttpApiEndpoint.delete("deleteWebhook", "/webhooks/:webhookId", {
       params: WebhookParams,
       success: NoContent,
-      error: [NotFound.schema, ...Errors],
+      error: [NotFoundHttpError, ...Errors],
     }).annotate(OpenApi.Summary, "Delete a workspace webhook"),
   )
   .add(
     HttpApiEndpoint.post("testWebhook", "/webhooks/:webhookId/test", {
       params: WebhookParams,
       success: WebhookTestResult,
-      error: [NotFound.schema, ...Errors],
+      error: [NotFoundHttpError, ...Errors],
     }).annotate(OpenApi.Summary, "Send a signed test event to a workspace webhook"),
+  )
+  .add(
+    HttpApiEndpoint.post("rotateWebhookSecret", "/webhooks/:webhookId/rotate-secret", {
+      params: WebhookParams,
+      payload: WebhookRotateInput,
+      success: WebhookRotateResponse,
+      error: [InvalidHttpError, NotFoundHttpError, ...Errors],
+    }).annotate(OpenApi.Summary, "Rotate a workspace webhook signing secret"),
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "expireWebhookPreviousSecret",
+      "/webhooks/:webhookId/expire-previous-secret",
+      {
+        params: WebhookParams,
+        success: WebhookView,
+        error: [NotFoundHttpError, ...Errors],
+      },
+    ).annotate(OpenApi.Summary, "Expire a workspace webhook previous signing secret immediately"),
+  )
+  .add(
+    HttpApiEndpoint.get("listWebhookDeliveries", "/webhooks/:webhookId/deliveries", {
+      params: WebhookParams,
+      query: PageQueryFields,
+      success: WebhookDeliveriesPage,
+      error: [InvalidHttpError, NotFoundHttpError, ...Errors],
+    }).annotate(OpenApi.Summary, "List workspace webhook deliveries"),
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "redeliverWebhookDelivery",
+      "/webhooks/:webhookId/deliveries/:deliveryId/redeliver",
+      {
+        params: WebhookDeliveryParams,
+        success: WebhookRedeliverResponse,
+        error: [NotFoundHttpError, ...Errors],
+      },
+    ).annotate(OpenApi.Summary, "Redeliver a workspace webhook delivery"),
   )
   .prefix("/workspaces/:workspaceId")
   .middleware(WorkspaceMember)
-  .middleware(SessionOnly)
   .middleware(EdgeGuard)
   .middleware(Authentication) {}

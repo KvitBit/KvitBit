@@ -29,10 +29,15 @@
  * an enclosing transaction) on every call.
  */
 import type {
+  BankMailTokens,
   BlobStorage,
   CompanyRegistry,
   EmailSender,
   ExchangeRates,
+  PushSender,
+  PushTokenCipher,
+  WebhookSecretCipher,
+  WebhookSender,
 } from "@kvitbit/domain/ports";
 import * as Layer from "effect/Layer";
 import {
@@ -45,7 +50,19 @@ import {
   type RemoteAddressBook,
   type SecretBox,
 } from "../modules/addressBooks";
+import {
+  BankMailFeedRevokerLive,
+  BankMovementPaymentsLive,
+  BankMovementsLive,
+  type BankMovementsRepo,
+} from "../modules/bankMovements";
 import { ContactSnapshotsLive, ContactsLive, type ContactsRepo } from "../modules/contacts";
+import {
+  type ApiKeyGenerator,
+  CredentialsLive,
+  type CredentialsRepo,
+  MemberCredentialsRevokerLive,
+} from "../modules/credentials";
 import {
   type DeliveriesRepo,
   type DeliveryJobs,
@@ -69,6 +86,13 @@ import {
   type NotificationSettingsRepo,
   type NotificationsRepo,
   type NotificationTimers,
+  PersonalWebhooksLive,
+  type PersonalWebhooksRepo,
+  PushDevicesLive,
+  type PushDevicesRepo,
+  type WebhookSecretGenerator,
+  WebhooksLive,
+  type WebhooksRepo,
   WorkspaceAlertPreferencesLive,
 } from "../modules/notifications";
 import { NumberingSeriesLive, type NumberingSeriesRepo } from "../modules/numbering";
@@ -89,6 +113,7 @@ import {
   ReportsLive,
 } from "../modules/reports";
 import {
+  DeliveryShareLinksLive,
   PublicShareLinksLive,
   type ShareLinkKeys,
   type ShareLinksRepo,
@@ -113,14 +138,8 @@ import { BankAccountReferencesLive } from "./bankAccounts";
 import {
   ContactSeriesLookupLive,
   DeliveryStatusLookupLive,
-  DocumentContactsLive,
-  DocumentIssuersLive,
-  DocumentPriceListLive,
   ExpenseSuppliersLive,
-  PaymentExpensePayablesLive,
   PaymentSettingsLive,
-  RecurringDocumentLinkLive,
-  WorkspaceSeriesLive,
 } from "./bindings";
 import { DocumentActivityLive } from "./documentActivity";
 import { ReportsSourceLive } from "./reportsSource";
@@ -144,7 +163,12 @@ export type CoreRepos =
   | TaxProfilesRepo
   | FxFixingCache
   | NotificationsRepo
-  | NotificationSettingsRepo;
+  | NotificationSettingsRepo
+  | PushDevicesRepo
+  | WebhooksRepo
+  | PersonalWebhooksRepo
+  | BankMovementsRepo
+  | CredentialsRepo;
 
 /** Ports implemented outside the core (adapters, apps/server). */
 export type CoreExternalPorts =
@@ -152,6 +176,11 @@ export type CoreExternalPorts =
   | ExchangeRates
   | EmailSender
   | BlobStorage
+  | PushSender
+  | PushTokenCipher
+  | WebhookSender
+  | WebhookSecretCipher
+  | WebhookSecretGenerator
   | UserDirectory
   | InvitationTokens
   | InvitationDelivery
@@ -166,7 +195,9 @@ export type CoreExternalPorts =
   | RecurringWakeups
   | ShareLinkKeys
   | RemoteAddressBook
-  | SecretBox;
+  | SecretBox
+  | BankMailTokens
+  | ApiKeyGenerator;
 
 // Tiers, lowest first; each tier is built from the outputs of the tiers below it.
 
@@ -179,8 +210,14 @@ const repoSeams = Layer.mergeAll(
   AlertsLive,
   InboxLive,
   WorkspaceAlertPreferencesLive,
+  PushDevicesLive,
+  WebhooksLive,
+  PersonalWebhooksLive,
   DocumentActivityLive,
   BankAccountReferencesLive,
+  BankMovementPaymentsLive,
+  BankMailFeedRevokerLive,
+  MemberCredentialsRevokerLive,
   ShareWorkspacesLive,
   FxFixingsLive,
 );
@@ -192,19 +229,15 @@ const readSeams = Layer.mergeAll(
   ContactSnapshotsLive,
   ContactSeriesLookupLive,
   DeliveryStatusLookupLive,
-  RecurringDocumentLinkLive,
   ExpensePayablesLive,
   ExpenseRecordsLive,
   PaymentDocumentsLive,
   DocumentDeliveryReadsLive,
+  DeliveryShareLinksLive,
 );
 
 const identity = Layer.mergeAll(
   ReportsSourceLive,
-  WorkspaceSeriesLive,
-  DocumentPriceListLive,
-  DocumentContactsLive,
-  PaymentExpensePayablesLive,
   ContactsLive,
   PriceListLive,
   SyncLive,
@@ -216,19 +249,19 @@ const identity = Layer.mergeAll(
 
 const workspaces = Layer.mergeAll(
   WorkspacesLive,
+  CredentialsLive,
   IssuerSnapshotsLive,
   PaymentSettingsLive,
   ExpenseSuppliersLive,
 ).pipe(Layer.provideMerge(WorkspaceSnapshotsLive));
 
-const documentSeams = Layer.mergeAll(DocumentSenderLive, DocumentPaymentsLive).pipe(
-  Layer.provideMerge(DocumentIssuersLive),
-);
+const documentSeams = Layer.mergeAll(DocumentSenderLive, DocumentPaymentsLive);
 
 const documents = Layer.mergeAll(DocumentsLive, ExpensesLive);
 
 const dependents = Layer.mergeAll(
   PaymentsLive,
+  BankMovementsLive,
   PublicShareLinksLive,
   TemplatesLive,
   RecurringIssuanceLive,

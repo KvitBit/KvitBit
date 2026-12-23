@@ -1,16 +1,12 @@
-import type { ContactId, ExpenseId, ExpenseSummary, WorkspaceId } from "@kvitbit/domain/contract";
+import type { ContactId, ExpenseSummary, WorkspaceId } from "@kvitbit/domain/contract";
 import { pageQuery, UiError } from "@kvitbit/ui-port/api";
-import type { LocalStoreShape } from "@kvitbit/ui-port/local";
+import type { LocalStoreService } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
-import { feedRequest, scanFeedPages } from "../dashboard/paged-feed";
-import {
-  decodeExpenseDetail,
-  decodeExpenseSummary,
-  type ExpenseDetailData,
-} from "../expenses/model";
+import { decodeExpenseSummary, type ExpenseSummaryData } from "../shared/expense-codecs";
+import { scanFeedPages } from "../shared/paged-feed";
 
 export type ContactExpense = Pick<
-  ExpenseDetailData,
+  ExpenseSummaryData,
   "id" | "supplierDocumentNumber" | "issuedOn" | "total" | "currency" | "status"
 >;
 
@@ -19,7 +15,7 @@ export const loadSupplierExpenses = Effect.fn("loadSupplierExpenses")(function* 
   workspaceId,
   contactId,
 }: {
-  readonly store: LocalStoreShape;
+  readonly store: LocalStoreService;
   readonly workspaceId: WorkspaceId;
   readonly contactId: ContactId;
 }) {
@@ -32,50 +28,18 @@ export const loadSupplierExpenses = Effect.fn("loadSupplierExpenses")(function* 
         .list({
           collection: "expenses",
           workspaceId,
-          query: pageQuery({}, cursor),
+          query: pageQuery({ supplierContactId: contactId }, cursor),
           localAll: cursor === null,
         })
         .pipe(Effect.map((listed) => listed.value)),
     visit: Effect.fn("collectExpensePage")(function* (items: ReadonlyArray<ExpenseSummary>) {
-      const ids: ExpenseId[] = [];
       for (const item of items) {
         const expense = decodeExpenseSummary(item);
         if (expense === null) return yield* Effect.fail(UiError.unexpected());
-        const { id } = expense;
-        if (!seen.has(id)) {
-          seen.add(id);
-          ids.push(id);
-        }
-      }
-
-      const details = yield* Effect.forEach(
-        ids,
-        (expenseId) =>
-          feedRequest(
-            store
-              .get({ collection: "expenses", workspaceId, id: expenseId })
-              .pipe(Effect.map((got) => got.value)),
-          ).pipe(
-            Effect.flatMap((view) => {
-              const detail = decodeExpenseDetail(view);
-              return detail?.id === expenseId
-                ? Effect.succeed(detail)
-                : Effect.fail(UiError.unexpected());
-            }),
-            // An expense can be removed between listing it and opening it.
-            Effect.catchTag("NotFound", (error) =>
-              error.entity === "Expense" && error.id === expenseId
-                ? Effect.succeed(null)
-                : Effect.fail(error),
-            ),
-          ),
-        { concurrency: 4 },
-      );
-      for (const detail of details) {
-        if (detail?.supplier?.contactId === contactId) {
-          const { id, supplierDocumentNumber, issuedOn, total, currency, status } = detail;
-          expenses.push({ id, supplierDocumentNumber, issuedOn, total, currency, status });
-        }
+        if (seen.has(expense.id)) continue;
+        seen.add(expense.id);
+        const { id, supplierDocumentNumber, issuedOn, total, currency, status } = expense;
+        expenses.push({ id, supplierDocumentNumber, issuedOn, total, currency, status });
       }
       return true;
     }),

@@ -59,13 +59,12 @@ type positions are not references to the globals.
 `import-reachability.test.ts` walks runtime imports through relative paths,
 workspace `exports`, barrels and `import()`, skipping `import type` and
 `export type` and treating assets as leaves. An import it cannot resolve fails
-the walk. It fails when a module under `apps/web/src/{page,ui,webmcp}` or
-`packages/ui-port/src/local` reaches `packages/ui-port/src/api/transport` or any
-module under `apps/web/src/local` (the whole directory is the sink, not only
-`idb`; and, for the web sources, `app/shell-commands`), and
-prints the import chain. `apps/mobile/src/features` is exempt until mobile
-moves to `LocalStore`; a companion test fails once the exemption is no longer
-needed. Fixtures prove a barrel re-export is caught.
+the walk. It fails when a module under `apps/web/src/{page,ui,webmcp}`,
+`apps/mobile/src/features`, or `packages/ui-port/src/local` reaches
+`packages/ui-port/src/api/transport`, `@kvitbit/local-adapters`
+(`packages/local-adapters/src`), or any module under `apps/web/src/local` or
+`apps/mobile/src/local` (and, for the web sources, `app/shell-commands`), and
+prints the import chain. Fixtures prove a barrel re-export is caught.
 
 `HtmlServer` smoke tests under `apps/web/test` render route groups in cs and
 en.

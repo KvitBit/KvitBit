@@ -1,45 +1,26 @@
 import { describe, expect, test } from "bun:test";
-import { RateLimited } from "@kvitbit/api-contract";
 import { Invalid, type Page } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Random from "effect/Random";
-import * as TestClock from "effect/testing/TestClock";
 
 import {
   type ApiResult,
   Connectivity,
   cleanFilters,
-  ensureRequestKey,
   err,
   filterHash,
-  keyAfter,
-  matchResult,
   ok,
   optimisticList,
   Paged,
   pageQuery,
   Remote,
-  RetryState,
-  retryDelayMillis,
-  retryTransient,
   UiError,
   uuidV7,
 } from "../../src/api";
 
 const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-
-test("matchResult handles both outcomes from the API entry", () => {
-  const cases = { onOk: (value: string) => value.length, onErr: () => 0 };
-  const success = ok({ value: "saved" });
-  const failure = err(UiError.offline);
-  const matchedSuccess = matchResult(success, cases);
-  const matchedFailure = matchResult(failure, cases);
-  expect(matchedSuccess).toBe(5);
-  expect(matchedFailure).toBe(0);
-});
 
 test("success retains response metadata independently of a response-shaped value", () => {
   const value = { etag: 3, replayed: true };
@@ -173,25 +154,7 @@ describe("optimistic updates", () => {
   });
 });
 
-describe("retry and connectivity", () => {
-  test("backoff grows, caps, honours Retry-After, stops on non-retryable", () => {
-    expect(retryDelayMillis(UiError.offline, 1)).toBe(1_000);
-    expect(retryDelayMillis(UiError.offline, 3)).toBe(4_000);
-    expect(retryDelayMillis(UiError.offline, 3, 0)).toBe(2_000);
-    expect(retryDelayMillis(UiError.offline, 5)).toBe(16_000);
-    expect(retryDelayMillis(UiError.offline, 6)).toBeNull();
-    expect(retryDelayMillis(UiError.cancelled, 1)).toBeNull();
-    expect(retryDelayMillis(RateLimited.make({ retryAfterSeconds: 7 }), 1)).toBe(7_000);
-  });
-
-  test("RetryState disables the control until notBefore", () => {
-    const state = RetryState.afterFailure(RetryState.idle, UiError.timeout, 10_000);
-    expect(RetryState.canRetry(state, 10_500)).toBe(false);
-    expect(RetryState.secondsLeft(state, 10_500)).toBe(1);
-    expect(RetryState.canRetry(state, 11_000)).toBe(true);
-    expect(RetryState.afterFailure(RetryState.idle, UiError.cancelled, 0).exhausted).toBe(true);
-  });
-
+describe("connectivity", () => {
   test("connectivity follows platform signals and observed responses", () => {
     const off = Connectivity.observe(
       Connectivity.online,
@@ -206,60 +169,12 @@ describe("retry and connectivity", () => {
     expect(Connectivity.fromPlatform(off, false, 9)).toBe(off);
     expect(Connectivity.fromPlatform(off, true, 9)).toEqual(Connectivity.online);
   });
-
-  test("retryTransient retries retryable failures only", async () => {
-    let calls = 0;
-    const flaky = Effect.suspend(() => {
-      calls++;
-      return calls < 3 ? Effect.fail(UiError.offline) : Effect.succeed("ok");
-    });
-    const fast = { baseMillis: 1, factor: 1, maxMillis: 1, maxAttempts: 5 };
-    expect(await flaky.pipe(retryTransient(fast), Effect.runPromise)).toBe("ok");
-    expect(calls).toBe(3);
-    calls = 0;
-    const fatal = Effect.suspend(() => {
-      calls++;
-      return Effect.fail(UiError.cancelled);
-    });
-    await retryTransient(fatal, fast).pipe(Effect.runPromiseExit);
-    expect(calls).toBe(1);
-  });
-
-  test("retryTransient waits for Retry-After before retrying a 429", async () => {
-    let calls = 0;
-    const limited = Effect.suspend(() => {
-      calls++;
-      return calls === 1
-        ? Effect.fail(RateLimited.make({ retryAfterSeconds: 30 }))
-        : Effect.succeed("ok");
-    });
-    const program = Effect.gen(function* () {
-      const fiber = yield* limited.pipe(retryTransient(), Effect.forkChild);
-      yield* TestClock.adjust("29 seconds");
-      const early = calls;
-      yield* TestClock.adjust("1 second");
-      return [early, yield* Fiber.join(fiber)] as const;
-    });
-    const [early, result] = await Effect.runPromise(
-      program.pipe(Effect.provide(TestClock.layer())),
-    );
-    expect(early).toBe(1);
-    expect(result).toBe("ok");
-    expect(calls).toBe(2);
-  });
 });
 
 describe("request keys", () => {
   test("uuidV7 has version 7 and the RFC variant, and matches IdempotencyKey", async () => {
     const id = await Effect.runPromise(uuidV7.pipe(Random.withSeed("seed")));
     expect(id).toMatch(UUID_V7);
-  });
-
-  test("a key is reused until success, then cleared", async () => {
-    const key = await Option.none().pipe(ensureRequestKey, Effect.runPromise);
-    const kept = keyAfter(Option.some(key), { _tag: "Err", error: UiError.offline });
-    expect(await kept.pipe(ensureRequestKey, Effect.runPromise)).toBe(key);
-    expect(keyAfter(kept, { _tag: "Ok" })).toEqual(Option.none());
   });
 });
 
@@ -298,24 +213,6 @@ describe("council follow-ups", () => {
     expect(
       Connectivity.observe(off, { _tag: "Err", error: UiError.unexpected(null, null) }, 2),
     ).toBe(off);
-  });
-
-  test("retryTransient never replays a malformed 2xx or a Retry-After beyond maxMillis", async () => {
-    let calls = 0;
-    const fast = { baseMillis: 1, factor: 1, maxMillis: 1_000, maxAttempts: 5 };
-    const malformed = Effect.suspend(() => {
-      calls++;
-      return Effect.fail(UiError.unexpected(201, null));
-    });
-    await retryTransient(malformed, fast).pipe(Effect.runPromiseExit);
-    expect(calls).toBe(1);
-    calls = 0;
-    const longWait = Effect.suspend(() => {
-      calls++;
-      return Effect.fail(RateLimited.make({ retryAfterSeconds: 60 }));
-    });
-    await retryTransient(longWait, fast).pipe(Effect.runPromiseExit);
-    expect(calls).toBe(1);
   });
 });
 

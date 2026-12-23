@@ -3,6 +3,7 @@ import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import { fromMobilePromise, runMobileEffect } from "../../runtime/request-intent";
 import { PlatformOperationFailed, tryPlatform } from "../platform-effect";
+import { type FileUriRef, fileUriRef, type SavedFileRef } from "../transfer/http";
 import {
   activeCaptureUserId,
   isCaptureEphemeral,
@@ -52,10 +53,11 @@ registerCapturePurgeHook({
   purgeOtherUsers: purgeOtherUserFiles,
 });
 
-const read = Effect.fn("ReceiptFiles.read")(function* (ref: string, limit: number) {
+const read = Effect.fn("ReceiptFiles.read")(function* (ref: SavedFileRef, limit: number) {
+  if (ref._tag !== "FileUri") return null;
   const { File, Paths } = yield* fs;
-  const file = yield* tryPlatform(() => new File(ref));
-  if (!file.exists && Option.isSome(receiptPaths(Paths.document.uri).locate(ref))) return null;
+  const file = yield* tryPlatform(() => new File(ref.uri));
+  if (!file.exists && Option.isSome(receiptPaths(Paths.document.uri).locate(ref.uri))) return null;
   return file.size > limit ? null : yield* fromMobilePromise(() => file.bytes());
 });
 
@@ -105,10 +107,10 @@ const save = Effect.fn("ReceiptFiles.save")(function* (
     const target = new File(directory, resolveReceiptFilename(name));
     if (target.exists) return null;
     staged.moveSync(target);
-    return target.uri;
+    return fileUriRef(target.uri);
   }).pipe(
     Effect.filterOrFail(
-      (uri) => uri !== null,
+      (saved) => saved !== null,
       () => unsafeKey,
     ),
     Effect.tapError(() => discardStaged),
@@ -116,9 +118,10 @@ const save = Effect.fn("ReceiptFiles.save")(function* (
 });
 
 // Only a ref inside the receipt root may delete its key directory.
-const remove = Effect.fn("ReceiptFiles.remove")(function* (ref: string) {
+const remove = Effect.fn("ReceiptFiles.remove")(function* (ref: SavedFileRef) {
+  if (ref._tag !== "FileUri") return;
   const { Directory, Paths } = yield* fs;
-  const location = receiptPaths(Paths.document.uri).locate(ref);
+  const location = receiptPaths(Paths.document.uri).locate(ref.uri);
   if (Option.isNone(location)) return;
   const { user, key } = location.value;
   yield* tryPlatform(() => {
@@ -130,10 +133,11 @@ const remove = Effect.fn("ReceiptFiles.remove")(function* (ref: string) {
 const validRef = Effect.fn("ReceiptFiles.validRef")(function* (
   userId: string,
   key: string,
-  ref: string,
+  ref: SavedFileRef,
 ) {
+  if (ref._tag !== "FileUri") return false;
   const { Paths } = yield* fs;
-  return receiptPaths(Paths.document.uri).owns(userId, key, ref);
+  return receiptPaths(Paths.document.uri).owns(userId, key, ref.uri);
 });
 
 type FileSystem = typeof import("expo-file-system");
@@ -172,35 +176,36 @@ const collect = Effect.fn("ReceiptFiles.collect")(function* (
 });
 
 export const readReceiptBytes: {
-  (limit: number): (ref: string) => Promise<Uint8Array<ArrayBuffer> | null>;
-  (ref: string, limit: number): Promise<Uint8Array<ArrayBuffer> | null>;
+  (limit: number): (ref: SavedFileRef) => Promise<Uint8Array<ArrayBuffer> | null>;
+  (ref: SavedFileRef, limit: number): Promise<Uint8Array<ArrayBuffer> | null>;
 } = Fn.dual(
   2,
-  (ref: string, limit: number): Promise<Uint8Array<ArrayBuffer> | null> =>
+  (ref: SavedFileRef, limit: number): Promise<Uint8Array<ArrayBuffer> | null> =>
     runMobileEffect(read(ref, limit)),
 );
 
 export const saveReceiptBytes: {
-  (name: string, bytes: Uint8Array<ArrayBuffer>): (key: string) => Promise<string>;
-  (key: string, name: string, bytes: Uint8Array<ArrayBuffer>): Promise<string>;
+  (name: string, bytes: Uint8Array<ArrayBuffer>): (key: string) => Promise<FileUriRef>;
+  (key: string, name: string, bytes: Uint8Array<ArrayBuffer>): Promise<FileUriRef>;
 } = Fn.dual(
   3,
-  (key: string, name: string, bytes: Uint8Array<ArrayBuffer>): Promise<string> =>
+  (key: string, name: string, bytes: Uint8Array<ArrayBuffer>): Promise<FileUriRef> =>
     runMobileEffect(save(key, name, bytes)),
 );
 
-export const removeReceiptBytes = (ref: string): Promise<void> => runMobileEffect(remove(ref));
+export const removeReceiptBytes = (ref: SavedFileRef): Promise<void> =>
+  runMobileEffect(remove(ref));
 
 /**
  * Whether `ref` is the receipt path for exactly this user and key. Checks path
  * ownership only: a ref whose file is missing is still valid.
  */
 export const validReceiptRef: {
-  (key: string, ref: string): (userId: string) => Promise<boolean>;
-  (userId: string, key: string, ref: string): Promise<boolean>;
+  (key: string, ref: SavedFileRef): (userId: string) => Promise<boolean>;
+  (userId: string, key: string, ref: SavedFileRef): Promise<boolean>;
 } = Fn.dual(
   3,
-  (userId: string, key: string, ref: string): Promise<boolean> =>
+  (userId: string, key: string, ref: SavedFileRef): Promise<boolean> =>
     runMobileEffect(validRef(userId, key, ref)),
 );
 

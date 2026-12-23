@@ -10,10 +10,14 @@ import {
   ConnectedAppView,
   ContactsBackendSetting,
   WebhookCreated,
+  WebhookDeliveriesPage,
+  WebhookRedeliverResponse,
+  WebhookRotateResponse,
   Webhooks,
   WebhookTestResult,
   WebhookView,
   WorkspaceNotificationPreferences,
+  WorkspaceNotificationPreferenceView,
 } from "@kvitbit/api-contract";
 import {
   BankAccountId,
@@ -29,7 +33,15 @@ import {
   RegistryResult,
   UserId,
 } from "@kvitbit/domain";
-import { AlertTopic, Locale, NotificationChannel, WebhookId } from "@kvitbit/domain/contract";
+import {
+  AlertTopic,
+  BankMailFeedView,
+  BankMailInboundLogView,
+  Locale,
+  NotificationChannel,
+  WebhookDeliveryId,
+  WebhookId,
+} from "@kvitbit/domain/contract";
 import { ViewModels } from "@kvitbit/ui-port";
 import * as Fn from "effect/Function";
 import * as Schema from "effect/Schema";
@@ -41,6 +53,7 @@ import * as Remote from "../../app/remote";
 import { ImportMessage, Wizard } from "../import/state";
 import { BankAccount, WorkspaceDetail } from "./models";
 import { TaxProfileMessage, TaxProfileState } from "./tax-profile-state";
+import { WebhookDeliveriesState } from "./webhook-deliveries";
 
 export const Route = Schema.Union([RouteCases.Settings, RouteCases.More]);
 export type Route = typeof Route.Type;
@@ -117,6 +130,39 @@ const BankForm = Schema.Struct({
   autosave: AutosaveModel,
 });
 
+const RotateDialog = Schema.Union([
+  Schema.TaggedStruct("Closed", {}),
+  Schema.TaggedStruct("Confirming", {}),
+  Schema.TaggedStruct("Rotating", {}),
+]);
+
+const BankMailFeedDraftState = Schema.Struct({
+  enabled: Schema.Boolean,
+  allowForwarded: Schema.Boolean,
+  sendersText: Schema.String,
+});
+
+const DetachedBankMailSave = Schema.Struct({
+  bankAccountId: BankAccountId,
+  seq: Schema.Int,
+  draft: BankMailFeedDraftState,
+  trailing: Schema.NullOr(BankMailFeedDraftState),
+  queuedIntentId: Schema.optionalKey(Schema.String),
+});
+
+const BankMailFeedPanel = Schema.Struct({
+  selectedAccountId: Schema.NullOr(BankAccountId),
+  enabled: Schema.Boolean,
+  allowForwarded: Schema.Boolean,
+  allowedSendersText: Schema.String,
+  autosave: AutosaveModel,
+  nextDetachedSeq: Schema.Int,
+  detachedSaves: Schema.Array(DetachedBankMailSave),
+  rotateDialog: RotateDialog,
+  logsOpen: Schema.Boolean,
+  logs: BankMailInboundLogView.pipe(Schema.Array, Remote.remoteSchema),
+});
+
 const BrandingForm = Schema.Struct({
   pdfTemplate: Schema.Literals(["classic", "modern_minimal"]),
   accentColor: Schema.String,
@@ -186,12 +232,17 @@ const WorkspaceSubmission = Schema.Union([
 ]);
 export type WorkspaceSubmission = typeof WorkspaceSubmission.Type;
 
+const TeamDialog = Schema.Union([
+  Schema.TaggedStruct("Closed", {}),
+  Schema.TaggedStruct("ConfirmRemoveMember", { userId: UserId }),
+  Schema.TaggedStruct("ConfirmLeave", {}),
+]);
+
 const TeamForm = Schema.Struct({
   inviteEmail: Schema.String,
   inviteRole: Schema.Literals(["admin", "member", "accountant"]),
   inviting: Schema.Boolean,
-  removingUserId: Schema.NullOr(UserId),
-  confirmLeave: Schema.Boolean,
+  dialog: TeamDialog,
 });
 
 const ApiKeysForm = Schema.Struct({
@@ -206,7 +257,7 @@ const ApiKeysForm = Schema.Struct({
   revokingId: Schema.NullOr(ApiKeyId),
 });
 
-/** Webhook management (ADR-0011); `draft` is null while the create form is closed. */
+/** Webhook management (ADR-0011, ADR-0016); `draft` is null while the create form is closed. */
 const WebhooksForm = Schema.Struct({
   draft: Schema.NullOr(
     Schema.Struct({ name: Schema.String, url: Schema.String, topics: Schema.Array(AlertTopic) }),
@@ -214,20 +265,33 @@ const WebhooksForm = Schema.Struct({
   showErrors: Schema.Boolean,
   saving: Schema.Boolean,
   secret: Schema.NullOr(Schema.String),
+  secretCopied: Schema.Boolean,
   busyId: Schema.NullOr(WebhookId),
   deletingId: Schema.NullOr(WebhookId),
+  rotatingId: Schema.NullOr(WebhookId),
+  rotateGraceSeconds: Schema.Int,
+  expiringId: Schema.NullOr(WebhookId),
   testResult: Schema.NullOr(Schema.Struct({ id: WebhookId, result: WebhookTestResult })),
+  deliveries: Schema.Record(Schema.String, WebhookDeliveriesState),
+  overrideInFlight: Schema.Int,
+  overrideCellSeq: Schema.Record(Schema.String, Schema.Int),
+  webhookToggleSeq: Schema.Record(Schema.String, Schema.Int),
 });
 
 const ConnectedAppsForm = Schema.Struct({
   revokingGrantId: Schema.NullOr(Schema.String),
 });
 
+const TransferDialog = Schema.Union([
+  Schema.TaggedStruct("Closed", {}),
+  Schema.TaggedStruct("Confirming", {}),
+  Schema.TaggedStruct("Submitting", {}),
+]);
+
 const DangerForm = Schema.Struct({
   exporting: Schema.Boolean,
   transferToUserId: Schema.String,
-  confirmTransfer: Schema.Boolean,
-  transferring: Schema.Boolean,
+  transferDialog: TransferDialog,
   closeConfirmName: Schema.String,
   closing: Schema.Boolean,
 });
@@ -268,6 +332,8 @@ export const Model = Schema.Struct({
   }),
   taxProfile: TaxProfileState,
   bankAccounts: BankAccount.pipe(Schema.Array, Remote.remoteSchema),
+  bankMailFeeds: BankMailFeedView.pipe(Schema.Array, Remote.remoteSchema),
+  bankMailFeedPanel: BankMailFeedPanel,
   branding: Remote.remoteSchema(BrandingView),
   series: NumberingSeriesView.pipe(Schema.Array, Remote.remoteSchema),
   members: MemberView.pipe(Schema.Array, Remote.remoteSchema),
@@ -455,13 +521,55 @@ export const Message = UiSchema.TaggedEnum({
   ClickedEditBank: { id: BankAccountId },
   ClickedNewBank: {},
   ClickedSaveBank: {},
-  SavedBank: { item: BankAccount },
+  SavedBank: { item: BankAccount, silent: Schema.optionalKey(Schema.Boolean) },
   ClickedMakeBankDefault: { id: BankAccountId },
+  FailedMakeBankDefault: {
+    id: BankAccountId,
+    currency: CurrencyCode,
+    previousDefaultId: Schema.NullOr(BankAccountId),
+    failure: Failure,
+  },
   ClickedAskRemoveBank: { id: BankAccountId },
   ChangedBankReplacement: { value: Schema.String },
   ClickedCancelRemoveBank: {},
   ClickedConfirmRemoveBank: {},
   RemovedBank: { id: BankAccountId, replacement: Schema.optionalKey(BankAccountId) },
+
+  // Bank Mail Feed (ADR-0015)
+  GotBankMailFeeds: { seq: Remote.Seq, items: Schema.Array(BankMailFeedView) },
+  FailedBankMailFeeds: { seq: Remote.Seq, failure: Failure },
+  SelectedBankMailFeed: { bankAccountId: BankAccountId },
+  ClosedBankMailFeed: {},
+  ToggledBankMailEnabled: { bankAccountId: BankAccountId, enabled: Schema.Boolean },
+  ToggledBankMailForwarded: { checked: Schema.Boolean },
+  ChangedBankMailSenders: { value: Schema.String },
+  BlurredBankMailSenders: {},
+  BankMailFeedAutosaveDue: { seq: Schema.Int },
+  ClickedRetryBankMailFeed: {},
+  SavedBankMailFeed: { seq: Schema.Int, feed: BankMailFeedView },
+  QueuedBankMailFeedSave: {
+    bankAccountId: BankAccountId,
+    seq: Schema.Int,
+    edit: PendingEdit,
+  },
+  FailedBankMailFeedSave: {
+    bankAccountId: BankAccountId,
+    seq: Schema.Int,
+    failure: Failure,
+  },
+  ClickedCopyBankMailAddress: { address: Schema.String },
+  CopiedBankMailAddress: {},
+  ClickedCopyForwardingCode: { code: Schema.String },
+  CopiedForwardingCode: {},
+  ClickedAskRotateBankMail: {},
+  ClickedCancelRotateBankMail: {},
+  ClickedConfirmRotateBankMail: {},
+  RotatedBankMailFeed: { feed: BankMailFeedView },
+  ToggledBankMailLogs: {},
+  ClickedRefreshBankMailLogs: {},
+  GotBankMailLogs: { seq: Remote.Seq, items: Schema.Array(BankMailInboundLogView) },
+  FailedBankMailLogs: { seq: Remote.Seq, failure: Failure },
+  FailedBankMailAction: { failure: Failure },
 
   // Branding
   SelectedPdfTemplate: { template: Schema.Literals(["classic", "modern_minimal"]) },
@@ -598,6 +706,14 @@ export const Message = UiSchema.TaggedEnum({
   ToggledOverride: { topic: AlertTopic, channel: NotificationChannel, enabled: Schema.Boolean },
   ClickedResetOverride: { topic: AlertTopic, channel: NotificationChannel },
   SavedOverrides: { data: WorkspaceNotificationPreferences },
+  QueuedOverrides: { edit: PendingEdit },
+  FailedSaveOverrides: {
+    topic: AlertTopic,
+    channel: NotificationChannel,
+    previous: Schema.NullOr(WorkspaceNotificationPreferenceView),
+    seq: Schema.Int,
+    failure: Failure,
+  },
   GotWebhooks: { seq: Remote.Seq, data: Webhooks },
   FailedWebhooks: { seq: Remote.Seq, failure: Failure },
   ClickedToggleCreateWebhook: {},
@@ -607,16 +723,43 @@ export const Message = UiSchema.TaggedEnum({
   ClickedCreateWebhook: {},
   CreatedWebhook: { created: WebhookCreated },
   ClickedCopyWebhookSecret: {},
-  CopiedWebhookSecret: {},
+  CopiedWebhookSecret: { copied: Schema.Boolean },
   ClickedDismissWebhookSecret: {},
   ToggledWebhookEnabled: { id: WebhookId, enabled: Schema.Boolean },
-  UpdatedWebhook: { webhook: WebhookView },
+  UpdatedWebhook: { webhook: WebhookView, seq: Schema.optionalKey(Schema.Int) },
+  QueuedWebhookToggle: { id: WebhookId, edit: PendingEdit },
+  FailedWebhookToggle: {
+    id: WebhookId,
+    enabled: Schema.Boolean,
+    seq: Schema.Int,
+    failure: Failure,
+  },
   ClickedTestWebhook: { id: WebhookId },
   TestedWebhook: { id: WebhookId, result: WebhookTestResult },
   ClickedAskDeleteWebhook: { id: WebhookId },
   ClickedCancelDeleteWebhook: {},
   ClickedConfirmDeleteWebhook: {},
   DeletedWebhook: { id: WebhookId },
+  ClickedAskRotateWebhook: { id: WebhookId },
+  ChangedRotateWebhookGrace: { seconds: Schema.Int },
+  ClickedCancelRotateWebhook: {},
+  ClickedConfirmRotateWebhook: {},
+  RotatedWebhookSecret: { rotated: WebhookRotateResponse },
+  ClickedAskExpireWebhookPrevious: { id: WebhookId },
+  ClickedCancelExpireWebhookPrevious: {},
+  ClickedConfirmExpireWebhookPrevious: {},
+  ExpiredWebhookPreviousSecret: { webhook: WebhookView },
+  ClickedToggleWebhookDeliveries: { id: WebhookId },
+  ClickedLoadMoreWebhookDeliveries: { id: WebhookId },
+  GotWebhookDeliveries: {
+    id: WebhookId,
+    page: WebhookDeliveriesPage,
+    append: Schema.Boolean,
+  },
+  FailedWebhookDeliveries: { id: WebhookId, failure: Failure },
+  ClickedRedeliverWebhook: { webhookId: WebhookId, deliveryId: WebhookDeliveryId },
+  RedeliveredWebhook: { webhookId: WebhookId, response: WebhookRedeliverResponse },
+  FailedRedeliverWebhook: { webhookId: WebhookId, failure: Failure },
   FailedWebhookAction: { failure: Failure },
 
   // Autosave

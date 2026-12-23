@@ -8,6 +8,7 @@ export const app = {
   "shell.nav.invoices": "Invoices",
   "shell.nav.templates": "Templates",
   "shell.nav.expenses": "Expenses",
+  "shell.nav.bankMovements": "Bank movements",
   "shell.nav.contacts": "Contacts",
   "shell.nav.priceList": "Price list",
   "shell.nav.reports": "Reports",
@@ -71,8 +72,7 @@ export const app = {
   "onboarding.wizard.bank.optional": "You can add an account later.",
   "onboarding.wizard.bank.noQrWarning":
     "Without a bank account, invoices print no QR payment code.",
-  "onboarding.wizard.numbering.intro":
-    "This is how your document numbers will look. You can change it later.",
+  "onboarding.wizard.numbering.intro": "You can change it later.",
   "onboarding.wizard.numbering.preview": "Next numbers: {numbers}",
   "onboarding.wizard.submit": "Create workspace",
   "onboarding.wizard.creating": "Creating your workspace…",

@@ -1,0 +1,21 @@
+{
+  "name": "@kvitbit/theme",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "lint": "biome check --error-on-warnings .",
+    "typecheck": "effect-tsgo tsc -p tsconfig.json",
+    "test": "bun test --pass-with-no-tests",
+    "test:suite": ":",
+    "coverage": "bun ../../scripts/coverage.ts --workspace packages/theme"
+  },
+  "dependencies": {
+    "@kvitbit/api-contract": "workspace:*",
+    "@kvitbit/domain": "workspace:*",
+    "effect": "4.2.1"
+  }
+}

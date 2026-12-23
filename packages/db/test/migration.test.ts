@@ -6,9 +6,9 @@ import { migrate } from "drizzle-orm/pglite/migrator";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
+import { migrationsFolder } from "../src/index";
 
 const packageDir = fileURLToPath(new URL("..", import.meta.url));
-const migrationsFolder = fileURLToPath(new URL("../drizzle", import.meta.url));
 
 let client: PGlite;
 
@@ -59,6 +59,10 @@ describe("committed migration", () => {
       "public.altcha_replays",
       "public.audit_entries",
       "public.mcp_confirmations",
+      "public.workspace_api_keys",
+      "public.mcp_workspace_grants",
+      "public.auth_ceremonies",
+      "public.rate_limit_events",
       "public.user_preferences",
       "auth.user",
       "auth.session",
@@ -125,9 +129,12 @@ describe("schema invariants", () => {
       "user_preferences",
       "notification_preferences",
       "push_devices",
+      "personal_webhooks",
       "notification_settings",
       "system_notices",
       "altcha_replays",
+      "auth_ceremonies",
+      "rate_limit_events",
       "fx_fixings",
       "fx_fixing_requests",
       "request_log",
@@ -368,6 +375,7 @@ describe("council follow-up constraints", () => {
       "contact_preferred_series_contact_fk",
       "contact_preferred_series_series_fk",
       "expenses_contact_fk",
+      "mcp_confirmations_grant_fk",
     ]) {
       expect(names).toContain(fk);
     }
@@ -549,5 +557,303 @@ describe("review round 1 regressions", () => {
     ]) {
       expect(cols).toContain(col);
     }
+  });
+
+  test("workspace_webhooks, address_books, and contacts_backend writes advance view_seq", async () => {
+    const viewSeq = async () => {
+      const found = await rows<{ view_seq: string }>(
+        "select view_seq::text as view_seq from sync_watermarks where workspace_id = $1",
+        [ws],
+      );
+      return Number(found[0]?.view_seq ?? 0);
+    };
+
+    const before = await viewSeq();
+    await client.query(
+      `insert into workspace_webhooks (id, workspace_id, name, url, secret_ciphertext, topics, enabled)
+       values (gen_random_uuid(), $1, 'Hook', 'https://hooks.example.test/v1', 'enc', array['member.joined'], true)`,
+      [ws],
+    );
+    const afterWebhook = await viewSeq();
+    expect(afterWebhook).toBeGreaterThan(before);
+
+    const bookId = "01940000-0000-7000-8000-0000000000ab";
+    await client.query(
+      `insert into address_books (id, workspace_id, name, kind, url)
+       values ($1, $2, 'Team Book', 'carddav', 'https://dav.example.test/book')`,
+      [bookId, ws],
+    );
+    const afterBook = await viewSeq();
+    expect(afterBook).toBeGreaterThan(afterWebhook);
+
+    await client.query(
+      "update workspaces set contacts_backend = 'byo', address_book_id = $2 where id = $1",
+      [ws, bookId],
+    );
+    const afterBackend = await viewSeq();
+    expect(afterBackend).toBeGreaterThan(afterBook);
+
+    // Clean up so later assertions see the original workspace state.
+    await client.query(
+      "update workspaces set contacts_backend = 'builtin', address_book_id = null where id = $1",
+      [ws],
+    );
+  });
+});
+
+describe("persistence bookkeeping and alignment migration (WS-02A)", () => {
+  const ws = "0190a000-0000-7000-8000-0000000002a0";
+
+  beforeAll(async () => {
+    await client.exec(`
+      insert into auth."user" (id, name, email) values ('u-ws02a', 'Former', 'former@example.test');
+      insert into workspaces (id, slug, name) values ('${ws}', 'ws02a', 'WS02A');
+      insert into memberships (workspace_id, user_id, role, removed_at)
+        values ('${ws}', 'u-ws02a', 'member', now());
+    `);
+    await client.query(
+      `insert into sync_watermarks (workspace_id, seq, view_seq) values ($1, 0, 10)
+       on conflict (workspace_id) do update set view_seq = 10`,
+      [ws],
+    );
+  });
+
+  test("number_reservations_document_fk is deferrable initially deferred", async () => {
+    const [fk] = await rows<{ condeferrable: boolean; condeferred: boolean }>(
+      `select condeferrable, condeferred from pg_constraint
+       where conname = 'number_reservations_document_fk'`,
+    );
+    expect(fk).toEqual({ condeferrable: true, condeferred: true });
+  });
+
+  test("soft-deleted memberships do not trigger view invalidations on user profile or preference updates", async () => {
+    await client.query(`update auth."user" set name = 'Renamed' where id = 'u-ws02a'`);
+    await client.query(
+      `insert into notification_preferences (user_id, topic, channel, enabled)
+       values ('u-ws02a', 'document.delivery_failed', 'email', false)`,
+    );
+    const [wm] = await rows<{ view_seq: string }>(
+      "select view_seq::text as view_seq from sync_watermarks where workspace_id = $1",
+      [ws],
+    );
+    expect(Number(wm?.view_seq)).toBe(10);
+  });
+
+  test("request_log status defaults to completed and rejects invalid values", async () => {
+    await client.query(
+      `insert into request_log (workspace_id, request_key, method, payload_hash, result)
+       values ($1, 'k-default', 'M', 'h', 'null'::jsonb)`,
+      [ws],
+    );
+    const [row] = await rows<{ status: string }>(
+      `select status from request_log where workspace_id = $1 and request_key = 'k-default'`,
+      [ws],
+    );
+    expect(row?.status).toBe("completed");
+    await expect(
+      client.query(
+        `insert into request_log (workspace_id, request_key, status, method, payload_hash, result)
+         values ($1, 'k-bad', 'invalid', 'M', 'h', 'null'::jsonb)`,
+        [ws],
+      ),
+    ).rejects.toThrow("request_log_status_values");
+  });
+
+  test("bank_accounts rejects rows without IBAN and bookkeeping tables exist", async () => {
+    await expect(
+      client.query(
+        `insert into bank_accounts (id, workspace_id, currency, account_number, bank_code)
+         values (gen_random_uuid(), $1, 'CZK', '123', '0800')`,
+        [ws],
+      ),
+    ).rejects.toThrow("bank_accounts_iban_not_null");
+    const tables = Arr.map(
+      await rows<{ table_name: string }>(
+        `select table_name from information_schema.tables
+         where table_schema = 'public' and table_type = 'BASE TABLE'`,
+      ),
+      (r) => r.table_name,
+    );
+    for (const name of [
+      "address_book_health_states",
+      "contact_sync_state",
+      "workspace_contacts_backend",
+      "workspace_default_bank_accounts",
+    ]) {
+      expect(tables).toContain(name);
+    }
+  });
+});
+
+describe("auth boundary and credentials migration (WS-05A)", () => {
+  const ws = "0190a000-0000-7000-8000-0000000005a0";
+  const other = "0190a000-0000-7000-8000-0000000005a9";
+
+  beforeAll(async () => {
+    await client.exec(`
+      insert into auth."user" (id, name, email) values ('u-ws05a', 'Auth', 'auth@example.test');
+      insert into workspaces (id, slug, name) values ('${ws}', 'ws05a', 'WS05A'), ('${other}', 'ws05a-other', 'Other');
+      insert into auth.oauth_client (id, client_id, redirect_uris) values ('oc-ws05a', 'client-ws05a', '{https://a.test/cb}');
+      insert into auth.oauth_consent (id, reference_id, client_id, user_id, scopes)
+        values ('grant-ws05a', 'grant-ws05a', 'client-ws05a', 'u-ws05a', '{kvitbit:read}');
+      insert into mcp_workspace_grants (id, workspace_id, user_id, client_id, access, scopes, wire_scopes)
+        values ('grant-ws05a', '${ws}', 'u-ws05a', 'client-ws05a', 'read', '{documents:read}', '{kvitbit:read}');
+    `);
+  });
+
+  test("system_job enum accepts AddressBookHealth", async () => {
+    const inserted = await client.query<{ actor_system_job: string }>(
+      `insert into audit_entries (id, workspace_id, actor_system_job, actor_job, subject_entity, subject_id, action)
+       values (gen_random_uuid(), $1, 'AddressBookHealth', '{"addressBookId":"ab-1"}'::jsonb, 'Schedule', 's1', 'schedule.pause')
+       returning actor_system_job`,
+      [ws],
+    );
+    expect(inserted.rows).toEqual([{ actor_system_job: "AddressBookHealth" }]);
+  });
+
+  test("mcp_confirmations_grant_fk enforces workspace-scoped grant ownership", async () => {
+    await expect(
+      client.query(
+        `insert into mcp_confirmations (id, token_hash, grant_id, user_id, workspace_id, tool, args_hash, expires_at)
+         values (gen_random_uuid(), 'h-cross', 'grant-ws05a', 'u-ws05a', $1, 'issue', 'a1', now() + interval '5 minutes')`,
+        [other],
+      ),
+    ).rejects.toThrow("mcp_confirmations_grant_fk");
+    await client.query(
+      `insert into mcp_confirmations (id, token_hash, grant_id, user_id, workspace_id, tool, args_hash, expires_at)
+       values (gen_random_uuid(), 'h-own', 'grant-ws05a', 'u-ws05a', $1, 'issue', 'a1', now() + interval '5 minutes')`,
+      [ws],
+    );
+  });
+
+  test("auth_ceremonies and rate_limit_events enforce check constraints", async () => {
+    await expect(
+      client.query(
+        `insert into auth_ceremonies (id, kind, expires_at) values ('bad-1', 'unknown', now() + interval '5 minutes')`,
+      ),
+    ).rejects.toThrow("auth_ceremonies_kind_values");
+    await expect(
+      client.query(
+        `insert into rate_limit_events (scope, bucket, count, window_start_ms) values ('other', 'b1', 1, 1000)`,
+      ),
+    ).rejects.toThrow("rate_limit_events_scope_values");
+  });
+});
+
+describe("ADR-0016 MCP subscriptions and expanded webhooks", () => {
+  const ws1 = "0190c000-0000-7000-8000-000000000001";
+  const ws2 = "0190c000-0000-7000-8000-000000000002";
+  const wh1 = "0190c000-0000-7000-8000-000000000011";
+  const sess1 = "mcps_session_one_for_migration_test";
+  const user1 = "u-mcp-wh-1";
+  const user2 = "u-mcp-wh-2";
+
+  beforeAll(async () => {
+    await client.exec(`
+      insert into auth."user" (id, name, email) values
+        ('${user1}', 'Alice', 'alice-mcp@example.test'),
+        ('${user2}', 'Bob', 'bob-mcp@example.test');
+      insert into workspaces (id, slug, name) values
+        ('${ws1}', 'mcp-one', 'MCP One'),
+        ('${ws2}', 'mcp-two', 'MCP Two');
+      insert into workspace_webhooks (id, workspace_id, name, url, secret_ciphertext, topics)
+        values ('${wh1}', '${ws1}', 'Hook', 'https://hooks.example.test/one', 'enc-1', array['document.issued']);
+      insert into mcp_sessions (id, workspace_id, user_id, grant_id, protocol_version, last_seen_at, expires_at)
+        values ('${sess1}', '${ws1}', '${user1}', 'grant-1', '2025-11-25', now(), now() + interval '24 hours');
+    `);
+  });
+
+  test("workspace_webhook_deliveries and mcp_subscriptions enforce S7 cross-workspace FKs", async () => {
+    await expect(
+      client.query(
+        `insert into workspace_webhook_deliveries (id, workspace_id, webhook_id, event_id, topic, status, payload_json)
+         values (gen_random_uuid(), $1, $2, 'ev-1', 'document.issued', 'delivered', '{}'::jsonb)`,
+        [ws2, wh1],
+      ),
+    ).rejects.toThrow("workspace_webhook_deliveries_webhook_fk");
+
+    await expect(
+      client.query(
+        `insert into mcp_subscriptions (id, workspace_id, session_id, uri)
+         values (gen_random_uuid(), $1, $2, 'kvitbit://workspace')`,
+        [ws2, sess1],
+      ),
+    ).rejects.toThrow("mcp_subscriptions_session_fk");
+  });
+
+  test("previous_secret columns must be paired on workspace and personal webhooks", async () => {
+    await expect(
+      client.query(
+        `update workspace_webhooks set previous_secret_ciphertext = 'old-enc' where id = $1`,
+        [wh1],
+      ),
+    ).rejects.toThrow("workspace_webhooks_previous_secret_pair");
+
+    await expect(
+      client.query(
+        `insert into personal_webhooks (id, user_id, name, url, secret_ciphertext, previous_secret_ciphertext, topics)
+         values (gen_random_uuid(), $1, 'Bad', 'https://me.example.test/hook', 'enc', 'old', array['document.paid'])`,
+        [user1],
+      ),
+    ).rejects.toThrow("personal_webhooks_previous_secret_pair");
+  });
+
+  test("deleting a user hard-purges personal_webhooks and mcp_sessions with subscriptions", async () => {
+    const sess2 = "mcps_session_two_cascade_test";
+    await client.exec(`
+      insert into personal_webhooks (id, user_id, name, url, secret_ciphertext, topics)
+        values (gen_random_uuid(), '${user2}', 'Bob Hook', 'https://bob.example.test/h', 'enc', array['document.paid']);
+      insert into mcp_sessions (id, workspace_id, user_id, grant_id, protocol_version, last_seen_at, expires_at)
+        values ('${sess2}', '${ws1}', '${user2}', 'grant-2', '2025-11-25', now(), now() + interval '24 hours');
+      insert into mcp_subscriptions (id, workspace_id, session_id, uri)
+        values (gen_random_uuid(), '${ws1}', '${sess2}', 'kvitbit://notifications');
+    `);
+    await client.query(`delete from auth."user" where id = $1`, [user2]);
+    const hooks = await rows<{ c: string }>(
+      `select count(*)::text as c from personal_webhooks where user_id = '${user2}'`,
+    );
+    const sessions = await rows<{ c: string }>(
+      `select count(*)::text as c from mcp_sessions where id = '${sess2}'`,
+    );
+    const subs = await rows<{ c: string }>(
+      `select count(*)::text as c from mcp_subscriptions where session_id = '${sess2}'`,
+    );
+    expect(hooks[0]?.c).toBe("0");
+    expect(sessions[0]?.c).toBe("0");
+    expect(subs[0]?.c).toBe("0");
+  });
+
+  test("mcp_resource_events triggers gate on active subscriptions and isolate user notifications", async () => {
+    // No subscriptions on ws2 yet -> mutations write zero mcp_resource_events rows.
+    await client.query(`update workspaces set name = 'MCP Two Updated' where id = $1`, [ws2]);
+    const beforeSub = await rows<{ uri: string }>(
+      `select uri from mcp_resource_events where workspace_id = '${ws2}'`,
+    );
+    expect(beforeSub).toEqual([]);
+
+    // Add a subscription on ws1 -> workspace, contacts, templates, and notifications emit events.
+    await client.query(
+      `insert into mcp_subscriptions (id, workspace_id, session_id, uri)
+       values (gen_random_uuid(), $1, $2, 'kvitbit://workspace')`,
+      [ws1, sess1],
+    );
+    const contactId = "0190c000-0000-7000-8000-0000000000c9";
+    const alertId = "0190c000-0000-7000-8000-0000000000a9";
+    await client.exec(`
+      update workspaces set name = 'MCP One Updated' where id = '${ws1}';
+      insert into contacts (id, workspace_id, name) values ('${contactId}', '${ws1}', 'Acme');
+      insert into alert_events (id, workspace_id, topic, severity, params_json, dedupe_key)
+        values ('${alertId}', '${ws1}', 'document.paid', 'info', '{"version":1}'::jsonb, 'dp-1');
+      insert into notifications (id, workspace_id, alert_event_id, user_id, topic, severity, params_json)
+        values (gen_random_uuid(), '${ws1}', '${alertId}', '${user1}', 'document.paid', 'info', '{"version":1}'::jsonb);
+    `);
+
+    const events = await rows<{ uri: string; user_id: string | null }>(
+      `select uri, user_id from mcp_resource_events where workspace_id = '${ws1}' order by seq asc`,
+    );
+    expect(events).toContainEqual({ uri: "kvitbit://workspace", user_id: null });
+    expect(events).toContainEqual({ uri: "kvitbit://contacts", user_id: null });
+    expect(events).toContainEqual({ uri: `kvitbit://contacts/${contactId}`, user_id: null });
+    expect(events).toContainEqual({ uri: "kvitbit://notifications", user_id: user1 });
   });
 });

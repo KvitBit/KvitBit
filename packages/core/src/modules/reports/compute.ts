@@ -32,17 +32,19 @@ import type {
   StoredFx,
   TaxRegimePeriod,
 } from "./source";
-import type {
-  AgingBucket,
-  AmountRow,
-  CashflowView,
-  ExpensesView,
-  ProfitView,
-  ReceivablesView,
-  RevenueView,
-  VatLine,
-  VatSource,
-  VatSummaryView,
+import {
+  type AgingBucket,
+  type AmountRow,
+  type AmountRowGroup,
+  amountRowGroupKey,
+  type CashflowView,
+  type ExpensesView,
+  type ProfitView,
+  type ReceivablesView,
+  type RevenueView,
+  type VatLine,
+  type VatSource,
+  type VatSummaryView,
 } from "./views";
 
 export const CZK = CurrencyCode.make("CZK");
@@ -255,7 +257,7 @@ export const expenseVat: {
 } = Fn.dual(2, expenseVatImpl);
 
 /** What the Expense costs the Workspace in CZK: gross, plus self-assessed VAT owed, minus deductible input VAT. */
-export const expenseCostCzk: {
+const expenseCostCzk: {
   (regime: TaxRegime): (e: ReportExpense) => BigDecimal.BigDecimal;
   (e: ReportExpense, regime: TaxRegime): BigDecimal.BigDecimal;
 } = Fn.dual(2, (e: ReportExpense, regime: TaxRegime): BigDecimal.BigDecimal => {
@@ -270,12 +272,15 @@ export const expenseCostCzk: {
 // Ordering helpers ----------------------------------------------------------------------------
 
 /** Code-unit order (locale independent, so output is byte-identical everywhere). */
-export const compareStrings: {
+const compareStrings: {
   (b: string): (a: string) => number;
   (a: string, b: string): number;
-} = Fn.dual(2, (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0));
+} = Fn.dual(2, (a: string, b: string): number => {
+  if (a < b) return -1;
+  return a > b ? 1 : 0;
+});
 
-export const monthOf = (date: IsoDate): string => EffectString.slice(0, 7)(date);
+const monthOf = (date: IsoDate): string => EffectString.slice(0, 7)(date);
 
 /** Months counted from year 0: `year * 12 + month - 1`. */
 const monthIndex = (date: IsoDate | string): number =>
@@ -297,7 +302,7 @@ export const monthsBetween: {
 // Revenue and expenses ------------------------------------------------------------------------
 
 interface GroupItem {
-  readonly key: string;
+  readonly group: AmountRowGroup;
   readonly label: string | null;
   /**
    * Picks the group label when rows disagree (a renamed contact): the highest rank wins, so the
@@ -312,19 +317,26 @@ interface GroupItem {
   readonly gross: BigDecimal.BigDecimal;
 }
 
-const groupRows = (
-  items: ReadonlyArray<GroupItem>,
-  byCurrency: boolean,
-): ReadonlyArray<AmountRow> => {
-  const groups = new Map<string, { label: string | null; rank: string; items: Array<GroupItem> }>();
+const groupRows = (items: ReadonlyArray<GroupItem>): ReadonlyArray<AmountRow> => {
+  const groups = new Map<
+    string,
+    { group: AmountRowGroup; label: string | null; rank: string; items: Array<GroupItem> }
+  >();
   for (const item of items) {
-    const group = groups.get(item.key) ?? { label: item.label, rank: item.labelRank, items: [] };
-    if (item.labelRank > group.rank) {
-      group.label = item.label;
-      group.rank = item.labelRank;
+    const key = amountRowGroupKey(item.group);
+    const bucket = groups.get(key) ?? {
+      group: item.group,
+      label: item.label,
+      rank: item.labelRank,
+      items: [],
+    };
+    if (item.labelRank > bucket.rank) {
+      bucket.group = item.group;
+      bucket.label = item.label;
+      bucket.rank = item.labelRank;
     }
-    group.items.push(item);
-    groups.set(item.key, group);
+    bucket.items.push(item);
+    groups.set(key, bucket);
   }
   return EffectArray.map(
     [...groups.entries()].sort(([a], [b]) => compareStrings(a, b)),
@@ -334,17 +346,19 @@ const groupRows = (
       const adjustment = sumAll(EffectArray.map(g.items, (i) => i.adjustment));
       return {
         key,
+        group: g.group,
         label: g.label,
         count: g.items.length,
         net: czk(net),
         vat: czk(vat),
         gross: czk(sumAll([net, vat, adjustment])),
-        original: byCurrency
-          ? {
-              amount: BigDecimal.normalize(sumAll(EffectArray.map(g.items, (i) => i.gross))),
-              currency: CurrencyCode.make(key),
-            }
-          : null,
+        original:
+          g.group._tag === "Currency"
+            ? {
+                amount: BigDecimal.normalize(sumAll(EffectArray.map(g.items, (i) => i.gross))),
+                currency: g.group.currency,
+              }
+            : null,
       };
     },
   );
@@ -362,9 +376,29 @@ const totalsOf = (rows: ReadonlyArray<AmountRow>) => ({
  * Notes correcting them. Proformas, Payment Tax Documents and Credit Notes correcting those are
  * advances, never revenue (flow 9.2).
  */
-export const isRevenueDocument = (d: ReportDocument): boolean =>
+const isRevenueDocument = (d: ReportDocument): boolean =>
   d.status === "issued" &&
   (d.kind === "invoice" || (d.kind === "credit_note" && d.correctsKind === "invoice"));
+
+const revenueGroup = (
+  d: ReportDocument,
+  groupBy: RevenueView["groupBy"],
+): { readonly group: AmountRowGroup; readonly label: string | null } => {
+  switch (groupBy) {
+    case "month":
+      return { group: { _tag: "Month", month: monthOf(d.issuedOn) }, label: null };
+    case "currency":
+      return { group: { _tag: "Currency", currency: d.currency }, label: null };
+    case "contact":
+      return {
+        group:
+          d.contact.id !== null
+            ? { _tag: "Contact", id: d.contact.id, name: d.contact.name }
+            : { _tag: "ContactName", name: d.contact.name },
+        label: d.contact.name,
+      };
+  }
+};
 
 export const revenue: {
   (
@@ -390,15 +424,8 @@ export const revenue: {
       ),
       (d): GroupItem => {
         const { net, vat } = sumCzk(fullBucketsCzk(d.totals.buckets, d.currency, d.fx));
-        const key =
-          groupBy === "month"
-            ? monthOf(d.issuedOn)
-            : groupBy === "currency"
-              ? d.currency
-              : (d.contact.id ?? `name:${d.contact.name}`);
         return {
-          key,
-          label: groupBy === "contact" ? d.contact.name : null,
+          ...revenueGroup(d, groupBy),
           labelRank: `${d.issuedOn}|${d.id}`,
           net,
           vat,
@@ -407,7 +434,7 @@ export const revenue: {
         };
       },
     );
-    const rows = groupRows(items, groupBy === "currency");
+    const rows = groupRows(items);
     return { report: "revenue", period, groupBy, rows, totals: totalsOf(rows) };
   },
 );
@@ -446,24 +473,44 @@ export const expenses: {
         };
       },
     );
-    const rows = groupRows(items, groupBy === "currency");
+    const rows = groupRows(items);
     return { report: "expenses", period, groupBy, rows, totals: totalsOf(rows), incomplete };
   },
 );
 
-const expenseGroup = (expense: ReportExpense, groupBy: ExpensesView["groupBy"]) => {
+const expenseGroup = (
+  expense: ReportExpense,
+  groupBy: ExpensesView["groupBy"],
+): { readonly group: AmountRowGroup; readonly label: string | null } => {
   switch (groupBy) {
     case "month":
-      return { key: monthOf(expense.issuedOn), label: null };
+      return { group: { _tag: "Month", month: monthOf(expense.issuedOn) }, label: null };
     case "currency":
-      return { key: expense.currency, label: null };
+      return { group: { _tag: "Currency", currency: expense.currency }, label: null };
     case "category":
-      return { key: expense.category ?? "", label: expense.category };
+      return {
+        group:
+          expense.category === null
+            ? { _tag: "Uncategorized" }
+            : { _tag: "Category", category: expense.category },
+        label: expense.category,
+      };
     case "contact": {
       const { supplier } = expense;
-      if (supplier === null) return { key: "", label: null };
-      const key = supplier.contactId ?? (supplier.name === null ? "" : `name:${supplier.name}`);
-      return { key, label: supplier.name };
+      if (supplier === null) return { group: { _tag: "UnassignedContact" }, label: null };
+      if (supplier.contactId !== null) {
+        return {
+          group: { _tag: "Contact", id: supplier.contactId, name: supplier.name ?? "" },
+          label: supplier.name,
+        };
+      }
+      return {
+        group:
+          supplier.name === null
+            ? { _tag: "UnassignedContact" }
+            : { _tag: "ContactName", name: supplier.name },
+        label: supplier.name,
+      };
     }
   }
 };
@@ -532,7 +579,7 @@ export const profit: {
 
 // Cashflow ------------------------------------------------------------------------------------
 
-export const cashflowPoints: {
+const cashflowPoints: {
   (
     months: ReadonlyArray<string>,
   ): (payments: ReadonlyArray<ReportPayment>) => ReadonlyArray<CashflowPoint>;
@@ -593,25 +640,16 @@ export const cashflow: {
 
 // Receivables aging ---------------------------------------------------------------------------
 
-export const AGING_BUCKETS: ReadonlyArray<AgingBucket> = [
-  "not_due",
-  "1_30",
-  "31_60",
-  "61_90",
-  "over_90",
-];
+const AGING_BUCKETS: ReadonlyArray<AgingBucket> = ["not_due", "1_30", "31_60", "61_90", "over_90"];
 
 /** Flow 9.5: not due, 1 to 30, 31 to 60, 61 to 90, over 90 days past due. */
-export const agingBucket = (daysOverdue: number): AgingBucket =>
-  daysOverdue <= 0
-    ? "not_due"
-    : daysOverdue <= 30
-      ? "1_30"
-      : daysOverdue <= 60
-        ? "31_60"
-        : daysOverdue <= 90
-          ? "61_90"
-          : "over_90";
+const agingBucket = (daysOverdue: number): AgingBucket => {
+  if (daysOverdue <= 0) return "not_due";
+  if (daysOverdue <= 30) return "1_30";
+  if (daysOverdue <= 60) return "31_60";
+  if (daysOverdue <= 90) return "61_90";
+  return "over_90";
+};
 
 const receivableRow = (d: ReportDocument, asOf: IsoDate): ReceivableRow => ({
   id: d.id,
@@ -710,16 +748,14 @@ const treatmentOrder = (t: VatTreatment) => TREATMENTS.indexOf(t);
 /** Month, then treatment in `TREATMENTS` order, then rate descending; sources by kind then id. */
 const finish = (lines: Map<string, VatAccumulator>): ReadonlyArray<VatLine> =>
   EffectArray.map(
-    [...lines.values()].sort(
-      (a, b) =>
-        compareStrings(a.month, b.month) ||
-        treatmentOrder(a.treatment) - treatmentOrder(b.treatment) ||
-        (BigDecimal.isLessThan(a.ratePercent, b.ratePercent)
-          ? 1
-          : BigDecimal.isGreaterThan(a.ratePercent, b.ratePercent)
-            ? -1
-            : 0),
-    ),
+    [...lines.values()].sort((a, b) => {
+      const monthDiff = compareStrings(a.month, b.month);
+      if (monthDiff !== 0) return monthDiff;
+      const treatmentDiff = treatmentOrder(a.treatment) - treatmentOrder(b.treatment);
+      if (treatmentDiff !== 0) return treatmentDiff;
+      if (BigDecimal.isLessThan(a.ratePercent, b.ratePercent)) return 1;
+      return BigDecimal.isGreaterThan(a.ratePercent, b.ratePercent) ? -1 : 0;
+    }),
     (l) => ({
       month: l.month,
       treatment: l.treatment,

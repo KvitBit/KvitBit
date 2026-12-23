@@ -27,7 +27,7 @@ export interface SmtpMail {
   readonly from: string;
   readonly to: ReadonlyArray<string>;
   readonly cc?: ReadonlyArray<string>;
-  readonly replyTo: string;
+  readonly replyTo?: string;
   readonly subject: string;
   readonly html: string;
   readonly text: string;
@@ -46,7 +46,7 @@ export interface SmtpTransport {
 }
 
 /** What nodemailer resolves with; `accepted`/`rejected` list recipients by server answer. */
-export interface SmtpSendInfo {
+interface SmtpSendInfo {
   readonly messageId: string;
   readonly accepted?: ReadonlyArray<unknown>;
   readonly rejected?: ReadonlyArray<unknown>;
@@ -77,7 +77,7 @@ export const smtpMessageId: {
 
 const domainOf = (from: string): string => mailboxDomain(bareAddress(from)) || "localhost";
 
-export const smtpMail: {
+const smtpMail: {
   (config: SmtpConfig, idempotencyKey: string): (message: OutboundEmail) => SmtpMail;
   (message: OutboundEmail, config: SmtpConfig, idempotencyKey: string): SmtpMail;
 } = Fn.dual(
@@ -86,7 +86,7 @@ export const smtpMail: {
     from: config.from,
     to: message.to,
     ...(message.cc !== undefined && message.cc.length > 0 && { cc: message.cc }),
-    replyTo: message.replyTo,
+    ...(message.replyTo !== null && { replyTo: message.replyTo }),
     subject: message.subject,
     html: message.html,
     text: message.text,
@@ -194,7 +194,7 @@ const messageStageCommand = /^(MAIL FROM|RCPT TO|DATA|BDAT)\b/i;
  *   unrecognised failure. nodemailer reports every timeout with command CONN, so a socket
  *   timeout before DATA cannot be told apart and is treated as unknown too.
  */
-export const classifySmtpError = Fn.flow(decodeSmtpError, (decoded): SendError => {
+const classifySmtpError = Fn.flow(decodeSmtpError, (decoded): SendError => {
   const fields = Option.getOrElse(decoded, () => smtpErrorFields.make({}));
   const { code, originalCode, command, responseCode, response, timeoutType } = fields;
   const cause = Rec.filter(
@@ -216,7 +216,7 @@ export const classifySmtpError = Fn.flow(decodeSmtpError, (decoded): SendError =
   if (code === "ETIMEDOUT") {
     return isString(timeoutType) && setupTimeouts.has(timeoutType)
       ? EmailNotAccepted.make({ cause })
-      : EmailOutcomeUnknown.make({ cause });
+      : EmailOutcomeUnknown.make({ provider: SMTP_PROVIDER, cause });
   }
   if (isString(code) && setupCodes.has(code)) return EmailNotAccepted.make({ cause });
   const transportCode = originalCode ?? code;
@@ -226,7 +226,7 @@ export const classifySmtpError = Fn.flow(decodeSmtpError, (decoded): SendError =
   if ((code === "EENVELOPE" || code === "EMESSAGE") && responseCode === undefined) {
     return EmailRejected.make({ cause });
   }
-  return EmailOutcomeUnknown.make({ cause });
+  return EmailOutcomeUnknown.make({ provider: SMTP_PROVIDER, cause });
 });
 
 /**

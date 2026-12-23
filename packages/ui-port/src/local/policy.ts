@@ -1,46 +1,141 @@
-import { WorkspaceNotificationPreferences } from "@kvitbit/api-contract";
+import {
+  AddressBookView,
+  ContactsBackendSetting,
+  Webhooks,
+  WorkspaceNotificationPreferences,
+} from "@kvitbit/api-contract";
 import {
   AuditEntry,
+  BankMailFeedView,
+  BankMailInboundLogView,
   DashboardView,
+  InvitationView,
   MemberView,
   Page,
   PaymentView,
   RecurringRunView,
   ReportView,
 } from "@kvitbit/domain/contract";
+import * as Arr from "effect/Array";
+import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import type { LookupKind } from "./lookups";
-import type { CachedCollection, IntentKind } from "./schema";
-import type { ContractClient, GettableCollection } from "./specs";
+import type { CachedCollection, Intent, IntentKind } from "./schema";
+import {
+  COLLECTION_SCHEMAS,
+  type ContractClient,
+  type GettableCollection,
+  hasReviewConflict,
+  type RecordValue,
+} from "./specs";
 
 export type ViewCodec = Schema.Top & {
   readonly DecodingServices: never;
   readonly EncodingServices: never;
 };
+export type ConfirmedView = {
+  readonly [C in GettableCollection]: {
+    readonly collection: C;
+    readonly record: RecordValue<C>;
+  };
+}[GettableCollection];
+/** Declarative write-through extractor for online mutations returning gettable record views. */
+export interface ConfirmsDescriptor {
+  readonly collection: GettableCollection;
+  /** Property names on the response carrying record views (or arrays); omit for direct views. */
+  readonly path?: readonly [string, ...Array<string>] | undefined;
+  readonly extract: <A>(response: A) => ReadonlyArray<ConfirmedView>;
+}
 type Exception = { readonly reason: string } & (
   | { readonly authority: "server" }
   | { readonly authority: "migration"; readonly issue: number }
 );
-type Operation =
+export type OnlineOperation =
   | {
       readonly kind: "read";
       readonly authority: "server";
       readonly reason: string;
       readonly view: ViewCodec;
+      readonly confirms?: never;
     }
+  | ({
+      readonly kind: "read";
+      readonly confirms?: never;
+    } & Exception)
+  | ({
+      readonly kind: "paymentRemoval" | "download" | "upload";
+      readonly confirms?: never;
+    } & Exception)
+  | ({
+      readonly kind: "bankMovementAllocate" | "write";
+      readonly confirms?: ConfirmsDescriptor | undefined;
+    } & Exception)
+  | ({
+      readonly kind: "scheduled";
+      readonly intent: "templates.update";
+      readonly confirms?: never;
+    } & Exception)
+  | ({
+      readonly kind: "issued";
+      readonly intent: "documents.editDraft";
+      readonly confirms?: ConfirmsDescriptor | undefined;
+    } & Exception);
+type Operation =
+  | OnlineOperation
   | { readonly kind: "list"; readonly collection: CachedCollection }
   | { readonly kind: "get"; readonly collection: GettableCollection }
   | { readonly kind: "queue"; readonly intent: IntentKind }
   | { readonly kind: "lookup"; readonly lookup: LookupKind }
-  | { readonly kind: "lookupSync" | "templateDetail" | "feed" | "stream" }
-  | ({ readonly kind: "paymentRemoval" | "read" | "write" | "download" | "upload" } & Exception)
-  | ({ readonly kind: "scheduled"; readonly intent: "templates.update" } & Exception)
-  | ({ readonly kind: "issued"; readonly intent: "documents.editDraft" } & Exception);
+  | { readonly kind: "lookupSync" | "templateDetail" | "feed" | "stream" };
 
 export type LocalPolicy<Client> = {
   readonly [G in keyof Client]: { readonly [K in keyof Client[G]]: Operation };
 };
+
+const confirmers = {
+  contacts: <A>(value: A): ReadonlyArray<ConfirmedView> =>
+    Schema.is(COLLECTION_SCHEMAS.contacts.record)(value)
+      ? [{ collection: "contacts", record: value }]
+      : [],
+  expenses: <A>(value: A): ReadonlyArray<ConfirmedView> =>
+    Schema.is(COLLECTION_SCHEMAS.expenses.record)(value)
+      ? [{ collection: "expenses", record: value }]
+      : [],
+  documents: <A>(value: A): ReadonlyArray<ConfirmedView> =>
+    Schema.is(COLLECTION_SCHEMAS.documents.record)(value)
+      ? [{ collection: "documents", record: value }]
+      : [],
+  bankMovements: <A>(value: A): ReadonlyArray<ConfirmedView> =>
+    Schema.is(COLLECTION_SCHEMAS.bankMovements.record)(value)
+      ? [{ collection: "bankMovements", record: value }]
+      : [],
+} as const;
+
+const extractField = <A>(
+  collection: GettableCollection,
+  response: A,
+  key: string,
+): ReadonlyArray<ConfirmedView> => {
+  if (!(Predicate.isObject(response) && Predicate.hasProperty(response, key))) return [];
+  const value = response[key];
+  const confirm = confirmers[collection];
+  return Arr.isArray(value) ? Arr.flatMap(value, confirm) : confirm(value);
+};
+
+const confirmDirect = (collection: GettableCollection): ConfirmsDescriptor => ({
+  collection,
+  extract: confirmers[collection],
+});
+
+const confirmPath = (
+  collection: GettableCollection,
+  path: readonly [string, ...Array<string>],
+): ConfirmsDescriptor => ({
+  collection,
+  path,
+  extract: (response) => Arr.flatMap(path, (key) => extractField(collection, response, key)),
+});
 
 const server = (reason: string) => ({ authority: "server", reason }) as const;
 const snapshot = (view: ViewCodec) =>
@@ -75,6 +170,7 @@ export const LOCAL_POLICY = {
     },
     decide: { kind: "write", ...server("Device approval requires a live authorization session") },
     whoami: { kind: "read", ...server("Device approval requires a live authorization session") },
+    revoke: { kind: "write", ...server("API key revocation is authoritative on the server") },
   },
   me: {
     getPreferences: { kind: "lookup", lookup: "preferences" },
@@ -83,6 +179,10 @@ export const LOCAL_POLICY = {
   myWorkspaces: {
     listMine: { kind: "read", ...server("The session needs current workspace membership") },
     create: { kind: "write", ...server("Membership and workspace creation are authoritative") },
+    provision: {
+      kind: "write",
+      ...server("Atomic workspace provisioning is authoritative on the server"),
+    },
   },
   oauthConsent: {
     getConsent: { kind: "read", ...server("Consent applies to a pending authorization") },
@@ -117,10 +217,7 @@ export const LOCAL_POLICY = {
       kind: "read",
       ...server("Account notification state spans workspaces and has no account change feed"),
     },
-    updatePreferences: {
-      kind: "write",
-      ...server("Delivery and device subscriptions belong to the notification service"),
-    },
+    updatePreferences: { kind: "queue", intent: "notifications.updatePreferences" },
     systemNotices: {
       kind: "read",
       ...server("Delivery and device subscriptions belong to the notification service"),
@@ -145,30 +242,75 @@ export const LOCAL_POLICY = {
       kind: "read",
       ...server("Delivery and device subscriptions belong to the notification service"),
     },
-  },
-  workspaceNotifications: {
-    getPreferences: snapshot(WorkspaceNotificationPreferences),
-    updatePreferences: {
-      kind: "write",
-      ...server("Webhook delivery and notification routing run on the server"),
-    },
-    listWebhooks: {
+    listPersonalWebhooks: {
       kind: "read",
       ...server("Webhook delivery and notification routing run on the server"),
     },
+    createPersonalWebhook: {
+      kind: "write",
+      ...server("Webhook delivery and notification routing run on the server"),
+    },
+    updatePersonalWebhook: {
+      kind: "write",
+      ...server("Webhook delivery and notification routing run on the server"),
+    },
+    deletePersonalWebhook: {
+      kind: "write",
+      ...server("Webhook delivery and notification routing run on the server"),
+    },
+    testPersonalWebhook: {
+      kind: "write",
+      ...server("Webhook delivery and notification routing run on the server"),
+    },
+    rotatePersonalWebhookSecret: {
+      kind: "write",
+      ...server("Webhook delivery and notification routing run on the server"),
+    },
+    expirePersonalWebhookPreviousSecret: {
+      kind: "write",
+      ...server("Webhook delivery and notification routing run on the server"),
+    },
+    listPersonalWebhookDeliveries: {
+      kind: "read",
+      ...server("Webhook delivery and notification routing run on the server"),
+    },
+    redeliverPersonalWebhookDelivery: {
+      kind: "write",
+      ...server("Webhook delivery and notification routing run on the server"),
+    },
+  },
+  workspaceNotifications: {
+    getPreferences: snapshot(WorkspaceNotificationPreferences),
+    updatePreferences: { kind: "queue", intent: "workspaceNotifications.updatePreferences" },
+  },
+  workspaceWebhooks: {
+    listWebhooks: snapshot(Webhooks),
     createWebhook: {
       kind: "write",
       ...server("Webhook delivery and notification routing run on the server"),
     },
-    updateWebhook: {
-      kind: "write",
-      ...server("Webhook delivery and notification routing run on the server"),
-    },
+    updateWebhook: { kind: "queue", intent: "workspaceWebhooks.updateWebhook" },
     deleteWebhook: {
       kind: "write",
       ...server("Webhook delivery and notification routing run on the server"),
     },
     testWebhook: {
+      kind: "write",
+      ...server("Webhook delivery and notification routing run on the server"),
+    },
+    rotateWebhookSecret: {
+      kind: "write",
+      ...server("Webhook delivery and notification routing run on the server"),
+    },
+    expireWebhookPreviousSecret: {
+      kind: "write",
+      ...server("Webhook delivery and notification routing run on the server"),
+    },
+    listWebhookDeliveries: {
+      kind: "read",
+      ...server("Webhook delivery and notification routing run on the server"),
+    },
+    redeliverWebhookDelivery: {
       kind: "write",
       ...server("Webhook delivery and notification routing run on the server"),
     },
@@ -212,7 +354,7 @@ export const LOCAL_POLICY = {
     setRole: { kind: "write", ...server("Membership and role policy must be current") },
     removeMember: { kind: "write", ...server("Membership and role policy must be current") },
     leave: { kind: "write", ...server("Membership and role policy must be current") },
-    listInvitations: { kind: "read", ...server("Membership and role policy must be current") },
+    listInvitations: InvitationView.pipe(Schema.Array, snapshot),
     invite: { kind: "write", ...server("Membership and role policy must be current") },
     revokeInvitation: { kind: "write", ...server("Membership and role policy must be current") },
     resendInvitation: { kind: "write", ...server("Membership and role policy must be current") },
@@ -249,7 +391,11 @@ export const LOCAL_POLICY = {
     get: { kind: "get", collection: "contacts" },
     create: { kind: "queue", intent: "contacts.create" },
     update: { kind: "queue", intent: "contacts.update" },
-    fromIco: { kind: "write", ...server("Archival and registry import check live references") },
+    fromIco: {
+      kind: "write",
+      confirms: confirmDirect("contacts"),
+      ...server("Archival and registry import check live references"),
+    },
     archive: { kind: "write", ...server("Archival and registry import check live references") },
   },
   priceList: {
@@ -267,37 +413,45 @@ export const LOCAL_POLICY = {
     createDraft: { kind: "queue", intent: "documents.createDraft" },
     issueFromInput: {
       kind: "write",
+      confirms: confirmDirect("documents"),
       ...server("Numbering, lifecycle and delivery require current document state"),
     },
     get: { kind: "get", collection: "documents" },
     edit: {
       kind: "issued",
       intent: "documents.editDraft",
+      confirms: confirmDirect("documents"),
       ...server("Issued edits may override a number and refresh parties"),
     },
     discardDraft: { kind: "queue", intent: "documents.discardDraft" },
     issueDraft: {
       kind: "write",
+      confirms: confirmDirect("documents"),
       ...server("Numbering, lifecycle and delivery require current document state"),
     },
     lock: {
       kind: "write",
+      confirms: confirmDirect("documents"),
       ...server("Numbering, lifecycle and delivery require current document state"),
     },
     unlock: {
       kind: "write",
+      confirms: confirmDirect("documents"),
       ...server("Numbering, lifecycle and delivery require current document state"),
     },
     cancel: {
       kind: "write",
+      confirms: confirmPath("documents", ["document", "creditNote"]),
       ...server("Numbering, lifecycle and delivery require current document state"),
     },
     correct: {
       kind: "write",
+      confirms: confirmDirect("documents"),
       ...server("Numbering, lifecycle and delivery require current document state"),
     },
     issueFinalInvoice: {
       kind: "write",
+      confirms: confirmDirect("documents"),
       ...server("Numbering, lifecycle and delivery require current document state"),
     },
     previewSend: {
@@ -325,13 +479,49 @@ export const LOCAL_POLICY = {
     views: { kind: "read", ...server("Sharing requires current access and revocation state") },
   },
   payments: {
-    record: { kind: "write", ...server("Settlement depends on current balances and locks") },
+    record: {
+      kind: "write",
+      confirms: confirmPath("documents", ["issued"]),
+      ...server("Settlement depends on current balances and locks"),
+    },
     remove: {
       kind: "paymentRemoval",
       ...server("Removal must guard the parent record before changing its balance"),
     },
     listForDocument: PaymentView.pipe(Schema.Array, snapshot),
     listForExpense: PaymentView.pipe(Schema.Array, snapshot),
+  },
+  bankMovements: {
+    listFeeds: BankMailFeedView.pipe(Schema.Array, snapshot),
+    getFeed: snapshot(BankMailFeedView),
+    updateFeed: { kind: "queue", intent: "bankMovements.updateFeed" },
+    rotateFeed: {
+      kind: "write",
+      ...server("Rotating a bank mail feed token invalidates the previous address immediately"),
+    },
+    listInboundLogs: BankMailInboundLogView.pipe(Page, snapshot),
+    list: { kind: "list", collection: "bankMovements" },
+    get: { kind: "get", collection: "bankMovements" },
+    allocate: {
+      kind: "bankMovementAllocate",
+      confirms: confirmDirect("bankMovements"),
+      ...server("Allocation records payments and must guard target documents and expenses"),
+    },
+    ignore: {
+      kind: "write",
+      confirms: confirmDirect("bankMovements"),
+      ...server("Reconciliation status changes require current movement state"),
+    },
+    ignoreRemainder: {
+      kind: "write",
+      confirms: confirmDirect("bankMovements"),
+      ...server("Reconciliation status changes require current movement state"),
+    },
+    reopen: {
+      kind: "write",
+      confirms: confirmDirect("bankMovements"),
+      ...server("Reopening a movement requires current movement and payment state"),
+    },
   },
   expenses: {
     list: { kind: "list", collection: "expenses" },
@@ -372,8 +562,13 @@ export const LOCAL_POLICY = {
     removeSchedule: { kind: "queue", intent: "templates.removeSchedule" },
     resume: { kind: "write", ...server("Resume can issue and send overdue occurrences") },
     runs: RecurringRunView.pipe(Page, snapshot),
+    previewUse: {
+      kind: "read",
+      ...server("Template preview resolves current template defaults on the server"),
+    },
     use: {
       kind: "write",
+      confirms: confirmDirect("documents"),
       ...server("Instantiation resolves current template and document defaults"),
     },
   },
@@ -389,14 +584,6 @@ export const LOCAL_POLICY = {
       ...server("Exports and exchange rates use authoritative financial data"),
     },
     taxExport: {
-      kind: "download",
-      ...server("Exports and exchange rates use authoritative financial data"),
-    },
-    legacyTaxExportPreview: {
-      kind: "read",
-      ...server("Exports and exchange rates use authoritative financial data"),
-    },
-    legacyTaxExport: {
       kind: "download",
       ...server("Exports and exchange rates use authoritative financial data"),
     },
@@ -424,20 +611,22 @@ export const LOCAL_POLICY = {
         "The server previews the uploaded bundle against existing records without committing it",
       ),
     },
+    prepare: {
+      kind: "write",
+      ...server("Reserving an import recovery handle creates workspace-scoped server evidence"),
+    },
+    status: {
+      kind: "read",
+      ...server("Reading import evidence checks current authorization and committed state"),
+    },
     execute: {
       kind: "write",
       ...server("Bulk import checks existing records and commits as a batch"),
     },
   },
   addressBooks: {
-    list: {
-      kind: "read",
-      ...server("External address book configuration requires live backend and credential checks"),
-    },
-    get: {
-      kind: "read",
-      ...server("External address book configuration requires live backend and credential checks"),
-    },
+    list: AddressBookView.pipe(Schema.Array, snapshot),
+    get: snapshot(AddressBookView),
     create: {
       kind: "write",
       ...server("Connecting an external backend requires live credential validation"),
@@ -452,18 +641,20 @@ export const LOCAL_POLICY = {
         "Removal disconnects an external contact source and must check current dependencies",
       ),
     },
-    getBackend: {
-      kind: "read",
-      ...server("External address book configuration requires live backend and credential checks"),
-    },
+    getBackend: snapshot(ContactsBackendSetting),
     setBackend: {
       kind: "write",
       ...server("External address book access requires server credentials"),
     },
     browse: { kind: "read", ...server("External address book access requires server credentials") },
-    adopt: { kind: "write", ...server("External address book access requires server credentials") },
+    adopt: {
+      kind: "write",
+      confirms: confirmDirect("contacts"),
+      ...server("External address book access requires server credentials"),
+    },
     refresh: {
       kind: "write",
+      confirms: confirmPath("contacts", ["contact"]),
       ...server("External address book access requires server credentials"),
     },
   },
@@ -490,3 +681,17 @@ const policies = new Map<string, ReadonlyMap<string, Operation>>();
 for (const [group, operations] of Rec.toEntries(LOCAL_POLICY)) {
   policies.set(group, new Map<string, Operation>(Rec.toEntries<string, Operation>(operations)));
 }
+
+/**
+ * Whether a `Stale` write outcome keeps its outbox row for dedicated conflict recovery
+ * instead of being withdrawn immediately after a synchronous 412.
+ */
+export const retainsStaleConflict = (
+  outcome:
+    | { readonly _tag: "Stale"; readonly intent: Pick<Intent, "kind" | "target"> }
+    | { readonly _tag: "Confirmed" | "Queued" | "Rejected" },
+): boolean =>
+  outcome._tag === "Stale" &&
+  (outcome.intent.kind === "priceList.update" ||
+    outcome.intent.kind === "expenses.edit" ||
+    (outcome.intent.target?._tag === "Server" && hasReviewConflict(outcome.intent.kind)));

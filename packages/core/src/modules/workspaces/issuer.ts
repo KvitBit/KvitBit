@@ -10,8 +10,11 @@ import type {
   BankAccountId,
   Caller,
   CurrencyCode,
+  EmailTexts,
+  ImageRef,
   IsoDate,
   NotFound,
+  PdfTemplate,
   TaxRegime,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
@@ -23,7 +26,7 @@ import * as Layer from "effect/Layer";
 import * as EffectString from "effect/String";
 import type { WorkspaceBillingDefaults, WorkspaceReminderPolicy } from "../../shared/overrides";
 import type { StoreUnavailable } from "../../store/CoreStore";
-import type { PaymentRounding } from "./model";
+import { type PaymentRounding, toPublicImageRef } from "./model";
 import { normalizeIban } from "./rules";
 import { WorkspaceSnapshots } from "./snapshots";
 
@@ -37,6 +40,15 @@ export interface IssuerBankAccount {
   readonly bic: string | null;
   /** The default account for its currency. */
   readonly isDefault: boolean;
+}
+
+export interface IssuerBranding {
+  readonly workspaceRevision: number;
+  readonly pdfTemplate: PdfTemplate;
+  readonly accentColor: string;
+  readonly footerText: string | null;
+  readonly logo: ImageRef | null;
+  readonly stamp: ImageRef | null;
 }
 
 export interface IssuerForDocument {
@@ -62,7 +74,9 @@ export interface IssuerForDocument {
   readonly bankAccounts: ReadonlyArray<IssuerBankAccount>;
   readonly billing: WorkspaceBillingDefaults;
   readonly reminders: WorkspaceReminderPolicy;
+  readonly emailTexts?: EmailTexts | null | undefined;
   readonly paymentRounding: PaymentRounding;
+  readonly branding?: IssuerBranding | undefined;
   readonly revision: number;
 }
 
@@ -130,6 +144,14 @@ export const IssuerSnapshotsLive: Layer.Layer<IssuerSnapshots, never, WorkspaceS
             reminders: s.reminders,
             emailTexts: s.emailTexts,
             paymentRounding: s.paymentRounding,
+            branding: {
+              workspaceRevision: s.revision,
+              pdfTemplate: s.branding.pdfTemplate,
+              accentColor: s.branding.accentColor,
+              footerText: s.branding.footerText,
+              logo: s.branding.logo === null ? null : toPublicImageRef(s.branding.logo),
+              stamp: s.branding.stamp === null ? null : toPublicImageRef(s.branding.stamp),
+            },
             revision: s.revision,
           })),
         ),

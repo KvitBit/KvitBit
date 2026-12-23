@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   BankAccountInput,
   Conflict,
+  CurrencyCode,
   Forbidden,
   Invalid,
   IssuingEntityPatch,
@@ -16,14 +17,10 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
-import {
-  BankAccountReferencesFake,
-  makeWorkspaces,
-  UserDirectory,
-  WorkspacesRepo,
-} from "../../../src/modules/workspaces";
+import { makeWorkspaces, UserDirectory, WorkspacesRepo } from "../../../src/modules/workspaces";
 import { CoreStore, StoreUnavailable } from "../../../src/store/CoreStore";
 import { MemoryTables } from "../../../src/store/tables";
+import { BankAccountReferencesFake } from "../../../src/testing";
 import { invitationHolder } from "../../helpers";
 import {
   ADMIN,
@@ -186,19 +183,25 @@ describe("workspace membership failures", () => {
       }),
     ));
 
-  test("a transfer retry must verify the previous owner in audit history", () =>
+  test("a keyed transfer retry fails unavailable when the request log is down", () =>
     scenario(
       Effect.gen(function* () {
         const { owner } = yield* seed();
         const ws = yield* W;
-        yield* ws.transferOwnership(owner, ADMIN).pipe(as(owner));
+        const key = RequestKey.make("transfer-outage-1");
+        yield* ws.transferOwnership(owner, ADMIN, { requestKey: key }).pipe(as(owner));
         const store = yield* CoreStore;
         const broken = yield* makeWorkspaces.pipe(
-          Effect.provideService(CoreStore, { ...store, audit: { ...store.audit, history: down } }),
+          Effect.provideService(CoreStore, {
+            ...store,
+            requestLog: { ...store.requestLog, claim: down },
+          }),
         );
-        const retry = yield* broken.transferOwnership(owner, ADMIN).pipe(as(owner), failure);
+        const retry = yield* broken
+          .transferOwnership(owner, ADMIN, { requestKey: key })
+          .pipe(as(owner), failure);
         expect(retry).toEqual(database);
-        yield* ws.transferOwnership(owner, ADMIN).pipe(as(owner));
+        yield* ws.transferOwnership(owner, ADMIN, { requestKey: key }).pipe(as(owner));
       }),
     ));
 });
@@ -303,6 +306,7 @@ describe("workspace settings failures", () => {
         const opts = { requestKey: RequestKey.make("registry-create") };
         yield* ws.create(account, { name: "Acme" }, opts).pipe(as(account));
         const store = yield* CoreStore;
+        const lookups = yield* Ref.make<ReadonlyArray<RequestKey>>([]);
         const claims = yield* Ref.make<ReadonlyArray<RequestKey>>([]);
         const fresh = RequestKey.make("new-key");
         const guarded = yield* makeWorkspaces.pipe(
@@ -310,6 +314,10 @@ describe("workspace settings failures", () => {
             ...store,
             requestLog: {
               ...store.requestLog,
+              lookup: (scope, key, now) =>
+                Ref.update(lookups, (keys) => [...keys, key]).pipe(
+                  Effect.andThen(store.requestLog.lookup(scope, key, now)),
+                ),
               claim: (scope, key, now) =>
                 Effect.gen(function* () {
                   const previous = yield* Ref.getAndUpdate(claims, (keys) => [...keys, key]);
@@ -327,8 +335,10 @@ describe("workspace settings failures", () => {
           .create(account, { ico: ICO }, { requestKey: fresh })
           .pipe(as(account), failure);
         expect(outage).toEqual(database);
-        const attempts = yield* Ref.get(claims);
-        expect(attempts).toEqual([opts.requestKey, fresh]);
+        const seenLookups = yield* Ref.get(lookups);
+        const seenClaims = yield* Ref.get(claims);
+        expect(seenLookups).toEqual([opts.requestKey, fresh]);
+        expect(seenClaims).toEqual([fresh]);
         const mine = yield* ws.listMine(account).pipe(as(account));
         expect(mine).toMatchObject([{ name: "Acme" }]);
       }),
@@ -409,8 +419,8 @@ describe("workspace settings failures", () => {
     ));
 });
 
-const primary = { iban: "CZ6508000000192000145399", currency: "CZK" } as const;
-const alternate = { iban: "CZ6907101781240000004159", currency: "CZK" } as const;
+const primary = { iban: "CZ6508000000192000145399", currency: CurrencyCode.make("CZK") } as const;
+const alternate = { iban: "CZ6907101781240000004159", currency: CurrencyCode.make("CZK") } as const;
 
 const bankSetup = Effect.gen(function* () {
   const { owner, workspaceId } = yield* seed();
@@ -472,12 +482,12 @@ describe("workspace bank account failures", () => {
         const { owner, ws, first } = yield* bankSetup;
         const repo = yield* WorkspacesRepo;
         const before = yield* ws.current(owner).pipe(as(owner));
-        const change = BankAccountInput.make({
+        const change = {
           ...primary,
           id: first.id,
           expectedRevision: first.revision,
-          currency: "EUR",
-        });
+          currency: CurrencyCode.make("EUR"),
+        };
         // The currency check reads the old row and default selection reads the saved row.
         const failWhileCurrencyIs = (currency: "CZK" | "EUR") =>
           withRepo({

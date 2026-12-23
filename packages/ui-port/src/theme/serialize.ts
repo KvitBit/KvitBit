@@ -10,14 +10,13 @@ import {
   type ResolvedTheme,
   type ThemeStyle,
 } from "@kvitbit/api-contract";
+import type { ExtendedScheme, RoleMap, SchemeVariant } from "@kvitbit/theme";
 import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
 import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
 import * as Str from "effect/String";
 import type { EffectiveTheme } from "./engine";
-import type { ExtendedScheme } from "./extended";
-import type { RoleMap, SchemeVariant } from "./scheme";
 import {
   FONT_FALLBACKS,
   familyOf,
@@ -39,14 +38,14 @@ export const kebab = (s: string): string => {
 };
 
 /** `--md-sys-color-<role-kebab>` for every M3 role (spec 4.6, DESIGN.md). */
-export const roleVariables = (roles: RoleMap): CssVariables => {
+const roleVariables = (roles: RoleMap): CssVariables => {
   const out: Record<`--${string}`, string> = {};
   for (const role of M3_COLOR_ROLES) out[`--md-sys-color-${kebab(role)}`] = roles[role];
   return out;
 };
 
 /** `--kb-color-paid`, `--kb-color-on-paid`, `--kb-color-paid-container`, `--kb-color-on-paid-container`, ... */
-export const extendedVariables = (extended: ExtendedScheme): CssVariables => {
+const extendedVariables = (extended: ExtendedScheme): CssVariables => {
   const out: Record<`--${string}`, string> = {};
   for (const role of EXTENDED_ROLES) {
     const e = extended[role];
@@ -58,7 +57,7 @@ export const extendedVariables = (extended: ExtendedScheme): CssVariables => {
   return out;
 };
 
-export const colorVariables = (scheme: {
+const colorVariables = (scheme: {
   readonly roles: RoleMap;
   readonly extended: ExtendedScheme;
 }): CssVariables => ({ ...roleVariables(scheme.roles), ...extendedVariables(scheme.extended) });
@@ -111,7 +110,7 @@ export const cssVariables = (theme: EffectiveTheme): CssVariables => ({
   ...styleVariables(theme.style, theme.tokens),
 });
 
-export const cssDeclarations: {
+const cssDeclarations: {
   (indent?: string): (vars: CssVariables) => string;
   (vars: CssVariables, indent?: string): string;
 } = Fn.dual(

@@ -1,15 +1,13 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { MCP_RESOURCES, MCP_TOOLS, McpExpenseInput, toolJsonSchema } from "@kvitbit/api-contract";
-import { CoreStore } from "@kvitbit/core/ports";
+import { CoreStore, type StoreUnavailable } from "@kvitbit/core/ports";
 import { MemoryBlobStorage, StartedDeliveries } from "@kvitbit/core/testing";
 import {
   BankAccountInput,
-  ContactId,
   Contacts,
   CurrencyCode,
   DocumentId,
   Documents,
-  ExpenseId,
   Expenses,
   IsoDate,
   PriceList,
@@ -34,7 +32,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import { makeServerLogger } from "../../src/logging/logger";
 import { generatedHttpTools } from "../../src/mcp/httpToolsCatalog";
-import { RequestClaimCheck } from "../../src/persistence/CoreStoreSql";
 import { makeMcpHarness } from "./harness";
 
 setDefaultTimeout(15_000);
@@ -107,8 +104,6 @@ const setupSeededWorkspace = async (logger: Layer.Layer<never> = Layer.empty) =>
     name: "Kvitbit Studio s.r.o.",
     taxRegime: "vat_payer",
     ico: "25596641",
-    dic: "CZ25596641",
-    address: { street: "Václavská 1", city: "Praha", postalCode: "11000", country: "CZ" },
   });
 
   // Seed a bank account, a price list item, a template, and an expense with attachment.
@@ -127,7 +122,7 @@ const setupSeededWorkspace = async (logger: Layer.Layer<never> = Layer.empty) =>
         billingEmails: ["fakturace@officedepot.cz"],
         roles: ["supplier", "customer"],
       });
-      const supplierContactId = yield* Schema.decodeUnknownEffect(ContactId)(supplierContact["id"]);
+      const supplierContactId = supplierContact.id;
 
       yield* ws.saveBankAccount(
         ownerCaller,
@@ -157,18 +152,24 @@ const setupSeededWorkspace = async (logger: Layer.Layer<never> = Layer.empty) =>
         issuedOn: IsoDate.make("2026-11-10"),
         taxableSupplyOn: IsoDate.make("2026-11-10"),
         currency: CurrencyCode.make("CZK"),
-        total: "1210.00",
-        vat: [{ treatment: "standard", base: "1000.00", vat: "210.00" }],
+        total: BigDecimal.fromStringUnsafe("1210.00"),
+        vat: [
+          {
+            treatment: "standard",
+            base: BigDecimal.fromStringUnsafe("1000.00"),
+            vat: BigDecimal.fromStringUnsafe("210.00"),
+          },
+        ],
         category: "office",
       });
-      const expenseId = yield* Schema.decodeUnknownEffect(ExpenseId)(expense["id"]);
+      const expenseId = expense.id;
 
       const attachment = yield* expenses.attach(ownerCaller, expenseId, {
         name: "receipt.pdf",
         contentType: "application/pdf",
         bytes: Stream.make(new TextEncoder().encode("%PDF-1.4 receipt")),
       });
-      const { id: attachmentId } = yield* Schema.decodeUnknownEffect(IdField)(attachment);
+      const attachmentId = attachment.id;
 
       const template = yield* templates.save(ownerCaller, {
         name: "Monthly Retainer",
@@ -185,7 +186,7 @@ const setupSeededWorkspace = async (logger: Layer.Layer<never> = Layer.empty) =>
           },
         ],
       });
-      const { id: templateId } = yield* Schema.decodeUnknownEffect(IdField)(template);
+      const templateId = template.id;
 
       return { supplierContactId, expenseId, attachmentId, templateId };
     }),
@@ -539,7 +540,7 @@ describe("MCP tools, resources, two-step confirmation, and scope enforcement", (
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         const rows =
-          yield* sql`select id from auth.oauth_consent where id = ${memberGrant.grantId}`;
+          yield* sql`select id from mcp_workspace_grants where id = ${memberGrant.grantId}`;
         return rows.length;
       }),
     );
@@ -1267,11 +1268,28 @@ describe("MCP tools, resources, two-step confirmation, and scope enforcement", (
       Effect.gen(function* () {
         const store = yield* CoreStore;
         const sql = yield* SqlClient.SqlClient;
-        const claim = (workspaceId: WorkspaceId, key: RequestKey) =>
+        const check = (replayed: boolean) =>
+          Effect.gen(function* () {
+            const transaction = yield* Effect.serviceOption(sql.transactionService);
+            const matching = yield* sql`
+              SELECT 1 FROM request_log
+              WHERE workspace_id = ${first.workspaceId} AND request_key = ${requestKey}
+            `.pipe(Effect.orDie);
+            observed.push({
+              inTransaction: Option.isSome(transaction) && transaction.value[1] === 0,
+              replayed,
+              hasClaim: matching.length === 1,
+            });
+          });
+        const claim = (
+          workspaceId: WorkspaceId,
+          key: RequestKey,
+          onClaim?: (replayed: boolean) => Effect.Effect<void, StoreUnavailable>,
+        ) =>
           store.transaction(
             Effect.gen(function* () {
               const scope = { _tag: "Workspace", workspaceId } as const;
-              const outcome = yield* store.requestLog.claim(scope, key, now);
+              const outcome = yield* store.requestLog.claim(scope, key, now, onClaim);
               if (outcome._tag === "Claimed") {
                 yield* store.requestLog.complete({
                   scope,
@@ -1286,31 +1304,11 @@ describe("MCP tools, resources, two-step confirmation, and scope enforcement", (
             }),
           );
 
-        yield* Effect.gen(function* () {
-          yield* claim(other.workspaceId, requestKey);
-          yield* claim(first.workspaceId, RequestKey.make("unrelated"));
-          expect(observed).toEqual([]);
-          yield* claim(first.workspaceId, requestKey);
-          yield* claim(first.workspaceId, requestKey);
-        }).pipe(
-          Effect.provideService(RequestClaimCheck, {
-            workspaceId: first.workspaceId,
-            requestKey,
-            check: (replayed) =>
-              Effect.gen(function* () {
-                const transaction = yield* Effect.serviceOption(sql.transactionService);
-                const matching = yield* sql`
-                  SELECT 1 FROM request_log
-                  WHERE workspace_id = ${first.workspaceId} AND request_key = ${requestKey}
-                `.pipe(Effect.orDie);
-                observed.push({
-                  inTransaction: Option.isSome(transaction) && transaction.value[1] === 0,
-                  replayed,
-                  hasClaim: matching.length === 1,
-                });
-              }),
-          }),
-        );
+        yield* claim(other.workspaceId, requestKey);
+        yield* claim(first.workspaceId, RequestKey.make("unrelated"));
+        expect(observed).toEqual([]);
+        yield* claim(first.workspaceId, requestKey, check);
+        yield* claim(first.workspaceId, requestKey, check);
       }),
     );
     expect(observed).toEqual([
@@ -1443,10 +1441,10 @@ describe("MCP tools, resources, two-step confirmation, and scope enforcement", (
     }
   });
 
-  test("all 9 MCP resources list and read properly (4 static + 5 templates)", async () => {
+  test("all 13 MCP resources list and read properly (8 static + 5 templates)", async () => {
     const { h, rw, seeded } = await setupSeededWorkspace();
 
-    // List 4 static resources
+    // List 8 static resources
     const staticList = await h.rpc(rw.token, "resources/list");
     const { resources: statics } = await Schema.decodeUnknownPromise(
       Schema.Struct({ resources: Schema.Array(Schema.Struct({ uri: Schema.String })) }),
@@ -1457,7 +1455,7 @@ describe("MCP tools, resources, two-step confirmation, and scope enforcement", (
         (r) => r.uri,
       ),
     );
-    expect(statics).toHaveLength(4);
+    expect(statics).toHaveLength(8);
 
     // List 5 resource templates
     const tmplList = await h.rpc(rw.token, "resources/templates/list");

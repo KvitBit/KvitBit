@@ -25,9 +25,7 @@ import {
   ContactSnapshots,
   ContactsLive,
   ContactsRepo,
-  ContactsTestLayer,
   ContactViewSchema,
-  FakeContactSeries,
 } from "../../../src/modules/contacts";
 import type { ContactSaveFields } from "../../../src/modules/contacts/model";
 import type { FakeSeries } from "../../../src/modules/contacts/series";
@@ -36,7 +34,12 @@ import type { WorkspaceBillingDefaults } from "../../../src/shared/overrides";
 import { resolveDocumentDefaults, resolveReminders } from "../../../src/shared/overrides";
 import type { CoreStore } from "../../../src/store/CoreStore";
 import { StoreUnavailable } from "../../../src/store/CoreStore";
-import { FakeCompanyRegistry } from "../../../src/testing";
+import {
+  AlertsTestLayer,
+  ContactsTestLayer,
+  FakeCompanyRegistry,
+  FakeContactSeries,
+} from "../../../src/testing";
 import {
   account,
   member,
@@ -78,7 +81,7 @@ const run = <A, E>(
 
 const owner = member("owner");
 const view = (value: ContactView) =>
-  Schema.decodeUnknownOption(ContactViewSchema)(value).pipe(Option.getOrThrow);
+  Schema.decodeOption(ContactViewSchema)(value).pipe(Option.getOrThrow);
 const VAT_KEY = /vat/i;
 type SaveInput = Parameters<Contacts["Service"]["save"]>[1];
 
@@ -474,7 +477,8 @@ describe("Contacts authorization and tenancy", () => {
       findActiveByIco: () => Effect.succeedSome(holder(null)),
       insert: unused,
       update: unused,
-      overwrite: unused,
+      applyRemoteRefresh: unused,
+      markRemoteMissing: unused,
       findByRemoteUid: unused,
       anchorsOf: unused,
       anchorsOnBook: unused,
@@ -485,6 +489,7 @@ describe("Contacts authorization and tenancy", () => {
       Layer.provide(racing),
       Layer.provide(RegistryLookup.layer),
       Layer.provide(FakeContactSeries.layer),
+      Layer.provide(AlertsTestLayer),
     );
     const exit = await runTest(
       owner,
@@ -506,7 +511,8 @@ describe("Contacts authorization and tenancy", () => {
       findActiveByIco: () => Effect.fail(StoreUnavailable.make({})),
       insert: () => Effect.fail(StoreUnavailable.make({})),
       update: () => Effect.fail(StoreUnavailable.make({})),
-      overwrite: () => Effect.fail(StoreUnavailable.make({})),
+      applyRemoteRefresh: () => Effect.fail(StoreUnavailable.make({})),
+      markRemoteMissing: () => Effect.fail(StoreUnavailable.make({})),
       findByRemoteUid: () => Effect.fail(StoreUnavailable.make({})),
       anchorsOf: () => Effect.fail(StoreUnavailable.make({})),
       anchorsOnBook: () => Effect.fail(StoreUnavailable.make({})),
@@ -517,6 +523,7 @@ describe("Contacts authorization and tenancy", () => {
       Layer.provide(failing),
       Layer.provide(RegistryLookup.layer),
       Layer.provide(FakeContactSeries.layer),
+      Layer.provide(AlertsTestLayer),
     );
     const exit = await runTest(
       owner,
@@ -555,7 +562,10 @@ describe("Contacts.fromIco", () => {
       registryFetchedAt: DateTime.makeUnsafe(TEST_NOW).pipe(DateTime.formatIso),
       revision: 1,
     });
-    expect(EffectArray.some(EffectRecord.keys(rawContact), (k) => VAT_KEY.test(k))).toBe(false);
+    const { remote: _remote, ...rawContactFields } = rawContact;
+    expect(EffectArray.some(EffectRecord.keys(rawContactFields), (k) => VAT_KEY.test(k))).toBe(
+      false,
+    );
     expect(EffectArray.map(entries, (e) => e.action)).toEqual(["contact.save"]);
   });
 
@@ -1115,5 +1125,111 @@ describe("ContactSnapshots (Documents read port)", () => {
       revision: 1,
     });
     expect(elsewhere).toMatchObject({ _tag: "NotFound", entity: "Contact" });
+  });
+});
+
+describe("Contacts.findByIco", () => {
+  test("matches exact normalized active IČO, ignores substrings, archived rows, and other Workspaces", async () => {
+    const exit = await run(
+      owner,
+      Effect.gen(function* () {
+        const contacts = yield* Contacts;
+        const createdView = yield* contacts.fromIco(owner, ACME_ICO);
+        const created = view(createdView);
+        const exact = yield* contacts.findByIco(owner, ACME_ICO);
+        const spaced = yield* contacts.findByIco(owner, " 270 743 58 ");
+        const prefix = yield* contacts.findByIco(owner, "2707");
+        const empty = yield* contacts.findByIco(owner, "   ");
+        const otherWorkspace = yield* contacts.findByIco(
+          member("owner", { workspaceId: WORKSPACE_B }),
+          ACME_ICO,
+        );
+        const forbidden = yield* Effect.flip(
+          contacts.findByIco(member("owner", { scopes: ["documents:read"] }), ACME_ICO),
+        );
+        yield* contacts.archive(owner, created.id);
+        const afterArchive = yield* contacts.findByIco(owner, ACME_ICO);
+        return {
+          created,
+          exact: exact === null ? null : view(exact),
+          spaced: spaced === null ? null : view(spaced),
+          prefix,
+          empty,
+          otherWorkspace,
+          forbidden,
+          afterArchive,
+        };
+      }),
+    );
+    const r = successOf(exit);
+    expect(r.exact?.id).toBe(r.created.id);
+    expect(r.spaced?.id).toBe(r.created.id);
+    expect(r.prefix).toBeNull();
+    expect(r.empty).toBeNull();
+    expect(r.otherWorkspace).toBeNull();
+    expect(r.forbidden).toMatchObject({ _tag: "Forbidden", action: "contact.read" });
+    expect(r.afterArchive).toBeNull();
+  });
+
+  test("Contacts.save create accepts client-minted UUIDv7 id, replays cleanly, and rejects collisions without breaking update revision checks", async () => {
+    const clientId = ContactId.make("0193aaaa-0000-7000-8000-000000000002");
+    const key = RequestKey.make("contact-client-id-1");
+    const exit = await run(
+      owner,
+      Effect.gen(function* () {
+        const contacts = yield* Contacts;
+        const createdRaw = yield* contacts.save(
+          owner,
+          { id: clientId, name: "Client Minted s.r.o." },
+          { requestKey: key, create: true },
+        );
+        const created = view(createdRaw);
+        const replayedRaw = yield* contacts.save(
+          owner,
+          { id: clientId, name: "Client Minted s.r.o." },
+          { requestKey: key, create: true },
+        );
+        const replayed = view(replayedRaw);
+        const collision = yield* Effect.flip(
+          contacts.save(owner, { id: clientId, name: "Other" }, { create: true }),
+        );
+        const crossWs = yield* Effect.flip(
+          contacts.save(
+            member("owner", { workspaceId: WORKSPACE_B }),
+            { id: clientId, name: "Other WS" },
+            { create: true },
+          ),
+        );
+        const createWithRev = yield* Effect.flip(
+          contacts.save(
+            owner,
+            {
+              id: ContactId.make("0193aaaa-0000-7000-8000-000000000099"),
+              expectedRevision: 1,
+              name: "Bad",
+            },
+            { create: true },
+          ),
+        );
+        const updateMissingRev = yield* Effect.flip(
+          contacts.save(owner, { id: clientId, name: "Edited without rev" }),
+        );
+        return { created, replayed, collision, crossWs, createWithRev, updateMissingRev };
+      }),
+    );
+    const r = successOf(exit);
+    expect(r.created.id).toBe(clientId);
+    expect(r.replayed).toEqual(r.created);
+    expect(r.collision).toMatchObject({ _tag: "Conflict", reason: "duplicate" });
+    expect(r.crossWs).toMatchObject({ _tag: "Conflict", reason: "duplicate" });
+    expect(r.createWithRev).toMatchObject({
+      _tag: "Invalid",
+      issues: [{ path: ["expectedRevision"], code: "request.malformed" }],
+    });
+    expect(r.updateMissingRev).toMatchObject({
+      _tag: "Conflict",
+      reason: "revision_changed",
+      currentRevision: 1,
+    });
   });
 });

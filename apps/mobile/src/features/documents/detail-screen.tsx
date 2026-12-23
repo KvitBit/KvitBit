@@ -19,18 +19,17 @@ import {
   useOverlay,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
+import { usePaymentMutation, useRequestMutation } from "../shared/request-mutation";
 import { parseContactSnapshot } from "./codecs";
 import { type DetailDialog, makeDetailActions, type RemovingPayment } from "./detail-actions";
 import { DetailContent } from "./detail-content";
 import { type DetailTab, useDetailRemotes } from "./detail-remotes";
-import { usePaymentMutation, useRequestMutation, useRequestOwner } from "./request-mutation";
 
 export function DocumentDetailScreen() {
   const { workspace } = useWorkspace();
   const i18n = useI18n();
   const { t, locale } = i18n;
   const { run, store } = useApi();
-  const requestOwner = useRequestOwner(workspace.id);
   const runMutation = useRequestMutation(workspace.id);
   const runPayment = usePaymentMutation(workspace.id);
   const transfer = useTransfer();
@@ -78,7 +77,6 @@ export function DocumentDetailScreen() {
     i18n,
     run,
     store,
-    requestOwner,
     runMutation,
     runPayment,
     transfer,
@@ -88,7 +86,6 @@ export function DocumentDetailScreen() {
     setBusyAction,
     setActionError,
     reportError,
-    setDocument: docRemote.set,
     reloadDocument: docRemote.reload,
     reloadPayments: paymentsRemote.reload,
     pdfTemplate,

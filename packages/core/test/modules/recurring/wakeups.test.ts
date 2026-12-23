@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { TemplateSchedule } from "@kvitbit/domain/contract";
 import {
+  AddressBookId,
   Invalid,
   IsoDate,
   type ScheduleId,
@@ -13,13 +14,7 @@ import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
 import type { RecurringWake, ScheduleRow } from "../../../src/modules/recurring";
-import {
-  RecurringRepo,
-  RequestedRecurringWakes,
-  wakeDueAt,
-  wakeKey,
-  wakeStatus,
-} from "../../../src/modules/recurring";
+import { RecurringRepo, wakeDueAt, wakeKey, wakeStatus } from "../../../src/modules/recurring";
 import {
   ADDRESS_BOOK_DAMAGED,
   pauseForContacts,
@@ -28,6 +23,7 @@ import {
 import { RecurringIssuance } from "../../../src/runtime";
 import { IdGeneratorTest } from "../../../src/shared/ids";
 import { CoreStore } from "../../../src/store/CoreStore";
+import { RequestedRecurringWakes } from "../../../src/testing";
 import { member, WORKSPACE_A } from "../../helpers";
 import { TestCaller } from "../../helpers/callerContext";
 import { as, DocumentsStub, job, ok, scenario, templateInput, templateView } from "./fixtures";
@@ -144,9 +140,12 @@ describe("RecurringWakeups: every write that leaves a runnable schedule requests
         yield* setup(MONTHLY);
         yield* setup(MONTHLY);
         const store = yield* CoreStore;
+        const bookId = AddressBookId.make("01900000-0000-7000-8000-0000000b0001");
         const health = (write: typeof pauseForContacts) =>
           store
-            .transaction(write(WORKSPACE_A, [templateInput().contact], ADDRESS_BOOK_DAMAGED))
+            .transaction(
+              write(WORKSPACE_A, bookId, [templateInput().contact], ADDRESS_BOOK_DAMAGED),
+            )
             .pipe(Effect.provide(IdGeneratorTest));
         const paused = yield* health(pauseForContacts);
         const pausedAgain = yield* health(pauseForContacts);
@@ -166,9 +165,10 @@ describe("RecurringWakeups: every write that leaves a runnable schedule requests
         const s = yield* setup(MONTHLY);
         yield* clearRequested;
         const store = yield* CoreStore;
+        const bookId = AddressBookId.make("01900000-0000-7000-8000-0000000b0001");
         const health = (write: typeof pauseForContacts) =>
           store
-            .transaction(write(WORKSPACE_A, [contact], ADDRESS_BOOK_DAMAGED))
+            .transaction(write(WORKSPACE_A, bookId, [contact], ADDRESS_BOOK_DAMAGED))
             .pipe(Effect.provide(IdGeneratorTest));
         yield* health(pauseForContacts);
         const afterPause = yield* requested;
@@ -237,8 +237,7 @@ describe("wakeStatus and wakeDueAt", () => {
     autoSend: false,
     nextOccurrence: d("2026-11-23"),
     pausedAt: null,
-    pausedReason: null,
-    pausedError: null,
+    pause: null,
     catchUpThrough: null,
     detachedAt: null,
     createdAt: "2026-01-01T00:00:00.000Z",

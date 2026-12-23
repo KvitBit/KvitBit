@@ -4,7 +4,6 @@ import { API_PREFIX, Api, RequestCaller } from "@kvitbit/api-contract";
 import { Contacts, Sync, type WorkspaceId } from "@kvitbit/domain/contract";
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
-import * as Predicate from "effect/Predicate";
 import { Analytics } from "../../runtime/analytics";
 import {
   compact,
@@ -13,6 +12,7 @@ import {
   requestWasReplayed,
   setLocation,
   withRevision,
+  withRevisionTag,
 } from "../conventions";
 
 export const ContactsGroupLive = HttpApiBuilder.group(
@@ -46,31 +46,40 @@ export const ContactsGroupLive = HttpApiBuilder.group(
         ),
       )
       .handle("get", ({ params }) =>
-        Effect.flatMap(RequestCaller, (caller) => contacts.get(caller, params.contactId)),
+        Effect.flatMap(RequestCaller, (caller) =>
+          Effect.flatMap(contacts.get(caller, params.contactId), withRevisionTag),
+        ),
       )
       .handle("create", ({ params, headers, payload }) =>
         Effect.flatMap(RequestCaller, (caller) =>
-          Effect.tap(contacts.save(caller, payload, requestOptions(headers)), (view) => {
-            if (!Predicate.isString(view["id"])) return Effect.void;
-            return setLocation(
-              `${API_PREFIX}/workspaces/${params.workspaceId}/contacts/${view["id"]}`,
-            );
-          }).pipe(Effect.tap(() => captureContactSaved(params.workspaceId, "created"))),
+          contacts.save(caller, payload, { ...requestOptions(headers), create: true }).pipe(
+            Effect.tap((view) =>
+              setLocation(`${API_PREFIX}/workspaces/${params.workspaceId}/contacts/${view.id}`),
+            ),
+            Effect.tap(() => captureContactSaved(params.workspaceId, "created")),
+            Effect.flatMap(withRevisionTag),
+          ),
         ),
       )
       .handle("update", ({ params, headers, payload }) =>
         Effect.flatMap(RequestCaller, (caller) =>
           withRevision(headers["if-match"], (expectedRevision) =>
             contacts.save(caller, { ...payload, id: params.contactId, expectedRevision }),
-          ).pipe(Effect.tap(() => captureContactSaved(params.workspaceId, "updated"))),
+          ).pipe(
+            Effect.tap(() => captureContactSaved(params.workspaceId, "updated")),
+            Effect.flatMap(withRevisionTag),
+          ),
         ),
       )
       .handle("fromIco", ({ payload }) =>
         Effect.flatMap(RequestCaller, (caller) =>
-          contacts.fromIco(
-            caller,
-            payload.ico,
-            payload.role === undefined ? {} : { role: payload.role },
+          Effect.flatMap(
+            contacts.fromIco(
+              caller,
+              payload.ico,
+              payload.role === undefined ? {} : { role: payload.role },
+            ),
+            withRevisionTag,
           ),
         ),
       )

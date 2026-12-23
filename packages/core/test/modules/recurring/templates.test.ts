@@ -118,7 +118,7 @@ describe("Templates.save", () => {
     expect(name.pipe(withoutStackTrace)).toEqual(
       Exit.fail(
         Invalid.make({
-          issues: [{ path: ["name"], code: "request.malformed", params: { reason: "empty" } }],
+          issues: [{ path: ["name"], code: "schedule.template_name_required" }],
         }),
       ),
     );
@@ -299,6 +299,38 @@ describe("Templates.archive", () => {
   });
 });
 
+describe("Templates.previewUse", () => {
+  test("resolves the draft seed with optional patch without creating a document", async () => {
+    const exit = await scenario(member("owner"))(
+      Effect.gen(function* () {
+        const t = yield* Templates;
+        const saved = yield* t.save(member("owner"), templateInput({ note: "Template note" }));
+        const id = (yield* templateView(saved)).id;
+        const base = yield* t.previewUse(member("owner"), id);
+        const patched = yield* t.previewUse(member("owner"), id, {
+          patch: { note: "Overridden note", orderNumber: "PO-42" },
+        });
+        const badNumber = yield* Effect.exit(
+          t.previewUse(member("owner"), id, { patch: { number: "2026-0001" } }),
+        );
+        yield* t.archive(member("owner"), id);
+        const archived = yield* Effect.exit(t.previewUse(member("owner"), id));
+        return { base, patched, badNumber, archived };
+      }),
+    );
+    const { base, patched, badNumber, archived } = ok(exit);
+    expect(base.note).toBe("Template note");
+    expect(patched.note).toBe("Overridden note");
+    expect(patched.orderNumber).toBe("PO-42");
+    expect(badNumber.pipe(withoutStackTrace)).toEqual(
+      Exit.fail(Conflict.make({ reason: "illegal_transition" })),
+    );
+    expect(archived.pipe(withoutStackTrace)).toEqual(
+      Exit.fail(Conflict.make({ reason: "illegal_transition" })),
+    );
+  });
+});
+
 describe("Templates.use", () => {
   test("creates a draft or issues with template values as defaults and the patch on top", async () => {
     const exit = await scenario(member("member"))(
@@ -329,5 +361,46 @@ describe("Templates.use", () => {
     expect(issuedRow?.input).not.toHaveProperty("name");
     expect(issuedRow?.actor).toBe("Member");
     expect(Exit.isFailure(numberPatch)).toBe(true);
+  });
+
+  test("Templates.save create accepts client-minted UUIDv7 id, replays cleanly, and rejects collisions", async () => {
+    const clientId = TemplateId.make("0193aaaa-0000-7000-8000-000000000004");
+    const key = RequestKey.make("template-client-id-1");
+    const exit = await scenario(member("owner"))(
+      Effect.gen(function* () {
+        const caller = member("owner");
+        const t = yield* Templates;
+        const createdRaw = yield* t.save(
+          caller,
+          { ...templateInput(), id: clientId },
+          { requestKey: key, create: true },
+        );
+        const created = yield* templateView(createdRaw);
+        const replayedRaw = yield* t.save(
+          caller,
+          { ...templateInput(), id: clientId },
+          { requestKey: key, create: true },
+        );
+        const replayed = yield* templateView(replayedRaw);
+        const collision = yield* Effect.flip(
+          t.save(caller, { ...templateInput(), id: clientId }, { create: true }),
+        );
+        const updateMissingRev = yield* Effect.flip(
+          t.save(caller, { ...templateInput({ name: "Edited" }), id: clientId }),
+        );
+        return { created, replayed, collision, updateMissingRev };
+      }),
+    );
+    const r = ok(exit);
+    expect(r.created.id).toBe(clientId);
+    expect(r.replayed.id).toBe(r.created.id);
+    expect(r.replayed.revision).toBe(r.created.revision);
+    expect(r.replayed.name).toBe(r.created.name);
+    expect(r.collision).toMatchObject({ _tag: "Conflict", reason: "duplicate" });
+    expect(r.updateMissingRev).toMatchObject({
+      _tag: "Conflict",
+      reason: "revision_changed",
+      currentRevision: 1,
+    });
   });
 });

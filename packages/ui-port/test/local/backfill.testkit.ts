@@ -10,17 +10,78 @@ import { UiError } from "../../src/api/errors";
 import {
   CachePlanner,
   KeyValue,
-  LocalEngine,
   LocalPersistence,
-  type LocalPersistenceShape,
-  type LocalRemoteShape,
+  type LocalPersistenceService,
+  type LocalRemoteService,
   StorageQuota,
 } from "../../src/local";
 import type { Engine } from "../../src/local/engine/context";
+import { LocalEngineTesting } from "../../src/local/engine/layer";
 import { Tracking } from "../../src/local/engine/tracking";
 import { Fake, setup, USER, WS } from "./support";
 
 const zero = { amount: "0", currency: "CZK" };
+const CONTACT_ID = "0193a000-0000-7000-8000-000000000099";
+const expenseId = (page: number, n: number) =>
+  `0193a000-0000-7000-8000-${Str.padStart(6, "0")(String(page))}${Str.padStart(6, "0")(String(n))}`;
+const expenseSummary = (id: string) => ({
+  id,
+  revision: 1,
+  status: "complete",
+  supplierContactId: null,
+  supplierName: null,
+  supplierDocumentNumber: null,
+  variableSymbol: null,
+  issuedOn: null,
+  total: null,
+  currency: null,
+  category: null,
+  tags: [],
+  attachments: 0,
+  settlement: "unpaid",
+});
+const expenseView = (id: string) => ({
+  id,
+  revision: 1,
+  status: "complete",
+  supplier: null,
+  supplierDocumentNumber: null,
+  variableSymbol: null,
+  issuedOn: null,
+  taxableSupplyOn: null,
+  dueOn: null,
+  currency: null,
+  total: null,
+  vat: null,
+  totals: null,
+  selfAssessed: [],
+  fx: null,
+  totalCzk: null,
+  deductibility: "full",
+  deductibleVat: null,
+  deductibleVatCzk: null,
+  category: null,
+  tags: [],
+  note: null,
+  attachments: [],
+  payment: { settlement: "unpaid", paid: null, payments: 0 },
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+});
+const documentSummary = (id: string) => ({
+  id,
+  kind: "invoice",
+  number: null,
+  status: "draft",
+  locked: false,
+  settlement: "unpaid",
+  overdue: false,
+  revision: 1,
+  contact: { id: CONTACT_ID, name: "Acme" },
+  issuedOn: "2026-01-01",
+  dueOn: "2026-01-14",
+  total: zero,
+});
 const draft = (id: string) => ({
   id,
   kind: "invoice",
@@ -31,8 +92,28 @@ const draft = (id: string) => ({
   overdue: false,
   revision: 1,
   taxDocument: false,
-  contact: {},
-  issuer: {},
+  contact: {
+    contactId: CONTACT_ID,
+    name: "Acme",
+    ico: null,
+    dic: null,
+    legalForm: null,
+    address: { street: null, city: null, postalCode: null, country: "CZ" },
+    billingEmails: [],
+  },
+  issuer: {
+    workspaceId: WS,
+    name: "Studio",
+    ico: null,
+    dic: null,
+    address: { street: null, city: null, postalCode: null, country: "CZ" },
+    registerEntry: null,
+    email: null,
+    phone: null,
+    web: null,
+    regime: "non_vat_payer",
+    bankAccount: null,
+  },
   dates: { issuedOn: "2026-01-01", taxableSupplyOn: null, dueOn: "2026-01-14" },
   paymentMethod: "bank_transfer",
   lines: [],
@@ -53,7 +134,7 @@ const draft = (id: string) => ({
 });
 const documentId = (n: number) => `0193a000-0000-7000-8000-00000000010${n}`;
 
-const waitFor = (session: ReturnType<typeof LocalEngine.makeSession>, state: string) =>
+const waitFor = (session: ReturnType<typeof LocalEngineTesting.makeSession>, state: string) =>
   session.status.pipe(
     Stream.filter((status) => status.backfill === state),
     Stream.runHead,
@@ -67,16 +148,16 @@ const lookupQuota = Effect.fn("Test.lookupQuota")(function* (engine: Engine) {
     userId: USER,
   });
   const entries = { templates: { tag: "saved", body: [] } };
-  yield* storage.commitCache(CachePlanner.planRecord("lookups", "v1", 1, entries, 1));
+  yield* storage.commitCache(CachePlanner.planLookup("v1", 1, entries, 1));
   let fail = true;
-  const persistence: LocalPersistenceShape = {
+  const persistence: LocalPersistenceService = {
     ...engine.persistence,
     open: (scope) =>
       engine.persistence.open(scope).pipe(
         Effect.map((db) => ({
           ...db,
           commitCache: (plan) => {
-            if (fail && plan.putRecords[0]?.collection === "lookups") {
+            if (fail && plan.putLookup !== undefined) {
               fail = false;
               return Effect.fail(StorageQuota.make({}));
             }
@@ -86,7 +167,7 @@ const lookupQuota = Effect.fn("Test.lookupQuota")(function* (engine: Engine) {
       ),
   };
   const denied = { _tag: "Denied" } as const;
-  const store = LocalEngine.makeStore({
+  const store = LocalEngineTesting.makeStore({
     ...engine,
     persistence,
     remote: {
@@ -104,7 +185,7 @@ const lookupQuota = Effect.fn("Test.lookupQuota")(function* (engine: Engine) {
   });
   const request = { workspaceId: WS, kind: "templates" } as const;
   const denial = yield* Effect.flip(store.lookup({ ...request, policy: "serverOnly" }));
-  const offline = yield* Effect.flip(LocalEngine.makeStore(engine).lookup(request));
+  const offline = yield* Effect.flip(LocalEngineTesting.makeStore(engine).lookup(request));
   const checkpoint = yield* storage.readCheckpoint;
   return {
     denial: denial._tag,
@@ -121,7 +202,7 @@ export const olderDetails = Effect.fn("Test.olderDetails")(function* (
   const { tab, origin, server, clock } = yield* setup();
   const calls: string[] = [];
   const network = yield* Ref.make({ online: true, interrupt: true });
-  const remote: LocalRemoteShape = {
+  const remote: LocalRemoteService = {
     ...tab.engine.remote,
     list: (_ws, collection, query) =>
       network.pipe(
@@ -132,13 +213,16 @@ export const olderDetails = Effect.fn("Test.olderDetails")(function* (
             "cursor" in query && query.cursor !== undefined
               ? Number(Str.slice(1)(query.cursor))
               : 0;
-          const ids =
+          let ids: ReadonlyArray<string> = [];
+          if (collection === "documents") {
+            ids = Arr.makeBy(9, documentId);
+          } else if (collection === "expenses") {
+            ids = Arr.makeBy(9, (n) => expenseId(index, n));
+          }
+          const items =
             collection === "documents"
-              ? Arr.makeBy(9, documentId)
-              : collection === "expenses"
-                ? Arr.makeBy(9, (n) => `e-${index}-${n}`)
-                : [];
-          const items = Arr.map(ids, (id) => ({ id, status: "complete" }));
+              ? Arr.map(ids, documentSummary)
+              : Arr.map(ids, expenseSummary);
           const nextCursor = index < 10 && collection === "expenses" ? `p${index + 1}` : null;
           return Effect.succeed({
             _tag: "Fresh" as const,
@@ -154,19 +238,19 @@ export const olderDetails = Effect.fn("Test.olderDetails")(function* (
         Ref.get,
         Effect.flatMap((connection) => {
           calls.push(id);
-          if (!connection.online || (connection.interrupt && id === "e-0-8"))
+          if (!connection.online || (connection.interrupt && id === expenseId(0, 8)))
             return Effect.fail(UiError.offline);
           return Effect.succeed({
             _tag: "Found" as const,
             revision: 1,
-            body: collection === "documents" ? draft(id) : { id, status: "complete", revision: 1 },
+            body: collection === "documents" ? draft(id) : expenseView(id),
           });
         }),
       ),
   };
   yield* Effect.gen(function* () {
     const persistence = yield* LocalPersistence;
-    const initial = LocalEngine.makeSession({ ...tab.engine, persistence, remote });
+    const initial = LocalEngineTesting.makeSession({ ...tab.engine, persistence, remote });
     yield* initial.sync(WS);
     yield* waitFor(initial, "interrupted");
   }).pipe(Effect.provide(adapter));
@@ -175,15 +259,15 @@ export const olderDetails = Effect.fn("Test.olderDetails")(function* (
     yield* Ref.set(network, { online: true, interrupt: false });
     const next = yield* Fake.openTab(origin, server, clock);
     const engine = { ...next.engine, persistence, remote };
-    const session = LocalEngine.makeSession(engine);
+    const session = LocalEngineTesting.makeSession(engine);
     yield* session.activate(USER);
     yield* session.sync(WS);
-    yield* LocalEngine.tick(engine);
+    yield* LocalEngineTesting.tick(engine);
     yield* waitFor(session, "complete");
     const quota = yield* lookupQuota(engine);
 
     yield* Ref.set(network, { online: false, interrupt: false });
-    const store = LocalEngine.makeStore(engine);
+    const store = LocalEngineTesting.makeStore(engine);
     const first = yield* store.list({
       workspaceId: WS,
       collection: "expenses",
@@ -197,22 +281,30 @@ export const olderDetails = Effect.fn("Test.olderDetails")(function* (
       query: { limit: 50 },
       localOffset: first.nextLocalOffset,
     });
-    const detail = yield* store.get({ workspaceId: WS, collection: "expenses", id: "e-10-8" });
+    const detail = yield* store.get({
+      workspaceId: WS,
+      collection: "expenses",
+      id: expenseId(10, 8),
+    });
     const olderDraft = yield* store.get({
       workspaceId: WS,
       collection: "documents",
       id: documentId(8),
     });
+    const firstItem = second.value.items[0];
     return {
       quota,
       offset: first.nextLocalOffset,
-      firstOnSecondPage: second.value.items[0],
+      firstOnSecondPage:
+        firstItem === undefined
+          ? undefined
+          : { id: String(firstItem.id), status: firstItem.status },
       cursor: second.value.nextCursor,
       draft: String(olderDraft.value.id),
       source: detail.source,
       status: detail.value.status,
       total: (yield* store.snapshot(WS)).expenses.length,
-      firstReads: Arr.filter(calls, (id) => id === "e-0-0").length,
+      firstReads: Arr.filter(calls, (id) => id === expenseId(0, 0)).length,
     };
   }).pipe(Effect.provide(adapter));
 });

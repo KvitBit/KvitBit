@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import {
+  AddressBookId,
   type Role,
   WorkspaceId,
   WorkspaceSlug,
@@ -25,21 +26,22 @@ import { backButtonsAt } from "../../testing/back-buttons";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { allText, findAll, hostTree } from "../../testing/element-tree";
 import { eventually } from "../../testing/eventually";
-import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { expoRouterStandIn, installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { lookupResponse } from "../../testing/lookups";
-import { TestProviders } from "../../testing/providers";
+import { SignedInTestSession, TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
+import { installUiShim, restoreRealUi } from "../../testing/ui-stand-in";
 import { ThemeProvider } from "../../theme/theme-provider";
 import { DEFAULT_PREFERENCE, type ThemePreference } from "../../theme/theme-state";
 import { OverlayContextProvider } from "../../ui/overlay";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
-import { uiShim } from "../documents/test-ui-shim";
+import { reactEventHandler } from "../documents/react-event.test-utils";
 
 const push = mock((_url: string) => undefined);
 const systemBack = { blocked: () => undefined };
 let onBlockedBack: () => void = systemBack.blocked;
 
-mock.module("expo-router", () => ({
+installExpoRouterStandIn(() => ({
   ...expoRouterStandIn(),
   usePreventRemove: (prevent: boolean, blocked: () => void) => {
     onBlockedBack = prevent ? blocked : systemBack.blocked;
@@ -54,11 +56,12 @@ mock.module("expo-router", () => ({
 
 // Branding imports the native Transfer module, which Bun can't load.
 installFakeTransfer(fakeTransfer());
-const realUi = { ...(await import("../../ui")) };
 
 const { AddressBookForm } = await import("./address-book-form");
 const { ApiKeysSection } = await import("./api-keys-section");
 const { BrandingSection } = await import("./branding-section");
+const { DeleteAccountSection } = await import("../account/account-danger");
+const { ImportWizard } = await import("../imports/import-wizard");
 const { DangerZoneSection } = await import("./danger-zone-section");
 const { IssuingEntitySection } = await import("./issuing-entity-section");
 const { SettingsScreen } = await import("./settings-screen");
@@ -74,7 +77,7 @@ const decodePreferences = Schema.decodeUnknownOption(
 const WORKSPACE_ID = WorkspaceId.make("0193a1a2-b3c4-7d5e-8f90-1234567890ab");
 
 const testBook = {
-  id: "team-book",
+  id: AddressBookId.make("0193a1a2-b3c4-7d5e-8f90-1234567890ac"),
   name: "Team address book",
   kind: "vcf_url",
   url: "https://example.test/team.vcf",
@@ -136,7 +139,9 @@ describe("SettingsScreen & static guards", () => {
   });
 
   test("opens import settings for owners and admins and restricts other roles", () => {
-    const screen = <SettingsScreen sectionParam="import-data" />;
+    const screen = (
+      <SettingsScreen sectionParam="import-data" panels={{ importData: <ImportWizard /> }} />
+    );
     expect(allText(hostTree(screen, wrap("owner")))).toContain("Choose your current app");
     expect(allText(hostTree(screen, wrap("admin")))).toContain("Fakturoid");
     expect(allText(hostTree(screen, wrap("member")))).not.toContain("Choose your current app");
@@ -181,11 +186,21 @@ describe("SettingsScreen & static guards", () => {
   });
 
   test("DangerZoneSection restricts workspace actions for non-owners while keeping Delete account", () => {
-    const adminTree = hostTree(<DangerZoneSection />, wrap("admin"));
+    const adminTree = hostTree(
+      <DangerZoneSection
+        deleteAccount={(returnTo) => <DeleteAccountSection returnTo={returnTo} />}
+      />,
+      wrap("admin"),
+    );
     expect(allText(adminTree)).toContain("Only the workspace owner can manage these actions.");
     expect(allText(adminTree)).toContain("Delete account");
 
-    const ownerTree = hostTree(<DangerZoneSection />, wrap("owner"));
+    const ownerTree = hostTree(
+      <DangerZoneSection
+        deleteAccount={(returnTo) => <DeleteAccountSection returnTo={returnTo} />}
+      />,
+      wrap("owner"),
+    );
     expect(allText(ownerTree)).toContain("Delete account");
   });
 });
@@ -194,6 +209,7 @@ describe("Settings sections wired to KvitbitApi", () => {
   const root = clientRoot();
   let server: ReturnType<typeof Bun.serve>;
   let origin: string;
+  let aresTerminatedOn: string | null = null;
   let lastIfMatch: string | null = null;
   let prefsRequested = false;
   let backendBookId: string | null = null;
@@ -203,7 +219,7 @@ describe("Settings sections wired to KvitbitApi", () => {
   let bookMutations: ((req: Request, path: string) => Promise<Response>) | null = null;
 
   beforeAll(() => {
-    mock.module("../../ui", () => uiShim);
+    installUiShim();
     server = Bun.serve({
       port: 0,
       fetch: async (req) => {
@@ -211,6 +227,23 @@ describe("Settings sections wired to KvitbitApi", () => {
         const path = Str.replace(TRAILING_SLASH, "")(url.pathname);
         if (bookMutations !== null && Str.includes("/address-books")(path)) {
           return bookMutations(req, path);
+        }
+        if (path === `/api/v1/workspaces/${WORKSPACE_ID}/close`) {
+          return Response.json(
+            {
+              _tag: "Unauthorized",
+              code: "Unauthorized",
+              message: "Re-authentication required",
+              reason: "reauthentication_required",
+            },
+            { status: 401 },
+          );
+        }
+        if (path === "/api/auth/delete-user") {
+          return Response.json(
+            { code: "SESSION_EXPIRED", message: "Session expired" },
+            { status: 400 },
+          );
         }
         if (path === `/api/v1/workspaces/${WORKSPACE_ID}/contacts-backend`) {
           if (req.method === "PUT") {
@@ -328,7 +361,7 @@ describe("Settings sections wired to KvitbitApi", () => {
             dic: "CZ27082440",
             legalForm: "112",
             registerEntry: "C 12345",
-            terminatedOn: null,
+            terminatedOn: aresTerminatedOn,
           });
         }
         if (
@@ -378,7 +411,7 @@ describe("Settings sections wired to KvitbitApi", () => {
 
   afterAll(() => {
     server.stop(true);
-    mock.module("../../ui", () => realUi);
+    restoreRealUi();
   });
 
   test("Address books shows the contacts backend and settings", async () => {
@@ -431,7 +464,7 @@ describe("Settings sections wired to KvitbitApi", () => {
     try {
       await root.render(
         <TestProviders locale="en" key="backend-switch">
-          <SessionProvider origin={origin}>
+          <SignedInTestSession origin={origin} token={null}>
             <ApiProvider token={null} origin={origin}>
               <WorkspaceProvider
                 workspace={makeWorkspace()}
@@ -441,7 +474,7 @@ describe("Settings sections wired to KvitbitApi", () => {
                 <SettingsScreen sectionParam="address-books" />
               </WorkspaceProvider>
             </ApiProvider>
-          </SessionProvider>
+          </SignedInTestSession>
         </TestProviders>,
       );
       await press(testBook.name);
@@ -460,39 +493,42 @@ describe("Settings sections wired to KvitbitApi", () => {
     }
   });
 
-  test.each(["book-one", "book-two"])("members can identify contact source %s", async (id) => {
-    const workspace = makeWorkspace({ role: "member" });
-    try {
-      backendBookId = id;
-      await root.render(
-        <TestProviders locale="en" key={id}>
-          <SessionProvider origin={origin}>
-            <ApiProvider token={null} origin={origin}>
-              <WorkspaceProvider
-                workspace={workspace}
-                workspaces={[workspace]}
-                reload={() => undefined}
-              >
-                <SettingsScreen sectionParam="address-books" />
-              </WorkspaceProvider>
-            </ApiProvider>
-          </SessionProvider>
-        </TestProviders>,
-      );
-      await Effect.runPromise(
-        eventually(
-          () =>
-            Str.includes(`Contact source: connected address book (${id})`)(
-              root.container().textContent ?? "",
-            ),
-          () => root.container().textContent ?? "",
-        ),
-      );
-      expect(root.container().textContent).not.toContain("Connect address book");
-    } finally {
-      backendBookId = null;
-    }
-  });
+  test.each(["01950000-0000-7000-8000-000000000011", "01950000-0000-7000-8000-000000000012"])(
+    "members can identify contact source %s",
+    async (id) => {
+      const workspace = makeWorkspace({ role: "member" });
+      try {
+        backendBookId = id;
+        await root.render(
+          <TestProviders locale="en" key={id}>
+            <SessionProvider origin={origin}>
+              <ApiProvider token={null} origin={origin}>
+                <WorkspaceProvider
+                  workspace={workspace}
+                  workspaces={[workspace]}
+                  reload={() => undefined}
+                >
+                  <SettingsScreen sectionParam="address-books" />
+                </WorkspaceProvider>
+              </ApiProvider>
+            </SessionProvider>
+          </TestProviders>,
+        );
+        await Effect.runPromise(
+          eventually(
+            () =>
+              Str.includes(`Contact source: connected address book (${id})`)(
+                root.container().textContent ?? "",
+              ),
+            () => root.container().textContent ?? "",
+          ),
+        );
+        expect(root.container().textContent).not.toContain("Connect address book");
+      } finally {
+        backendBookId = null;
+      }
+    },
+  );
 
   test("book details keep Back above the loading and edit views", async () => {
     const detail = Promise.withResolvers<Response>();
@@ -511,7 +547,7 @@ describe("Settings sections wired to KvitbitApi", () => {
     try {
       await root.render(
         <TestProviders locale="en" overlay={overlay}>
-          <SessionProvider origin={origin}>
+          <SignedInTestSession origin={origin} token={null}>
             <ApiProvider token={null} origin={origin}>
               <WorkspaceProvider
                 workspace={workspace}
@@ -521,7 +557,7 @@ describe("Settings sections wired to KvitbitApi", () => {
                 <SettingsScreen sectionParam="address-books" />
               </WorkspaceProvider>
             </ApiProvider>
-          </SessionProvider>
+          </SignedInTestSession>
         </TestProviders>,
       );
       await Effect.runPromise(
@@ -579,9 +615,10 @@ describe("Settings sections wired to KvitbitApi", () => {
       const { method, headers } = request;
       if (method === "GET") {
         const view = book === null ? null : { ...testBook, ...book };
-        return Response.json(
-          Str.endsWith("/address-books")(path) ? (view === null ? [] : [view]) : view,
-        );
+        if (Str.endsWith("/address-books")(path)) {
+          return Response.json(view === null ? [] : [view]);
+        }
+        return Response.json(view);
       }
       const payload: unknown = method === "DELETE" ? null : await request.json();
       mutations.push({
@@ -730,15 +767,17 @@ describe("Settings sections wired to KvitbitApi", () => {
           }}
         >
           <OverlayContextProvider value={overlay}>
-            <ApiProvider token={null} origin={origin}>
-              <WorkspaceProvider
-                workspace={makeWorkspace()}
-                workspaces={[makeWorkspace()]}
-                reload={() => undefined}
-              >
-                <BrandingSection />
-              </WorkspaceProvider>
-            </ApiProvider>
+            <SignedInTestSession origin={origin} token={null}>
+              <ApiProvider token={null} origin={origin}>
+                <WorkspaceProvider
+                  workspace={makeWorkspace()}
+                  workspaces={[makeWorkspace()]}
+                  reload={() => undefined}
+                >
+                  <BrandingSection />
+                </WorkspaceProvider>
+              </ApiProvider>
+            </SignedInTestSession>
           </OverlayContextProvider>
         </ThemeProvider>
       </I18nProvider>,
@@ -790,15 +829,17 @@ describe("Settings sections wired to KvitbitApi", () => {
 
     await root.render(
       <TestProviders locale="en" overlay={overlay}>
-        <ApiProvider token={null} origin={origin}>
-          <WorkspaceProvider
-            workspace={makeWorkspace()}
-            workspaces={[makeWorkspace()]}
-            reload={() => undefined}
-          >
-            <IssuingEntitySection />
-          </WorkspaceProvider>
-        </ApiProvider>
+        <SignedInTestSession origin={origin} token={null}>
+          <ApiProvider token={null} origin={origin}>
+            <WorkspaceProvider
+              workspace={makeWorkspace()}
+              workspaces={[makeWorkspace()]}
+              reload={() => undefined}
+            >
+              <IssuingEntitySection />
+            </WorkspaceProvider>
+          </ApiProvider>
+        </SignedInTestSession>
       </TestProviders>,
     );
 
@@ -823,5 +864,135 @@ describe("Settings sections wired to KvitbitApi", () => {
     expect(root.container().textContent).toContain("Legal form");
 
     expect(lastIfMatch).toBeNull();
+  });
+
+  test("IssuingEntitySection formats ARES termination date for the active locale", async () => {
+    const overlay = recordedOverlay();
+    aresTerminatedOn = "2020-05-31";
+    try {
+      await root.render(
+        <TestProviders locale="en" overlay={overlay}>
+          <SignedInTestSession origin={origin} token={null}>
+            <ApiProvider token={null} origin={origin}>
+              <WorkspaceProvider
+                workspace={makeWorkspace()}
+                workspaces={[makeWorkspace()]}
+                reload={() => undefined}
+              >
+                <IssuingEntitySection />
+              </WorkspaceProvider>
+            </ApiProvider>
+          </SignedInTestSession>
+        </TestProviders>,
+      );
+
+      await Effect.runPromise(
+        eventually(() => Str.includes("Refresh from ARES")(root.container().textContent ?? "")),
+      );
+      await act(() => {
+        root.container().querySelector<HTMLElement>('[data-testid="ares-refresh-button"]')?.click();
+      });
+      await Effect.runPromise(
+        eventually(() =>
+          Str.includes("Entity was terminated in ARES on 31 May 2020.")(
+            root.container().textContent ?? "",
+          ),
+        ),
+      );
+      expect(root.container().textContent).not.toContain("2020-05-31");
+    } finally {
+      aresTerminatedOn = null;
+    }
+  });
+
+  test("DangerZoneSection shows a Sign in re-auth action for workspace close and standalone Delete account", async () => {
+    const overlay = recordedOverlay();
+    overlay.answer = true;
+    push.mockClear();
+    const sessionValue = {
+      state: {
+        status: "signed-in" as const,
+        user: { id: "u-1", email: "filip@example.com", name: "Filip", emailVerified: true },
+        token: "tok",
+      },
+      origin,
+      auth: makeAuthFetch(origin, () => "tok"),
+      signedIn: () => Promise.resolve(true),
+      refresh: () => Promise.resolve(),
+      clear: () => Promise.resolve(),
+    };
+    await root.render(
+      <TestProviders locale="en" overlay={overlay}>
+        <SessionContext.Provider value={sessionValue}>
+          <ApiProvider token="tok" origin={origin}>
+            <WorkspaceProvider
+              workspace={makeWorkspace({ role: "owner" })}
+              workspaces={[makeWorkspace({ role: "owner" })]}
+              reload={() => undefined}
+            >
+              <DangerZoneSection
+                deleteAccount={(returnTo) => <DeleteAccountSection returnTo={returnTo} />}
+              />
+            </WorkspaceProvider>
+          </ApiProvider>
+        </SessionContext.Provider>
+      </TestProviders>,
+    );
+
+    const findSignIn = () =>
+      Arr.findFirst(
+        Array.from(root.container().querySelectorAll("button")),
+        (btn) => btn.textContent === "Sign in",
+      );
+
+    // 1. Workspace close -> 401 reauthentication_required -> Sign in action
+    await act(() => {
+      const input = root.container().querySelector('[data-testid="danger-close-confirm"]');
+      reactEventHandler(input, "onChange")({ target: { value: "Acme s.r.o." } });
+    });
+    await act(async () => {
+      const submit = root.container().querySelector('[data-testid="danger-close-submit"]');
+      reactEventHandler(submit, "onClick")();
+      await Promise.resolve();
+    });
+    await waitForRender({
+      check: () => Option.isSome(findSignIn()),
+      attempts: 50,
+    });
+    const closeSignIn = Option.getOrThrow(findSignIn());
+    await act(() => {
+      reactEventHandler(closeSignIn, "onClick")();
+    });
+    expect(push).toHaveBeenCalledWith("/sign-in?returnTo=%2Fw%2Facme%2Fsettings%2Fdanger-zone");
+
+    // 2. Standalone DeleteAccountSection -> 400 SESSION_EXPIRED -> Sign in action
+    push.mockClear();
+    await act(() => {
+      const input = root.container().querySelector('[data-testid="delete-account-phrase"]');
+      reactEventHandler(input, "onChange")({ target: { value: "filip@example.com" } });
+    });
+    await act(async () => {
+      const submit = root.container().querySelector('[data-testid="delete-account-submit"]');
+      reactEventHandler(submit, "onClick")();
+      await Promise.resolve();
+    });
+    await waitForRender({
+      check: () =>
+        Arr.filter(
+          Array.from(root.container().querySelectorAll("button")),
+          (btn) => btn.textContent === "Sign in",
+        ).length === 2,
+      attempts: 50,
+    });
+    const signInButtons = Arr.filter(
+      Array.from(root.container().querySelectorAll("button")),
+      (btn) => btn.textContent === "Sign in",
+    );
+    const deleteSignIn = signInButtons[1];
+    expect(deleteSignIn).toBeDefined();
+    await act(() => {
+      reactEventHandler(deleteSignIn ?? null, "onClick")();
+    });
+    expect(push).toHaveBeenCalledWith("/sign-in?returnTo=%2Fw%2Facme%2Fsettings%2Fdanger-zone");
   });
 });

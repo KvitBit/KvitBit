@@ -1,11 +1,16 @@
-import type { DashboardView, WorkspaceSlug, WorkspaceSummary } from "@kvitbit/domain/contract";
+import type {
+  DashboardView,
+  DocumentId,
+  WorkspaceSlug,
+  WorkspaceSummary,
+} from "@kvitbit/domain/contract";
 import type { Remote } from "@kvitbit/ui-port/api";
 import { documentRowTitle, formatDate, formatDateTime, formatMoney } from "@kvitbit/ui-port/format";
 import { type EnumKey, enumKey } from "@kvitbit/ui-port/i18n";
-import type { Route } from "@kvitbit/ui-port/view-models";
+import { canWriteWorkspace, type Route } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
-import { FileText } from "lucide-react-native";
-import { View } from "react-native";
+import FileText from "lucide-react-native/icons/file-text";
+import type { ReactNode } from "react";
 import { useI18n } from "../../i18n/i18n-provider";
 import {
   Badge,
@@ -14,17 +19,24 @@ import {
   Card,
   EmptyState,
   ListRow,
+  ListRowWithActions,
   ListSkeleton,
   RemoteView,
   Section,
 } from "../../ui";
-import { DocumentQuickActions } from "../documents/quick-actions";
-import {
-  canWriteWorkspace,
-  type DashboardActivity,
-  type DashboardDocument,
-  type RecentDashboardDocuments,
-} from "./model";
+import type { DashboardActivity, DashboardDocument, RecentDashboardDocuments } from "./model";
+
+interface DashboardDocumentActionProps {
+  readonly documentId: DocumentId;
+  readonly workspace: WorkspaceSummary;
+  readonly invoiceNumber: string | null;
+  readonly canRecordPayment: boolean;
+  readonly canCopyShareLink: boolean;
+  readonly onActionComplete: () => void;
+  readonly testID: string;
+}
+
+export type RenderDashboardDocumentActions = (props: DashboardDocumentActionProps) => ReactNode;
 
 const badgeForDocument = (
   doc: DashboardDocument,
@@ -50,6 +62,7 @@ export function OverdueDocuments({
   onRetry,
   openReceivables,
   onActionComplete,
+  renderDocumentActions,
 }: {
   readonly ws: WorkspaceSlug;
   readonly workspace: WorkspaceSummary;
@@ -59,6 +72,7 @@ export function OverdueDocuments({
   readonly onRetry: () => void;
   readonly openReceivables: () => void;
   readonly onActionComplete: () => void;
+  readonly renderDocumentActions?: RenderDashboardDocumentActions | undefined;
 }) {
   const { t, locale } = useI18n();
   return (
@@ -89,33 +103,29 @@ export function OverdueDocuments({
                 });
                 const eligible = !workspace.closed && doc.kind === "invoice";
                 return (
-                  <View key={doc.id} className="flex-row items-center">
-                    <View className="min-w-0 flex-1">
-                      <ListRow
-                        layout="stacked"
-                        {...(!eligible ? { leading: FileText } : {})}
-                        title={row.title}
-                        subtitle={row.meta}
-                        trailing={formatMoney(locale, doc.outstanding)}
-                        badge={<Badge tone="warning" label={t("enum.badge.overdue")} />}
-                        {...(eligible ? { chevron: false } : {})}
-                        onPress={() =>
-                          onNavigate({ _tag: "Document", ws, id: doc.id, tab: "preview" })
-                        }
-                      />
-                    </View>
-                    {eligible && (
-                      <DocumentQuickActions
-                        documentId={doc.id}
-                        workspace={workspace}
-                        invoiceNumber={doc.number}
-                        canRecordPayment={canWrite}
-                        canCopyShareLink
-                        onActionComplete={onActionComplete}
-                        testID={`dashboard-quick-actions-${doc.id}`}
-                      />
-                    )}
-                  </View>
+                  <ListRowWithActions
+                    key={doc.id}
+                    layout="stacked"
+                    {...(!eligible ? { leading: FileText } : {})}
+                    title={row.title}
+                    subtitle={row.meta}
+                    trailing={formatMoney(locale, doc.outstanding)}
+                    badge={<Badge tone="warning" label={t("enum.badge.overdue")} />}
+                    {...(eligible ? { chevron: false } : {})}
+                    onPress={() => onNavigate({ _tag: "Document", ws, id: doc.id, tab: "preview" })}
+                    actions={
+                      eligible &&
+                      renderDocumentActions?.({
+                        documentId: doc.id,
+                        workspace,
+                        invoiceNumber: doc.number,
+                        canRecordPayment: canWrite,
+                        canCopyShareLink: true,
+                        onActionComplete,
+                        testID: `dashboard-quick-actions-${doc.id}`,
+                      })
+                    }
+                  />
                 );
               })}
             </Card>
@@ -137,7 +147,7 @@ export function RecentActivity({
   readonly state: Remote<ReadonlyArray<DashboardActivity>>;
   readonly onRetry: () => void;
 }) {
-  const { t, locale, local } = useI18n();
+  const { t, locale } = useI18n();
   return (
     <Section title={t("dashboard.recent.title")} className="flex-1">
       <RemoteView
@@ -171,14 +181,7 @@ export function RecentActivity({
                         tone={kind === "paid" ? "success" : "info"}
                         label={
                           kind === "paid"
-                            ? local({
-                                cs: "Platba zaznamenána",
-                                en: "Payment recorded",
-                                pl: "Płatność zarejestrowana",
-                                sk: "Platba zapísaná",
-                                uk: "Платіж записано",
-                                vi: "Đã ghi nhận thanh toán",
-                              })
+                            ? t("mobile.dashboard.paymentRecorded")
                             : t(enumKey({ name: "badge", value: kind }))
                         }
                       />
@@ -204,6 +207,7 @@ export function RecentDocuments({
   state,
   onRetry,
   onActionComplete,
+  renderDocumentActions,
 }: {
   readonly ws: WorkspaceSlug;
   readonly workspace: WorkspaceSummary;
@@ -211,18 +215,12 @@ export function RecentDocuments({
   readonly state: Remote<RecentDashboardDocuments>;
   readonly onRetry: () => void;
   readonly onActionComplete: () => void;
+  readonly renderDocumentActions?: RenderDashboardDocumentActions | undefined;
 }) {
-  const { t, locale, local } = useI18n();
+  const { t, locale } = useI18n();
   return (
     <Section
-      title={local({
-        cs: "Poslední doklady",
-        en: "Recent documents",
-        pl: "Ostatnie dokumenty",
-        sk: "Nedávne doklady",
-        uk: "Останні документи",
-        vi: "Chứng từ gần đây",
-      })}
+      title={t("mobile.dashboard.recentDocuments")}
       action={
         <Button
           kind="text"
@@ -240,16 +238,7 @@ export function RecentDocuments({
         {({ items: docs }) =>
           docs.length === 0 ? (
             <Card className="flex-1 justify-center">
-              <EmptyState
-                title={local({
-                  cs: "Zatím žádné doklady",
-                  en: "No documents yet",
-                  pl: "Nie ma jeszcze dokumentów",
-                  sk: "Zatiaľ žiadne doklady",
-                  uk: "Документів поки немає",
-                  vi: "Chưa có chứng từ nào",
-                })}
-              />
+              <EmptyState title={t("mobile.dashboard.noDocumentsYet")} />
             </Card>
           ) : (
             <Card density="list" className="flex-1">
@@ -264,36 +253,31 @@ export function RecentDocuments({
                   fallbackLabel: t(enumKey({ name: "documentKind", value: doc.kind })),
                 });
                 return (
-                  <View key={doc.id} className="flex-row items-center">
-                    <View className="min-w-0 flex-1">
-                      <ListRow
-                        layout="stacked"
-                        {...(!hasQuickActions ? { leading: FileText } : {})}
-                        title={row.title}
-                        subtitle={row.meta}
-                        trailing={formatMoney(locale, doc.total)}
-                        badge={<Badge tone={badge.tone} label={t(badge.key)} />}
-                        {...(hasQuickActions ? { chevron: false } : {})}
-                        onPress={() =>
-                          onNavigate({ _tag: "Document", ws, id: doc.id, tab: "preview" })
-                        }
-                      />
-                    </View>
-                    {hasQuickActions && (
-                      <DocumentQuickActions
-                        documentId={doc.id}
-                        workspace={workspace}
-                        invoiceNumber={doc.number}
-                        canRecordPayment={
+                  <ListRowWithActions
+                    key={doc.id}
+                    layout="stacked"
+                    {...(!hasQuickActions ? { leading: FileText } : {})}
+                    title={row.title}
+                    subtitle={row.meta}
+                    trailing={formatMoney(locale, doc.total)}
+                    badge={<Badge tone={badge.tone} label={t(badge.key)} />}
+                    {...(hasQuickActions ? { chevron: false } : {})}
+                    onPress={() => onNavigate({ _tag: "Document", ws, id: doc.id, tab: "preview" })}
+                    actions={
+                      hasQuickActions &&
+                      renderDocumentActions?.({
+                        documentId: doc.id,
+                        workspace,
+                        invoiceNumber: doc.number,
+                        canRecordPayment:
                           canWriteWorkspace(workspace) &&
-                          (doc.settlement === "unpaid" || doc.settlement === "partially_paid")
-                        }
-                        canCopyShareLink
-                        onActionComplete={onActionComplete}
-                        testID={`recent-document-quick-actions-${doc.id}`}
-                      />
-                    )}
-                  </View>
+                          (doc.settlement === "unpaid" || doc.settlement === "partially_paid"),
+                        canCopyShareLink: true,
+                        onActionComplete,
+                        testID: `recent-document-quick-actions-${doc.id}`,
+                      })
+                    }
+                  />
                 );
               })}
             </Card>

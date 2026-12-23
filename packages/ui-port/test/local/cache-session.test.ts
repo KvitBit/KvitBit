@@ -22,15 +22,15 @@ import {
   emptyCache,
   type GettableCollection,
   LocalClock,
-  LocalEngine,
   LocalMemory,
   LocalPersistence,
-  type LocalPersistenceShape,
+  type LocalPersistenceService,
   LocalRemote,
   type Origin,
   StorageQuota,
 } from "../../src/local";
 import { EngineContext } from "../../src/local/engine/context";
+import { LocalEngineTesting, clock as makeTestClock } from "../../src/testing";
 import { Fake, makeServer, remoteOf, run, type Server, type Tab, USER, WS } from "./support";
 
 const scope = { _tag: "Workspace", userId: USER, workspaceId: WS } as const;
@@ -54,13 +54,13 @@ const hookedTab = (
   origin: Origin,
   server: Server,
   hooks: Hooks,
-  persistence: (inner: LocalPersistenceShape) => LocalPersistenceShape = (inner) => inner,
+  persistence: (inner: LocalPersistenceService) => LocalPersistenceService = (inner) => inner,
 ) =>
   Effect.gen(function* () {
     const ports = yield* LocalMemory.tab(origin, { locksAvailable: true });
     const inner = yield* LocalPersistence.pipe(Effect.service, Effect.provide(ports));
     const remote = yield* remoteOf(server);
-    const clock = yield* LocalMemory.clock(T0);
+    const clock = yield* makeTestClock(T0);
     const layer = Layer.mergeAll(
       ports,
       Layer.succeed(LocalPersistence, persistence(inner)),
@@ -78,20 +78,20 @@ const hookedTab = (
       }),
     );
     const engineScope = yield* Scope.make();
-    const engine = yield* LocalEngine.makeEngine.pipe(
+    const engine = yield* LocalEngineTesting.makeEngine.pipe(
       Effect.provide(layer),
       Effect.provideService(Scope.Scope, engineScope),
     );
     const tab: Tab = {
       engine,
-      store: LocalEngine.makeStore(engine),
-      session: LocalEngine.makeSession(engine),
+      store: LocalEngineTesting.makeStore(engine),
+      session: LocalEngineTesting.makeSession(engine),
     };
     yield* tab.session.activate(USER);
     return tab;
   });
 
-const twoTabs = (persistence?: (inner: LocalPersistenceShape) => LocalPersistenceShape) =>
+const twoTabs = (persistence?: (inner: LocalPersistenceService) => LocalPersistenceService) =>
   Effect.gen(function* () {
     const origin = yield* LocalMemory.makeOrigin;
     const server = makeServer();
@@ -121,7 +121,12 @@ const cacheOf = (origin: Origin) =>
 const contact = (origin: Origin) =>
   Effect.map(cacheOf(origin), (cache) =>
     Option.fromNullishOr(
-      cache.records.get(CachePlanner.recordKey("contacts" satisfies GettableCollection, "c-1")),
+      cache.records.get(
+        CachePlanner.recordKey(
+          "contacts" satisfies GettableCollection,
+          "01932f5e-7b6a-7c3d-8e9f-000000000001",
+        ),
+      ),
     ),
   );
 
@@ -129,7 +134,7 @@ describe("cache coverage (LocalCache.tla CacheCovered)", () => {
   test("a read begun and settled without a checkpoint stores nothing (unanchored_fresh)", () => {
     const record = {
       collection: "contacts",
-      id: "c-1",
+      id: "01932f5e-7b6a-7c3d-8e9f-000000000001",
       revision: 2,
       body: {},
       stale: false,
@@ -148,10 +153,10 @@ describe("cache coverage (LocalCache.tla CacheCovered)", () => {
     const result = await run(
       Effect.gen(function* () {
         const { origin, server, hooks, a, b } = yield* twoTabs();
-        Fake.serverPut(server, "c-1", "Acme");
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Acme");
         // a's list reply holds revision 1; meanwhile c-1 moves to 2 and b's page covers it
         hooks.list = Effect.suspend(() => {
-          Fake.serverPut(server, "c-1", "Acme Ltd");
+          Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Acme Ltd");
           return b.session.sync(WS);
         });
         yield* a.session.sync(WS);
@@ -171,15 +176,15 @@ describe("cache coverage (LocalCache.tla CacheCovered)", () => {
       Effect.gen(function* () {
         const { origin, server, hooks, a, b } = yield* twoTabs();
         yield* a.session.sync(WS);
-        Fake.serverPut(server, "c-1", "Acme");
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Acme");
         // our update lands revision 2; another device writes 3 and b's page covers both
         hooks.send = Effect.suspend(() => {
-          Fake.serverPut(server, "c-1", "Elsewhere");
+          Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Elsewhere");
           return b.session.sync(WS);
         });
         yield* a.store.write("contacts.update", {
           workspaceId: WS,
-          contactId: "c-1",
+          contactId: "01932f5e-7b6a-7c3d-8e9f-000000000001",
           expectedRevision: 1,
           payload: { name: "Mine" },
         });
@@ -196,11 +201,11 @@ describe("session loss and sign-out (LocalCache.tla CachesStayEmpty, NoSilentLos
       Effect.gen(function* () {
         const { origin, server, hooks, a } = yield* twoTabs();
         yield* a.session.sync(WS);
-        Fake.serverPut(server, "c-1", "Acme");
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Acme");
         hooks.send = a.session.onSessionLost;
         yield* a.store.write("contacts.update", {
           workspaceId: WS,
-          contactId: "c-1",
+          contactId: "01932f5e-7b6a-7c3d-8e9f-000000000001",
           expectedRevision: 1,
           payload: { name: "Mine" },
         });
@@ -214,14 +219,14 @@ describe("session loss and sign-out (LocalCache.tla CachesStayEmpty, NoSilentLos
     const result = await run(
       Effect.gen(function* () {
         const { origin, server, hooks, a } = yield* twoTabs();
-        Fake.serverPut(server, "c-1", "Acme");
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Acme");
         yield* a.session.sync(WS);
         // another device moves c-1 to revision 2: our update expecting 1 gets 412
-        Fake.serverPut(server, "c-1", "Elsewhere");
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Elsewhere");
         hooks.get = a.session.onSessionLost;
         const written = yield* a.store.write("contacts.update", {
           workspaceId: WS,
-          contactId: "c-1",
+          contactId: "01932f5e-7b6a-7c3d-8e9f-000000000001",
           expectedRevision: 1,
           payload: { name: "Mine" },
         });
@@ -235,17 +240,21 @@ describe("session loss and sign-out (LocalCache.tla CachesStayEmpty, NoSilentLos
     const result = await run(
       Effect.gen(function* () {
         const { origin, server, a, b } = yield* twoTabs();
-        Fake.serverPut(server, "c-1", "Acme");
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Acme");
         yield* a.session.onSessionLost;
         // b has not heard yet: its sync still commits
         yield* b.session.sync(WS);
         const before = (yield* cacheOf(origin)).records.size;
-        yield* LocalEngine.onNotice(b.engine, {
+        yield* LocalEngineTesting.onNotice(b.engine, {
           database: databaseName({ _tag: "Account", userId: USER }),
           store: "session",
           generation: 1,
         });
-        return { before, after: yield* cacheOf(origin), paused: yield* Ref.get(b.engine.paused) };
+        return {
+          before,
+          after: yield* cacheOf(origin),
+          paused: (yield* Ref.get(b.engine.session)).paused,
+        };
       }),
     );
     expect(result.before).toBeGreaterThan(0);
@@ -257,7 +266,7 @@ describe("session loss and sign-out (LocalCache.tla CachesStayEmpty, NoSilentLos
     const result = await run(
       Effect.gen(function* () {
         const { origin, server, hooks, a } = yield* twoTabs();
-        Fake.serverPut(server, "c-1", "Acme");
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Acme");
         hooks.list = Effect.ignore(a.session.signOut("discardUnsynced"));
         yield* a.session.sync(WS);
         return (yield* cacheOf(origin)).records.size;
@@ -271,7 +280,7 @@ describe("session loss and sign-out (LocalCache.tla CachesStayEmpty, NoSilentLos
       Effect.gen(function* () {
         const release = yield* Deferred.make<void>();
         const dropping = yield* Deferred.make<void>();
-        const gated = (inner: LocalPersistenceShape): LocalPersistenceShape => ({
+        const gated = (inner: LocalPersistenceService): LocalPersistenceService => ({
           ...inner,
           drop: (dropped) =>
             Deferred.succeed(dropping, undefined).pipe(
@@ -309,10 +318,12 @@ describe("session loss and sign-out (LocalCache.tla CachesStayEmpty, NoSilentLos
         const pausing = {
           ...storage,
           commitCache: (plan: CachePlan) =>
-            Ref.set(a.engine.paused, true).pipe(Effect.andThen(storage.commitCache(plan))),
+            Ref.update(a.engine.session, (state) => ({ ...state, paused: true })).pipe(
+              Effect.andThen(storage.commitCache(plan)),
+            ),
         };
         yield* EngineContext.guardCache(a.engine, scope, pausing).commitCache(
-          CachePlanner.planRecord("contacts", "c-1", 1, {}, T0),
+          CachePlanner.planRecord("contacts", "01932f5e-7b6a-7c3d-8e9f-000000000001", 1, {}, T0),
         );
         return (yield* cacheOf(origin)).records.size;
       }),
@@ -323,18 +334,18 @@ describe("session loss and sign-out (LocalCache.tla CachesStayEmpty, NoSilentLos
   test("a sign-out whose drop fails gives back the pause it took, not a 401's", async () => {
     const result = await run(
       Effect.gen(function* () {
-        const failing = (inner: LocalPersistenceShape): LocalPersistenceShape => ({
+        const failing = (inner: LocalPersistenceService): LocalPersistenceService => ({
           ...inner,
           drop: () => Effect.fail(StorageQuota.make({})),
         });
         const { origin, a } = yield* twoTabs(failing);
         yield* seed(origin, scope);
         const fresh = yield* Effect.exit(a.session.signOut("discardUnsynced"));
-        yield* Ref.set(a.engine.paused, true);
+        yield* Ref.update(a.engine.session, (state) => ({ ...state, paused: true }));
         const after401 = yield* Effect.exit(a.session.signOut("discardUnsynced"));
         return {
           failed: Exit.isFailure(fresh) && Exit.isFailure(after401),
-          paused: yield* Ref.get(a.engine.paused),
+          paused: (yield* Ref.get(a.engine.session)).paused,
         };
       }),
     );
@@ -344,14 +355,17 @@ describe("session loss and sign-out (LocalCache.tla CachesStayEmpty, NoSilentLos
   test("a sign-out whose drop fails leaves an unpaused tab unpaused", async () => {
     const result = await run(
       Effect.gen(function* () {
-        const failing = (inner: LocalPersistenceShape): LocalPersistenceShape => ({
+        const failing = (inner: LocalPersistenceService): LocalPersistenceService => ({
           ...inner,
           drop: () => Effect.fail(StorageQuota.make({})),
         });
         const { origin, a } = yield* twoTabs(failing);
         yield* seed(origin, scope);
         const exit = yield* Effect.exit(a.session.signOut("discardUnsynced"));
-        return { failed: Exit.isFailure(exit), paused: yield* Ref.get(a.engine.paused) };
+        return {
+          failed: Exit.isFailure(exit),
+          paused: (yield* Ref.get(a.engine.session)).paused,
+        };
       }),
     );
     expect(result).toEqual({ failed: true, paused: false });

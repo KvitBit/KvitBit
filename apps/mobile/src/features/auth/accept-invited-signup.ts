@@ -2,7 +2,7 @@ import type { InvitationToken } from "@kvitbit/domain/contract";
 import { err, UiError } from "@kvitbit/ui-port/api";
 import * as Effect from "effect/Effect";
 import type { ApiRunner } from "../../runtime/api-runtime";
-import { runFeatureEffect } from "../ui-effect";
+import { runFeatureEffect } from "../shared/ui-effect";
 
 /** Uses the new credentials immediately, before React has rebuilt its API provider. */
 export const acceptInvitedSignup = (input: {

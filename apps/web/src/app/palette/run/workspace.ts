@@ -1,8 +1,8 @@
 /** Workspace-scoped runners without a record subject: team, reports, registry contacts. */
 
 import { ContactId, IsoDate, type UserId, type WorkspaceId } from "@kvitbit/domain/contract";
-import { Api } from "@kvitbit/ui-port";
-import { type CommandId, copyLocale } from "@kvitbit/ui-port/commands";
+import { Api, Format } from "@kvitbit/ui-port";
+import type { CommandId } from "@kvitbit/ui-port/commands";
 import { LocalStore } from "@kvitbit/ui-port/local";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
@@ -89,7 +89,7 @@ const dataExport = runner(
 
 const decimalText = (request: RunRequest, value: BigDecimal.BigDecimal) => {
   const text = BigDecimal.format(value);
-  return copyLocale(request.locale) === "cs" ? Str.replace(".", ",")(text) : text;
+  return request.locale === "en" ? text : Str.replace(".", ",")(text);
 };
 
 /** Shows the CNB rate for the date (today when blank) as a toast. */
@@ -103,8 +103,9 @@ const fxRate = runner(
     const rate = yield* store.online((c) =>
       c.reports.fxRate({ params: { workspaceId: ws.id, currency: code }, query: { on } }),
     );
+    const fixing = Format.formatDate({ locale: request.locale, date: rate.fixingDate });
     const line = `${rate.quantity} ${rate.currency} = ${decimalText(request, rate.rate)} CZK`;
-    return done({ toast: `${toast(request.locale, "fxRate")} ${rate.fixingDate}: ${line}` });
+    return done({ toast: `${toast(request.locale, "fxRate")} ${fixing}: ${line}` });
   }),
 );
 

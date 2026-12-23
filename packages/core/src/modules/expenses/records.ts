@@ -25,6 +25,7 @@ import { ExpensesRepo } from "./repo";
 export interface ExpenseRecord {
   readonly id: ExpenseId;
   readonly supplierDocumentNumber: string | null;
+  readonly variableSymbol: string | null;
   readonly supplier: SupplierRecord | null;
   readonly category: string | null;
   readonly tags: ReadonlyArray<string>;
@@ -47,10 +48,11 @@ export interface ExpenseRecord {
 
 export interface ExpenseRange {
   readonly field: "issuedOn" | "taxPoint";
-  /** Inclusive. */
-  readonly from: IsoDate;
-  /** Inclusive. */
-  readonly to: IsoDate;
+  /** Inclusive when supplied. */
+  readonly from?: IsoDate | undefined;
+  /** Inclusive when supplied. */
+  readonly to?: IsoDate | undefined;
+  readonly ids?: ReadonlyArray<string> | undefined;
 }
 
 export class ExpenseRecords extends Context.Service<
@@ -71,7 +73,9 @@ const toRecord = (row: ExpenseRow): ExpenseRecord | null => {
   return {
     id: row.id,
     supplierDocumentNumber: row.supplierDocumentNumber,
-    supplier: row.supplier,
+    variableSymbol: row.variableSymbol,
+    supplier:
+      row.supplier === null ? null : { ...row.supplier, country: row.supplier.country ?? null },
     category: row.category,
     tags: row.tags,
     issuedOn: row.issuedOn,

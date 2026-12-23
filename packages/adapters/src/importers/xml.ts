@@ -5,7 +5,7 @@
 import * as Fn from "effect/Function";
 import * as EffectString from "effect/String";
 
-export const decodeXmlEntities = (raw: string): string =>
+const decodeXmlEntities = (raw: string): string =>
   Fn.pipe(
     raw,
     EffectString.replace(/&amp;/g, "&"),

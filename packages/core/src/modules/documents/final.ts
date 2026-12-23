@@ -38,13 +38,16 @@ import { fxDryRun } from "../../shared/fx";
 import { withIdempotency } from "../../shared/idempotency";
 import { newId } from "../../shared/ids";
 import { CoreStore } from "../../store/CoreStore";
+import { NumberingSeries } from "../numbering";
+import { emitDocumentIssued, emitDocumentPaidIfEntered } from "./alerts";
 import type { DocumentSpec, LineSpec } from "./compose";
 import { applyPatch, compose, specFromRecord } from "./compose";
 import { remainingBuckets } from "./credit";
 import { numbered } from "./lifecycle";
 import type { DocumentRecord, LinkRecord } from "./record";
+import { advanceDeductionsOf } from "./record";
 import { DocumentsRepo } from "./repo";
-import { insertNumbered, newDraftRecord, now, rolledBack, viewOf, withDraftRow } from "./support";
+import { insertIssued, newDraftRecord, now, viewOf } from "./support";
 import { guard, hasFinalInvoice } from "./transitions";
 import { DocumentViewCodec } from "./view";
 
@@ -212,6 +215,7 @@ export const issueFinalInvoice = Effect.fn("issueFinalInvoice")(
       {
         scope: { _tag: "Workspace", workspaceId },
         key: opts?.requestKey,
+        onClaim: opts?.onClaim,
         method: "Documents.issueFinalInvoice",
         payload: {
           schema: FinalPayload,
@@ -231,11 +235,17 @@ export const issueFinalInvoice = Effect.fn("issueFinalInvoice")(
         const composed = yield* compose(caller, workspaceId, spec, { today });
         const draftRow = newDraftRecord(id, workspaceId, composed, at);
         const links = finalLinks(proforma, spec);
-        const saved = yield* insertNumbered(
-          { ...draftRow, links },
-          Effect.map(numbered(workspaceId, id, composed), (next) =>
-            withSettlement({ ...draftRow, ...next, status: "issued", links, issuedAt: at }),
-          ),
+        const next = yield* numbered(workspaceId, id, composed);
+        const issuedRow = withSettlement({
+          ...draftRow,
+          ...next,
+          status: "issued",
+          links,
+          issuedAt: at,
+        });
+        const advanceDeductions = advanceDeductionsOf(issuedRow);
+        const saved = yield* insertIssued(
+          advanceDeductions === undefined ? issuedRow : { ...issuedRow, advanceDeductions },
         );
         const updated = yield* repo
           .update(
@@ -264,6 +274,8 @@ export const issueFinalInvoice = Effect.fn("issueFinalInvoice")(
           revision: updated.revision,
           changes: [{ path: "finalInvoice", before: null, after: id }],
         });
+        yield* emitDocumentIssued(caller, saved);
+        yield* emitDocumentPaidIfEntered(caller, "unpaid", saved);
         return yield* viewOf(saved);
       }),
     );
@@ -288,9 +300,18 @@ export const previewFinalInvoice = Effect.fnUntraced(
         const composed = yield* compose(caller, workspaceId, spec, { today });
         const id = yield* newId(DocumentIdSchema.make);
         const row = newDraftRecord(id, workspaceId, composed, at);
-        // D15: fails like issue would (series exhausted), then rolls the row and allocation back.
-        yield* rolledBack(withDraftRow(row, () => numbered(workspaceId, id, composed)));
-        return yield* viewOf(withSettlement({ ...row, links: finalLinks(proforma, spec) }));
+        // D15: validates the numbering series without writing or rolling back rows.
+        yield* (yield* NumberingSeries).preview({
+          workspaceId,
+          kind: "invoice",
+          seriesId: composed.seriesId ?? undefined,
+          issuedOn: composed.issuedOn,
+        });
+        const previewRow = withSettlement({ ...row, links: finalLinks(proforma, spec) });
+        const advanceDeductions = advanceDeductionsOf(previewRow);
+        return yield* viewOf(
+          advanceDeductions === undefined ? previewRow : { ...previewRow, advanceDeductions },
+        );
       }),
     );
   },

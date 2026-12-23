@@ -4,7 +4,7 @@
  * leaves storage. No DOM and no transport types: this module is shared by every adapter.
  */
 
-import { SYNC_COLLECTIONS } from "@kvitbit/domain/contract";
+import { IsoDate, SYNC_COLLECTIONS } from "@kvitbit/domain/contract";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 
@@ -48,7 +48,7 @@ export const scopeFromDatabase = (name: string): StorageScope | null => {
 
 /** A server-confirmed record (ADR-0014 "Confirmed state"): the server's body and revision only. */
 export const CachedRecord = Schema.Struct({
-  collection: Schema.Union([CachedCollection, Schema.Literal("lookups")]),
+  collection: CachedCollection,
   id: Schema.String,
   revision: NonNegativeInt,
   /** Encoded server body (`Schema.toCodecJson` of the collection's record schema). */
@@ -66,6 +66,8 @@ export const CachedList = Schema.Struct({
   collection: CachedCollection,
   key: Schema.String,
   tag: Schema.NullOr(Schema.String),
+  /** Explicit Europe/Prague validity date for document lists (null for other collections). */
+  validForDate: IsoDate.pipe(Schema.NullOr, Schema.optionalKey),
   /** Locally repaired pages retain the Prague day but cannot send the old validator. */
   derived: Schema.optionalKey(Schema.Boolean),
   /** Encoded server body of the list response. */
@@ -77,6 +79,44 @@ export const CachedList = Schema.Struct({
   storedAt: EpochMillis,
 });
 export type CachedList = typeof CachedList.Type;
+
+/** A versioned workspace or account lookup snapshot, stored apart from synced collection rows. */
+export const LookupSnapshot = Schema.Struct({
+  id: Schema.String,
+  /** Local monotonic replacement generation; never sent as an HTTP If-Match revision. */
+  generation: NonNegativeInt,
+  body: Schema.Json,
+  stale: Schema.Boolean,
+  raced: Schema.optionalKey(Schema.Boolean),
+  validForDate: IsoDate.pipe(Schema.NullOr, Schema.optionalKey),
+  storedAt: EpochMillis,
+});
+export type LookupSnapshot = typeof LookupSnapshot.Type;
+
+export const PendingDetail = Schema.Struct({
+  id: Schema.String,
+  revision: NonNegativeInt,
+});
+export type PendingDetail = typeof PendingDetail.Type;
+
+export const ProgressDelta = Schema.Struct({
+  changed: Schema.Array(Schema.String),
+  generation: NonNegativeInt,
+});
+export type ProgressDelta = typeof ProgressDelta.Type;
+
+/** Durable backfill and delta-repair progress for one synced collection. */
+export const CollectionProgress = Schema.Struct({
+  collection: CachedCollection,
+  tag: Schema.NullOr(Schema.String),
+  validForDate: IsoDate.pipe(Schema.NullOr, Schema.optionalKey),
+  cursor: Schema.NullOr(Schema.String),
+  pending: Schema.Array(PendingDetail),
+  delta: Schema.NullOr(ProgressDelta),
+  stale: Schema.Boolean,
+  storedAt: EpochMillis,
+});
+export type CollectionProgress = typeof CollectionProgress.Type;
 
 export const SavedView = Schema.Struct({
   key: Schema.String,
@@ -92,7 +132,6 @@ export const Checkpoint = Schema.Struct({
   tag: Schema.NullOr(Schema.String),
   syncedAt: EpochMillis,
   viewTag: Schema.optional(Schema.String),
-  views: SavedView.pipe(Schema.Array, Schema.optionalKey),
 });
 export type Checkpoint = typeof Checkpoint.Type;
 
@@ -106,6 +145,10 @@ export const INTENT_KINDS = [
   "templates.update",
   "templates.removeSchedule",
   "notifications.markRead",
+  "notifications.updatePreferences",
+  "workspaceNotifications.updatePreferences",
+  "workspaceWebhooks.updateWebhook",
+  "bankMovements.updateFeed",
   "contacts.create",
   "contacts.update",
   "documents.createDraft",
@@ -118,19 +161,6 @@ export const INTENT_KINDS = [
 export const IntentKind = Schema.Literals(INTENT_KINDS);
 export type IntentKind = typeof IntentKind.Type;
 
-export const isReviewKind = (kind: IntentKind) =>
-  kind === "contacts.update" || kind === "documents.editDraft";
-
-/** Kinds that create a record and replay by `Idempotency-Key`. */
-export const CREATE_KINDS: ReadonlyArray<IntentKind> = [
-  "templates.create",
-  "priceList.create",
-  "expenses.record",
-  "contacts.create",
-  "documents.createDraft",
-];
-export const isCreateKind = (kind: IntentKind): boolean => CREATE_KINDS.includes(kind);
-
 /**
  * Which record an intent writes: a server id, or the server id a queued create will return
  * (`Pending` names that create's intent id until its reply arrives).
@@ -142,14 +172,12 @@ export const TargetRef = Schema.Union([
 export type TargetRef = typeof TargetRef.Type;
 
 /** Why a Blocked intent cannot drain without the user (ADR-0014 "Replies"). */
-export const BlockReason = Schema.Literals(["lostAccess", "notFound", "rejected"]);
-export type BlockReason = typeof BlockReason.Type;
+const BlockReason = Schema.Literals(["lostAccess", "notFound", "rejected"]);
 
 /** Why an intent is Stale: a 412, or the blocked or stale head before it was discarded or resolved. */
-export const StaleReason = Schema.Literals(["revisionChanged", "headResolved"]);
-export type StaleReason = typeof StaleReason.Type;
+const StaleReason = Schema.Literals(["revisionChanged", "headResolved"]);
 
-export const IntentState = Schema.Union([
+const IntentState = Schema.Union([
   Schema.TaggedStruct("Queued", {}),
   Schema.TaggedStruct("InFlight", { since: EpochMillis }),
   Schema.TaggedStruct("Backoff", { until: EpochMillis }),
@@ -163,7 +191,6 @@ export const IntentState = Schema.Union([
   Schema.TaggedStruct("Unconfirmed", {}),
 ]);
 export type IntentState = typeof IntentState.Type;
-export type IntentStateTag = IntentState["_tag"];
 
 /**
  * One queued user intent (ADR-0014 "Outbox intents"). `requestKey` is minted once and reused on
@@ -177,8 +204,6 @@ export const Intent = Schema.Struct({
   aggregate: Schema.String,
   /** `null` for creates. */
   target: Schema.NullOr(TargetRef),
-  /** Original pending create, retained when a follower learns its server id. */
-  createIntentId: Schema.optionalKey(Schema.String),
   requestKey: Schema.String,
   /** For updates: the revision to send in `If-Match`; `null` until the intent before it confirms. */
   expectedRevision: Schema.NullOr(NonNegativeInt),

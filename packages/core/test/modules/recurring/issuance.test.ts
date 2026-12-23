@@ -25,20 +25,22 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
-import { AlertsTestLayer, StartedAlertJobs } from "../../../src/modules/notifications";
 import type { SweepDecision } from "../../../src/modules/recurring";
 import {
-  FakeDeliveryStatuses,
-  FakeDocumentLinks,
   RecurringIssuanceLive,
   RecurringRepo,
-  RecurringRepoMemory,
-  RecurringWakeupsMemory,
   TemplatesLive,
 } from "../../../src/modules/recurring";
 import { RecurringIssuance } from "../../../src/runtime";
 import { sha256Hex } from "../../../src/shared/hash";
 import { CoreStore } from "../../../src/store/CoreStore";
+import {
+  AlertsTestLayer,
+  FakeDeliveryStatuses,
+  RecurringRepoMemory,
+  RecurringWakeupsMemory,
+  StartedAlertJobs,
+} from "../../../src/testing";
 import { member, runTest, system, WORKSPACE_A, WORKSPACE_B } from "../../helpers";
 import { TestCaller } from "../../helpers/callerContext";
 import { withoutStackTrace } from "../../helpers/run";
@@ -127,12 +129,19 @@ describe("Templates.schedule", () => {
         ];
       }),
     );
-    for (const result of ok(exit)) {
+    const results = ok(exit);
+    const expectedCodes = [
+      "schedule.cadence_invalid",
+      "schedule.cadence_invalid",
+      "schedule.cadence_invalid",
+      "schedule.issue_as_invalid",
+    ] as const;
+    for (const [result, expectedCode] of EffectArray.zip(results, expectedCodes)) {
       expect(Exit.isFailure(result)).toBe(true);
       const error = result.pipe(Exit.findErrorOption, Option.getOrUndefined);
       expect(
         error?._tag === "Invalid" && EffectArray.map(error.issues, (issue) => issue.code),
-      ).toContain("schedule.cadence_invalid");
+      ).toContain(expectedCode);
     }
   });
 
@@ -281,7 +290,6 @@ describe("RecurringIssuance: exactly once", () => {
         Layer.mergeAll(
           crashingRepo,
           FakeDeliveryStatuses.layer,
-          FakeDocumentLinks.layer,
           AlertsTestLayer,
           RecurringWakeupsMemory,
         ),
@@ -875,15 +883,15 @@ describe("council follow-ups", () => {
       Effect.gen(function* () {
         const { scheduleId } = yield* setup(MONTHLY);
         yield* sweep;
-        const links = yield* Effect.flatMap(FakeDocumentLinks, (l) => l.all);
-        return { scheduleId, links, docs: yield* documents };
+        return { scheduleId, docs: yield* documents };
       }),
     );
     const r = ok(exit);
     const doc = Option.getOrThrow(EffectArray.head(r.docs));
-    expect(r.links).toEqual([
-      { document: doc.id, scheduleId: r.scheduleId, occurrence: d("2026-11-23") },
-    ]);
+    expect({ scheduleId: doc.scheduleId, occurrence: doc.occurrence }).toEqual({
+      scheduleId: r.scheduleId,
+      occurrence: d("2026-11-23"),
+    });
   });
 
   test("a run that starts past the catch-up cap pauses instead of issuing", async () => {

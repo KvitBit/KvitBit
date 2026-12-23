@@ -1,25 +1,27 @@
-import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import {
   CurrencyCode,
   WorkspaceId,
   WorkspaceSlug,
   type WorkspaceSummary,
 } from "@kvitbit/domain/contract";
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import { translator } from "@kvitbit/ui-port/i18n";
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import { act, createElement, type ReactElement } from "react";
 import { ApiProvider } from "../../runtime/api-provider-view";
-import { requestIntentReconciliationCopy } from "../../runtime/request-intent";
+import { requestIntentReconciliationKey } from "../../runtime/request-intent";
 import { SessionProvider } from "../../session/session-provider";
 import { tokenStore } from "../../session/token-store";
 import { clientRoot } from "../../testing/client-root";
 import { allText, findAll, hostTree } from "../../testing/element-tree";
-import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { expoRouterStandIn, installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { testAsyncStorage } from "../../testing/key-value-storage-stand-in";
 import { TestProviders } from "../../testing/providers";
-import { uiShim } from "../documents/test-ui-shim";
+import { installUiShim, restoreRealUi } from "../../testing/ui-stand-in";
 import { jsonText, requestIntentSlot, sha256 } from "./onboarding.testkit";
 import { onboardingOwner, onboardingStore } from "./onboarding-persistence";
 
@@ -29,7 +31,7 @@ function renderRedirect({ href }: { readonly href: string }) {
   return createElement("div", { "data-redirect": href }, `REDIRECT:${href}`);
 }
 
-mock.module("expo-router", () => {
+installExpoRouterStandIn(() => {
   const standIn = expoRouterStandIn();
   return {
     ...standIn,
@@ -43,7 +45,6 @@ mock.module("expo-router", () => {
   };
 });
 
-const realUi = { ...(await import("../../ui")) };
 const { hrefOf } = await import("../../navigation/routes");
 const { OnboardingScreen } = await import("./onboarding-screen");
 const { default: Index } = await import("../../../app/index");
@@ -87,9 +88,8 @@ afterEach(async () => {
 const startFakeServer = (
   userId: string,
   handlers: {
-    readonly onBank?: (req: Request) => Response;
-    readonly onCreate?: () => Response;
-    readonly onIssuer?: () => Response;
+    readonly onAres?: () => Response;
+    readonly onProvision?: (req: Request) => Promise<Response> | Response;
     readonly workspaces?: ReadonlyArray<WorkspaceSummary>;
   },
 ) => {
@@ -109,21 +109,28 @@ const startFakeServer = (
           session: { id: `sess-${userId}` },
         });
       }
+      if (req.method === "GET" && url.pathname === "/api/v1/me/preferences") {
+        return Response.json({
+          locale: "en",
+          mode: "system",
+          style: "elegant",
+          contrast: "standard",
+          dynamicColor: true,
+          theme: null,
+          revision: 1,
+        });
+      }
       if (req.method === "GET" && url.pathname === "/api/v1/workspaces") {
         calls.push("listMine");
         return Response.json(handlers.workspaces ?? []);
       }
-      if (req.method === "POST" && url.pathname === "/api/v1/workspaces") {
-        calls.push("create");
-        return handlers.onCreate?.() ?? Response.json({}, { status: 500 });
+      if (req.method === "POST" && url.pathname === "/api/v1/workspaces/provision") {
+        calls.push("provision");
+        return handlers.onProvision?.(req) ?? Response.json({}, { status: 500 });
       }
-      if (req.method === "PATCH" && Str.endsWith("/issuing-entity")(url.pathname)) {
-        calls.push("issuer");
-        return handlers.onIssuer?.() ?? Response.json({}, { status: 500 });
-      }
-      if (req.method === "POST" && Str.endsWith("/bank-accounts")(url.pathname)) {
-        calls.push(`bank:${url.pathname}`);
-        return handlers.onBank?.(req) ?? Response.json({}, { status: 500 });
+      if (req.method === "GET" && Str.startsWith("/api/v1/registry/companies/")(url.pathname)) {
+        calls.push(`ares:${url.pathname}`);
+        return handlers.onAres?.() ?? Response.json({}, { status: 404 });
       }
       calls.push(`unexpected:${req.method}:${url.pathname}`);
       return Response.json({}, { status: 404 });
@@ -135,24 +142,30 @@ const startFakeServer = (
 
 const signedInTree = (origin: string, node: ReactElement) => (
   <TestProviders>
-    <ApiProvider token="test-bearer" origin={origin}>
-      <SessionProvider origin={origin}>{node}</SessionProvider>
-    </ApiProvider>
+    <SessionProvider origin={origin}>
+      <ApiProvider token="test-bearer" origin={origin}>
+        {node}
+      </ApiProvider>
+    </SessionProvider>
   </TestProviders>
 );
 
 const RESUME_WS_ID = WorkspaceId.make("01950000-0000-7000-8000-000000000001");
 const RESUME_WS_SLUG = WorkspaceSlug.make("acme");
+const branding = {
+  pdfTemplate: "classic",
+  accentColor: "#1F5FAF",
+  footerText: null,
+  theme: null,
+  logo: null,
+  stamp: null,
+};
 
-const persistedBankResume = (origin: string, userId: string) => ({
+const persistedDraft = (origin: string, userId: string) => ({
   version: 1 as const,
   origin,
   userId,
   step: 3 as const,
-  progress: {
-    workspace: { id: RESUME_WS_ID, slug: RESUME_WS_SLUG, revision: 2 },
-    issuerSaved: true,
-  },
   fields: {
     ico: "12345678",
     name: "Acme s.r.o.",
@@ -205,10 +218,53 @@ describe("OnboardingScreen", () => {
 
 describe("OnboardingScreen resume and root launcher", () => {
   beforeAll(() => {
-    mock.module("../../ui", () => uiShim);
+    installUiShim();
   });
   afterAll(() => {
-    mock.module("../../ui", () => realUi);
+    restoreRealUi();
+  });
+
+  test("step 1 formats ARES termination date for the active locale", async () => {
+    const userId = "user-ares-terminated";
+    const { origin } = startFakeServer(userId, {
+      onAres: () =>
+        Response.json({
+          ico: "27082440",
+          name: "Old Co s.r.o.",
+          address: { street: "Main 1", city: "Praha", postalCode: "11000", country: "CZ" },
+          dic: null,
+          legalForm: "112",
+          registerEntry: null,
+          terminatedOn: "2020-05-31",
+        }),
+    });
+    await tokenStore.write("test-bearer");
+    await root.render(signedInTree(origin, <OnboardingScreen initialStep={1} />));
+
+    const icoInput = () =>
+      root.container().querySelector<HTMLInputElement>('[data-testid="onboarding-ico"]');
+    await waitFor(() => icoInput() !== null, "onboarding ico input");
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    await act(() => {
+      const el = icoInput();
+      if (el !== null) {
+        setter?.call(el, "27082440");
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    });
+    const lookupButton = () =>
+      Arr.findFirst(root.container().querySelectorAll("button"), (b) =>
+        Str.includes("Load from ARES")(b.textContent),
+      );
+    await waitFor(() => Option.isSome(lookupButton()), "ARES lookup button");
+    await act(() => {
+      Option.getOrUndefined(lookupButton())?.click();
+    });
+    await waitFor(
+      () => Str.includes("31 May 2020")(root.container().textContent ?? ""),
+      "localized ARES termination date",
+    );
+    expect(root.container().textContent).not.toContain("2020-05-31");
   });
 
   test("step 1 splits a pasted full address across empty address inputs", async () => {
@@ -242,25 +298,52 @@ describe("OnboardingScreen resume and root launcher", () => {
     expect(postalEl.value).toBe("170 00");
   });
 
-  test("remounting after a failed bank step resumes at step 3 and skips create and issuer", async () => {
+  test("remounting restores the persisted draft and provisions atomically in one request", async () => {
     const userId = "user-screen-resume";
+    const receivedBodies: unknown[] = [];
     const { origin, calls } = startFakeServer(userId, {
-      onBank: () =>
-        Response.json(
+      onProvision: async (req) => {
+        receivedBodies.push(await req.json());
+        return Response.json(
           {
-            id: "01950000-0000-7000-8000-000000000010",
-            workspaceId: RESUME_WS_ID,
-            iban: "CZ6508000000192000145399",
-            bic: "GIBACZPX",
-            currency: "CZK",
-            isDefault: true,
-            archivedAt: null,
+            id: RESUME_WS_ID,
+            slug: RESUME_WS_SLUG,
+            name: "Acme s.r.o.",
+            closed: false,
+            revision: 1,
+            issuingEntity: {
+              name: "Acme s.r.o.",
+              ico: "12345678",
+              dic: "CZ12345678",
+              address: { street: "Main 1", city: "Prague", postalCode: "11000", country: "CZ" },
+              legalForm: null,
+              registerEntry: null,
+              email: null,
+              phone: null,
+              web: null,
+            },
+            taxRegime: "non_vat_payer",
+            taxRegimeHistory: [],
+            defaults: {
+              currency: "CZK",
+              language: "en",
+              dueDays: 14,
+              paymentMethod: "bank_transfer",
+              defaultNote: null,
+              paymentRounding: "none",
+              paymentTaxDocumentAutoSend: false,
+              preferredSeriesByKind: {},
+            },
+            reminderPolicy: { enabled: false, proformas: false, offsetsDays: [] },
+            bankAccounts: [],
+            branding,
           },
           { status: 201 },
-        ),
+        );
+      },
     });
     await tokenStore.write("test-bearer");
-    await onboardingStore.write(persistedBankResume(origin, userId));
+    await onboardingStore.write(persistedDraft(origin, userId));
 
     await root.render(signedInTree(origin, <OnboardingScreen />));
     await waitFor(() => ibanValue() === "CZ6508000000192000145399", "hydrated step 3 IBAN");
@@ -274,28 +357,45 @@ describe("OnboardingScreen resume and root launcher", () => {
     });
     await waitFor(() => replacements.includes(dashboardHref), "dashboard navigation");
 
-    expect(calls).toEqual([`bank:/api/v1/workspaces/${RESUME_WS_ID}/bank-accounts`]);
+    expect(calls).toEqual(["provision"]);
+    expect(receivedBodies).toHaveLength(1);
     expect(await onboardingStore.read(origin, userId)).toBeNull();
   });
 
   test("retrying an expired onboarding request intent surfaces reconciliation copy", async () => {
     const userId = "user-screen-expired";
     const { origin, calls } = startFakeServer(userId, {
-      onBank: () => Response.json({}, { status: 201 }),
+      onProvision: () => Response.json({}, { status: 201 }),
     });
     await tokenStore.write("test-bearer");
-    await onboardingStore.write(persistedBankResume(origin, userId));
+    const draft = persistedDraft(origin, userId);
+    await onboardingStore.write(draft);
 
     const owner = onboardingOwner({ origin, userId });
-    const bankPayload = {
-      bic: "GIBACZPX",
-      currency: "CZK",
-      iban: "CZ6508000000192000145399",
-      isDefault: true,
+    const canonicalPayload = {
+      bankAccount: {
+        bic: "GIBACZPX",
+        currency: "CZK",
+        iban: "CZ6508000000192000145399",
+        isDefault: true,
+      },
+      issuingEntity: {
+        address: { city: "Prague", country: "CZ", postalCode: "11000", street: "Main 1" },
+        dic: "CZ12345678",
+        ico: "12345678",
+        name: "Acme s.r.o.",
+      },
+      workspace: {
+        defaults: { currency: "CZK", language: "en" },
+        ico: "12345678",
+        name: "Acme s.r.o.",
+        slug: "acme",
+        taxRegime: "non_vat_payer",
+      },
     };
-    const fingerprint = await sha256(jsonText(bankPayload));
-    const slot = await requestIntentSlot([owner, `onboard/bank/${RESUME_WS_ID}`]);
-    await AsyncStorage.setItem(
+    const fingerprint = await sha256(jsonText(canonicalPayload));
+    const slot = await requestIntentSlot([owner, "onboard/provision"]);
+    await testAsyncStorage.setItem(
       slot,
       jsonText({
         [fingerprint]: {
@@ -314,14 +414,17 @@ describe("OnboardingScreen resume and root launcher", () => {
         if (submit instanceof HTMLButtonElement) submit.click();
       });
       await waitFor(
-        () => Str.includes(requestIntentReconciliationCopy.en)(root.container().textContent ?? ""),
+        () =>
+          Str.includes(translator("en").t(requestIntentReconciliationKey))(
+            root.container().textContent ?? "",
+          ),
         "expiry reconciliation copy",
       );
 
       expect(calls).toEqual([]);
       expect(await onboardingStore.read(origin, userId)).not.toBeNull();
     } finally {
-      await AsyncStorage.removeItem(slot);
+      await testAsyncStorage.removeItem(slot);
       await onboardingStore.clear(origin, userId);
     }
   });
@@ -342,7 +445,7 @@ describe("OnboardingScreen resume and root launcher", () => {
       ],
     });
     await tokenStore.write("test-bearer");
-    await onboardingStore.write(persistedBankResume(origin, userId));
+    await onboardingStore.write(persistedDraft(origin, userId));
 
     try {
       await root.render(signedInTree(origin, <Index />));
@@ -351,6 +454,9 @@ describe("OnboardingScreen resume and root launcher", () => {
           root.container().querySelector("[data-redirect]")?.getAttribute("data-redirect") ===
           "/onboarding",
         "redirect to /onboarding",
+      );
+      expect(root.container().querySelector("[data-redirect]")?.getAttribute("data-redirect")).toBe(
+        "/onboarding",
       );
 
       // Once onboarding is cleared, relaunch opens the workspace dashboard.
@@ -362,7 +468,7 @@ describe("OnboardingScreen resume and root launcher", () => {
         () =>
           root.container().querySelector("[data-redirect]")?.getAttribute("data-redirect") ===
           dashboardHref,
-        `redirect to ${dashboardHref}`,
+        "redirect to workspace dashboard",
       );
       expect(root.container().querySelector("[data-redirect]")?.getAttribute("data-redirect")).toBe(
         dashboardHref,

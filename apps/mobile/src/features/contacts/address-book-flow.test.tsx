@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
 import { WorkspaceId, WorkspaceSlug, type WorkspaceSummary } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
@@ -8,13 +8,14 @@ import { ApiProvider } from "../../runtime/api-provider-view";
 import { makeAuthFetch } from "../../session/auth-http";
 import { SessionContext } from "../../session/session-context";
 import { clientRoot, waitForRender } from "../../testing/client-root";
-import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { expoRouterStandIn, installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
+import { installUiShim, restoreRealUi } from "../../testing/ui-stand-in";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import { reactEventHandler } from "../documents/react-event.test-utils";
-import { uiShim } from "../documents/test-ui-shim";
 
 const contactId = "01937c7a-0000-7000-8000-000000000002";
+const bookId = "01937c7a-0000-7000-8000-000000000003";
 const contactPath = `/contacts/${contactId}`;
 let detailOpen = false;
 const pushed: string[] = [];
@@ -24,8 +25,7 @@ const mockRouter = () => ({
   }),
   router: { ...expoRouterStandIn().router, push: (href: string) => pushed.push(href) },
 });
-mock.module("expo-router", mockRouter);
-const realUi = { ...(await import("../../ui")) };
+installExpoRouterStandIn(mockRouter);
 const { ContactsListScreen } = await import("./contacts-list-screen");
 const { ContactDetailScreen } = await import("./contact-detail-screen");
 const root = clientRoot();
@@ -46,17 +46,32 @@ let failBrowse = false;
 let missingCard = false;
 const contact = {
   id: contactId,
-  name: "First card",
-  revision: 1,
-  defaults: {},
   roles: ["customer"],
-  remote: { bookId: "book-a", uid: "first", uidSynthetic: false },
+  name: "First card",
+  ico: null,
+  dic: null,
+  legalForm: null,
+  address: { street: null, city: null, postalCode: null, country: "CZ" },
+  billingEmails: [],
+  phone: null,
+  note: null,
+  defaults: {},
+  registryFetchedAt: null,
+  archived: false,
+  revision: 1,
+  remote: {
+    bookId,
+    uid: "first",
+    uidSynthetic: false,
+    particularsAt: null,
+    missingAt: null,
+  },
 };
 let server: ReturnType<typeof Bun.serve>;
 
 beforeAll(() => {
-  mock.module("../../ui", () => uiShim);
-  mock.module("expo-router", mockRouter);
+  installUiShim();
+  installExpoRouterStandIn(mockRouter);
   server = Bun.serve({
     port: 0,
     async fetch(req) {
@@ -65,8 +80,8 @@ beforeAll(() => {
         return Response.json({ items: adoptions.length === 0 ? [] : [contact], nextCursor: null });
       }
       if (Str.endsWith("/contacts-backend")(url.pathname))
-        return Response.json({ backend: "byo", addressBookId: "book-a" });
-      if (Str.endsWith("/address-books/book-a/cards/adopt")(url.pathname)) {
+        return Response.json({ backend: "byo", addressBookId: bookId });
+      if (Str.endsWith(`/address-books/${bookId}/cards/adopt`)(url.pathname)) {
         if (missingCard) {
           return Response.json(
             { _tag: "NotFound", entity: "Contact", id: "first" },
@@ -87,7 +102,7 @@ beforeAll(() => {
       if (Str.endsWith(contactPath)(url.pathname)) {
         return Response.json(refreshes === 0 ? contact : { ...contact, name: "Updated card" });
       }
-      if (!Str.endsWith("/address-books/book-a/cards")(url.pathname))
+      if (!Str.endsWith(`/address-books/${bookId}/cards`)(url.pathname))
         return new Response(null, { status: 404 });
       const cursor = url.searchParams.get("cursor");
       browseCursors.push(cursor);
@@ -98,7 +113,7 @@ beforeAll(() => {
       return Response.json({
         items: [
           {
-            bookId: "book-a",
+            bookId,
             uid: cursor ?? "first",
             uidSynthetic: false,
             href: "https://example.test/card.vcf",
@@ -119,7 +134,7 @@ beforeAll(() => {
 afterAll(() => {
   detailOpen = false;
   server.stop(true);
-  mock.module("../../ui", () => realUi);
+  restoreRealUi();
 });
 
 const button = (label: string) =>

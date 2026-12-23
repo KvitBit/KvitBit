@@ -9,7 +9,7 @@ import {
 } from "@kvitbit/domain/contract";
 import { idempotencyHeaders } from "@kvitbit/ui-port/api";
 import { documentRowTitle, formatDate, formatMoney, parseIsoDate } from "@kvitbit/ui-port/format";
-import type { LocalStoreShape } from "@kvitbit/ui-port/local";
+import type { LocalStoreService } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
@@ -24,6 +24,7 @@ import {
   Banner,
   Button,
   Card,
+  DateField,
   EmptyState,
   ListRow,
   ListSkeleton,
@@ -35,9 +36,9 @@ import {
   useOverlay,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
-import { runFeatureEffect } from "../ui-effect";
+import { requestErrorText, useRequestMutation } from "../shared/request-mutation";
+import { runFeatureEffect } from "../shared/ui-effect";
 import { parseDocumentSummary, parseLineView, todayIsoPrague } from "./codecs";
-import { requestErrorText, useRequestMutation } from "./request-mutation";
 
 function useCreditSourceQueries(
   workspaceId: WorkspaceSummary["id"],
@@ -45,7 +46,7 @@ function useCreditSourceQueries(
 ) {
   const issuedRemote = useScopedStoreRemote({
     call: useCallback(
-      (store: LocalStoreShape) =>
+      (store: LocalStoreService) =>
         store
           .list({
             collection: "documents",
@@ -63,7 +64,7 @@ function useCreditSourceQueries(
       () =>
         selectedDocId === null
           ? null
-          : (store: LocalStoreShape) =>
+          : (store: LocalStoreService) =>
               store
                 .get({ collection: "documents", workspaceId, id: selectedDocId })
                 .pipe(Effect.map((got) => got.value)),
@@ -78,7 +79,7 @@ function useCreditSourceQueries(
 export function CreditNoteCreatorScreen() {
   const { workspace } = useWorkspace();
   const i18n = useI18n();
-  const { t, locale, local } = i18n;
+  const { t, locale } = i18n;
   const submit = useCreditNoteSubmission(workspace, i18n);
 
   const [selectedDocId, setSelectedDocId] = useState<DocumentId | null>(null);
@@ -91,14 +92,7 @@ export function CreditNoteCreatorScreen() {
 
   return (
     <Screen
-      title={local({
-        cs: "Nový dobropis",
-        en: "New credit note",
-        pl: "Nowa faktura korygująca",
-        sk: "Nový opravný daňový doklad",
-        uk: "Новий коригувальний податковий документ",
-        vi: "Hóa đơn điều chỉnh mới",
-      })}
+      title={t("mobile.documents.newCreditNote")}
       back={() => leaveCreditNoteCreator(workspace.slug)}
       footer={
         <Button
@@ -114,16 +108,7 @@ export function CreditNoteCreatorScreen() {
       {error !== null && <Banner text={error} />}
       <Banner tone="info" text={t("documents.creditNote.inheritsRate")} />
 
-      <Section
-        title={local({
-          cs: "Vyberte vystavenou fakturu nebo daňový doklad",
-          en: "Select an issued invoice or payment tax document",
-          pl: "Wybierz wystawioną fakturę lub fakturę zaliczkową",
-          sk: "Vyberte vystavenú faktúru alebo daňový doklad k prijatej platbe",
-          uk: "Виберіть виставлений рахунок-фактуру або податковий документ до отриманого платежу",
-          vi: "Chọn hóa đơn hoặc chứng từ thuế cho khoản thanh toán đã phát hành",
-        })}
-      >
+      <Section title={t("mobile.documents.selectAnIssuedInvoiceOr")}>
         <RemoteView
           state={issuedRemote.state}
           onRetry={issuedRemote.reload}
@@ -133,7 +118,7 @@ export function CreditNoteCreatorScreen() {
             <CreditSourceList
               items={page.items}
               locale={locale}
-              local={local}
+              t={t}
               selectedDocId={selectedDocId}
               onSelect={setSelectedDocId}
             />
@@ -155,11 +140,12 @@ export function CreditNoteCreatorScreen() {
           onChangeText={setReason}
           testID="credit-note-create-reason"
         />
-        <TextField
+        <DateField
           label={t("common.field.date")}
           value={correctedOn}
-          onChangeText={setCorrectedOn}
-          placeholder="YYYY-MM-DD"
+          onChange={setCorrectedOn}
+          clearable
+          testID="credit-note-create-date"
         />
       </Card>
     </Screen>
@@ -167,7 +153,7 @@ export function CreditNoteCreatorScreen() {
 }
 
 function useCreditNoteSubmission(workspace: WorkspaceSummary, i18n: I18n) {
-  const { t, local, text: resolveText } = i18n;
+  const { t, text: resolveText } = i18n;
   const runMutation = useRequestMutation(workspace.id);
   const overlay = useOverlay();
 
@@ -185,42 +171,15 @@ function useCreditNoteSubmission(workspace: WorkspaceSummary, i18n: I18n) {
     readonly setError: (error: string | null) => void;
   }) {
     if (selectedDocId === null) {
-      setError(
-        local({
-          cs: "Vyberte původní doklad.",
-          en: "Select the original document.",
-          pl: "Wybierz dokument pierwotny.",
-          sk: "Vyberte pôvodný doklad.",
-          uk: "Виберіть початковий документ.",
-          vi: "Chọn chứng từ gốc.",
-        }),
-      );
+      setError(t("mobile.documents.selectTheOriginalDocument"));
       return;
     }
     if (Str.trim(reason) === "") {
-      setError(
-        local({
-          cs: "Zadejte důvod opravy.",
-          en: "Enter a correction reason.",
-          pl: "Wpisz przyczynę korekty.",
-          sk: "Zadajte dôvod opravy.",
-          uk: "Введіть причину коригування.",
-          vi: "Nhập lý do điều chỉnh.",
-        }),
-      );
+      setError(t("mobile.documents.creditNoteReasonRequired"));
       return;
     }
     if (Str.trim(correctedOn) !== "" && parseIsoDate(correctedOn) === undefined) {
-      setError(
-        local({
-          cs: "Použijte formát RRRR-MM-DD.",
-          en: "Use YYYY-MM-DD format.",
-          pl: "Użyj formatu RRRR-MM-DD.",
-          sk: "Použite formát RRRR-MM-DD.",
-          uk: "Використовуйте формат РРРР-ММ-ДД.",
-          vi: "Dùng định dạng YYYY-MM-DD.",
-        }),
-      );
+      setError(t("mobile.documents.useYyyyMmDdFormat"));
       return;
     }
     setBusy(true);
@@ -241,7 +200,7 @@ function useCreditNoteSubmission(workspace: WorkspaceSummary, i18n: I18n) {
     );
     setBusy(false);
     if (res._tag === "Err") {
-      setError(requestErrorText(res.error, { local, text: resolveText }));
+      setError(requestErrorText(res.error, { t, text: resolveText }));
       return;
     }
     overlay.toast(t("documents.creditNote.issued", { number: res.value.number ?? "" }));
@@ -255,13 +214,13 @@ function useCreditNoteSubmission(workspace: WorkspaceSummary, i18n: I18n) {
 function CreditSourceList({
   items,
   locale,
-  local,
+  t,
   selectedDocId,
   onSelect,
 }: {
   readonly items: readonly DocumentSummary[];
   readonly locale: Locale;
-  readonly local: I18n["local"];
+  readonly t: I18n["t"];
   readonly selectedDocId: DocumentId | null;
   readonly onSelect: (id: DocumentId) => void;
 }) {
@@ -270,18 +229,7 @@ function CreditSourceList({
     (doc) => doc.kind === "invoice" || doc.kind === "payment_tax_document",
   );
   if (eligible.length === 0) {
-    return (
-      <EmptyState
-        title={local({
-          cs: "Žádné vystavené faktury k opravě",
-          en: "No issued invoices to credit",
-          pl: "Brak wystawionych faktur do skorygowania",
-          sk: "Žiadne vystavené faktúry na opravu",
-          uk: "Немає виставлених рахунків для коригування",
-          vi: "Không có hóa đơn đã phát hành nào để điều chỉnh",
-        })}
-      />
-    );
+    return <EmptyState title={t("mobile.documents.noIssuedInvoicesToCredit")} />;
   }
   return (
     <Card density="list">

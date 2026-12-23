@@ -10,7 +10,6 @@ import { TestProviders } from "../testing/providers";
 import { TestWindowDimensions } from "../testing/window-dimensions";
 import { RemoteView } from "./remote-view";
 import {
-  BrandingSkeleton,
   CardListSkeleton,
   DetailCardSkeleton,
   DocumentDetailSkeleton,
@@ -47,16 +46,12 @@ const hasClass = (className: string | undefined, token: string): boolean =>
   className !== undefined && Arr.contains(Str.split(WHITESPACE_RE)(className), token);
 
 const isProductFile = (rel: string): boolean =>
-  !(
-    Str.endsWith(".test.ts")(rel) ||
-    Str.endsWith(".test.tsx")(rel) ||
-    Str.includes("test-ui-shim")(rel)
-  );
+  !(Str.endsWith(".test.ts")(rel) || Str.endsWith(".test.tsx")(rel));
 
 describe("mobile loading screen audit", () => {
   test("no feature or route renders <Loading> or MarkLoader splash screens", async () => {
     const mobileRoot = new URL("../..", import.meta.url).pathname;
-    const glob = new Bun.Glob("{app,src/features}/**/*.{ts,tsx}");
+    const glob = new Bun.Glob("{app,src/features,src/shell}/**/*.{ts,tsx}");
     const allowedMarkLoader = new Set(["src/features/auth/auth-link-screen.tsx"]);
     const violations: string[] = [];
 
@@ -181,12 +176,6 @@ describe("skeleton alignment across distinct screen sizes", () => {
         name: "TaxRegimeSkeleton (read-only)",
         element: <TaxRegimeSkeleton editable={false} label="Loading" />,
         minCards: 2,
-      },
-      {
-        name: "BrandingSkeleton",
-        element: <BrandingSkeleton label="Loading" />,
-        minCards: 3,
-        minFieldBoxes: 4,
       },
       {
         name: "ToggleListSkeleton",

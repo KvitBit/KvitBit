@@ -29,7 +29,7 @@ const png = (byteLength = 64) => {
   bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   return bytes;
 };
-const size = (bytes: Stream.Stream<Uint8Array>) =>
+const size = <E>(bytes: Stream.Stream<Uint8Array, E>) =>
   bytes.pipe(
     Stream.runCollect,
     Effect.map((all) => EffectArray.reduce(all, 0, (n, c) => n + c.byteLength)),

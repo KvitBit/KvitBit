@@ -3,7 +3,7 @@ import {
   type AddressBookView,
   type ContactsBackendSetting,
 } from "@kvitbit/api-contract";
-import type { WorkspaceId } from "@kvitbit/domain";
+import { AddressBookId, type WorkspaceId } from "@kvitbit/domain/contract";
 import { Api } from "@kvitbit/ui-port";
 import { Autosave, type AutosaveInput, type AutosaveStep } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
@@ -87,7 +87,8 @@ const loadBook = (workspaceId: WorkspaceId, bookId: string, seq: number) =>
     Message,
     "Settings.LoadAddressBook",
     request(
-      (client) => client.addressBooks.get({ params: { workspaceId, bookId } }),
+      (client) =>
+        client.addressBooks.get({ params: { workspaceId, bookId: AddressBookId.make(bookId) } }),
       (book): Message => Message.GotAddressBook({ seq, book }),
       (failure) => Message.FailedAddressBook({ seq, failure }),
     ),
@@ -102,11 +103,19 @@ export const addressBookPayload = (draft: AddressBookDraft) => {
   if (!draft.clearCredentials && draft.username === "" && draft.password !== "") return;
 
   const fields = { name, url, kind: draft.kind };
-  const payload = draft.clearCredentials
-    ? { ...fields, credentials: null }
-    : draft.username === ""
-      ? fields
-      : { ...fields, credentials: { username: draft.username, password: draft.password } };
+  let payload:
+    | typeof fields
+    | (typeof fields & { readonly credentials: null })
+    | (typeof fields & {
+        readonly credentials: { readonly username: string; readonly password: string };
+      });
+  if (draft.clearCredentials) {
+    payload = { ...fields, credentials: null };
+  } else if (draft.username === "") {
+    payload = fields;
+  } else {
+    payload = { ...fields, credentials: { username: draft.username, password: draft.password } };
+  }
   return isAddressBookInput(payload) ? payload : undefined;
 };
 

@@ -68,6 +68,35 @@ export const settings = {
   "settings.bankAccounts.removeTitle": "Remove this account?",
   "settings.bankAccounts.replacement": "Replacement account",
 
+  "settings.bankMailFeed.title": "Bank Mail Feed",
+  "settings.bankMailFeed.intro":
+    "Send transaction notification emails from your bank to match payments automatically.",
+  "settings.bankMailFeed.enabled": "Enable automatic payment detection",
+  "settings.bankMailFeed.notConfigured": "Not configured on this server.",
+  "settings.bankMailFeed.address": "Receiving email address",
+  "settings.bankMailFeed.copyAddress": "Copy address",
+  "settings.bankMailFeed.copied": "Address copied.",
+  "settings.bankMailFeed.rotate": "Rotate address",
+  "settings.bankMailFeed.rotateTitle": "Rotate receiving address?",
+  "settings.bankMailFeed.rotateBody":
+    "The current address stops working immediately. Update the address in your bank settings.",
+  "settings.bankMailFeed.rotated": "Receiving address rotated.",
+  "settings.bankMailFeed.allowForwarded": "Allow forwarded emails",
+  "settings.bankMailFeed.allowForwardedHint":
+    "Accept notifications forwarded from your own inbox (for example Gmail or Seznam).",
+  "settings.bankMailFeed.allowedSenders": "Allowed forwarding senders",
+  "settings.bankMailFeed.allowedSendersHint": "One email address or domain per line.",
+  "settings.bankMailFeed.monetaFloorHint":
+    "Moneta Money Bank sends email notifications only for amounts of 100 CZK and above.",
+  "settings.bankMailFeed.lastReceived": "Last received: {date}",
+  "settings.bankMailFeed.logsTitle": "Recent inbound emails (14 days)",
+  "settings.bankMailFeed.logsEmpty": "No inbound emails recorded in the last 14 days.",
+  "settings.bankMailFeed.logAuthPassed": "SPF/DKIM verified",
+  "settings.bankMailFeed.logAuthFailed": "SPF/DKIM failed",
+  "settings.bankMailFeed.forwardingConfirm": "Forwarding confirmation from {email}",
+  "settings.bankMailFeed.forwardingApprove": "Approve forwarding",
+  "settings.bankMailFeed.forwardingCode": "Confirmation code: {code}",
+
   "settings.branding.title": "Branding",
   "settings.branding.logo": "Logo",
   "settings.branding.stamp": "Stamp and signature",
@@ -138,8 +167,7 @@ export const settings = {
 
   "settings.dangerZone.title": "Danger zone",
   "settings.dangerZone.transfer": "Transfer ownership",
-  "settings.dangerZone.transferBody":
-    "Choose a member to become the owner. You will become an admin.",
+  "settings.dangerZone.transferBody": "You will become an admin.",
   "settings.dangerZone.transferPick": "New owner",
   "settings.dangerZone.transferConfirm": "Transfer ownership to {name}?",
   "settings.dangerZone.close": "Close workspace",
@@ -151,8 +179,6 @@ export const settings = {
   "settings.dangerZone.export": "Export all data",
 
   "settings.apiKeys.title": "API keys",
-  "settings.apiKeys.intro":
-    "API keys let scripts and integrations act as you, limited by the permissions you choose.",
   "settings.apiKeys.create": "Create API key",
   "settings.apiKeys.name": "Key name",
   "settings.apiKeys.expiry": "Expires",
@@ -167,7 +193,7 @@ export const settings = {
   "settings.apiKeys.cappedByRole": "You can grant at most the permissions of your own role.",
 
   "settings.connectedApps.title": "Connected apps",
-  "settings.connectedApps.intro": "AI assistants and other apps connected through MCP.",
+  "settings.connectedApps.intro": "Via MCP.",
   "settings.connectedApps.member": "Connected by {name}",
   "settings.connectedApps.revokeTitle": "Disconnect {name}?",
   "settings.connectedApps.revokeBody": "The app loses access immediately.",

@@ -7,7 +7,7 @@
 
 import {
   LocalCoordination,
-  type LocalCoordinationShape,
+  type LocalCoordinationService,
   type LockOutcome,
 } from "@kvitbit/ui-port/local";
 import type * as Cause from "effect/Cause";
@@ -115,7 +115,7 @@ const make = Effect.fn("LocalCoordination.native")(function* (network: Connectiv
       ),
     );
 
-  const coordination: LocalCoordinationShape = {
+  const coordination: LocalCoordinationService = {
     locksAvailable: true,
     withLock: sqliteLocks.locksAvailable ? sqliteLocks.withLock : withLock,
     notify: () => Effect.void,

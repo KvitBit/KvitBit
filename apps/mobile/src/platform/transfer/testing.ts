@@ -2,10 +2,10 @@
  * Test stand-ins for the Transfer port. Screen tests replace the native module before importing
  * the screen: `mock.module(".../platform/transfer/transfer", () => ({ makeTransfer: () => fake }))`.
  */
-import { mock } from "bun:test";
 import * as Effect from "effect/Effect";
 import { runMobileEffect } from "../../runtime/request-intent";
-import type { SavedFile, TransferResult } from "./http";
+import { installTransferStandIn } from "../../testing/expo-modules-stand-in";
+import { fileUriRef, type SavedFile, type TransferResult } from "./http";
 import type { DownloadRequest, Transfer, UploadRequest } from "./port";
 
 export interface FakeTransfer extends Transfer {
@@ -45,7 +45,7 @@ export const fakeTransfer = (
             replies.download?.(req) ?? {
               _tag: "Ok",
               value: {
-                ref: `file:///cache/${req.filename}`,
+                ref: fileUriRef(`file:///cache/${req.filename}`),
                 name: req.filename,
                 contentType: req.contentType ?? "application/octet-stream",
                 size: 1,
@@ -73,7 +73,5 @@ export const fakeTransfer = (
 
 /** Registers the fake as the platform Transfer for every later import of the module. */
 export const useFakeTransfer = (fake: FakeTransfer): void => {
-  mock.module(new URL("./transfer.ts", import.meta.url).pathname, () => ({
-    makeTransfer: () => fake,
-  }));
+  installTransferStandIn(() => fake);
 };

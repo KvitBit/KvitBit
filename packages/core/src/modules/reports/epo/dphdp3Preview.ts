@@ -1,8 +1,17 @@
 import type { Dphdp3Field } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
+import type { SelfAssessedChannel } from "./ledger";
 import type { XmlElement } from "./xml";
 
 type Field = Omit<Dphdp3Field, "valueCzk">;
+
+export interface ChannelRowSpec {
+  readonly channel: SelfAssessedChannel;
+  readonly standardRow: number;
+  readonly reducedRow: number;
+  readonly standard: { readonly base: string; readonly tax: string };
+  readonly reduced: { readonly base: string; readonly tax: string };
+}
 
 const output = (row: number, base: string, tax: string): ReadonlyArray<Field> => [
   { row, record: "Veta1", column: "base", attribute: base },
@@ -15,20 +24,44 @@ const deduction = (row: number, base: string, amount: string): ReadonlyArray<Fie
 ];
 
 // The standard-rate row is followed by its reduced-rate counterpart.
-export const CHANNEL_ROWS = [
-  ["eu_goods", 3, "p_zb23", "dan_pzb23", "p_zb5", "dan_pzb5"],
-  ["eu_services", 5, "p_sl23_e", "dan_psl23_e", "p_sl5_e", "dan_psl5_e"],
-  ["domestic", 10, "rez_pren23", "dan_rpren23", "rez_pren5", "dan_rpren5"],
-  ["third_country", 12, "p_sl23_z", "dan_psl23_z", "p_sl5_z", "dan_psl5_z"],
-] as const;
+export const CHANNEL_ROWS: ReadonlyArray<ChannelRowSpec> = [
+  {
+    channel: "eu_goods",
+    standardRow: 3,
+    reducedRow: 4,
+    standard: { base: "p_zb23", tax: "dan_pzb23" },
+    reduced: { base: "p_zb5", tax: "dan_pzb5" },
+  },
+  {
+    channel: "eu_services",
+    standardRow: 5,
+    reducedRow: 6,
+    standard: { base: "p_sl23_e", tax: "dan_psl23_e" },
+    reduced: { base: "p_sl5_e", tax: "dan_psl5_e" },
+  },
+  {
+    channel: "domestic",
+    standardRow: 10,
+    reducedRow: 11,
+    standard: { base: "rez_pren23", tax: "dan_rpren23" },
+    reduced: { base: "rez_pren5", tax: "dan_rpren5" },
+  },
+  {
+    channel: "third_country",
+    standardRow: 12,
+    reducedRow: 13,
+    standard: { base: "p_sl23_z", tax: "dan_psl23_z" },
+    reduced: { base: "p_sl5_z", tax: "dan_psl5_z" },
+  },
+];
 
 // Form order differs from XML order, especially for the deduction bases and amounts.
 const fields: ReadonlyArray<Field> = [
   ...output(1, "obrat23", "dan23"),
   ...output(2, "obrat5", "dan5"),
-  ...EffectArray.flatMap(CHANNEL_ROWS, ([, first, base, tax, reducedBase, reducedTax]) => [
-    ...output(first, base, tax),
-    ...output(first + 1, reducedBase, reducedTax),
+  ...EffectArray.flatMap(CHANNEL_ROWS, (spec) => [
+    ...output(spec.standardRow, spec.standard.base, spec.standard.tax),
+    ...output(spec.reducedRow, spec.reduced.base, spec.reduced.tax),
   ]),
   { row: 20, record: "Veta2", column: "base", attribute: "dod_zb" },
   { row: 21, record: "Veta2", column: "base", attribute: "pln_sluzby" },

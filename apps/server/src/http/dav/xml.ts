@@ -7,7 +7,7 @@ import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
 import * as Str from "effect/String";
 
-export const escapeXml = (text: string): string =>
+const escapeXml = (text: string): string =>
   Fn.pipe(
     text,
     Str.replace(XML_INVALID, ""),
@@ -51,7 +51,7 @@ export const hasDoctype = (body: string): boolean => DOCTYPE.test(body);
 export const extractHrefs = (body: string): ReadonlyArray<string> =>
   Arr.map(Array.from(Str.matchAll(HREF)(body)), (match) => Str.trim(unescapeXml(match[2] ?? "")));
 
-export const NAMESPACES =
+const NAMESPACES =
   'xmlns:d="DAV:" xmlns:card="urn:ietf:params:xml:ns:carddav" xmlns:cs="http://calendarserver.org/ns/"';
 
 /** One `<d:response>` with a 200 propstat of already-serialized property elements. */

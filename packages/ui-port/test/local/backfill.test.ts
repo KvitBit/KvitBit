@@ -3,8 +3,9 @@ import { Forbidden, Invalid } from "@kvitbit/domain/contract";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import { CachePlanner, emptyCache, LocalEngine, StorageQuota } from "../../src/local";
-import { run, setup, USER, WS } from "./support";
+import { CachePlanner, emptyCache, StorageQuota } from "../../src/local";
+import { LocalEngineTesting } from "../../src/testing";
+import { Fake, run, setup, USER, WS } from "./support";
 
 const scope = { _tag: "Workspace", userId: USER, workspaceId: WS } as const;
 
@@ -27,11 +28,11 @@ test("quota stops backfill without dropping queued work or advancing its progres
                 : Effect.fail(StorageQuota.make({})),
           }),
       };
-      yield* LocalEngine.makeSession({ ...tab.engine, persistence }).sync(WS);
+      yield* LocalEngineTesting.makeSession({ ...tab.engine, persistence }).sync(WS);
       return {
         status: (yield* SubscriptionRef.get(tab.engine.status)).backfill,
         rows: (yield* storage.readOutbox).length,
-        progress: yield* storage.readList("contacts", "backfill:v1"),
+        progress: yield* storage.readProgress("contacts"),
       };
     }),
   );
@@ -46,7 +47,7 @@ test("loss of read permission during bootstrap clears the cache and reports deni
         ...tab.engine.remote,
         list: () => Effect.fail(Forbidden.make({ action: "expense.read" })),
       };
-      yield* LocalEngine.makeSession({ ...tab.engine, remote }).sync(WS);
+      yield* LocalEngineTesting.makeSession({ ...tab.engine, remote }).sync(WS);
       const storage = yield* tab.engine.persistence.open(scope);
       return {
         status: (yield* SubscriptionRef.get(tab.engine.status)).backfill,
@@ -91,16 +92,16 @@ test("a late backfill cannot recreate a tombstone or roll back a newer revision"
 test("a local invalidation cancels an in-flight batch even at the same feed head", () => {
   const marker = {
     collection: "expenses",
-    key: "backfill:v1",
-    ids: [],
     storedAt: 0,
     stale: false,
     tag: null,
-    body: { cursor: null, pending: [{ id: "x", revision: 1 }] },
+    cursor: null,
+    pending: [{ id: "x", revision: 1 }],
+    delta: null,
   } as const;
   const anchored = CachePlanner.applyCachePlan(emptyCache, {
     ...CachePlanner.planCheckpoint("head", null, 0),
-    putLists: [marker],
+    putProgress: marker,
   });
   const invalidated = CachePlanner.applyCachePlan(
     anchored,
@@ -110,8 +111,8 @@ test("a local invalidation cancels an in-flight batch even at the same feed head
     {
       ...CachePlanner.planRecord("expenses", "x", 1, {}, 0),
       backfill: "batch",
-      progressAfter: { collection: "expenses", key: marker.key, previous: marker },
-      putLists: [{ ...marker, body: { cursor: null, pending: [] } }],
+      progressAfter: { collection: "expenses", previous: marker },
+      putProgress: { ...marker, pending: [] },
     },
     "head",
   );
@@ -124,13 +125,11 @@ test("an expired continuation restarts just that collection on maintenance", asy
       const { tab } = yield* setup();
       yield* tab.session.sync(WS);
       const storage = yield* tab.engine.persistence.open(scope);
-      const marker = yield* storage
-        .readList("contacts", "backfill:v1")
-        .pipe(Effect.map(Option.getOrThrow));
+      const marker = yield* storage.readProgress("contacts").pipe(Effect.map(Option.getOrThrow));
       const checkpoint = yield* storage.readCheckpoint;
       yield* storage.commitCache({
         ...CachePlanner.planCheckpoint(Option.getOrThrow(checkpoint).cursor, null, marker.storedAt),
-        putLists: [{ ...marker, body: { cursor: "expired", pending: [] } }],
+        putProgress: { ...marker, cursor: "expired", pending: [] },
       });
       const seen: Array<string | null> = [];
       const remote: typeof tab.engine.remote = {
@@ -146,9 +145,9 @@ test("an expired continuation restarts just that collection on maintenance", asy
         },
       };
       const engine = { ...tab.engine, remote };
-      yield* LocalEngine.tick(engine);
+      yield* LocalEngineTesting.tick(engine);
       const interrupted = (yield* SubscriptionRef.get(engine.status)).backfill;
-      yield* LocalEngine.tick(engine);
+      yield* LocalEngineTesting.tick(engine);
       return { seen, interrupted, resumed: (yield* SubscriptionRef.get(engine.status)).backfill };
     }),
   );
@@ -171,26 +170,17 @@ test("stale empty searches cannot hide an upsert before or after repair", async 
         query: { text: "Acme", role: undefined, cursor: undefined, limit: 25 },
       } as const;
       yield* tab.store.list({ ...request, policy: "networkFirst" });
-      server.contacts.set("c", {
+      const cid = "01932f5e-7b6a-7c3d-8e9f-000000000099";
+      server.contacts.set(cid, {
         revision: 1,
-        body: {
-          id: "c",
-          name: "Acme",
-          archived: false,
-          roles: ["customer"],
-          ico: null,
-          dic: null,
-          billingEmails: [],
-          revision: 1,
-          defaults: {},
-        },
+        body: Fake.contactBody(cid, 1, "Acme"),
       });
-      server.feed.push({ seq: 1, collection: "contacts", op: "upsert", id: "c", revision: 1 });
+      server.feed.push({ seq: 1, collection: "contacts", op: "upsert", id: cid, revision: 1 });
       yield* tab.session.sync(WS);
       server.up = false;
       const before = yield* Effect.result(tab.store.list(request));
       server.up = true;
-      yield* LocalEngine.tick(tab.engine);
+      yield* LocalEngineTesting.tick(tab.engine);
       server.up = false;
       const after = yield* tab.store.list({ ...request, localAll: false });
       return { before: before._tag, after: after.value.items[0]?.["name"] };

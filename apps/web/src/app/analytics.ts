@@ -1,6 +1,6 @@
-import { DEVELOPER_DOCS } from "@kvitbit/api-contract";
-import * as Arr from "effect/Array";
+import { ViewModels } from "@kvitbit/ui-port";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type { PostHogConfig, Properties } from "posthog-js/dist/module.slim.no-external.js";
@@ -27,53 +27,12 @@ const MAX_PENDING_PAGEVIEWS = 32;
 
 const pathOnly = (path: string): string => Str.split(pathOnlyPattern)(path)[0];
 
-const ROUTE_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
-  [/^\/(i|s|share|invite|invitations)\/[^/]+$/, "/$1/[token]"],
-  [/^\/auth\/(verify|magic|reset)\/[^/]+$/, "/auth/$1/[token]"],
-  [/^\/auth\/[^/]+\/[^/]+$/, "/auth/[kind]/[token]"],
-  [/^\/(reset-password|magic-link)\/[^/]+$/, "/$1/[token]"],
-  [/^\/consent\/[^/]+$/, "/consent/[id]"],
-  [/^\/w\/[^/]+$/, "/w/[id]"],
-  [
-    /^\/w\/[^/]+\/(documents|templates|expenses|contacts|price-list|reports|settings|more)$/,
-    "/w/[id]/$1",
-  ],
-  [/^\/w\/[^/]+\/documents\/new\/[^/]+$/, "/w/[id]/documents/new/[kind]"],
-  [/^\/w\/[^/]+\/documents\/[^/]+\/edit$/, "/w/[id]/documents/[id]/edit"],
-  [/^\/w\/[^/]+\/expenses\/capture$/, "/w/[id]/expenses/capture"],
-  [/^\/w\/[^/]+\/(documents|templates|expenses|contacts)\/[^/]+$/, "/w/[id]/$1/[id]"],
-  [/^\/w\/[^/]+\/reports\/[^/]+$/, "/w/[id]/reports/[report]"],
-  [/^\/w\/[^/]+\/settings\/[^/]+$/, "/w/[id]/settings/[section]"],
-  [/^\/account\/[^/]+$/, "/account/[tab]"],
-  [/^\/error\/[^/]+$/, "/error/[kind]"],
-];
-
-const PUBLIC_PATHS = new Set([
-  "/",
-  "/legal/terms",
-  "/legal/privacy",
-  "/privacy",
-  "/about",
-  "/contact",
-  "/android",
-  "/sign-in",
-  "/sign-up",
-  "/check-email",
-  "/reset-password",
-  "/oauth/consent",
-  "/cli/authorize",
-  "/onboarding",
-  ...Arr.map(DEVELOPER_DOCS, (page) => page.path),
-]);
-
 const analyticsPathname = (path: string): string => {
+  const parsed = ViewModels.Routes.fromPath(path, "/");
+  if (Option.isSome(parsed)) return ViewModels.Routes.analyticsTemplate(parsed.value);
   const pathname =
     Str.replace(pathnamePattern, "")(pathOnly(path)) || (Str.startsWith("/")(path) ? "/" : "");
-  if (PUBLIC_PATHS.has(pathname)) return pathname;
-  for (const [pattern, template] of ROUTE_PATTERNS) {
-    if (pattern.test(pathname)) return Str.replace(pattern, template)(pathname);
-  }
-  return "/[id]";
+  return ViewModels.Routes.isAnalyticsTemplate(pathname) ? pathname : "/[id]";
 };
 
 const resolveApiHost = ({
@@ -271,7 +230,7 @@ export const createPageviewTracker = ({
     const pathname = pathOnly(path);
     if (pathname === lastPath || sdk === null) return;
     lastPath = pathname;
-    const safePath = analyticsPathname(pathname);
+    const safePath = analyticsPathname(path);
     if (sdk !== undefined) {
       yield* capture(sdk, "$pageview", pageview(origin, safePath));
       return;

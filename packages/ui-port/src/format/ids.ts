@@ -1,3 +1,4 @@
+import { isValidIco as isStrictValidIco } from "@kvitbit/domain/engines";
 import * as Fn from "effect/Function";
 import * as Result from "effect/Result";
 import * as Str from "effect/String";
@@ -8,13 +9,6 @@ const CZECH_DIC = /^\d{1,7}$/;
 const SHORT_ICO = /^\d{8}$/;
 const FULL_ICO = /^CZ\d{8,10}$/;
 const VAT_COUNTRY = /^[A-Z]{2}$/;
-
-/** IČO check digit: weights 8..2 on the first seven digits, `(11 - sum mod 11) mod 10`. */
-const icoCheckDigit = (digits: string): number => {
-  let sum = 0;
-  for (let i = 0; i < 7; i++) sum += Number(digits[i]) * (8 - i);
-  return (11 - (sum % 11)) % 10;
-};
 
 /** Strips separators and left-pads short numeric IČO to 8 digits (ARES drops leading zeros). */
 export const normalizeIco = (input: string): string => {
@@ -28,9 +22,7 @@ export const isValidIco = (input: string): boolean => Result.isSuccess(validateI
 export const validateIco = (input: string): Result.Result<string, FormatIssue> => {
   const ico = normalizeIco(input);
   if (!SHORT_ICO.test(ico)) return Result.fail(issue("form.ico_format"));
-  return icoCheckDigit(ico) === Number(ico[7])
-    ? Result.succeed(ico)
-    : Result.fail(issue("ico.checksum"));
+  return isStrictValidIco(ico) ? Result.succeed(ico) : Result.fail(issue("ico.checksum"));
 };
 
 /** Uppercases and strips separators: `cz 123 456 78` → `CZ12345678`. Greek `GR` becomes `EL`. */
@@ -50,7 +42,7 @@ export const validateCzechDic = (input: string): Result.Result<string, FormatIss
 };
 
 /** VIES number formats after the two-letter prefix (EU member states plus XI). */
-export const EU_VAT_FORMATS: Readonly<Record<string, RegExp>> = {
+const EU_VAT_FORMATS: Readonly<Record<string, RegExp>> = {
   AT: /^U\d{8}$/,
   BE: /^[01]\d{9}$/,
   BG: /^\d{9,10}$/,

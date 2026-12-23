@@ -164,10 +164,11 @@ import { Context } from "effect"
 
 export type Channel = "web" | "mobile" | "api" | "mcp"
 
-/** The ten permission areas of rule R1. API Keys and MCP grants carry any non-empty subset of Scope. */
+/** The twelve permission areas of rule R1. API Keys and MCP grants carry any non-empty subset of Scope. */
 export type ScopeArea =
   | "workspace" | "members" | "contacts" | "catalog" | "documents"
   | "payments" | "expenses" | "templates" | "reports" | "share"
+  | "notifications" | "webhooks"
 export type Scope = `${ScopeArea}:${"read" | "write"}` // e.g. "documents:write"; write implies read at grant time
 
 export interface MemberCaller {
@@ -224,6 +225,8 @@ export interface SystemCaller {
     | { readonly _tag: "PaymentReminders"; readonly documentId: DocumentId }
     | { readonly _tag: "DocumentDelivery"; readonly deliveryId: DeliveryId }
     | { readonly _tag: "DataExport"; readonly exportId: ExportId }
+    | { readonly _tag: "BankMailFeed"; readonly bankAccountId: BankAccountId }
+    | { readonly _tag: "AddressBookHealth"; readonly addressBookId: AddressBookId }
 }
 
 export type Caller = MemberCaller | AccountCaller | ShareLinkVisitorCaller | InvitationHolderCaller | SystemCaller
@@ -269,11 +272,12 @@ export class RequestOutcome extends Context.Service<RequestOutcome, {
 
 | Action group | owner | admin | member | accountant | Account | ShareLinkVisitor | InvitationHolder | System |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| `*.read` (including `member.read`, `share.read` for view tracking), `document.pdf`, `document.history`, `report.run`, `report.export` (report files and the full data export), `expense.attachment.read` | ✓ | ✓ | ✓ | ✓ | | | | ✓ |
-| `contact.write`, `priceList.write`, `template.write`, `schedule.write`, `expense.write` | ✓ | ✓ | ✓ | | | | | |
-| `document.draft`, `document.issue`, `document.edit`, `document.cancel`, `document.correct`, `document.finalInvoice`, `document.send`, `document.lock`, `share.write`, `payment.write` | ✓ | ✓ | ✓ | | | | | `issue`, `send` only |
+| `*.read` (including `member.read`, `share.read` for view tracking, `notification.read`), `document.pdf`, `document.history`, `report.run`, `report.export` (report files and the full data export), `expense.attachment.read` | ✓ | ✓ | ✓ | ✓ | | | | ✓ |
+| `notification.write` (mark own Member Alerts read within the granted Workspace) | ✓ | ✓ | ✓ | ✓ | | | | |
+| `contact.write`, `priceList.write`, `template.write`, `schedule.write`, `expense.write` | ✓ | ✓ | ✓ | | | | | `schedule.write` (`AddressBookHealth`) only |
+| `document.draft`, `document.issue`, `document.edit`, `document.cancel`, `document.correct`, `document.finalInvoice`, `document.send`, `document.lock`, `share.write`, `payment.write` | ✓ | ✓ | ✓ | | | | | `issue` (`RecurringIssuance`), `send` (`RecurringIssuance`, `PaymentReminders`, `DocumentDelivery`), `payment.write` (`BankMailFeed`) only |
 | `document.unlock` (reason required), `document.overrideNumber` | ✓ | ✓ | | | | | | |
-| `workspace.settings` (Issuing Entity, Tax Regime, slug, bank accounts, Numbering Series, defaults, reminder policy, branding and its images and preview), `webhook.manage` | ✓ | ✓ | | | | | | |
+| `workspace.settings` (Issuing Entity, Tax Regime, slug, bank accounts, Numbering Series, defaults, reminder policy, branding and its images and preview), `import.run`, `webhook.read`, `webhook.manage` | ✓ | ✓ | | | | | | |
 | `member.invite`, `member.setRole` (target and role are `member` or `accountant` only), `invitation.read` | ✓ | ✓ | | | | | | |
 | `member.manageAdmins` (invite as, promote to, demote from, or remove an `admin`), `contact.setBackend` (switch the contacts backend) | ✓ | | | | | | | |
 | `member.leave` | | ✓ | ✓ | ✓ | | | | |
@@ -287,16 +291,16 @@ export class RequestOutcome extends Context.Service<RequestOutcome, {
 
 Rules:
 
-- R1. Effective permission = role table ∩ scopes. Each `Action` belongs to one `ScopeArea` (`workspace`, `members`, `contacts`, `catalog`, `documents`, `payments`, `expenses`, `templates`, `reports`, `share`) and is a read or a write. A token with `documents:read` only can read documents and nothing else, whatever the role. `taxProfile.export` belongs to `workspace` and is a write, the scope editing the Tax Profile needs, so a token holds it only with `workspace:write` (an `accountant` grant is read-only).
-- R1a. `can` runs before anything else in a method, including the request-log replay of rule C3, so a Member who lost access cannot replay a stored result.
+- R1. Effective permission = role table ∩ scopes. Each `Action` belongs to one `ScopeArea` (`workspace`, `members`, `contacts`, `catalog`, `documents`, `payments`, `expenses`, `templates`, `reports`, `share`, `notifications`, `webhooks`) and is a read or a write. A token with `documents:read` only can read documents and nothing else, whatever the role. `taxProfile.export` belongs to `workspace` and is a write, the scope editing the Tax Profile needs, so a token holds it only with `workspace:write` (an `accountant` grant is read-only). `webhook.read` and `webhook.manage` belong to `webhooks`; `notification.read` and `notification.write` belong to `notifications`.
+- R1a. `can` runs before anything else in a method, including the request-log replay of rule C3, so a Member who lost access cannot replay a stored result. Privileged workspace writes additionally re-read active membership and role inside the transaction (`authorizeWorkspaceWrite`) so a revoked or downgraded Member cannot commit a stale write.
 - R1b. Locking is open to `member` because it only restricts; unlocking needs `owner` or `admin`. This is a product decision, not a legal one.
 - R1c. Admin changes are owner only (user-flows section 4). `invite` with role `admin`, `setRole` to `admin`, and `setRole` (including removal) of a Member who is an `admin` need `member.manageAdmins` in addition to `member.invite` or `member.setRole`. Admins manage `member` and `accountant` Members only. `can(caller, "member.manageAdmins")` is what ui-port uses to offer the `admin` role.
-- R1d. `apiKey.*` and `grant.*` guard credentials that apps/server owns. These actions and `webhook.manage`, `workspace.close`, and `workspace.transferOwnership` require a session caller with `scopes: "all"`. The HTTP edge also requires fresh authentication for closure and ownership transfer. An `accountant` may create only read-only grants. The edge caps grant access by role.
+- R1d. `apiKey.*` and `grant.*` guard credentials owned by Core (`Credentials`). These actions and `workspace.close` and `workspace.transferOwnership` require a session caller with `scopes: "all"`. `webhook.read` and `webhook.manage` accept session callers, API Keys, and MCP tokens carrying `webhooks:read` / `webhooks:write` (ADR-0016). The HTTP edge also requires fresh authentication for closure and ownership transfer. Core enforces `roleScopeCeiling(role)` uniformly on both API keys and OAuth grants: `owner` and `admin` may grant all 24 scopes, `member` is capped at 21 scopes (all 12 reads plus the 9 member write areas, excluding `workspace:write`, `members:write`, `reports:write`), and `accountant` is capped at the 12 read scopes.
 - R1e. `registry.lookup` covers the Account caller (onboarding). A Member caller of `Workspaces.lookupCompany` needs `contact.read` instead (MCP `lookup_ares`, contact editor prefill).
 - R2. A record that belongs to another Workspace is `NotFound`, never `Forbidden`.
 - R3. A Workspace always has exactly one `owner`. Removing or demoting the owner fails with `Conflict{illegal_transition}`, and the owner cannot `leave` (`Conflict{illegal_transition}`, detail `member.owner_cannot_leave`); ownership moves only through `transferOwnership`.
 - R4. A System caller is scoped to its `workspaceId` and its `job`. Audit entries attribute it as `system` plus the job (for example "Recurring Schedule X, occurrence 2026-12-01").
-- R5. Workflows never run as a Member. They never unlock, override numbers, or change membership. The `DataExport` job only reads.
+- R5. Workflows never run as a Member. They never unlock, override numbers, or change membership. Every System write is explicitly allowlisted per `SystemJob`: `RecurringIssuance` (`document.issue`, `document.send`), `PaymentReminders` (`document.send`), `DocumentDelivery` (`document.send`), `BankMailFeed` (`payment.write`), `AddressBookHealth` (`schedule.write`), and `DataExport` (read-only).
 
 ---
 
@@ -394,9 +398,11 @@ Common rules for all nine modules:
 
 | Mechanism | Methods |
 |---|---|
-| `requestKey` (creates and actions with a new outcome) | `Workspaces.create`, `invite`, `saveBankAccount` (new), `configureSeries` (new); `Contacts.save` (new); `PriceList.save` (new); `Documents.createDraft`, `issue`, `cancel`, `correct`, `issueFinalInvoice`, `send`; `Payments.record`; `Expenses.record`; `Templates.save` (new), `use`; `Reports.startExport` |
-| `expectedRevision` (changes to an existing aggregate) | `Workspaces.updateIssuingEntity`, `updateSettings`; `Contacts.save` (existing); `PriceList.save` (existing); `Documents.edit`, `discardDraft`; `Expenses.edit`, `remove`; `Templates.save` (existing), `schedule` |
-| Idempotent by state (a repeat returns the same result) | `Documents.lock`, `unlock`; `PublicShareLinks.create`, `revoke`; `Payments.remove`; every `archive`; `Workspaces.saveBankAccount` (existing, full replacement), `configureSeries` (existing, full replacement), `removeBankAccount`, `setRole`, `leave`, `revokeInvitation`, `resendInvitation` (no second email within 60 s of the last one), `setBrandingImage` (by content hash), `removeBrandingImage`, `recordAccessEvent` (by subject and action), `transferOwnership`, `close`; `Templates.resume`; `Expenses.attach` (by content hash), `detach` |
+| `requestKey` (creates and actions with a new outcome) | `Workspaces.create`, `invite`, `saveBankAccount` (new), `configureSeries` (new); `Contacts.save` (new); `PriceList.save` (new); `Documents.createDraft`, `issue`, `cancel`, `correct`, `issueFinalInvoice`, `send`; `Payments.record`; `BankMovements.allocate` (with `expectedRevision`); `Expenses.record`; `Templates.save` (new), `use`; `Reports.startExport` |
+| `expectedRevision` (changes to an existing aggregate) | `Workspaces.updateIssuingEntity`, `updateSettings`; `Contacts.save` (existing); `PriceList.save` (existing); `Documents.edit`, `discardDraft`; `BankMovements.ignore`, `ignoreRemainder`, `reopen`; `Expenses.edit`, `remove`; `Templates.save` (existing), `schedule` |
+| Idempotent by state (a repeat returns the same result) | `Documents.lock`, `unlock`; `PublicShareLinks.create`, `revoke`; `Payments.remove`; every `archive`; `Workspaces.saveBankAccount` (existing, full replacement), `configureSeries` (existing, full replacement), `removeBankAccount`, `setRole`, `leave`, `revokeInvitation`, `resendInvitation` (no second email within 60 s of the last one), `setBrandingImage` (by content hash), `removeBrandingImage`, `recordAccessEvent` (by subject and action), `transferOwnership`, `close`; `BankMovements.updateFeed` (locked patch), `ingestEmail` (deduplicated by movement fingerprint); `Templates.resume`; `Expenses.attach` (by content hash), `detach` |
+
+Accepted exception: `BankMovements.rotateFeed` takes no `requestKey`; a retry after a lost reply advances `tokenEpoch` once more and returns the newest address, so no intermediate address is ever shown to the caller.
 
 Dry runs (`Documents.preview`, `previewSend`, `previewFinalInvoice`, `previewCorrection`, `Workspaces.previewBranding`) write nothing, so they need no retry mechanism.
 

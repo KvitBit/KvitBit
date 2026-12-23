@@ -8,6 +8,7 @@ export const app = {
   "shell.nav.invoices": "Faktury",
   "shell.nav.templates": "Šablony",
   "shell.nav.expenses": "Náklady",
+  "shell.nav.bankMovements": "Bankovní pohyby",
   "shell.nav.contacts": "Kontakty",
   "shell.nav.priceList": "Ceník",
   "shell.nav.reports": "Přehledy",
@@ -76,8 +77,7 @@ export const app = {
   "onboarding.wizard.bank.optional": "Účet můžete přidat později.",
   "onboarding.wizard.bank.noQrWarning":
     "Bez bankovního účtu se na faktury netiskne QR kód pro platbu.",
-  "onboarding.wizard.numbering.intro":
-    "Takto budou vypadat čísla vašich dokladů. Později to můžete změnit.",
+  "onboarding.wizard.numbering.intro": "Později to můžete změnit.",
   "onboarding.wizard.numbering.preview": "Další čísla: {numbers}",
   "onboarding.wizard.submit": "Vytvořit pracovní prostor",
   "onboarding.wizard.creating": "Vytváříme váš pracovní prostor…",

@@ -1,4 +1,4 @@
-import { describe, expect, expectTypeOf, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import * as Contract from "@kvitbit/domain/contract";
 import * as Ports from "@kvitbit/domain/ports";
 import * as Arr from "effect/Array";
@@ -6,7 +6,6 @@ import {
   BlobStorage,
   CompanyRegistry,
   Contacts,
-  DocumentSummary,
   Documents,
   EmailSender,
   ExchangeRates,
@@ -62,15 +61,6 @@ describe("service tags", () => {
       "@kvitbit/domain/ports/BlobStorage",
       "@kvitbit/domain/ports/RequestOutcome",
     ]);
-  });
-});
-
-describe("unspecified contracts", () => {
-  test("the schema constructs a branded value from an opaque payload", () => {
-    const payload = { name: "Document" };
-    expectTypeOf(payload).not.toExtend<DocumentSummary>();
-    const branded: DocumentSummary = DocumentSummary.make(payload);
-    expect(Object.is(branded, payload)).toBe(true);
   });
 });
 

@@ -11,13 +11,13 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import { NotificationBell, SystemNoticeBar } from "../../src/app/notifications.etsx";
+import { NotificationBell, SystemNoticeBar } from "../../src/app/notifications-view";
 import { defaultPrefs } from "../../src/app/prefs";
 import { Message, type Model } from "../../src/app/root";
-import { init } from "../../src/main.etsx";
+import { init } from "../../src/main";
 import { composerOrigin, markerOrigin } from "../../src/runtime/feedback/feedback-overlay";
 import type { Markup } from "../../src/ui/html";
-import { Dialog } from "../../src/ui/kit.etsx";
+import { Dialog } from "../../src/ui/kit";
 import { anonymous, ctxFor, renderPath, signedIn, WS } from "../support";
 
 const SRC = new URL("../../src/", import.meta.url);
@@ -254,7 +254,7 @@ describe("rendered chrome pads by the insets", () => {
     const { html } = await renderPath(`/w/${WS}/more`, { locale: "en", session: signedIn });
     expect(
       missingTokens(html, 'data-slot="app"', [
-        "min-[901px]:grid-cols-[calc(248px+var(--kb-inset-left))_minmax(0,1fr)]",
+        "nav:grid-cols-[calc(248px+var(--kb-inset-left))_minmax(0,1fr)]",
       ]),
     ).toEqual([]);
     expect(
@@ -266,7 +266,7 @@ describe("rendered chrome pads by the insets", () => {
     ).toEqual([]);
     expect(
       missingTokens(html, "[--kb-column-inset-left:var(--kb-inset-left)]", [
-        "min-[901px]:[--kb-column-inset-left:0px]",
+        "nav:[--kb-column-inset-left:0px]",
       ]),
     ).toEqual([]);
     expect(
@@ -279,7 +279,7 @@ describe("rendered chrome pads by the insets", () => {
       missingTokens(html, 'id="main"', [
         "pr-[var(--kb-inset-right)]",
         "pl-[var(--kb-column-inset-left)]",
-        "min-[901px]:pb-[var(--kb-inset-bottom)]",
+        "nav:pb-[var(--kb-inset-bottom)]",
       ]),
     ).toEqual([]);
     expect(
@@ -293,7 +293,7 @@ describe("rendered chrome pads by the insets", () => {
       missingTokens(html, "z-[60]", [
         "right-[max(1rem,var(--kb-inset-right))]",
         "bottom-[max(1rem,var(--kb-inset-bottom))]",
-        "data-[above-nav=true]:max-[901px]:bottom-[calc(4.75rem+var(--kb-inset-bottom))]",
+        "data-[above-nav=true]:max-nav:bottom-[calc(4.75rem+var(--kb-inset-bottom))]",
       ]),
     ).toEqual([]);
     // Below 901px the bottom nav shows, so toasts lift above it.
@@ -353,10 +353,10 @@ describe("rendered chrome pads by the insets", () => {
     const { html } = await renderPath("/developers", { locale: "en", session: anonymous });
     expect(
       missingTokens(html, 'aria-label="Developer docs"', [
-        "@[900px]:sticky",
-        "@[900px]:top-[calc(1rem+var(--kb-below-header))]",
-        "@[900px]:max-h-[calc(100dvh-2rem-var(--kb-below-header)-var(--kb-inset-bottom))]",
-        "@[900px]:self-start",
+        "@4xl:sticky",
+        "@4xl:top-[calc(1rem+var(--kb-below-header))]",
+        "@4xl:max-h-[calc(100dvh-2rem-var(--kb-below-header)-var(--kb-inset-bottom))]",
+        "@4xl:self-start",
       ]),
     ).toEqual([]);
   });
@@ -370,6 +370,7 @@ describe("rendered chrome pads by the insets", () => {
         notices: [
           {
             id: "n1",
+            version: "0123456789abcdef",
             dismissible: true,
             severity: "warning",
             text: { cs: "Údržba", en: "Maintenance" },
@@ -420,11 +421,11 @@ describe("rendered chrome pads by the insets", () => {
  */
 const EXEMPT: ReadonlyArray<{ readonly file: string; readonly prefix: string }> = [
   // Dialog backdrop: a full-bleed scrim with no content.
-  { file: "ui/kit.etsx", prefix: "fixed inset-0 bg-" },
+  { file: "ui/kit.tsx", prefix: "fixed inset-0 bg-" },
 ];
 
 test("every fixed or sticky class string in apps/web/src names a safe-area inset", async () => {
-  const files = Array.from(new Bun.Glob("**/*.etsx").scanSync({ cwd: SRC.pathname }));
+  const files = Array.from(new Bun.Glob("**/*.tsx").scanSync({ cwd: SRC.pathname }));
   const sources = await Promise.all(
     Arr.map(files, (file) => read(file).then((text) => ({ file, text }))),
   );

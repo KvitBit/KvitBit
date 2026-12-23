@@ -5,19 +5,23 @@
 
 import { describe, expect, test } from "bun:test";
 import { WorkspaceId } from "@kvitbit/domain/contract";
+import {
+  type CoordinationEnvironment,
+  persistenceLayer,
+  WEB_NAMESPACE,
+} from "@kvitbit/local-adapters/browser";
+import { SiteOrigin } from "@kvitbit/local-adapters/remote";
 import { layer as apiLayer, sessionCookie } from "@kvitbit/ui-port/api/transport";
 import { LocalPersistence, LocalSession, LocalStore, snapshotTime } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
-
-import type { CoordinationEnvironment } from "../../src/local/coordination";
-import * as Persistence from "../../src/local/idb/persistence";
+import * as Stream from "effect/Stream";
 import { LocalLayers } from "../../src/local/layers";
-import { SiteOrigin, withIfNoneMatch } from "../../src/local/remote";
 import { FakeBrowser, fakeIndexedDb, MemoryStorage } from "./fixtures";
 import {
   BASE,
@@ -81,6 +85,10 @@ const makeServer = () => {
       return json(201)(contact(CONTACT), { etag: '"1"' });
     }
     if (request.method === "PUT" && path === `${CONTACTS}/${CONTACT}`) return update(request);
+    if (request.method === "POST" && path === `${CONTACTS}/from-ico`) {
+      state.revision += 1;
+      return json(200)(contact(CONTACT), { etag: `"${state.revision}"` });
+    }
     if (path === CONTACTS) return json(200)({ items: [contact(CONTACT)], nextCursor: null });
     if (path === `${CONTACTS}/${OTHER}`) return json(200)(contact(OTHER));
     return json(404)({ _tag: "NotFound", entity: "Contact", id: path });
@@ -103,7 +111,6 @@ const setup = () => {
     baseUrl: BASE,
     credentials: sessionCookie,
     acceptLanguage: () => "cs",
-    transformClient: withIfNoneMatch,
   }).pipe(Layer.provideMerge(FetchHttpClient.layer));
   const local = new MemoryStorage();
   const session = new MemoryStorage();
@@ -212,7 +219,11 @@ describe("LocalLive over IndexedDB, Web Locks and the typed client", () => {
           other: yield* storage.readRecord("contacts", OTHER),
           checkpoint: yield* storage.readCheckpoint,
         };
-      }).pipe(Effect.provide(Persistence.layer(idb.environment))),
+      }).pipe(
+        Effect.provide(
+          persistenceLayer({ namespace: WEB_NAMESPACE, environment: idb.environment }),
+        ),
+      ),
     );
     expect(stored.other).toEqual(Option.none());
     expect(Option.map(stored.checkpoint, (checkpoint) => checkpoint.cursor)).toEqual(
@@ -280,9 +291,11 @@ test("IndexedDB restart isolates a switched account and shared-device sessions",
       const persistence = yield* LocalPersistence;
       const storage = yield* persistence.open(scope);
       return yield* storage.readOutbox;
-    }).pipe(Effect.provide(Persistence.layer(idb.environment))),
+    }).pipe(
+      Effect.provide(persistenceLayer({ namespace: WEB_NAMESPACE, environment: idb.environment })),
+    ),
   );
-  expect(Arr.map(retained, (row) => row.payload)).toEqual([{ name: "Private" }]);
+  expect(Arr.map(retained, (row) => row.payload)).toMatchObject([{ name: "Private" }]);
   await run(
     Effect.gen(function* () {
       const session = yield* LocalSession;
@@ -304,4 +317,86 @@ test("IndexedDB restart isolates a switched account and shared-device sessions",
       expect(pending).toEqual([]);
     }),
   );
+});
+
+/**
+ * ADR-0018 write-through: `contacts.fromIco` confirms a contact view. The contacts Cache notice
+ * must reach mounted screens before the call resolves, whether or not the cache can store it.
+ */
+const fromIcoNotice = Effect.gen(function* () {
+  const store = yield* LocalStore;
+  let resolved = false;
+  const notices = yield* store.changes.pipe(
+    Stream.filter(
+      (change) =>
+        change._tag === "Cache" &&
+        change.scope._tag === "Workspace" &&
+        change.scope.workspaceId === WS &&
+        change.collections.includes("contacts"),
+    ),
+    Stream.map(() => resolved),
+    Stream.take(1),
+    Stream.runCollect,
+    Effect.forkChild({ startImmediately: true }),
+  );
+  const contact = yield* store.online((client) =>
+    client.contacts.fromIco({ params: { workspaceId }, payload: { ico: "27082440" } }),
+  );
+  resolved = true;
+  const seen = yield* Fiber.join(notices).pipe(Effect.timeout("2 seconds"));
+  return { revision: contact.revision, resolvedBeforeNotice: seen };
+});
+
+describe("ADR-0018 online write-through", () => {
+  test("an anchored session lands the confirmed view in the cache before the call resolves", async () => {
+    const { run, server, calls } = setup();
+    server.state.up = true;
+    const result = await run(
+      Effect.gen(function* () {
+        const session = yield* LocalSession;
+        yield* session.activate(USER);
+        yield* session.sync(workspaceId);
+        const notice = yield* fromIcoNotice;
+        const before = calls.length;
+        const store = yield* LocalStore;
+        const read = yield* store.get({
+          collection: "contacts",
+          workspaceId,
+          id: CONTACT,
+          policy: "cacheFirst",
+        });
+        return { notice, read, network: calls.length - before };
+      }),
+    );
+    expect(result.notice).toEqual({ revision: 1, resolvedBeforeNotice: [false] });
+    expect(result.read.value.revision).toBe(1);
+    expect(result.read.source).toBe("cache");
+    expect(result.network).toBe(0);
+  });
+
+  test("a shared-device (ephemeral) session announces in-tab without caching", async () => {
+    const { run, server } = setup();
+    server.state.up = true;
+    const notice = await run(
+      Effect.gen(function* () {
+        const session = yield* LocalSession;
+        yield* session.activate(USER, { ephemeral: true });
+        return yield* fromIcoNotice;
+      }),
+    );
+    expect(notice).toEqual({ revision: 1, resolvedBeforeNotice: [false] });
+  });
+
+  test("an unanchored workspace (no checkpoint yet) announces in-tab instead of caching", async () => {
+    const { run, server } = setup();
+    server.state.up = true;
+    const notice = await run(
+      Effect.gen(function* () {
+        const session = yield* LocalSession;
+        yield* session.activate(USER);
+        return yield* fromIcoNotice;
+      }),
+    );
+    expect(notice).toEqual({ revision: 1, resolvedBeforeNotice: [false] });
+  });
 });

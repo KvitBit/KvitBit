@@ -1,6 +1,6 @@
 ---
 name: verify-vat-numbering-math
-description: "Check VAT rounding, VAT buckets, CZK conversion, document numbering patterns and the Proforma -> Payment Tax Document -> Final Invoice -> Credit Note chain against independent BigInt and grammar oracles. Use before merging any change to packages/core/src/engines/{vat,decimal,fx,numbering}.ts or to the Final Invoice, Credit Note, correction or payment code in packages/core/src/modules/documents/, and when a VAT, CZK or document-number amount looks wrong."
+description: "Check VAT rounding, VAT buckets, CZK conversion, document numbering patterns and the Proforma -> Payment Tax Document -> Final Invoice -> Credit Note chain against independent BigInt and grammar oracles. Use before merging any change to packages/domain/src/engines/{vat,decimal,fx,numbering,calendar}.ts, packages/core/src/engines/{vat,decimal,fx,numbering,calendar}.ts, or to the Final Invoice, Credit Note, correction or payment code in packages/core/src/modules/documents/, and when a VAT, CZK or document-number amount looks wrong."
 ---
 
 # Verify VAT and numbering math
@@ -23,15 +23,15 @@ The central coverage record is `formal/manifest.json`; this skill's entries are 
 
 ## Does my change touch this?
 
-Yes, if the diff touches a file in the table, or anything those symbols call: `effect`'s `BigDecimal.round` or `divideUnsafe`, `parseIsoDate` in `packages/core/src/engines/calendar.ts`, `mergeBuckets` or the totals step in `packages/core/src/modules/documents/compose.ts`, `VatMath.netDeductions` in `vat.ts` or `taxableBucketsCzk` in `packages/core/src/modules/reports/compute.ts` (both sides of rule D8's CZK VAT), `remainingBuckets` in `credit.ts`.
+Yes, if the diff touches a file in the table, or anything those symbols call: `effect`'s `BigDecimal.round` or `divideUnsafe`, `parseIsoDate` in `packages/domain/src/engines/calendar.ts` (re-exported by `packages/core/src/engines/calendar.ts`), `mergeBuckets` or the totals step in `packages/core/src/modules/documents/compose.ts`, `VatMath.netDeductions` in `packages/domain/src/engines/vat.ts` or `taxableBucketsCzk` in `packages/core/src/modules/reports/compute.ts` (both sides of rule D8's CZK VAT), `remainingBuckets` in `credit.ts`.
 
 | Check | File | Covered files | Guarded symbols |
 |---|---|---|---|
-| 1 Rounding residue (verification) | `vat-rounding.property.test.ts` | `packages/core/src/engines/decimal.ts`, `vat.ts`, `fx.ts` | `roundAt`, `divideRound`, `VatMath.calculate` (bucket rounding, rules 3-5), `toCzk` |
-| 2 Buckets and CZK (property) | `vat-rounding.property.test.ts` | `packages/core/src/engines/vat.ts`, `fx.ts`, `decimal.ts`; treatments from `packages/domain/src/vocabulary.ts` | `VatMath.calculate`, `TREATMENTS`, `rateFor`, `assemble` (via `calculate`), `toCzk` |
-| 3a Pattern grammar (verification) | `numbering.property.test.ts` | `packages/core/src/engines/numbering.ts` | `parsePattern`, `format` |
-| 3b Format, periods, limits (property) | `numbering.property.test.ts` | `packages/core/src/engines/numbering.ts`, `calendar.ts` | `format`, `periodKey`, `fitsLength`, `MAX_NUMBER_LENGTH`, `MAX_COUNTER` |
-| 4 Advance chain net to zero (property) | `advance-chain.property.test.ts` | `packages/core/src/engines/vat.ts`, `fx.ts`; `packages/core/src/modules/documents/{final,credit,corrections,payments,compose,reports}.ts`; `packages/core/src/modules/reports/compute.ts` | `VatMath.splitAdvance`, `VatMath.fromBuckets`, `VatMath.negate`, `VatMath.netDeductions`, `deductionLines`, `issueFinalInvoice`, `remainderSpec`, `deductionBucketsOf`, `partialSpec`, `creditNoteRecord` field `fx`, `issuePaymentTaxDocument`, `mergeBuckets`, `reportFigures`, `ReportCompute.taxableBucketsCzk` |
+| 1 Rounding residue (verification) | `vat-rounding.property.test.ts` | `packages/domain/src/engines/{decimal,vat,fx}.ts`, `packages/core/src/engines/{decimal,vat,fx}.ts` | `roundAt`, `divideRound`, `VatMath.calculate` (bucket rounding, rules 3-5), `toCzk` |
+| 2 Buckets and CZK (property) | `vat-rounding.property.test.ts` | `packages/domain/src/engines/{vat,fx,decimal}.ts`, `packages/core/src/engines/{vat,fx,decimal}.ts`; treatments from `packages/domain/src/vocabulary.ts` | `VatMath.calculate`, `TREATMENTS`, `rateFor`, `assemble` (via `calculate`), `toCzk` |
+| 3a Pattern grammar (verification) | `numbering.property.test.ts` | `packages/domain/src/engines/numbering.ts`, `packages/core/src/engines/numbering.ts` | `parsePattern`, `format` |
+| 3b Format, periods, limits (property) | `numbering.property.test.ts` | `packages/domain/src/engines/{numbering,calendar}.ts`, `packages/core/src/engines/{numbering,calendar}.ts` | `format`, `periodKey`, `fitsLength`, `MAX_NUMBER_LENGTH`, `MAX_COUNTER` |
+| 4 Advance chain net to zero (property) | `advance-chain.property.test.ts` | `packages/domain/src/engines/{vat,fx}.ts`, `packages/core/src/engines/{vat,fx}.ts`; `packages/core/src/modules/documents/{final,credit,corrections,payments,compose,reports}.ts`; `packages/core/src/modules/reports/compute.ts` | `VatMath.splitAdvance`, `VatMath.fromBuckets`, `VatMath.negate`, `VatMath.netDeductions`, `deductionLines`, `issueFinalInvoice`, `remainderSpec`, `deductionBucketsOf`, `partialSpec`, `creditNoteRecord` field `fx`, `issuePaymentTaxDocument`, `mergeBuckets`, `reportFigures`, `ReportCompute.taxableBucketsCzk` |
 
 All test files are in `packages/core/test/engines/`.
 
@@ -79,6 +79,8 @@ Found by check 4 at `77a5bb7`, fixed in `2fa0670`. `compose.ts` stored a Final I
 
 ## Coverage record
 
+- Sync commit: `f8618cd82` (in sync: `packages/core/test/engines/advance-chain.property.test.ts` only switched barrel imports from `../../src/testing` and `../helpers` to direct repo/caller modules to decouple it from unrelated core mutants; all 22 VAT, numbering, and advance-chain checks re-run green).
+- Sync commit: `d8f312f54` (in sync: `engines/{numbering,calendar}.ts`, `documents/compose.ts`, `reports/compute.ts`, and the property tests only renamed `*Shape` types and refactored nested ternaries; all VAT, numbering, and advance-chain property checks pass on Bun 1.4.4).
 - Sync commit: `51f978db` (in sync: the advance-chain harness only adds `ContactsRepoMemory` to the `ReportsSourceLive` layer, which now reads supplier Contacts for Expenses; the harness records no Expenses, so no read changes; 10 tests pass on Bun 1.4.4). Before:
 - Sync commit: `8d40efb7`. Extended the advance-chain generator to emit unitless (`null`) supply lines alongside positive integer quantities (1-12) and added the unitless Final Invoice + full Credit Note preservation/reversal assertion. Before: `c603068c` (the advance-chain oracle asserted equality between stored and reported CZK VAT with positive integer quantities only).
 - Sync commit: `fcb0f29` (integration: in sync, F2 only reorders the row insert before the number reservation in `final.ts`, `credit.ts`, `corrections.ts` and `payments.ts`, no amount changes; core property and exhaustive checks green at `fcb0f29`). Before: `2090595` (checks 1, 2, 3a and 3b in sync: `2fa0670`, `5669f20`, `eecb9be` and `2090595` add `netDeductions` to `vat.ts` and leave `calculate`, `assemble`, `toCzk` and `numbering.ts` unchanged; check 4 updated for F1 and its review round 1). The checks describe the covered files as they are at this commit.

@@ -10,11 +10,14 @@ import {
 import { enumKey } from "@kvitbit/ui-port/i18n";
 import type { Listed } from "@kvitbit/ui-port/local";
 import type { Route } from "@kvitbit/ui-port/view-models";
+import { canWriteWorkspace } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
-import { Plus, User, X } from "lucide-react-native";
+import Plus from "lucide-react-native/icons/plus";
+import User from "lucide-react-native/icons/user";
+import X from "lucide-react-native/icons/x";
 import {
   type Dispatch,
   type SetStateAction,
@@ -45,9 +48,8 @@ import {
   TextField,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
-import { canWriteWorkspace } from "../dashboard/model";
-import { loadedPageCount } from "../loaded-page-count";
-import { forkFeatureEffect } from "../ui-effect";
+import { loadedPageCount } from "../shared/loaded-page-count";
+import { forkFeatureEffect } from "../shared/ui-effect";
 import { AddressBookBrowser } from "./address-book-browser";
 import {
   type ContactQuery,
@@ -192,7 +194,7 @@ function ContactsEmptyState(
             ? {
                 action: {
                   label: t("contacts.list.empty.cta"),
-                  onPress: () => props.onNavigate({ _tag: "Contact", ws, id: "new", mode: "edit" }),
+                  onPress: () => props.onNavigate({ _tag: "ContactNew", ws }),
                 },
               }
             : {})}
@@ -488,9 +490,7 @@ function WorkspaceContactsList({ workspace }: { readonly workspace: WorkspaceSum
           <IconButton
             icon={Plus}
             label={t("contacts.list.new")}
-            onPress={() =>
-              navigate({ _tag: "Contact", ws: workspace.slug, id: "new", mode: "edit" })
-            }
+            onPress={() => navigate({ _tag: "ContactNew", ws: workspace.slug })}
           />
         ) : undefined
       }

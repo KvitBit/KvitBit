@@ -2,49 +2,103 @@
  * The policy table of core-ports section 2.3 as data. Every `Action` has exactly one row, so
  * adding an action to the domain union fails typecheck until its permissions are decided here.
  */
-import type { Action, Role, ScopeArea, ScopeLevel } from "@kvitbit/domain/contract";
+import type { Action, Role, ScopeArea, ScopeLevel, SystemJob } from "@kvitbit/domain/contract";
 
-/** Which caller kinds may hold an action, before scopes narrow a Member (rule R1). */
-export interface ActionRule {
-  /** The `ScopeArea` and level a scoped token must carry (rule R1). */
-  readonly area: ScopeArea;
-  readonly level: ScopeLevel;
-  /** Member roles the role table grants. */
-  readonly roles: ReadonlyArray<Role>;
-  /** Session only (rule R1d): a Member whose `scopes` is not `"all"` never holds it. */
-  readonly sessionOnly?: true;
-  /** System callers (workflows, crons) may hold it (rules R4, R5). */
-  readonly system?: true;
-  /** The non-Member caller kind that holds it, if any. */
-  readonly holder?: "Account" | "ShareLinkVisitor" | "InvitationHolder";
-}
+export type SystemJobTag = SystemJob["_tag"];
+
+/**
+ * Discriminated by caller class so illegal combinations (a Holder action with Member roles or
+ * System jobs, or a SessionOnly action with System jobs) are unrepresentable (ADR-0017).
+ */
+export type ActionRule =
+  | {
+      readonly _tag: "WorkspaceScoped";
+      /** The `ScopeArea` and level a scoped token must carry (rule R1). */
+      readonly area: ScopeArea;
+      readonly level: ScopeLevel;
+      /** Member roles the role table grants. */
+      readonly roles: ReadonlyArray<Role>;
+      /** Explicit per-SystemJob allowlist (rules R4, R5). */
+      readonly systemJobs: ReadonlyArray<SystemJobTag>;
+    }
+  | {
+      readonly _tag: "SessionOnly";
+      /** The `ScopeArea` and level of the action for reporting (`actionScope`). */
+      readonly area: ScopeArea;
+      readonly level: ScopeLevel;
+      /** Member roles the role table grants; requires `scopes === "all"` (rule R1d). */
+      readonly roles: ReadonlyArray<Role>;
+    }
+  | {
+      readonly _tag: "Holder";
+      readonly holder: "Account" | "ShareLinkVisitor" | "InvitationHolder";
+      readonly area: ScopeArea;
+      readonly level: ScopeLevel;
+    };
 
 const ALL: ReadonlyArray<Role> = ["owner", "admin", "member", "accountant"];
 const WRITERS: ReadonlyArray<Role> = ["owner", "admin", "member"];
 const MANAGERS: ReadonlyArray<Role> = ["owner", "admin"];
 const OWNER: ReadonlyArray<Role> = ["owner"];
-const NONE: ReadonlyArray<Role> = [];
 
-const read = (area: ScopeArea): ActionRule => ({ area, level: "read", roles: ALL, system: true });
-const write = (area: ScopeArea, roles: ReadonlyArray<Role>): ActionRule => ({
-  area,
-  level: "write",
-  roles,
-});
-const session = (level: ScopeLevel, roles: ReadonlyArray<Role>): ActionRule => ({
-  area: "members",
-  level,
-  roles,
-  sessionOnly: true,
-});
+const ALL_SYSTEM_JOBS: ReadonlyArray<SystemJobTag> = [
+  "RecurringIssuance",
+  "PaymentReminders",
+  "DocumentDelivery",
+  "DataExport",
+  "BankMailFeed",
+  "AddressBookHealth",
+];
+const NO_JOBS: ReadonlyArray<SystemJobTag> = [];
+
+const read = (
+  area: ScopeArea,
+  roles: ReadonlyArray<Role> = ALL,
+  systemJobs: ReadonlyArray<SystemJobTag> = ALL_SYSTEM_JOBS,
+) =>
+  ({
+    _tag: "WorkspaceScoped",
+    area,
+    level: "read",
+    roles,
+    systemJobs,
+  }) as const;
+
+const write = (
+  area: ScopeArea,
+  roles: ReadonlyArray<Role>,
+  systemJobs: ReadonlyArray<SystemJobTag> = NO_JOBS,
+) =>
+  ({
+    _tag: "WorkspaceScoped",
+    area,
+    level: "write",
+    roles,
+    systemJobs,
+  }) as const;
+
+const session = (area: ScopeArea, level: ScopeLevel, roles: ReadonlyArray<Role>) =>
+  ({
+    _tag: "SessionOnly",
+    area,
+    level,
+    roles,
+  }) as const;
+
 const held = (
-  holder: NonNullable<ActionRule["holder"]>,
+  holder: "Account" | "ShareLinkVisitor" | "InvitationHolder",
   area: ScopeArea,
   level: ScopeLevel,
-): ActionRule => ({ area, level, roles: NONE, holder });
+) =>
+  ({
+    _tag: "Holder",
+    holder,
+    area,
+    level,
+  }) as const;
 
 export const POLICY = {
-  // `*.read` and the other read-only actions: every Member role and System.
+  // `*.read` and the other read-only actions: every Member role and every System job.
   "workspace.read": read("workspace"),
   "member.read": read("members"),
   "contact.read": read("contacts"),
@@ -59,48 +113,56 @@ export const POLICY = {
   "share.read": read("share"),
   "report.run": read("reports"),
   "report.export": read("reports"),
-  // Writes open to `member`.
+  "notification.read": read("notifications"),
+  // Writes open to `member` (and `notification.write` to every role for own alerts).
+  "notification.write": write("notifications", ALL),
   "contact.write": write("contacts", WRITERS),
   "priceList.write": write("catalog", WRITERS),
   "template.write": write("templates", WRITERS),
-  "schedule.write": write("templates", WRITERS),
+  "schedule.write": write("templates", WRITERS, ["AddressBookHealth"]),
   "expense.write": write("expenses", WRITERS),
   "document.draft": write("documents", WRITERS),
-  "document.issue": { ...write("documents", WRITERS), system: true },
+  "document.issue": write("documents", WRITERS, ["RecurringIssuance"]),
   "document.edit": write("documents", WRITERS),
   "document.cancel": write("documents", WRITERS),
   "document.correct": write("documents", WRITERS),
   "document.finalInvoice": write("documents", WRITERS),
-  "document.send": { ...write("documents", WRITERS), system: true },
+  "document.send": write("documents", WRITERS, [
+    "RecurringIssuance",
+    "PaymentReminders",
+    "DocumentDelivery",
+  ]),
   "document.lock": write("documents", WRITERS), // R1b: locking only restricts
   "share.write": write("share", WRITERS),
-  "payment.write": write("payments", WRITERS),
+  "payment.write": write("payments", WRITERS, ["BankMailFeed"]),
   // owner and admin.
   "document.unlock": write("documents", MANAGERS),
   "document.overrideNumber": write("documents", MANAGERS),
   "workspace.settings": write("workspace", MANAGERS),
-  "webhook.manage": { ...write("workspace", MANAGERS), sessionOnly: true },
+  "import.run": write("workspace", MANAGERS),
+  "webhook.read": read("webhooks", MANAGERS, NO_JOBS),
+  "webhook.manage": write("webhooks", MANAGERS),
   "member.invite": write("members", MANAGERS),
   "member.setRole": write("members", MANAGERS),
-  "invitation.read": { area: "members", level: "read", roles: MANAGERS },
-  "apiKey.manage": session("write", MANAGERS),
-  "grant.read.all": session("read", MANAGERS),
-  "grant.revoke.all": session("write", MANAGERS),
+  "invitation.read": read("members", MANAGERS, NO_JOBS),
+  "apiKey.manage": session("members", "write", MANAGERS),
+  "grant.read.all": session("members", "read", MANAGERS),
+  "grant.revoke.all": session("members", "write", MANAGERS),
   // owner only (R1c and workspace lifecycle).
   "member.manageAdmins": write("members", OWNER),
   // The contacts backend switch: owner only, scoped like every other address-book write.
   "contact.setBackend": write("contacts", OWNER),
-  "workspace.transferOwnership": { ...write("workspace", OWNER), sessionOnly: true },
-  "workspace.close": { ...write("workspace", OWNER), sessionOnly: true },
+  "workspace.transferOwnership": session("workspace", "write", OWNER),
+  "workspace.close": session("workspace", "write", OWNER),
   // The Tax Profile (personal and health data) in a DPFDP7 export or the full data export. An
   // owner or admin token needs the scope editing the profile needs; accountant grants are read-only.
   "taxProfile.export": write("workspace", ["owner", "admin", "accountant"]),
   // Everyone but the owner (R3: the owner cannot leave).
   "member.leave": write("members", ["admin", "member", "accountant"]),
-  // Any Member role, session only (R1d). The edge caps an accountant's grant to read-only.
-  "grant.create": session("write", ALL),
-  "grant.read.own": session("read", ALL),
-  "grant.revoke.own": session("write", ALL),
+  // Any Member role, session only (R1d). Core caps credential scopes by `roleScopeCeiling`.
+  "grant.create": session("members", "write", ALL),
+  "grant.read.own": session("members", "read", ALL),
+  "grant.revoke.own": session("members", "write", ALL),
   // Account caller.
   "workspace.create": held("Account", "workspace", "write"),
   "workspace.listMine": held("Account", "workspace", "read"),

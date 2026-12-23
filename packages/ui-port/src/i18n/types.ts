@@ -15,12 +15,12 @@ export const PLURAL_SLOTS = {
   vi: ["other"],
 } as const satisfies Localized<ReadonlyArray<Intl.LDMLPluralRule>>;
 
-export type PluralSlot<L extends Locale> = (typeof PLURAL_SLOTS)[L][number];
+type PluralSlot<L extends Locale> = (typeof PLURAL_SLOTS)[L][number];
 
 /** Plural message of locale `L`: exactly its CLDR categories, no more and no fewer. */
-export type Plural<L extends Locale> = { readonly [S in PluralSlot<L>]: string };
+type Plural<L extends Locale> = { readonly [S in PluralSlot<L>]: string };
 
-export type Message<L extends Locale> = string | Plural<L>;
+type Message<L extends Locale> = string | Plural<L>;
 export type AnyMessage = string | Partial<Record<Intl.LDMLPluralRule, string>>;
 
 /** Shape every `en` catalog section satisfies. */
@@ -34,9 +34,7 @@ export type LocaleSection<L extends Locale, E extends EnSection> = {
 };
 
 /** `{name}` placeholder names in a template literal type. */
-export type Placeholders<S> = S extends `${string}{${infer P}}${infer R}`
-  ? P | Placeholders<R>
-  : never;
+type Placeholders<S> = S extends `${string}{${infer P}}${infer R}` ? P | Placeholders<R> : never;
 
 /** Placeholder names of a message; plurals also take `count`. */
 export type ParamNames<M> = M extends string

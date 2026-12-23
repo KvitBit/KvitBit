@@ -10,7 +10,7 @@
 
 import * as BunFileSystem from "@effect/platform-bun/BunFileSystem";
 import * as BunPath from "@effect/platform-bun/BunPath";
-import { Routes } from "@kvitbit/ui-port/view-models";
+import { Routes } from "@kvitbit/ui-port/routes";
 import * as Arr from "effect/Array";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
@@ -25,9 +25,9 @@ import * as Path from "effect/Path";
 import * as Str from "effect/String";
 import { POSTHOG_PROXY_PATH } from "./analyticsProxy";
 import { apiPath, isApiPath } from "./apiPaths";
-import { HttpConfig } from "./config";
+import { HttpConfig, type HttpConfigValues } from "./config";
 import { loadLatestRelease } from "./mobile/releases";
-import { MobileStorage, type MobileStorageShape } from "./mobile/storage";
+import { MobileStorage, type MobileStorageService } from "./mobile/storage";
 import { prefersMarkdown } from "./site/accept";
 import { publicPages } from "./site/pages";
 import { type AndroidReleaseLink, publicPageResponse } from "./site/publicResponse";
@@ -39,7 +39,8 @@ import {
   textResponse,
 } from "./site/response";
 import {
-  collectSsrDeps,
+  emptySsrDeps,
+  loadSsrDeps,
   loadSsrRenderer,
   renderSsrIntoTemplate,
   type SsrRenderer,
@@ -70,7 +71,7 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
 
 const androidReleaseLink = Effect.fnUntraced(function* (
   path: string,
-  mobileStorage: Option.Option<MobileStorageShape>,
+  mobileStorage: Option.Option<MobileStorageService>,
 ): Effect.fn.Return<{
   readonly link: AndroidReleaseLink | undefined;
   readonly preload: AndroidReleaseLink | null | undefined;
@@ -91,7 +92,7 @@ const webHandler = Effect.fn("serveWeb")(function* (
   rootDir: string,
   origin: string,
   trial: string,
-  mobileStorage: Option.Option<MobileStorageShape>,
+  mobileStorage: Option.Option<MobileStorageService>,
   ssrRenderer: Option.Option<SsrRenderer>,
   ssrDeps: SsrSessionDeps,
 ) {
@@ -320,6 +321,12 @@ const isWebFallbackExcluded = (pathname: string): boolean =>
   WEB_EXCLUDED_EXACT.has(pathname) ||
   Arr.some(WEB_EXCLUDED_PREFIXES, (prefix) => Str.startsWith(prefix)(pathname));
 
+const pwaCacheControl = (relativePath: string): string => {
+  if (PWA_NO_CACHE.has(relativePath)) return "no-cache";
+  if (isHashedAsset(relativePath)) return "public, max-age=31536000, immutable";
+  return "public, max-age=300";
+};
+
 const pwaHandler = Effect.fn("servePwa")(function* (
   fs: FileSystem.FileSystem,
   path: Path.Path,
@@ -339,12 +346,7 @@ const pwaHandler = Effect.fn("servePwa")(function* (
   const candidate = safeResolve(path, rootDir, rel);
 
   if (candidate !== undefined && (yield* isPathType(fs, candidate, "File"))) {
-    const cacheControl = PWA_NO_CACHE.has(rel)
-      ? "no-cache"
-      : isHashedAsset(rel)
-        ? "public, max-age=31536000, immutable"
-        : "public, max-age=300";
-    return yield* serveFile(fs, path, candidate, cacheControl, headOnly);
+    return yield* serveFile(fs, path, candidate, pwaCacheControl(rel), headOnly);
   }
 
   // Don't SPA-fallback missing static asset files under /app/_expo/static/ or /app/assets/
@@ -386,43 +388,84 @@ const webResponseHeaders = (pathname: string, trial: string, contentType: string
   return { ...headers, ...originTrialHeaders(trial, contentType) };
 };
 
-/** Registers optional PWA (`/app/*`) and Web (`/*`) static mounts from `HttpConfig`. */
-export const StaticRoutesLive = HttpRouter.use(
-  Effect.fn("mountStaticRoutes")(function* (router: HttpRouter.HttpRouter) {
-    const config = yield* HttpConfig;
-    const { appOrigin, pwaDir, webDir } = config;
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
+export interface WebRoutesDeps {
+  readonly mobileStorage: Option.Option<MobileStorageService>;
+  readonly ssrDeps: SsrSessionDeps;
+}
 
-    const rawTokens = yield* Config.String("WEBMCP_ORIGIN_TRIAL_TOKENS").pipe(
-      Config.withDefault(""),
-    );
-    const trial = originTrialTokens(rawTokens);
+const mountPwaRoute = Effect.fnUntraced(function* (
+  router: HttpRouter.HttpRouter,
+  fs: FileSystem.FileSystem,
+  path: Path.Path,
+  pwaDir: Option.Option<string>,
+  trial: string,
+) {
+  if (Option.isNone(pwaDir) || !(yield* isPathType(fs, pwaDir.value, "Directory"))) return;
+  yield* router.add(
+    "GET",
+    "/app/*",
+    pwaHandler(fs, path, pwaDir.value).pipe(
+      Effect.map((response) =>
+        HttpServerResponse.setHeaders(response, {
+          ...noIndex,
+          ...originTrialHeaders(trial, response.headers["content-type"]),
+        }),
+      ),
+    ),
+  );
+});
 
-    if (Option.isSome(pwaDir) && (yield* isPathType(fs, pwaDir.value, "Directory"))) {
-      yield* router.add(
-        "GET",
-        "/app/*",
-        pwaHandler(fs, path, pwaDir.value).pipe(
-          Effect.map((response) =>
-            HttpServerResponse.setHeaders(response, {
-              ...noIndex,
-              ...originTrialHeaders(trial, response.headers["content-type"]),
-            }),
-          ),
-        ),
+const mountWebRoute = Effect.fnUntraced(function* <E, R>(
+  router: HttpRouter.HttpRouter,
+  fs: FileSystem.FileSystem,
+  path: Path.Path,
+  config: HttpConfigValues,
+  trial: string,
+  resolveDeps: (config: HttpConfigValues) => Effect.Effect<WebRoutesDeps, E, R>,
+) {
+  const { webDir, appOrigin } = config;
+  if (Option.isNone(webDir) || !(yield* isPathType(fs, webDir.value, "Directory"))) return;
+  const ssrRenderer = yield* loadSsrRenderer(fs, path, webDir.value);
+  const { mobileStorage, ssrDeps } = yield* resolveDeps(config);
+  yield* router.add(
+    "GET",
+    "/*",
+    webHandler(fs, path, webDir.value, appOrigin, trial, mobileStorage, ssrRenderer, ssrDeps),
+  );
+});
+
+/** Registers optional PWA (`/app/*`) and Web (`/*`) static mounts with explicit web/SSR deps. */
+export const makeStaticRoutesLayer = <E, R>(
+  resolveDeps: (config: HttpConfigValues) => Effect.Effect<WebRoutesDeps, E, R>,
+) =>
+  HttpRouter.use(
+    Effect.fn("mountStaticRoutes")(function* (router: HttpRouter.HttpRouter) {
+      const config = yield* HttpConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const rawTokens = yield* Config.String("WEBMCP_ORIGIN_TRIAL_TOKENS").pipe(
+        Config.withDefault(""),
       );
-    }
+      const trial = originTrialTokens(rawTokens);
+      yield* mountPwaRoute(router, fs, path, config.pwaDir, trial);
+      yield* mountWebRoute(router, fs, path, config, trial, resolveDeps);
+    }),
+  ).pipe(Layer.provide([BunFileSystem.layer, BunPath.layer]));
 
-    const mobileStorage = yield* Effect.serviceOption(MobileStorage);
-    if (Option.isSome(webDir) && (yield* isPathType(fs, webDir.value, "Directory"))) {
-      const ssrRenderer = yield* loadSsrRenderer(fs, path, webDir.value);
-      const ssrDeps = yield* collectSsrDeps(config);
-      yield* router.add(
-        "GET",
-        "/*",
-        webHandler(fs, path, webDir.value, appOrigin, trial, mobileStorage, ssrRenderer, ssrDeps),
-      );
-    }
+/** Registers optional PWA (`/app/*`) and static Web (`/*`) mounts without SSR/mobile services. */
+export const StaticRoutesLive = makeStaticRoutesLayer((config) =>
+  Effect.succeed({ mobileStorage: Option.none(), ssrDeps: emptySsrDeps(config) }),
+);
+
+/**
+ * Registers PWA (`/app/*`) and SSR-backed Web (`/*`) routes with explicit runtime dependencies
+ * (`MobileStorage`, `AuthServer`, `Workspaces`, `SqlClient`, `PublicShareLinks`, `RateLimiter`,
+ * `Analytics`), composed at the application root (`apps/server/src/app.ts`).
+ */
+export const SsrRoutesLive = makeStaticRoutesLayer(
+  Effect.fn("resolveSsrRoutesDeps")(function* (config: HttpConfigValues) {
+    const mobileStorage = yield* MobileStorage;
+    const ssrDeps = yield* loadSsrDeps(config);
+    return { mobileStorage: Option.some(mobileStorage), ssrDeps };
   }),
-).pipe(Layer.provide([BunFileSystem.layer, BunPath.layer]));
+);

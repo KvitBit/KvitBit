@@ -12,6 +12,7 @@ import type {
   DocumentId,
   EmailText,
   Locale,
+  PdfTemplate,
   RequestOptions,
   SendOptions,
   SendPreview,
@@ -26,10 +27,12 @@ import {
   Locale as LocaleSchema,
   resolveEmailText,
 } from "@kvitbit/domain/contract";
+import { Numbering } from "@kvitbit/domain/engines";
 import * as EffectArray from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as EffectString from "effect/String";
 import { DELIVERY_KIND_TITLE, REMINDER_PREFIX } from "../../../engines/statutory";
@@ -41,9 +44,7 @@ import { fxDryRun } from "../../../shared/fx";
 import { withIdempotency } from "../../../shared/idempotency";
 import { newId } from "../../../shared/ids";
 import { CoreStore } from "../../../store/CoreStore";
-import { insertShareLink } from "../../sharelinks/members";
-import { ShareLinksRepo } from "../../sharelinks/repo";
-import { DocumentContacts, DocumentIssuers } from "../ports";
+import { DocumentContacts, DocumentIssuers, type IssuerBranding } from "../ports";
 import type { DocumentRecord } from "../record";
 import { isArmed } from "../reminders/eligibility";
 import { choiceOf, effectiveReminders, stillOwed } from "../reminders/policy";
@@ -52,7 +53,13 @@ import { now, viewOf } from "../support";
 import { guard } from "../transitions";
 import { deliveryAmount, deliveryEmailCopy, resolveEmailCopy } from "./emailCopy";
 import { DeliveryJobs } from "./jobs";
-import type { DeliveryRecord, ReminderStepRecord } from "./record";
+import { DeliveryShareLinks } from "./ports";
+import type {
+  DeliveryBrandingSnapshot,
+  DeliveryRecord,
+  FrozenDeliveryRenderSnapshot,
+  ReminderStepRecord,
+} from "./record";
 import { REMINDER_STEP } from "./record";
 import { DeliveriesRepo } from "./repo";
 
@@ -82,12 +89,44 @@ export const subjectOf: {
   },
 );
 
-/** The PDF attachment's name and type; rendered at dispatch from the snapshot. */
-export const attachmentOf = (record: Pick<DocumentRecord, "number" | "id">) => ({
-  filename: `${EffectString.replace(/[^\p{L}\p{N}._-]+/gu, "_")(record.number ?? record.id)}.pdf`,
-  contentType: "application/pdf",
-  template: "classic" as const,
-});
+/** The PDF attachment's name, type and template; rendered at dispatch from the snapshot. */
+export const attachmentOf: {
+  (
+    template?: PdfTemplate,
+  ): (record: Pick<DocumentRecord, "number" | "id">) => {
+    readonly filename: string;
+    readonly contentType: string;
+    readonly template: PdfTemplate;
+  };
+  (
+    record: Pick<DocumentRecord, "number" | "id">,
+    template?: PdfTemplate,
+  ): {
+    readonly filename: string;
+    readonly contentType: string;
+    readonly template: PdfTemplate;
+  };
+} = Fn.dual(
+  (args) => Predicate.isObject(args[0]),
+  (record: Pick<DocumentRecord, "number" | "id">, template: PdfTemplate = "classic") => ({
+    filename: `${EffectString.replace(/[^\p{L}\p{N}._-]+/gu, "_")(record.number ?? record.id)}.pdf`,
+    contentType: "application/pdf",
+    template,
+  }),
+);
+
+export const brandingSnapshotOf = (
+  branding: IssuerBranding | undefined,
+): DeliveryBrandingSnapshot | undefined =>
+  branding === undefined
+    ? undefined
+    : {
+        workspaceRevision: branding.workspaceRevision,
+        accentColor: branding.accentColor,
+        footerText: branding.footerText,
+        logo: branding.logo,
+        stamp: branding.stamp,
+      };
 
 const EMAIL = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/;
 
@@ -123,6 +162,7 @@ export interface SendPlan {
   readonly template?: EmailText | undefined;
   readonly replyTo: string | null;
   readonly attachment: ReturnType<typeof attachmentOf>;
+  readonly branding?: DeliveryBrandingSnapshot | undefined;
   /** The choice a purpose "document" send stores; null for a reminder (D14 ignores it). */
   readonly choice: ReturnType<typeof choiceOf> | null;
   readonly armsReminders: boolean;
@@ -161,12 +201,10 @@ export const plan = Effect.fn("plan")(function* (
     workspace: issuer.emailTexts,
   });
   const choice = purpose === "document" ? choiceOf(input.reminders) : null;
-  const armsReminders =
-    choice === null
-      ? false
-      : record.kind === "invoice" || record.kind === "proforma"
-        ? (yield* effectiveReminders(caller, workspaceId, record, today, choice)).arms
-        : false;
+  let armsReminders = false;
+  if (choice !== null && (record.kind === "invoice" || record.kind === "proforma")) {
+    armsReminders = (yield* effectiveReminders(caller, workspaceId, record, today, choice)).arms;
+  }
   return {
     record,
     purpose,
@@ -175,7 +213,8 @@ export const plan = Effect.fn("plan")(function* (
     subject: subjectOf(purpose, language, record),
     template,
     replyTo: issuer.party.email,
-    attachment: attachmentOf(record),
+    attachment: attachmentOf(record, issuer.branding?.pdfTemplate ?? "classic"),
+    branding: brandingSnapshotOf(issuer.branding),
     choice,
     armsReminders,
   } satisfies SendPlan;
@@ -199,13 +238,38 @@ const prepareDeliveryShareLink = Effect.fnUntraced(function* (
   const includeShareLink = systemDelivery || can(caller, "share.read");
   if (includeShareLink && can(caller, "share.write")) {
     // All link writes serialize on the document lock. History preserves explicit revocation.
-    const shares = yield* ShareLinksRepo;
-    if (!(yield* shares.hasHistory(record.workspaceId, record.id))) {
-      yield* insertShareLink(caller, record, at);
-    }
+    yield* (yield* DeliveryShareLinks).ensureInitialLink(
+      caller,
+      { workspaceId: record.workspaceId, id: record.id, revision: record.revision },
+      at,
+    );
   }
   return includeShareLink;
 });
+
+const frozenVariableSymbol = (record: Pick<DocumentRecord, "variableSymbol" | "number">) => {
+  if (record.variableSymbol !== null) {
+    const trimmed = EffectString.trim(record.variableSymbol);
+    if (trimmed.length > 0) return trimmed;
+  }
+  return record.number === null ? null : Numbering.variableSymbol(record.number);
+};
+
+const renderSnapshotOf = (
+  p: Omit<SendPlan, "choice" | "armsReminders">,
+  amountDue: FrozenDeliveryRenderSnapshot["amountDue"],
+): FrozenDeliveryRenderSnapshot => {
+  const brandingField = p.branding === undefined ? undefined : { branding: p.branding };
+  return {
+    _tag: "Frozen",
+    variableSymbol: frozenVariableSymbol(p.record),
+    orderNumber: p.record.orderNumber,
+    note: p.record.note,
+    amountDue,
+    template: p.attachment.template,
+    ...brandingField,
+  };
+};
 
 /**
  * Inserts the queued delivery with its J3 snapshot (the view as of `record`), audits
@@ -242,7 +306,9 @@ export const queueDelivery = Effect.fn("queueDelivery")(function* (
     replyTo: p.replyTo,
     language: p.language,
     ...copy,
+    formatVersion: 2,
     emailAmount: amount,
+    renderSnapshot: renderSnapshotOf(p, amount.amount),
     // The view in the delivery's language (statutory notes, labels), as the PDF prints it.
     view: yield* viewOf(p.record, { language: p.language }),
     attachment: p.attachment,
@@ -312,6 +378,42 @@ export const SendResultCodec = Schema.Struct({
   status: Schema.Literal("queued"),
 });
 
+const applySendReminderState = Effect.fnUntraced(function* (locked: DocumentRecord, p: SendPlan) {
+  const changes: Array<AuditEntry["changes"][number]> = [];
+  if (p.choice === null) return { record: locked, changes, newArm: false };
+  // D16: the Document's own choice, arm outcome and reminder arm state resolved now
+  // (Credit Notes and PTDs never arm).
+  const remindersOn = p.armsReminders;
+  const newArm = remindersOn && !isArmed(locked);
+  const nextArm =
+    locked.kind === "invoice" || locked.kind === "proforma"
+      ? {
+          epoch: newArm ? locked.reminderArm.epoch + 1 : locked.reminderArm.epoch,
+          armedDueOn: locked.dueOn,
+        }
+      : locked.reminderArm;
+  const choiceChanged = locked.remindersChoice !== p.choice || locked.remindersOn !== remindersOn;
+  const armChanged =
+    locked.reminderArm.epoch !== nextArm.epoch ||
+    locked.reminderArm.armedDueOn !== nextArm.armedDueOn;
+  if (!(choiceChanged || armChanged)) return { record: locked, changes, newArm };
+  if (choiceChanged) {
+    changes.push(
+      { path: "remindersChoice", before: locked.remindersChoice, after: p.choice },
+      { path: "remindersOn", before: locked.remindersOn, after: remindersOn },
+    );
+  }
+  const { at } = yield* now;
+  const record = yield* (yield* DocumentsRepo)
+    .update(
+      { ...locked, remindersChoice: p.choice, remindersOn, reminderArm: nextArm, updatedAt: at },
+      locked.revision,
+    )
+    // The row is locked (revision cannot move) and no unique key changes.
+    .pipe(Effect.catchTag(["Conflict", "UniqueViolation"], (e) => Effect.die(e)));
+  return { record, changes, newArm };
+});
+
 /**
  * Queue email delivery (never fails on provider outage: dispatch is the job's). Runs nested
  * in a caller's transaction as a savepoint (issue with send, recurring issuance as System,
@@ -324,6 +426,7 @@ export const send = Effect.fn("send")(
       {
         scope: { _tag: "Workspace", workspaceId },
         key: opts?.requestKey,
+        onClaim: opts?.onClaim,
         method: "Documents.send",
         payload: {
           schema: SendPayload,
@@ -335,35 +438,7 @@ export const send = Effect.fn("send")(
         const repo = yield* DocumentsRepo;
         const locked = yield* repo.lock(workspaceId, id);
         const p = yield* plan(caller, workspaceId, locked, input);
-        let record = locked;
-        const changes: Array<AuditEntry["changes"][number]> = [];
-        if (p.choice !== null) {
-          // D16: the Document's own choice and the arm outcome resolved now (Credit Notes and
-          // PTDs never arm). Selection, enqueue and claim re-check the current policy.
-          // (the effective policy is resolved again at selection and claim time).
-          const remindersOn = p.armsReminders;
-          if (record.remindersChoice !== p.choice || record.remindersOn !== remindersOn) {
-            changes.push(
-              { path: "remindersChoice", before: record.remindersChoice, after: p.choice },
-              { path: "remindersOn", before: record.remindersOn, after: remindersOn },
-            );
-            const { at } = yield* now;
-            record = yield* repo
-              .update(
-                { ...record, remindersChoice: p.choice, remindersOn, updatedAt: at },
-                record.revision,
-              )
-              // The row is locked (revision cannot move) and no unique key changes.
-              .pipe(Effect.catchTag(["Conflict", "UniqueViolation"], (e) => Effect.die(e)));
-          }
-        }
-        // A new arm (D16) starts only when reminders were effectively off.
-        let newArm = false;
-        if (p.armsReminders) {
-          const deliveryRepo = yield* DeliveriesRepo;
-          const previous = yield* deliveryRepo.byDocument(workspaceId, locked.id);
-          newArm = !isArmed(locked, previous);
-        }
+        const { record, changes, newArm } = yield* applySendReminderState(locked, p);
         const delivery = yield* queueDelivery(
           caller,
           workspaceId,

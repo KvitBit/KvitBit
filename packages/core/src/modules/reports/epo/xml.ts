@@ -29,7 +29,7 @@ export const veta: {
 );
 
 /** An element with children and attributes. */
-export const parent: {
+const parent: {
   (
     attrs: ReadonlyArray<XmlAttr>,
     children: ReadonlyArray<XmlElement>,
@@ -86,11 +86,11 @@ const renderElement = (node: XmlElement, depth: number): string => {
 };
 
 /** A UTF-8 XML document, one element per line, LF line ends, trailing newline. */
-export const renderXml = (root: XmlElement): string =>
+const renderXml = (root: XmlElement): string =>
   `<?xml version="1.0" encoding="UTF-8"?>\n${renderElement(root, 0)}\n`;
 
 /** Structure versions on the EPO2 structure pages (checked 2026-12-08). */
-export const STRUCTURE_VERSION: Readonly<Record<TaxForm, string>> = {
+const STRUCTURE_VERSION: Readonly<Record<TaxForm, string>> = {
   DPHDP3: "03.01.04",
   DPHKH1: "03.01.17",
   DPHSHV: "02.01.05",

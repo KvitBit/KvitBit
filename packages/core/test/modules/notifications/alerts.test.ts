@@ -13,7 +13,7 @@ import * as Logger from "effect/Logger";
 import * as Order from "effect/Order";
 import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
-import { AlertJobs, StartedAlertJobs } from "../../../src/modules/notifications";
+import { AlertJobs } from "../../../src/modules/notifications";
 import { PushDevicesRepo } from "../../../src/modules/notifications/devices-repo";
 import {
   NotificationsRepo,
@@ -24,6 +24,7 @@ import { UserDirectory } from "../../../src/modules/workspaces/ports";
 import { WorkspacesRepo } from "../../../src/modules/workspaces/repo";
 import { alertJob } from "../../../src/runtime";
 import { CoreStore, StoreUnavailable } from "../../../src/store/CoreStore";
+import { StartedAlertJobs } from "../../../src/testing";
 import { CaptureEmailSender } from "../../../src/testing/ports";
 import { MemoryTables } from "../../helpers";
 import type { Env } from "../workspaces/harness";

@@ -3,7 +3,9 @@ import type { WorkspaceId } from "@kvitbit/domain/contract";
 import { describeError, inWorkspace, type UiError } from "@kvitbit/ui-port/api";
 import { CachedCollection, type OnlineClient } from "@kvitbit/ui-port/local";
 import {
+  BUSINESS_ALERT_TOPICS,
   notificationChannels,
+  OPERATIONAL_ALERT_TOPICS,
   type OverrideIntent,
   type OverrideRow,
   overrideRows,
@@ -18,6 +20,7 @@ import {
   Banner,
   Button,
   CachedReadNotice,
+  Card,
   RemoteView,
   Section,
   SwitchRow,
@@ -27,49 +30,83 @@ import {
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { useWorkspaceOverrides } from "./use-workspace-overrides";
 
-export function WorkspaceOverridesView(props: {
-  readonly rows: ReadonlyArray<OverrideRow>;
-  readonly error: UiError | null;
-  readonly busy: boolean;
+function OverrideTopicCard(props: {
+  readonly row: OverrideRow;
   readonly onToggle: (intent: OverrideIntent, enabled: boolean) => void;
   readonly onReset: (intent: OverrideIntent) => void;
 }) {
   const { t, text } = useI18n();
+  const { row } = props;
   return (
-    <>
-      <Text variant="bodyMedium" color="onSurfaceVariant">
-        {t("workspace.notifications.intro")}
-      </Text>
+    <Card className="gap-1">
+      <Text variant="titleSmall">{text(row.label)}</Text>
+      <View>
+        {Arr.map(row.cells, (cell) => {
+          const intent = { topic: row.topic, channel: cell.channel };
+          return (
+            <View key={cell.channel}>
+              <SwitchRow
+                label={text(cell.label)}
+                description={text(cell.source)}
+                value={cell.enabled}
+                disabled={cell.locked}
+                onChange={(enabled) => props.onToggle(intent, enabled)}
+              />
+              {!cell.inherited && (
+                <View className="flex-row items-center">
+                  <Button
+                    label={t("workspace.notifications.reset")}
+                    kind="text"
+                    className="-ml-3"
+                    onPress={() => props.onReset(intent)}
+                  />
+                </View>
+              )}
+            </View>
+          );
+        })}
+      </View>
+    </Card>
+  );
+}
+
+export function WorkspaceOverridesView(props: {
+  readonly rows: ReadonlyArray<OverrideRow>;
+  readonly error: UiError | null;
+  readonly onToggle: (intent: OverrideIntent, enabled: boolean) => void;
+  readonly onReset: (intent: OverrideIntent) => void;
+}) {
+  const { t, text } = useI18n();
+  const operational = Arr.filter(props.rows, (r) => OPERATIONAL_ALERT_TOPICS.includes(r.topic));
+  const business = Arr.filter(props.rows, (r) => BUSINESS_ALERT_TOPICS.includes(r.topic));
+  return (
+    <View className="gap-6">
       {props.error !== null && <Banner tone="error" text={text(describeError(props.error).text)} />}
-      {Arr.map(props.rows, (row) => (
-        <Section key={row.topic} title={text(row.label)}>
-          {Arr.map(row.cells, (cell) => {
-            const intent = { topic: row.topic, channel: cell.channel };
-            return (
-              <View key={cell.channel} className="gap-1">
-                <SwitchRow
-                  label={text(cell.label)}
-                  description={text(cell.source)}
-                  value={cell.enabled}
-                  disabled={cell.locked || props.busy}
-                  onChange={(enabled) => props.onToggle(intent, enabled)}
-                />
-                {!cell.inherited && (
-                  <View className="flex-row items-center gap-2">
-                    <Button
-                      label={t("workspace.notifications.reset")}
-                      kind="text"
-                      disabled={props.busy}
-                      onPress={() => props.onReset(intent)}
-                    />
-                  </View>
-                )}
-              </View>
-            );
-          })}
+      {operational.length > 0 && (
+        <Section title={t("account.notifications.group.operational")}>
+          {Arr.map(operational, (row) => (
+            <OverrideTopicCard
+              key={row.topic}
+              row={row}
+              onToggle={props.onToggle}
+              onReset={props.onReset}
+            />
+          ))}
         </Section>
-      ))}
-    </>
+      )}
+      {business.length > 0 && (
+        <Section title={t("account.notifications.group.business")}>
+          {Arr.map(business, (row) => (
+            <OverrideTopicCard
+              key={row.topic}
+              row={row}
+              onToggle={props.onToggle}
+              onReset={props.onReset}
+            />
+          ))}
+        </Section>
+      )}
+    </View>
   );
 }
 
@@ -79,7 +116,6 @@ function LoadedOverrides(props: Parameters<typeof useWorkspaceOverrides>[0]) {
     <WorkspaceOverridesView
       rows={overrides.rows}
       error={overrides.error}
-      busy={overrides.busy}
       onToggle={overrides.toggle}
       onReset={overrides.reset}
     />
@@ -92,7 +128,10 @@ function LoadedWorkspaceOverrides(props: {
   readonly push: boolean;
   readonly confirmWrite: () => void;
 }) {
-  const channels = useMemo(() => notificationChannels(props.push), [props.push]);
+  const channels = useMemo(
+    () => notificationChannels({ push: props.push, webhook: true }),
+    [props.push],
+  );
   const loaded = useMemo(
     () => overrideRows({ prefs: props.prefs, channels }),
     [props.prefs, channels],

@@ -99,8 +99,20 @@ One attempt to email an issued document to recipients, such as the initial send,
 _Avoid_: Email job, send, notification
 
 **Member Alert**:
-A Workspace-scoped event shown to the Members its topic targets, in their in-app inbox and optionally by instant email ([ADR-0009](docs/adr/0009-alerting-and-notifications.md)).
+A Workspace-scoped event (operational, security, or opt-in business lifecycle) shown to the Members its topic targets, in their in-app inbox and optionally delivered via email, push, Personal Webhook, or MCP Subscription ([ADR-0009](docs/adr/0009-alerting-and-notifications.md), [ADR-0016](docs/adr/0016-mcp-subscriptions-and-webhooks.md)).
 _Avoid_: Notification, activity, Delivery
+
+**Personal Webhook**:
+An account-scoped HTTPS endpoint registered by a Member to receive their own signed Member Alerts across all or selected Workspaces, following personal preferences, per-Workspace overrides, quiet hours, and live membership checks ([ADR-0016](docs/adr/0016-mcp-subscriptions-and-webhooks.md)).
+_Avoid_: User hook, Workspace webhook
+
+**Webhook Delivery**:
+One recorded outbound HTTP delivery attempt (initial, retried, test, or manual redeliver) for a Workspace webhook or Personal Webhook, capturing status, HTTP code, error, and timestamp without exposing signing secrets ([ADR-0016](docs/adr/0016-mcp-subscriptions-and-webhooks.md)).
+_Avoid_: Delivery (reserved for customer document emails), webhook log
+
+**MCP Subscription**:
+A session-bound subscription created by an MCP client via `resources/subscribe` for `kvitbit://notifications` or a Workspace JSON/collection resource, delivering `notifications/resources/updated` over resumable Streamable HTTP SSE ([ADR-0016](docs/adr/0016-mcp-subscriptions-and-webhooks.md)).
+_Avoid_: SSE channel, webhook subscription, stream listener
 
 **System Notice**:
 A banner about the deployment or the Workspace's current state, read from configuration or derived from Workspace data; it has no per-user read state.
@@ -119,6 +131,14 @@ _Avoid_: Cost, bill, purchase, received invoice
 **Payment**:
 A recorded settlement event (full or partial) applied to an issued document or an Expense, with amount, currency, date, and method.
 _Avoid_: Transaction, settlement, transfer
+
+**Bank Mail Feed**:
+A rotatable per-Bank-Account receiving email address and authentication policy that accepts automated bank movement notifications for a Workspace, along with its short-lived log of non-payment or rejected inbound emails.
+_Avoid_: Bank inbox, payment alias, bank webhook
+
+**Bank Movement**:
+One incoming or outgoing transfer parsed from a Bank Mail Feed notification, tracked independently from Payments until automatically or manually matched (in full or split) to issued documents or Expenses, or ignored.
+_Avoid_: Bank transaction, bank record, statement line
 
 **QR Platba**:
 A Czech SPAYD-formatted payment QR code embedded on issued documents and public share links for instant bank transfer scanning.

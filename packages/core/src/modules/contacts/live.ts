@@ -40,8 +40,9 @@ import { orUnavailable } from "../../shared/errors";
 import { sha256Hex } from "../../shared/hash";
 import { withIdempotency } from "../../shared/idempotency";
 import { IdGenerator, newId } from "../../shared/ids";
-import type { CoreStoreShape, UniqueViolation } from "../../store/CoreStore";
+import type { CoreStoreService, UniqueViolation } from "../../store/CoreStore";
 import { CoreStore, StoreUnavailable } from "../../store/CoreStore";
+import { Alerts } from "../notifications/emit";
 import { RegistryLookup, validateIco } from "../workspaces/registry";
 import { decodeInput, foldText, invalidAt } from "./input";
 import type { ContactRow, ContactSaveFields, ContactViewData } from "./model";
@@ -69,8 +70,11 @@ export interface ContactsImpl {
   ) => Effect.Effect<ContactViewData, Invalid | NotFound | Unavailable | Forbidden>;
   readonly save: (
     caller: Caller,
-    input: ContactInput & { readonly id?: ContactId; readonly expectedRevision?: number },
-    opts?: RequestOptions,
+    input: ContactInput & {
+      readonly id?: ContactId | undefined;
+      readonly expectedRevision?: number | undefined;
+    },
+    opts?: RequestOptions & { readonly create?: boolean },
   ) => Effect.Effect<ContactViewData, Invalid | NotFound | Conflict | Forbidden | Unavailable>;
   readonly archive: (
     caller: Caller,
@@ -80,11 +84,16 @@ export interface ContactsImpl {
     caller: Caller,
     id: ContactId,
   ) => Effect.Effect<ContactViewData, NotFound | Forbidden | Unavailable>;
+  readonly findByIco: (
+    caller: Caller,
+    ico: string,
+  ) => Effect.Effect<ContactViewData | null, Forbidden | Unavailable>;
   readonly search: (
     caller: Caller,
     q: {
       readonly text?: string;
       readonly role?: ContactRole;
+      readonly ico?: string;
       readonly cursor?: string;
       /** 1 to 100, default 50 (http-mcp-contracts 342). */
       readonly limit?: number;
@@ -102,20 +111,39 @@ const onUniqueViolation = (violation: UniqueViolation): Effect.Effect<never, Con
     ? Effect.fail(duplicateIco)
     : Effect.die(violation);
 
+/** On create, a client-minted primary key collision is also `Conflict{duplicate}`. */
+const onCreateUniqueViolation =
+  (clientId: ContactId | undefined) =>
+  (violation: UniqueViolation): Effect.Effect<never, Conflict> =>
+    clientId !== undefined && violation.constraint === "primary"
+      ? Effect.fail(duplicateIco)
+      : onUniqueViolation(violation);
+
+const encodeContactViewJson = Schema.encodeOption(Schema.toCodecJson(ContactViewSchema));
+const toContactJsonObject = (view: ContactViewData): Schema.JsonObject =>
+  Option.getOrThrow(encodeContactViewJson(view).pipe(Option.filter(Schema.is(Schema.JsonObject))));
+
 /** One change per view field that differs (audit `changes`, rule C5). */
 const changesOf = (
   before: ContactViewData | null,
   after: ContactViewData,
 ): AuditEntry["changes"] => {
   // The remote link is bookkeeping of a BYO anchor, not a user-visible change.
+  const beforeJson = before === null ? null : toContactJsonObject(before);
+  const afterJson = toContactJsonObject(after);
   const { remote: _remote, ...fields } = after;
   const keys = EffectRecord.keys(fields);
   return EffectArray.map(
     EffectArray.filter(
       EffectArray.filter(keys, (key) => key !== "id" && key !== "revision"),
-      (key) => before === null || canonicalJson(before[key]) !== canonicalJson(after[key]),
+      (key) =>
+        beforeJson === null || canonicalJson(beforeJson[key]) !== canonicalJson(afterJson[key]),
     ),
-    (key) => ({ path: key, before: before === null ? null : before[key], after: after[key] }),
+    (key) => ({
+      path: key,
+      before: beforeJson === null ? null : (beforeJson[key] ?? null),
+      after: afterJson[key] ?? null,
+    }),
   );
 };
 
@@ -168,8 +196,6 @@ const applyFields = (row: ContactRow, fields: ContactSaveFields, now: string): C
 const particularsOf = (row: ContactRow) =>
   canonicalJson([row.name, row.address, row.phone, row.note]);
 
-// IssueCode has no `contact.particulars_read_only` yet (packages/domain/src/action.ts is
-// formally guarded); the reason rides in the issue params.
 const checkParticularsWritable = (
   current: ContactRow,
   next: ContactRow,
@@ -178,9 +204,7 @@ const checkParticularsWritable = (
     ? Effect.void
     : Effect.fail(
         Invalid.make({
-          issues: [
-            { path: [], code: "request.malformed", params: { reason: "particulars_read_only" } },
-          ],
+          issues: [{ path: [], code: "contact.particulars_read_only" }],
         }),
       );
 
@@ -212,9 +236,10 @@ const sameContent = (a: ContactRow, b: ContactRow): boolean => {
 // bumps its revision and may move it, so a changed revision makes the cursor stale
 // (`page.cursor_mismatch`, which ui-port treats as "reload from the first page").
 
-const filterHash = (text: string, role: ContactRole | undefined) =>
-  Effect.map(sha256Hex(canonicalJson([text, role ?? null])), (hex) =>
-    EffectString.slice(0, 16)(hex),
+const filterHash = (text: string, role: ContactRole | undefined, ico: string | undefined) =>
+  Effect.map(
+    sha256Hex(canonicalJson(ico === undefined ? [text, role ?? null] : [text, role ?? null, ico])),
+    (hex) => EffectString.slice(0, 16)(hex),
   );
 
 const makeCursor = (filter: string, last: ContactRow) => `${filter}.${last.revision}.${last.id}`;
@@ -232,7 +257,7 @@ const parseCursor = (
 };
 
 type ContactRepository = Context.Service.Shape<typeof ContactsRepo>;
-type ContactContext = Context.Context<CoreStore | IdGenerator | ContactsRepo>;
+type ContactContext = Context.Context<CoreStore | IdGenerator | ContactsRepo | Alerts>;
 
 /**
  * Each `preferredSeriesByKind` entry must name a series of this Workspace that numbers that
@@ -284,17 +309,58 @@ const audit = (caller: Caller, before: ContactRow | null, after: ContactRow, act
     changes: changesOf(before === null ? null : toContactView(before), toContactView(after)),
   });
 
+const emitContactCreated = Effect.fn("emitContactCreated")(function* (
+  caller: Caller,
+  row: ContactRow,
+) {
+  const alerts = yield* Alerts;
+  yield* alerts.emit({
+    workspaceId: row.workspaceId,
+    actorUserId: caller._tag === "Member" ? caller.userId : null,
+    resource: { type: "Contact", id: row.id },
+    dedupeKey: `contact.created:${row.id}`,
+    params: {
+      topic: "contact.created",
+      version: 1,
+      contactId: row.id,
+      name: row.name,
+      ico: row.ico,
+    },
+  });
+});
+
+const emitContactUpdated = Effect.fn("emitContactUpdated")(function* (
+  caller: Caller,
+  row: ContactRow,
+) {
+  const alerts = yield* Alerts;
+  yield* alerts.emit({
+    workspaceId: row.workspaceId,
+    actorUserId: caller._tag === "Member" ? caller.userId : null,
+    resource: { type: "Contact", id: row.id },
+    dedupeKey: `contact.updated:${row.id}:${row.revision}`,
+    params: {
+      topic: "contact.updated",
+      version: 1,
+      contactId: row.id,
+      name: row.name,
+      ico: row.ico,
+    },
+  });
+});
+
 const create = Effect.fn("create")(function* (
   repo: ContactRepository,
   seriesLookup: Context.Service.Shape<typeof ContactSeriesLookup>,
   caller: Caller,
   workspaceId: WorkspaceId,
   fields: ContactSaveFields,
+  clientId?: ContactId,
 ) {
   if (fields.name === undefined) return yield* invalidAt(["name"], "request.malformed");
   const now = yield* nowIso;
   const row: ContactRow = {
-    id: yield* newId(ContactIdSchema.make),
+    id: clientId ?? (yield* newId(ContactIdSchema.make)),
     workspaceId,
     revision: 1,
     roles: uniqueRoles(fields.roles ?? ["customer"]),
@@ -321,8 +387,9 @@ const create = Effect.fn("create")(function* (
   yield* ensureIcoFree(repo, row);
   const inserted = yield* repo
     .insert(row)
-    .pipe(Effect.catchTag("UniqueViolation", onUniqueViolation));
+    .pipe(Effect.catchTag("UniqueViolation", onCreateUniqueViolation(clientId)));
   yield* audit(caller, null, inserted, "contact.save");
+  yield* emitContactCreated(caller, inserted);
   return inserted;
 });
 
@@ -353,6 +420,7 @@ const edit = Effect.fn("edit")(function* (
     .update(next, current.revision)
     .pipe(Effect.catchTag("UniqueViolation", onUniqueViolation));
   yield* audit(caller, current, updated, "contact.save");
+  yield* emitContactUpdated(caller, updated);
   return updated;
 });
 
@@ -402,6 +470,7 @@ const refresh = Effect.fn("refresh")(function* (
     }),
   );
   yield* audit(caller, current, updated, "contact.save");
+  yield* emitContactUpdated(caller, updated);
   return Option.some(updated);
 });
 
@@ -410,14 +479,14 @@ const UPSERT_ATTEMPTS = 3;
 
 /** Refreshes the active Contact holding the IČO, else inserts one (inside the transaction). */
 const upsertByIco = (
-  store: CoreStoreShape,
+  store: CoreStoreService,
   repo: ContactRepository,
   caller: Caller,
   workspaceId: WorkspaceId,
   result: RegistryResult,
   role: ContactRole | undefined,
   attempt: number,
-): Effect.Effect<ContactRow, StoreUnavailable, CoreStore | IdGenerator | ContactsRepo> =>
+): Effect.Effect<ContactRow, StoreUnavailable, CoreStore | IdGenerator | ContactsRepo | Alerts> =>
   Effect.gen(function* () {
     if (attempt > UPSERT_ATTEMPTS) {
       // Sustained contention is an expected outcome, not a bug: retryable Unavailable{database}.
@@ -450,7 +519,12 @@ const upsertByIco = (
     };
     // Savepoint: a concurrent fromIco may insert the same IČO first; then look again.
     return yield* store.transaction(repo.insert(fresh)).pipe(
-      Effect.tap((inserted) => audit(caller, null, inserted, "contact.save")),
+      Effect.tap((inserted) =>
+        Effect.andThen(
+          audit(caller, null, inserted, "contact.save"),
+          emitContactCreated(caller, inserted),
+        ),
+      ),
       Effect.catchTag("UniqueViolation", (violation) =>
         violation.constraint === CONTACTS_ACTIVE_ICO_UNIQUE ? again() : Effect.die(violation),
       ),
@@ -459,7 +533,7 @@ const upsertByIco = (
 
 const makeFromIco = (
   context: ContactContext,
-  store: CoreStoreShape,
+  store: CoreStoreService,
   repo: ContactRepository,
   registry: Context.Service.Shape<typeof RegistryLookup>,
 ): ContactsImpl["fromIco"] =>
@@ -488,22 +562,30 @@ const makeSave = (
       const { workspaceId } = yield* authorizeInWorkspace(caller, "contact.write");
       // The whole input, strictly: unknown fields, a malformed id or revision are Invalid.
       const { id, expectedRevision, ...fields } = yield* decodeInput(ContactSaveInput, input);
+      if ((opts?.create === true || id === undefined) && expectedRevision !== undefined) {
+        return yield* invalidAt(["expectedRevision"], "request.malformed");
+      }
       yield* checkFields(fields);
+      const payloadValue =
+        opts?.create === true
+          ? { fields, id, expectedRevision, create: true as const }
+          : { fields, id, expectedRevision };
       const row = yield* withIdempotency(
         {
           scope: { _tag: "Workspace", workspaceId },
           key: opts?.requestKey,
+          onClaim: opts?.onClaim,
           method: "Contacts.save",
           payload: {
             schema: ContactSavePayload,
-            value: { fields, id, expectedRevision },
+            value: payloadValue,
           },
           result: ContactViewSchema,
         },
         Effect.gen(function* () {
           const saved =
-            id === undefined
-              ? yield* create(repo, seriesLookup, caller, workspaceId, fields)
+            opts?.create === true || id === undefined
+              ? yield* create(repo, seriesLookup, caller, workspaceId, fields, id)
               : yield* edit(repo, seriesLookup, caller, workspaceId, id, expectedRevision, fields);
           return toContactView(saved);
         }),
@@ -516,7 +598,7 @@ const makeSave = (
 
 const makeArchive = (
   context: ContactContext,
-  store: CoreStoreShape,
+  store: CoreStoreService,
   repo: ContactRepository,
 ): ContactsImpl["archive"] =>
   Effect.fn("archive")(
@@ -550,6 +632,27 @@ const makeGet = (context: ContactContext, repo: ContactRepository): ContactsImpl
     (_) => orUnavailable(_),
   );
 
+const ICO_WHITESPACE = /\s+/gu;
+
+const normalizeIco = (raw: string): string =>
+  EffectString.replace(ICO_WHITESPACE, "")(EffectString.trim(raw));
+
+const makeFindByIco = (
+  context: ContactContext,
+  repo: ContactRepository,
+): ContactsImpl["findByIco"] =>
+  Effect.fn("findByIco")(
+    function* (caller: Caller, ico) {
+      const { workspaceId } = yield* authorizeInWorkspace(caller, "contact.read");
+      const normalized = normalizeIco(ico);
+      if (normalized === "") return null;
+      const found = yield* repo.findActiveByIco(workspaceId, normalized);
+      return Option.match(found, { onNone: () => null, onSome: toContactView });
+    },
+    Effect.provide(context),
+    (_) => orUnavailable(_),
+  );
+
 const makeSearch = (context: ContactContext, repo: ContactRepository): ContactsImpl["search"] =>
   Effect.fn("search")(
     function* (caller: Caller, q) {
@@ -559,11 +662,14 @@ const makeSearch = (context: ContactContext, repo: ContactRepository): ContactsI
         return yield* invalidAt(["limit"], "request.malformed");
       }
       const text = q.text === undefined ? "" : foldText(q.text);
-      const filter = yield* filterHash(text, q.role);
+      const icoRaw = q.ico === undefined ? "" : normalizeIco(q.ico);
+      const ico = icoRaw === "" ? undefined : icoRaw;
+      const filter = yield* filterHash(text, q.role, ico);
       const after = yield* searchAnchor(repo, workspaceId, q.cursor, filter);
       const rows = yield* repo.search(workspaceId, {
         text: text === "" ? undefined : text,
         role: q.role,
+        ico,
         after,
         limit: limit + 1,
       });
@@ -603,15 +709,17 @@ const searchPage = (rows: ReadonlyArray<ContactRow>, limit: number, filter: stri
 export const makeContacts: Effect.Effect<
   ContactsImpl,
   never,
-  CoreStore | IdGenerator | ContactsRepo | RegistryLookup | ContactSeriesLookup
+  CoreStore | IdGenerator | ContactsRepo | RegistryLookup | ContactSeriesLookup | Alerts
 > = Effect.gen(function* () {
   const store = yield* CoreStore;
   const repo = yield* ContactsRepo;
+  const alerts = yield* Alerts;
   // Only these services: the caller stays the one of each call.
   const ids = yield* IdGenerator;
   const context = Context.make(CoreStore, store).pipe(
     Context.add(IdGenerator, ids),
     Context.add(ContactsRepo, repo),
+    Context.add(Alerts, alerts),
   );
   const registry = yield* RegistryLookup;
   const seriesLookup = yield* ContactSeriesLookup;
@@ -621,17 +729,18 @@ export const makeContacts: Effect.Effect<
     save: makeSave(context, repo, seriesLookup),
     archive: makeArchive(context, store, repo),
     get: makeGet(context, repo),
+    findByIco: makeFindByIco(context, repo),
     search: makeSearch(context, repo),
   };
 });
 
 /**
- * `Contacts` on CoreStore, IdGenerator, `ContactsRepo`, the process-wide `RegistryLookup`
+ * `Contacts` on CoreStore, IdGenerator, `ContactsRepo`, `Alerts`, the process-wide `RegistryLookup`
  * (shared with `Workspaces.lookupCompany`, rule W9) and `ContactSeriesLookup` (from the
  * numbering module at integration).
  */
 export const ContactsLive: Layer.Layer<
   Contacts,
   never,
-  CoreStore | IdGenerator | ContactsRepo | RegistryLookup | ContactSeriesLookup
+  CoreStore | IdGenerator | ContactsRepo | RegistryLookup | ContactSeriesLookup | Alerts
 > = Layer.effect(Contacts, makeContacts);

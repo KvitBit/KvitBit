@@ -5,6 +5,8 @@
  * build-time services overrode or stood in for the call-site ones.
  */
 import { describe, expect, test } from "bun:test";
+import { makeRequestOutcome } from "@kvitbit/core";
+import { TestCore } from "@kvitbit/core/testing";
 import type { DocumentInput } from "@kvitbit/domain/contract";
 import {
   Contacts,
@@ -21,8 +23,6 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
-import { makeRequestOutcome } from "../../src/shared/requestOutcome";
-import { TestCore } from "../../src/testing";
 import { account, TEST_NOW } from "../helpers";
 import { dec, fixing, onboard, registry } from "./documents-fixtures";
 

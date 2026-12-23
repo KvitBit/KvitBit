@@ -23,8 +23,13 @@ const { dirname, extname, join, relative, resolve, sep } = Path.Path.pipe(
 const CHECKOUT = resolve(import.meta.dirname, "../../../..");
 const FIXTURE = resolve(import.meta.dirname, "fixtures/reachability");
 
-// The web and mobile adapter directories are sinks: IndexedDB/AsyncStorage, locks, KeyValue, coordination and remote.
-const SINKS = ["packages/ui-port/src/api/transport", "apps/web/src/local", "apps/mobile/src/local"];
+// The local-adapters package and web/mobile adapter directories are sinks: IndexedDB/AsyncStorage, locks, KeyValue, coordination and remote.
+const SINKS = [
+  "packages/ui-port/src/api/transport",
+  "packages/local-adapters/src",
+  "apps/web/src/local",
+  "apps/mobile/src/local",
+];
 // Shell commands require the session; pages, UI, mobile features and WebMCP reach data through LocalStore.
 const CHECKS = [
   {
@@ -35,9 +40,9 @@ const CHECKS = [
   { sources: ["packages/ui-port/src/local"], sinks: SINKS },
 ];
 
-const codeExtensions = [".ts", ".tsx", ".etsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"];
+const codeExtensions = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"];
 const substitutions: Readonly<Record<string, ReadonlyArray<string>>> = {
-  ".js": [".ts", ".tsx", ".etsx"],
+  ".js": [".ts", ".tsx"],
   ".jsx": [".tsx"],
   ".mjs": [".mts"],
   ".cjs": [".cts"],
@@ -337,7 +342,7 @@ const violations = (reachability: Reachability) =>
     }),
   );
 
-// Each path names a directory or one module: `app/shell-commands` matches `app/shell-commands.etsx`.
+// Each path names a directory or one module: `app/shell-commands` matches `app/shell-commands.tsx`.
 const within = (root: string, paths: ReadonlyArray<string>) => (file: string) => {
   const stem = Str.slice(0, file.length - extname(file).length)(file);
   return Arr.some(paths, (path) => {

@@ -24,16 +24,15 @@ import {
   DocumentSummary,
   DocumentView,
   ExpenseId,
-  ExpenseStatus,
+  ExpenseInput,
   ExpenseSummary,
-  ExpenseSupplierRef,
   ExpenseView,
   FxRateView,
   IsoDate,
   Locale,
   Money,
+  NotificationId,
   NumberingSeriesView,
-  OpenStruct,
   Page,
   PaymentMethod,
   PaymentView,
@@ -56,6 +55,7 @@ import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import { CorrectionLines, DeliveryQueued, SendInput } from "./groups/documents";
+import { MarkAllReadResult, NotificationPage } from "./groups/notifications";
 import {
   ContactRole,
   ExpenseListQuery,
@@ -72,6 +72,8 @@ export const MCP_SUPPORTED_PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "202
 export const MCP_DEFAULT_PROTOCOL_VERSION = "2025-03-26";
 export const MCP_SERVER_NAME = "kvitbit";
 export const MCP_PATH = "/mcp";
+export const MCP_SESSION_HEADER = "mcp-session-id";
+export const MCP_MAX_SUBSCRIPTIONS_PER_SESSION = 100;
 
 // --- Shared argument pieces --------------------------------------------------------------------
 
@@ -333,13 +335,10 @@ export const UpsertContactArgs = Schema.Struct({
       ),
     ),
   );
-// HTTP v1 has an open expense body. MCP clients need the nested supplier fields for discovery.
-export const McpExpenseInput = OpenStruct({
-  supplier: ExpenseSupplierRef.pipe(Schema.NullOr, Schema.optional),
-  status: Schema.optional(ExpenseStatus),
-});
+/** @alias MCP expense creation reuses the closed domain `ExpenseInput` schema. */
+export { ExpenseInput as McpExpenseInput };
 export const RecordExpenseArgs = Schema.Struct({
-  expense: McpExpenseInput,
+  expense: ExpenseInput,
   idempotencyKey: IdempotencyArg,
 });
 export const RecordPaymentArgs = Schema.Struct({
@@ -393,6 +392,13 @@ export const CreateCreditNoteArgs = Schema.Struct({
   correctedOn: Schema.optional(IsoDate),
   ...ConfirmArgs,
 });
+export const ListNotificationsArgs = Schema.Struct({
+  unreadOnly: Schema.optional(Schema.Boolean),
+  ...PageArgs,
+});
+export const MarkNotificationReadArgs = Schema.Struct({
+  notificationId: NotificationId,
+});
 
 // --- Tool results ------------------------------------------------------------------------------
 
@@ -422,6 +428,10 @@ const ReportResult = Schema.Struct({
 });
 const ContactResult = Schema.Struct({ contact: ContactView });
 const ExpenseResult = Schema.Struct({ expense: ExpenseView });
+export const MarkNotificationReadResult = Schema.Struct({
+  notificationId: NotificationId,
+  read: Schema.Boolean,
+});
 
 // --- Catalog -----------------------------------------------------------------------------------
 
@@ -468,7 +478,7 @@ const tool = <const Name extends string>(
   return { name, ...rest, annotations: hints(flags), closedInput: CLOSED_ARGS.has(rest.input) };
 };
 
-/** The 29 curated tools of section 6.5, in table order. */
+/** The 32 curated tools of section 6.5 and ADR-0016, in table order. */
 export const MCP_TOOLS = [
   tool("get_workspace", {
     flows: ["2.3", "10.1"],
@@ -731,6 +741,33 @@ export const MCP_TOOLS = [
     input: CreateCreditNoteArgs,
     output: twoStepOutput(DocumentResult),
   }),
+  tool("list_notifications", {
+    flows: ["11.1"],
+    actions: ["notification.read"],
+    scope: "notifications:read",
+    mode: "single",
+    hints: ["RO"],
+    input: ListNotificationsArgs,
+    output: NotificationPage,
+  }),
+  tool("mark_notification_read", {
+    flows: ["11.1"],
+    actions: ["notification.write"],
+    scope: "notifications:write",
+    mode: "single",
+    hints: ["I"],
+    input: MarkNotificationReadArgs,
+    output: MarkNotificationReadResult,
+  }),
+  tool("mark_all_notifications_read", {
+    flows: ["11.1"],
+    actions: ["notification.write"],
+    scope: "notifications:write",
+    mode: "single",
+    hints: ["I"],
+    input: NoArgs,
+    output: MarkAllReadResult,
+  }),
 ] as const;
 
 export type McpToolName = (typeof MCP_TOOLS)[number]["name"];
@@ -787,57 +824,101 @@ export interface McpResourceDefinition {
   readonly uri: string;
   readonly mimeType: string;
   readonly action: Action | null;
+  /** Whether clients may subscribe to `notifications/resources/updated` for this resource. */
+  readonly subscribable: boolean;
 }
 
 export const MCP_RESOURCES: ReadonlyArray<McpResourceDefinition> = [
   {
     kind: "static",
+    uri: "kvitbit://notifications",
+    mimeType: "application/json",
+    action: "notification.read",
+    subscribable: true,
+  },
+  {
+    kind: "static",
     uri: "kvitbit://workspace",
     mimeType: "application/json",
     action: "workspace.read",
+    subscribable: true,
   },
   {
     kind: "static",
     uri: "kvitbit://templates",
     mimeType: "application/json",
     action: "template.read",
+    subscribable: true,
   },
   {
     kind: "static",
     uri: "kvitbit://price-list",
     mimeType: "application/json",
     action: "priceList.read",
+    subscribable: true,
   },
-  { kind: "static", uri: "kvitbit://guide", mimeType: "text/markdown", action: null },
+  {
+    kind: "static",
+    uri: "kvitbit://documents",
+    mimeType: "application/json",
+    action: "document.read",
+    subscribable: true,
+  },
+  {
+    kind: "static",
+    uri: "kvitbit://contacts",
+    mimeType: "application/json",
+    action: "contact.read",
+    subscribable: true,
+  },
+  {
+    kind: "static",
+    uri: "kvitbit://expenses",
+    mimeType: "application/json",
+    action: "expense.read",
+    subscribable: true,
+  },
+  {
+    kind: "static",
+    uri: "kvitbit://guide",
+    mimeType: "text/markdown",
+    action: null,
+    subscribable: false,
+  },
   {
     kind: "template",
     uri: "kvitbit://documents/{documentId}",
     mimeType: "application/json",
     action: "document.read",
+    subscribable: true,
   },
   {
     kind: "template",
     uri: "kvitbit://documents/{documentId}/pdf{?template,language}",
     mimeType: "application/pdf",
     action: "document.pdf",
+    subscribable: false,
   },
   {
     kind: "template",
     uri: "kvitbit://contacts/{contactId}",
     mimeType: "application/json",
     action: "contact.read",
+    subscribable: true,
   },
   {
     kind: "template",
     uri: "kvitbit://expenses/{expenseId}",
     mimeType: "application/json",
     action: "expense.read",
+    subscribable: true,
   },
   {
     kind: "template",
     uri: "kvitbit://expenses/{expenseId}/attachments/{attachmentId}",
     mimeType: "application/octet-stream", // the stored type, served as a blob
     action: "expense.attachment.read",
+    subscribable: false,
   },
 ];
 

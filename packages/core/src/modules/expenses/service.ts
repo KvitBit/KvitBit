@@ -62,15 +62,12 @@ import { withIdempotency } from "../../shared/idempotency";
 import { IdGenerator, newId } from "../../shared/ids";
 import { checkRevision } from "../../shared/revision";
 import { CoreStore } from "../../store/CoreStore";
+import { Alerts } from "../notifications/emit";
 import type { ExpenseFields, ExpenseRow, SupplierRecord, SupplierRef } from "./model";
 import {
   computeFigures,
   decodeFields,
-  encodeAttachment,
-  encodeSummary,
-  encodeView,
   invalid,
-  isJsonValue,
   needsFixing,
   percentOf,
   resolveFx,
@@ -78,6 +75,7 @@ import {
   taxPointOf,
   validateComplete,
   viewFields,
+  viewToJsonObject,
 } from "./model";
 import { ExpensesRepo } from "./repo";
 import { SNIFFABLE_TYPES, sniffing } from "./sniff";
@@ -128,15 +126,15 @@ export interface ExpensesImpl {
     id: ExpenseId,
     expectedRevision: number,
   ) => Effect.Effect<void, NotFound | Conflict | Forbidden | Unavailable>;
-  readonly attach: (
+  readonly attach: <E = never>(
     caller: Caller,
     id: ExpenseId,
     file: {
       readonly name: string;
       readonly contentType: string;
-      readonly bytes: Stream.Stream<Uint8Array>;
+      readonly bytes: Stream.Stream<Uint8Array, E>;
     },
-  ) => Effect.Effect<AttachmentView, NotFound | Invalid | Unavailable | Forbidden>;
+  ) => Effect.Effect<AttachmentView, NotFound | Invalid | Unavailable | Forbidden | E>;
   readonly detach: (
     caller: Caller,
     id: ExpenseId,
@@ -171,6 +169,7 @@ export const makeExpenses = Effect.fn("makeExpenses")(function* (options: Expens
   const blobs = yield* BlobStorage;
   const rates = yield* FxFixings;
   const suppliers = yield* ExpenseSuppliers;
+  const alerts = yield* Alerts;
   const ids = yield* IdGenerator;
 
   const provide = <A, E>(
@@ -178,7 +177,7 @@ export const makeExpenses = Effect.fn("makeExpenses")(function* (options: Expens
   ): Effect.Effect<A, E> =>
     effect.pipe(Effect.provideService(CoreStore, store), Effect.provideService(IdGenerator, ids));
 
-  const services = { store, repo, blobs, rates, suppliers, ...limits };
+  const services = { store, repo, blobs, rates, suppliers, alerts, ...limits };
   const impl: ExpensesImpl = {
     record: (caller, input, opts) => provide(recordExpense(services, caller, input, opts)),
     edit: (caller, id, patch, expectedRevision) =>
@@ -204,6 +203,7 @@ const AUDITED: ReadonlyArray<keyof ReturnType<typeof viewFields>> = [
   "status",
   "supplier",
   "supplierDocumentNumber",
+  "variableSymbol",
   "issuedOn",
   "taxableSupplyOn",
   "dueOn",
@@ -238,6 +238,7 @@ interface ExpenseServices {
   readonly blobs: BlobStorage["Service"];
   readonly rates: FxFixings["Service"];
   readonly suppliers: ExpenseSuppliers["Service"];
+  readonly alerts: Alerts["Service"];
   readonly maxBytes: number;
   readonly types: ReadonlyArray<string>;
 }
@@ -250,22 +251,80 @@ const getLive = (repo: ExpensesRepo["Service"], ws: WorkspaceId, id: ExpenseId) 
 const lockLive = (repo: ExpensesRepo["Service"], ws: WorkspaceId, id: ExpenseId) =>
   Effect.flatMap(repo.lock(ws, id), live);
 
+const snapshotSupplier = (record: SupplierRecord): SupplierRecord => ({
+  contactId: record.contactId,
+  name: record.name,
+  ico: record.ico,
+  dic: record.dic,
+  country: record.country ?? null,
+});
+
 const resolveSupplier = (
   suppliers: ExpenseSuppliers["Service"],
   caller: Caller,
   ref: SupplierRef,
-) =>
-  "contact" in ref
-    ? suppliers.contact(caller, ref.contact)
-    : "ico" in ref
-      ? suppliers.fromIco(caller, ref.ico)
-      : Effect.succeed<SupplierRecord>({
-          contactId: null,
-          name: ref.manual.name,
-          ico: ref.manual.ico ?? null,
-          dic: ref.manual.dic ?? null,
-          country: ref.manual.country ?? null,
-        });
+) => {
+  if ("contact" in ref) return Effect.map(suppliers.contact(caller, ref.contact), snapshotSupplier);
+  if ("ico" in ref) return Effect.map(suppliers.fromIco(caller, ref.ico), snapshotSupplier);
+  return Effect.succeed<SupplierRecord>(
+    snapshotSupplier({
+      contactId: null,
+      name: ref.manual.name,
+      ico: ref.manual.ico ?? null,
+      dic: ref.manual.dic ?? null,
+      country: ref.manual.country ?? null,
+    }),
+  );
+};
+
+const EXPENSE_VS_PATTERN = /^\d{1,10}$/;
+
+const parseExpenseVariableSymbol = (
+  value: string | null,
+): Effect.Effect<string | null, Invalid> => {
+  if (value === null) return Effect.succeed(null);
+  const trimmed = EffectString.trim(value);
+  if (trimmed === "") return Effect.succeed(null);
+  if (!EXPENSE_VS_PATTERN.test(trimmed)) {
+    return Effect.fail(invalid("expense.variable_symbol_invalid", ["variableSymbol"]));
+  }
+  return Effect.succeed(trimmed);
+};
+
+const keep = <A>(existing: A, patch: A | undefined): A => (patch === undefined ? existing : patch);
+
+const patchTotal = (
+  existing: ExpenseRow["total"],
+  patch: ExpenseFields["total"],
+): ExpenseRow["total"] => {
+  if (patch === undefined) return existing;
+  return patch === null ? null : BigDecimal.normalize(patch);
+};
+
+const patchVatLines = (
+  existing: ExpenseRow["vatLines"],
+  patch: ExpenseFields["vat"],
+): ExpenseRow["vatLines"] => {
+  if (patch === undefined) return existing;
+  if (patch === null) return null;
+  return EffectArray.map(patch, (l) => ({
+    treatment: l.treatment,
+    base: BigDecimal.normalize(l.base),
+    vat: BigDecimal.normalize(l.vat ?? BigDecimal.fromBigInt(0n)),
+    selfAssessed: l.selfAssessed ?? null,
+  }));
+};
+
+const patchSupplier = Effect.fn("patchSupplier")(function* (
+  suppliers: ExpenseSuppliers["Service"],
+  caller: Caller,
+  existing: ExpenseRow["supplier"],
+  patch: ExpenseFields["supplier"],
+) {
+  if (patch === undefined) return existing;
+  if (patch === null) return null;
+  return yield* resolveSupplier(suppliers, caller, patch);
+});
 
 /** Applies the given fields onto `base` (absent keys keep, null clears). */
 const applyFields = Effect.fn("applyFields")(function* (
@@ -274,40 +333,23 @@ const applyFields = Effect.fn("applyFields")(function* (
   base: ExpenseRow,
   fields: ExpenseFields,
 ) {
-  const supplier =
-    fields.supplier === undefined
-      ? base.supplier
-      : fields.supplier === null
-        ? null
-        : yield* resolveSupplier(suppliers, caller, fields.supplier);
-  const keep = <A>(existing: A, patch: A | undefined): A =>
-    patch === undefined ? existing : patch;
+  const supplier = yield* patchSupplier(suppliers, caller, base.supplier, fields.supplier);
+  const variableSymbol =
+    fields.variableSymbol === undefined
+      ? base.variableSymbol
+      : yield* parseExpenseVariableSymbol(fields.variableSymbol);
   const next: ExpenseRow = {
     ...base,
     status: fields.status ?? base.status,
     supplier,
     supplierDocumentNumber: keep(base.supplierDocumentNumber, fields.supplierDocumentNumber),
+    variableSymbol,
     issuedOn: keep(base.issuedOn, fields.issuedOn),
     taxableSupplyOn: keep(base.taxableSupplyOn, fields.taxableSupplyOn),
     dueOn: keep(base.dueOn, fields.dueOn),
     currency: keep(base.currency, fields.currency),
-    total:
-      fields.total === undefined
-        ? base.total
-        : fields.total === null
-          ? null
-          : BigDecimal.normalize(fields.total),
-    vatLines:
-      fields.vat === undefined
-        ? base.vatLines
-        : fields.vat === null
-          ? null
-          : EffectArray.map(fields.vat, (l) => ({
-              treatment: l.treatment,
-              base: BigDecimal.normalize(l.base),
-              vat: BigDecimal.normalize(l.vat ?? BigDecimal.fromBigInt(0n)),
-              selfAssessed: l.selfAssessed ?? null,
-            })),
+    total: patchTotal(base.total, fields.total),
+    vatLines: patchVatLines(base.vatLines, fields.vat),
     deductiblePercent:
       fields.deductibility === undefined ? base.deductiblePercent : percentOf(fields.deductibility),
     category: keep(base.category, fields.category),
@@ -363,11 +405,11 @@ const finish = (row: ExpenseRow, fx: FxRate | null) =>
     : Effect.map(validate(row), () => ({ ...row, figures: computeFigures(row, fx) }));
 
 const viewOf = (repo: ExpensesRepo["Service"], ws: WorkspaceId, row: ExpenseRow) =>
-  Effect.map(repo.attachmentsOf(ws, [row.id]), (atts) => encodeView(viewFields(row, atts)));
+  Effect.map(repo.attachmentsOf(ws, [row.id]), (atts) => viewFields(row, atts));
 
 const auditChanges = (before: ExpenseRow, after: ExpenseRow) => {
-  const b = encodeView(viewFields(before, []));
-  const a = encodeView(viewFields(after, []));
+  const b = viewToJsonObject(viewFields(before, []));
+  const a = viewToJsonObject(viewFields(after, []));
   return EffectArray.flatMap(AUDITED, (key) =>
     canonicalJson(b[key]) === canonicalJson(a[key])
       ? []
@@ -376,10 +418,6 @@ const auditChanges = (before: ExpenseRow, after: ExpenseRow) => {
 };
 
 const subject = (id: ExpenseId) => ({ entity: "Expense" as const, id });
-
-/** Open fields must be plain JSON (what the wire delivers) to be fingerprinted (C3). */
-const requireJson = (value: ExpenseInputType | ExpensePatch) =>
-  isJsonValue(value) ? Effect.void : Effect.fail(invalid("request.malformed", []));
 
 /** An Expense with payments stays complete and keeps the currency of its payments (P1). */
 const preservePaymentTerms = (current: ExpenseRow, prepared: ExpenseRow) => {
@@ -393,34 +431,38 @@ const preservePaymentTerms = (current: ExpenseRow, prepared: ExpenseRow) => {
   return Effect.void;
 };
 
+const duplicateExpense = Conflict.make({ reason: "duplicate" });
+
 const recordExpense = Effect.fnUntraced(
   function* (
-    { repo, rates, suppliers }: ExpenseServices,
+    { repo, rates, suppliers, alerts }: ExpenseServices,
     ...[caller, input, opts]: Parameters<ExpensesImpl["record"]>
   ) {
     const { caller: workspaceCaller, workspaceId } = yield* authorizeInWorkspace(
       caller,
       "expense.write",
     );
-    yield* requireJson(input);
+    const decoded = yield* decodeFields(input);
+    const { id: clientId, ...fields } = decoded;
     return yield* withIdempotency(
       {
         scope: { _tag: "Workspace", workspaceId },
         key: opts?.requestKey,
+        onClaim: opts?.onClaim,
         method: "Expenses.record",
-        payload: { schema: ExpenseInput, value: input },
+        payload: { schema: ExpenseInput, value: decoded },
         result: ExpenseViewSchema,
       },
       Effect.gen(function* () {
-        const fields = yield* decodeFields(input);
         const now = yield* nowIso;
         const empty: ExpenseRow = {
-          id: yield* newId(ExpenseIdSchema.make),
+          id: clientId ?? (yield* newId(ExpenseIdSchema.make)),
           workspaceId,
           revision: 1,
           status: "complete",
           supplier: null,
           supplierDocumentNumber: null,
+          variableSymbol: null,
           issuedOn: null,
           taxableSupplyOn: null,
           dueOn: null,
@@ -441,12 +483,35 @@ const recordExpense = Effect.fnUntraced(
         const merged = yield* applyFields(suppliers, workspaceCaller, empty, fields);
         const fx = yield* prepareRate(rates, merged, null);
         const row = yield* finish(merged, fx);
-        const saved = yield* repo.insert(row);
+        const saved = yield* repo
+          .insert(row)
+          .pipe(
+            Effect.catchTag("UniqueViolation", (e) =>
+              clientId !== undefined && e.constraint === "primary"
+                ? Effect.fail(duplicateExpense)
+                : Effect.die(e),
+            ),
+          );
         yield* appendAudit(workspaceCaller, {
           workspaceId,
           subject: subject(saved.id),
           action: "expense.record",
           revision: saved.revision,
+        });
+        yield* alerts.emit({
+          workspaceId,
+          actorUserId: workspaceCaller._tag === "Member" ? workspaceCaller.userId : null,
+          resource: { type: "Expense", id: saved.id },
+          dedupeKey: `expense.created:${saved.id}`,
+          params: {
+            topic: "expense.created",
+            version: 1,
+            expenseId: saved.id,
+            description: saved.note ?? saved.supplierDocumentNumber ?? null,
+            currency: saved.currency,
+            amount: formatExpenseAmount(saved),
+            supplierName: saved.supplier?.name ?? null,
+          },
         });
         return yield* viewOf(repo, workspaceId, saved);
       }),
@@ -455,6 +520,16 @@ const recordExpense = Effect.fnUntraced(
   orUnavailable,
   dieOnUnique,
 );
+
+function formatExpenseAmount(saved: {
+  readonly figures: {
+    readonly totals: { readonly gross: { readonly amount: BigDecimal.BigDecimal } };
+  } | null;
+  readonly total: BigDecimal.BigDecimal | null;
+}): string | null {
+  if (saved.figures !== null) return BigDecimal.format(saved.figures.totals.gross.amount);
+  return saved.total === null ? null : BigDecimal.format(saved.total);
+}
 
 const editExpense = Effect.fnUntraced(
   function* (
@@ -465,8 +540,8 @@ const editExpense = Effect.fnUntraced(
       caller,
       "expense.write",
     );
-    yield* requireJson(patch);
     const fields = yield* decodeFields(patch);
+    if (fields.id !== undefined) return yield* invalid("request.malformed", ["id"]);
     const existing = yield* getLive(repo, workspaceId, id);
     // The CNB fixing (read-only, may call out) is fetched before the lock, from an unlocked
     // read at the expected revision; the supplier is resolved inside the transaction because
@@ -503,7 +578,7 @@ const editExpense = Effect.fnUntraced(
 
 const removeExpense = Effect.fnUntraced(
   function* (
-    { store, repo }: ExpenseServices,
+    { store, repo, alerts }: ExpenseServices,
     ...[caller, id, expectedRevision]: Parameters<ExpensesImpl["remove"]>
   ) {
     const { workspaceId } = yield* authorizeInWorkspace(caller, "expense.write");
@@ -525,6 +600,20 @@ const removeExpense = Effect.fnUntraced(
           action: "expense.remove",
           revision: saved.revision,
         });
+        yield* alerts.emit({
+          workspaceId,
+          actorUserId: caller._tag === "Member" ? caller.userId : null,
+          resource: { type: "Expense", id: saved.id },
+          dedupeKey: `expense.deleted:${saved.id}`,
+          params: {
+            topic: "expense.deleted",
+            version: 1,
+            expenseId: saved.id,
+            description: saved.note ?? saved.supplierDocumentNumber ?? null,
+            currency: saved.currency,
+            amount: formatExpenseAmount(saved),
+          },
+        });
       }),
     );
   },
@@ -533,9 +622,15 @@ const removeExpense = Effect.fnUntraced(
 );
 
 const attachFile = Effect.fnUntraced(
-  function* (
+  function* <E = never>(
     { store, repo, blobs, maxBytes, types }: ExpenseServices,
-    ...[caller, id, file]: Parameters<ExpensesImpl["attach"]>
+    caller: Caller,
+    id: ExpenseId,
+    file: {
+      readonly name: string;
+      readonly contentType: string;
+      readonly bytes: Stream.Stream<Uint8Array, E>;
+    },
   ) {
     const { workspaceId } = yield* authorizeInWorkspace(caller, "expense.write");
     const contentType = EffectString.toLowerCase(
@@ -604,7 +699,7 @@ const attachFile = Effect.fnUntraced(
         }),
       );
     const { row, expenseRevision } = result;
-    return encodeAttachment({
+    return {
       id: row.id,
       expenseId: row.expenseId,
       name: row.name,
@@ -613,7 +708,7 @@ const attachFile = Effect.fnUntraced(
       sha256: row.sha256,
       createdAt: row.createdAt,
       expenseRevision,
-    });
+    };
   },
   // The Expense row is locked in the transaction, so its update cannot race.
   Effect.catchTag("Conflict", (e) => Effect.die(e)),
@@ -686,7 +781,13 @@ const readAttachment = Effect.fnUntraced(function* (
       Effect.fail(Unavailable.make({ dependency: "blob_storage" })),
     ),
   );
-  return { filename: row.name, contentType: row.contentType, bytes } satisfies FileDownload;
+  return {
+    filename: row.name,
+    contentType: row.contentType,
+    sha256: row.sha256,
+    sizeBytes: row.bytes,
+    bytes,
+  } satisfies FileDownload;
 }, orUnavailable);
 
 const getExpense = Effect.fnUntraced(function* (
@@ -697,7 +798,7 @@ const getExpense = Effect.fnUntraced(function* (
   // One snapshot for the row and its attachments, so the view matches its revision.
   const { row, attachments } = yield* store.transaction(repo.detail(workspaceId, id));
   if (row.removedAt !== null) return yield* notFound(id);
-  return encodeView(viewFields(row, attachments));
+  return viewFields(row, attachments);
 }, orUnavailable);
 
 const decodePageBoundary = (cursor: ExpenseQuery["cursor"], filter: string) => {
@@ -717,12 +818,17 @@ const listExpenses = Effect.fnUntraced(function* (
   if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
     return yield* invalid("request.malformed", ["limit"]);
   }
-  const filter = q.incomplete === true ? "incomplete" : "all";
+  const statusFilter = q.incomplete === true ? "incomplete" : "all";
+  const filter =
+    q.supplierContactId === undefined
+      ? statusFilter
+      : `${statusFilter}:supplier:${q.supplierContactId}`;
   const beforeId = yield* decodePageBoundary(q.cursor, filter);
   // Rows and attachment counts come from one snapshot (one repository read).
   const rows = yield* store.transaction(
     repo.page(workspaceId, {
-      status: filter === "incomplete" ? "incomplete" : undefined,
+      status: statusFilter === "incomplete" ? "incomplete" : undefined,
+      supplierContactId: q.supplierContactId,
       beforeId,
       limit: limit + 1,
     }),
@@ -730,7 +836,7 @@ const listExpenses = Effect.fnUntraced(function* (
   const items = rows.slice(0, limit);
   const last = items.at(-1);
   return {
-    items: EffectArray.map(items, (r) => encodeSummary(summaryFields(r.row, r.attachments))),
+    items: EffectArray.map(items, (r) => summaryFields(r.row, r.attachments)),
     nextCursor:
       rows.length > limit && last !== undefined
         ? yield* encodeCursor([filter, last.row.id]).pipe(Effect.orDie)

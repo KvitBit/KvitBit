@@ -27,14 +27,15 @@ import { pragueDate } from "../../engines/calendar";
 import { can } from "../../policy/can";
 import { authorizeInWorkspace } from "../../policy/Policy";
 import { orUnavailable } from "../../shared/errors";
-import { CoreStore, type CoreStoreShape } from "../../store/CoreStore";
+import { CoreStore, type CoreStoreService } from "../../store/CoreStore";
 
 /** The read action that guards each collection (core-ports 2.3). */
-export const SYNC_READ_ACTION = {
+const SYNC_READ_ACTION = {
   contacts: "contact.read",
   priceListItems: "priceList.read",
   expenses: "expense.read",
   documents: "document.read",
+  bankMovements: "payment.read",
 } as const satisfies { readonly [C in SyncCollection]: Action };
 
 export const makeSync: Effect.Effect<Sync["Service"], never, CoreStore> = Effect.map(
@@ -57,7 +58,7 @@ export const makeSync: Effect.Effect<Sync["Service"], never, CoreStore> = Effect
 export const SyncLive: Layer.Layer<Sync, never, CoreStore> = Layer.effect(Sync, makeSync);
 
 const readFeed = Effect.fnUntraced(function* (
-  store: CoreStoreShape,
+  store: CoreStoreService,
   caller: Caller,
   q: ChangeFeedQuery,
 ) {
@@ -88,7 +89,7 @@ const readFeed = Effect.fnUntraced(function* (
 });
 
 const readCollectionTag = Effect.fnUntraced(function* (
-  store: CoreStoreShape,
+  store: CoreStoreService,
   caller: Caller,
   collection: SyncCollection,
 ) {
@@ -159,7 +160,7 @@ const resumeAfter = (
       );
 
 /** Bit `i` stands for `SYNC_COLLECTIONS[i]`. */
-export const collectionMask = (collections: ReadonlyArray<SyncCollection>): number =>
+const collectionMask = (collections: ReadonlyArray<SyncCollection>): number =>
   EffectArray.reduce(collections, 0, (mask, c) => mask | (1 << SYNC_COLLECTIONS.indexOf(c)));
 
 /** Deduplicated, in `SYNC_COLLECTIONS` order. */
