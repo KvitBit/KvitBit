@@ -628,6 +628,7 @@ export const cs: ImportSessionLocaleCatalog<"cs"> = {
     subtitleIncomplete: "Soubor končí neočekávaně. Exportujte ho znovu, aby nechyběla data.",
     subtitleUnrecognized:
       "Kvitbit tento formát souboru nerozpoznal. Exportujte soubor znovu v podporovaném formátu.",
+    subtitleReadable: "Vyberte nový export, který tento soubor nahradí.",
     subtitleEmpty:
       "Tento soubor neobsahuje žádné položky k importu. Exportujte ho znovu a zkontrolujte období.",
     fileImported: "Importováno · {items}",

@@ -254,7 +254,8 @@ const makeSessionWrites = (sql: Sql) => ({
   ) {
     const [row] =
       yield* sql<DbRow>`update import_sessions set state=${change.state},active_at=now(),
- checked_at=null,revision=revision+${change.revise ? 1 : 0},wake=wake+${change.wake ? 1 : 0}
+ checked_at=${change.state === "checking" ? sql`checked_at` : sql`null`},
+ revision=revision+${change.revise ? 1 : 0},wake=wake+${change.wake ? 1 : 0}
  where id=${sessionId} returning ${sql.unsafe(SESSION_COLUMNS)}`.pipe(orUnavailable);
     return row === undefined ? yield* denied() : toSession(row);
   }),

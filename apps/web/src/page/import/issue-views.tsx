@@ -12,6 +12,7 @@ import {
   buildSkipResolution,
   buildUseExistingResolution,
   type ComparedLineView,
+  findReplaceableFile,
   type ImportBulkFixPreviewView,
   type ImportFileReplacementView,
   type ImportInvalidFieldView,
@@ -29,9 +30,9 @@ import {
   presentInvoiceComparison,
   presentSavedNumberIssue,
   presentUnsupportedIssue,
+  type ReplaceableFile,
   type SavedDocumentCardView,
   type SavedNumberIssue,
-  type UnreadableFileIssue,
   type UnsupportedIssue,
   validateImportFieldValue,
 } from "@kvitbit/ui-port/view-models";
@@ -1274,7 +1275,7 @@ const viewFileReplacement = ({
   ctx,
   send,
 }: {
-  readonly issue: UnreadableFileIssue;
+  readonly issue: ReplaceableFile;
   readonly draft: IssueDraft;
   readonly state: SessionWizard;
   readonly ctx: PageContext;
@@ -1322,17 +1323,8 @@ const viewUnsupported = ({
   const session = state.session;
   if (session === null) return <div />;
   if (draft.replaceFileId !== null) {
-    const file = Option.getOrUndefined(
-      Arr.findFirst(session.files, (f) => f.id === draft.replaceFileId),
-    );
-    const syntheticIssue: UnreadableFileIssue = {
-      _tag: "UnreadableFile",
-      fileId: draft.replaceFileId,
-      fileName: file?.name ?? draft.replaceFileId,
-      reason: "unrecognized",
-      contents: file?.contents ?? "unknown",
-    };
-    return viewFileReplacement({ issue: syntheticIssue, draft, state, ctx, send });
+    const file = findReplaceableFile({ session, fileId: draft.replaceFileId });
+    if (file !== null) return viewFileReplacement({ issue: file, draft, state, ctx, send });
   }
   const view = presentUnsupportedIssue({ issue, locale: ctx.locale });
   const busy = issueBusy(state);

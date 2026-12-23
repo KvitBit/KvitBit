@@ -442,6 +442,7 @@ export const vi: ImportSessionLocaleCatalog<"vi"> = {
     subtitleIncomplete: "Tệp kết thúc đột ngột. Hãy xuất lại tệp để có đủ dữ liệu.",
     subtitleUnrecognized:
       "Kvitbit không nhận dạng được định dạng tệp này. Hãy xuất lại theo định dạng được hỗ trợ.",
+    subtitleReadable: "Chọn một bản xuất mới để thay thế tệp này.",
     subtitleEmpty: "Tệp này không có mục nào để nhập. Hãy xuất lại và kiểm tra khoảng thời gian.",
     fileImported: "Đã nhập · {items}",
     getNewCopyFrom: "Tải bản xuất mới từ {provider}",

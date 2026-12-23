@@ -516,6 +516,7 @@ export const en = {
       "The file ends unexpectedly. Export the file again to include the missing data.",
     subtitleUnrecognized:
       "Kvitbit couldn’t recognize this file format. Export the file again in a supported format.",
+    subtitleReadable: "Choose a new export to use instead of this file.",
     subtitleEmpty:
       "This file doesn’t contain any items to import. Export it again and check the date range.",
     fileImported: "Imported · {items}",

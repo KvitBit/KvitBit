@@ -302,6 +302,8 @@ export const ImportReplacePreview = Schema.Struct({
   ready: Schema.Array(ItemLabel),
   alreadyImported: Schema.Array(ItemLabel),
   onHold: Schema.Array(ItemLabel),
+  /** Rows the person skipped, and rows that depend on one. */
+  skipped: Schema.Array(ItemLabel),
 });
 
 export const ImportSessionRevisionInput = Schema.Struct({ revision: Schema.Int });

@@ -2,7 +2,7 @@ import type { ImportReplacePreview, ImportSessionView } from "@kvitbit/api-contr
 import {
   type FilePreviewGroupView,
   presentFileReplacement,
-  type UnreadableFileIssue,
+  type ReplaceableFile,
 } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import FileText from "lucide-react-native/icons/file-text";
@@ -60,7 +60,7 @@ export function ImportIssueFileScreen({
   onPickAndPreview,
   onApply,
 }: {
-  readonly issue: UnreadableFileIssue;
+  readonly issue: ReplaceableFile;
   readonly session: ImportSessionView;
   readonly busyPreview: boolean;
   readonly busyApply: boolean;

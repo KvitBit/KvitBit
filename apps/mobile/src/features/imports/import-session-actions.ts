@@ -396,7 +396,10 @@ const applyPollResult = (params: {
   params.deps.setResolveBlocked(false);
   if (params.clearError) params.deps.setError(null);
   params.deps.setStep((current) =>
-    current.tag === "session" && current.session.id === params.sessionId
+    current.tag === "session" &&
+    current.session.id === params.sessionId &&
+    // A slow poll can answer after a decision has already moved the session on.
+    params.fresh.revision >= current.session.revision
       ? {
           ...current,
           session: params.fresh,

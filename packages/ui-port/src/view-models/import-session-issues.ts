@@ -27,6 +27,7 @@ import {
   type AmbiguousPaymentChoice,
   type AmbiguousPaymentIssue,
   calendarDaysBetween,
+  findImportIssue,
   formatPossibleOrImpossibleDate,
   formatStandaloneMonth,
   type ImportFieldInputKind,
@@ -1400,7 +1401,7 @@ export interface ImportSessionFileRowView {
 }
 
 export interface FilePreviewGroupView {
-  readonly kind: "ready" | "already_imported" | "on_hold";
+  readonly kind: "ready" | "already_imported" | "on_hold" | "skipped";
   readonly count: number;
   readonly title: string;
   readonly description: string;
@@ -1498,8 +1499,9 @@ const exportInstructionForContents = (
   return steps[1];
 };
 
-const unreadableSubtitle = (issue: UnreadableFileIssue, locale: Locale): string => {
+const unreadableSubtitle = (issue: ReplaceableFile, locale: Locale): string => {
   const copy = importSessionCopy(locale).fileReplace;
+  if (issue.reason === null) return copy.subtitleReadable;
   if (issue.reason === "unrecognized") return copy.subtitleUnrecognized;
   if (issue.reason === "empty") return copy.subtitleEmpty;
   const isXml = Str.endsWith(".xml")(Str.toLowerCase(issue.fileName));
@@ -1508,7 +1510,7 @@ const unreadableSubtitle = (issue: UnreadableFileIssue, locale: Locale): string 
 };
 
 const wrongFileErrorText = (
-  issue: UnreadableFileIssue,
+  issue: ReplaceableFile,
   problem: NonNullable<ImportReplacePreviewValue["problem"]>,
   locale: Locale,
 ): string => {
@@ -1533,43 +1535,80 @@ const buildPreviewGroups = (
   locale: Locale,
 ): ReadonlyArray<FilePreviewGroupView> => {
   const copy = importSessionCopy(locale).fileReplace;
-  const groups: Array<FilePreviewGroupView> = [];
-  if (preview.ready.length > 0) {
-    groups.push({
+  const { ready, alreadyImported, onHold, skipped } = preview;
+  const counted = (forms: typeof copy.readyCount, rows: ReadonlyArray<ImportItemLabel>) =>
+    selectSessionPlural({ locale, forms, count: rows.length });
+  const breakdown = (rows: ReadonlyArray<ImportItemLabel>) =>
+    formatKindBreakdown({ counts: countItemKinds(rows), locale });
+  const unchanged = Arr.every(alreadyImported, (item) => item.kind === "document")
+    ? copy.stayUnchangedInvoices
+    : copy.stayUnchangedItems;
+  const groups = [
+    {
       kind: "ready",
-      count: preview.ready.length,
-      title: selectSessionPlural({ locale, forms: copy.readyCount, count: preview.ready.length }),
-      description: formatKindBreakdown({ counts: countItemKinds(preview.ready), locale }),
-      viewItemsLabel: copy.viewItems,
-      items: Arr.map(preview.ready, (item) => formatItemLabel({ item, locale })),
-    });
-  }
-  if (preview.alreadyImported.length > 0) {
-    const allInvoices = Arr.every(preview.alreadyImported, (item) => item.kind === "document");
-    groups.push({
+      rows: ready,
+      title: counted(copy.readyCount, ready),
+      description: breakdown(ready),
+    },
+    {
       kind: "already_imported",
-      count: preview.alreadyImported.length,
-      title: selectSessionPlural({
-        locale,
-        forms: copy.alreadyImportedCount,
-        count: preview.alreadyImported.length,
-      }),
-      description: allInvoices ? copy.stayUnchangedInvoices : copy.stayUnchangedItems,
-      viewItemsLabel: copy.viewItems,
-      items: Arr.map(preview.alreadyImported, (item) => formatItemLabel({ item, locale })),
-    });
-  }
-  if (preview.onHold.length > 0) {
-    groups.push({
+      rows: alreadyImported,
+      title: counted(copy.alreadyImportedCount, alreadyImported),
+      description: unchanged,
+    },
+    {
       kind: "on_hold",
-      count: preview.onHold.length,
-      title: selectSessionPlural({ locale, forms: copy.onHoldCount, count: preview.onHold.length }),
-      description: formatKindBreakdown({ counts: countItemKinds(preview.onHold), locale }),
-      viewItemsLabel: copy.viewItems,
-      items: Arr.map(preview.onHold, (item) => formatItemLabel({ item, locale })),
-    });
-  }
-  return groups;
+      rows: onHold,
+      title: counted(copy.onHoldCount, onHold),
+      description: breakdown(onHold),
+    },
+    {
+      kind: "skipped",
+      rows: skipped,
+      title: importSessionCopy(locale).summary.notAddedSkipped,
+      description: breakdown(skipped),
+    },
+  ] as const;
+  return Arr.flatMap(groups, ({ rows, ...group }) =>
+    rows.length === 0
+      ? []
+      : [
+          {
+            ...group,
+            count: rows.length,
+            viewItemsLabel: copy.viewItems,
+            items: Arr.map(rows, (item) => formatItemLabel({ item, locale })),
+          },
+        ],
+  );
+};
+
+/** The file to replace; `reason` is null when it was read but the person wants another one. */
+export type ReplaceableFile = Omit<UnreadableFileIssue, "reason"> & {
+  readonly reason: UnreadableFileIssue["reason"] | null;
+};
+
+export const findReplaceableFile = ({
+  session,
+  fileId,
+}: {
+  readonly session: Pick<ImportSessionView, "open" | "files">;
+  readonly fileId: string;
+}): ReplaceableFile | null => {
+  const issue = findImportIssue({ session, issueId: `file:${fileId}` });
+  if (issue?._tag === "UnreadableFile") return issue;
+  return Arr.findFirst(session.files, ({ id }) => id === fileId).pipe(
+    Option.map(
+      ({ id, name, contents }): ReplaceableFile => ({
+        _tag: "UnreadableFile",
+        fileId: id,
+        fileName: name,
+        reason: null,
+        contents,
+      }),
+    ),
+    Option.getOrNull,
+  );
 };
 
 /** View model for screens 06 (pick file), 06b (valid preview) and 06c (wrong/broken file). */
@@ -1580,7 +1619,7 @@ export const presentFileReplacement = ({
   selectedFileName = null,
   preview = null,
 }: {
-  readonly issue: UnreadableFileIssue;
+  readonly issue: ReplaceableFile;
   readonly session: Pick<ImportSessionView, "provider" | "files">;
   readonly locale: Locale;
   readonly selectedFileName?: string | null | undefined;
@@ -1603,12 +1642,12 @@ export const presentFileReplacement = ({
       file,
       locale,
       targetFileId: issue.fileId,
-      issueReason: file.id === issue.fileId ? issue.reason : undefined,
+      issueReason: file.id === issue.fileId ? (issue.reason ?? undefined) : undefined,
     }),
   );
   if (preview !== null && preview.problem !== null) {
     return {
-      issueId: importIssueId(issue),
+      issueId: `file:${issue.fileId}`,
       fileId: issue.fileId,
       fileName: issue.fileName,
       backLabel: catalog.backToIssues,
@@ -1634,7 +1673,7 @@ export const presentFileReplacement = ({
   if (preview !== null) {
     const readyCount = preview.ready.length;
     return {
-      issueId: importIssueId(issue),
+      issueId: `file:${issue.fileId}`,
       fileId: issue.fileId,
       fileName: issue.fileName,
       backLabel: catalog.backToIssues,
@@ -1664,7 +1703,7 @@ export const presentFileReplacement = ({
     };
   }
   return {
-    issueId: importIssueId(issue),
+    issueId: `file:${issue.fileId}`,
     fileId: issue.fileId,
     fileName: issue.fileName,
     backLabel: catalog.backToIssues,

@@ -652,6 +652,13 @@ describe("Polling policy, checking -> resumed, expired acknowledgement & lost re
       }),
     );
     expect(changed.model).toMatchObject({ _tag: "Session", idlePolls: 0 });
+
+    // A slow answer from before the last decision never replaces the newer session.
+    const late = step(
+      changed.model,
+      ImportMessage.SessionLoaded({ sessionId: "sess-1", session: makeSession(), source: "poll" }),
+    );
+    expect(late.model).toEqual(changed.model);
   });
 
   test("transitions checking -> running into the Import resumed screen and acknowledges expired sessions", async () => {
@@ -888,6 +895,7 @@ describe("Recovery screens, accessibility & resolution transitions", () => {
       ready: [numberTakenIssue.item],
       alreadyImported: [],
       onHold: [invalidFieldIssue.item],
+      skipped: [],
     };
     const previewed = step(
       picked.model,
@@ -910,6 +918,7 @@ describe("Recovery screens, accessibility & resolution transitions", () => {
           ready: [],
           alreadyImported: [],
           onHold: [],
+          skipped: [],
         },
       }),
     );
