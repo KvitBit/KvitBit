@@ -1378,9 +1378,9 @@
     url = "https://registry.npmjs.org/@radix-ui/react-use-layout-effect/-/react-use-layout-effect-1.1.4.tgz";
     hash = "sha512-K20DkRkUwDnxEYMBPcg3Y6voLkEy5p5QQmszZgLngKKiC7dzBR/aEuK3w1qlx2JWDUNH6FluahYdgR3BP+QbYw==";
   };
-  "@react-native-async-storage/async-storage@3.1.1" = fetchurl {
-    url = "https://registry.npmjs.org/@react-native-async-storage/async-storage/-/async-storage-3.1.1.tgz";
-    hash = "sha512-z+PnLz1n6ECKhgoHZHkfc+dijXZEyZnNFSajbtE0NEbsJhmX8x9GlOeiMQIKX2E4DUqPSgfIh4FYBv1M49KgPQ==";
+  "@react-native-async-storage/async-storage@3.2.1" = fetchurl {
+    url = "https://registry.npmjs.org/@react-native-async-storage/async-storage/-/async-storage-3.2.1.tgz";
+    hash = "sha512-ABEpC0ITELBoDXh2Xgam+C9ag/wsAysNbvWglHkTpqSHIn2tTjf1/3z8fVCuTx/HImYdvUOnf5T9ZEVhrHhiXA==";
   };
   "@react-native/asset-utils@0.88.1" = fetchurl {
     url = "https://registry.npmjs.org/@react-native/asset-utils/-/asset-utils-0.88.1.tgz";
