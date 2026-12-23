@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { CoreStore, NotificationSettingsRepo, NotificationsRepo } from "@kvitbit/core";
 import { ExportJobs as RuntimeExportJobs } from "@kvitbit/core/runtime";
-import { CaptureEmailSender, StartedAlertJobs } from "@kvitbit/core/testing";
+import { CaptureEmailSender, StartedAlertJobs, StartedImportSessions } from "@kvitbit/core/testing";
 import {
   AlertEventId,
   Caller,
@@ -299,4 +299,33 @@ test("housekeeping purges expired auth_ceremonies rows while keeping active ones
     options: { users: [alice] },
   });
   expect(exit).toMatchObject({ _tag: "Success", value: ["active-consent"] });
+}, 30_000);
+
+test("housekeeping expires an import session and starts the lost worker of another", async () => {
+  const exit = await runSqlCore({
+    effect: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const { workspaceId } = yield* createWorkspace(alice);
+      const session = (key: string, state: string, activeDays: number) =>
+        sql`insert into import_sessions
+          (id,workspace_id,user_id,request_key,input_digest,provider,channel,locale,include,grants,state,active_at)
+          values (${key},${workspaceId},${alice.userId},${key},'d','other','web','cs',
+          '{"contacts":true,"documents":true,"payments":true,"expenses":true}'::jsonb,
+          '["import.run"]'::jsonb,${state},now()-${`${activeDays} days`}::interval)`;
+      const waiting = "01950000-0000-7000-8000-0000000000e1";
+      const silent = "01950000-0000-7000-8000-0000000000e2";
+      yield* session(waiting, "review", 31);
+      yield* session(silent, "running", 1);
+      yield* makeCronHandlers().housekeeping.pipe(Effect.provide(housekeepingPorts));
+      const states = yield* sql`select id,state from import_sessions order by id`;
+      const started = yield* Effect.flatMap(StartedImportSessions, Ref.get);
+      expect(states).toEqual([
+        { id: waiting, state: "expired" },
+        { id: silent, state: "running" },
+      ]);
+      expect(started).toMatchObject([{ workspaceId, sessionId: silent }]);
+    }),
+    options: { users: [alice] },
+  });
+  expect(exit).toMatchObject({ _tag: "Success" });
 }, 30_000);

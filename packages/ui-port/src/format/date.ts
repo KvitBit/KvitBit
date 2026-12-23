@@ -137,6 +137,25 @@ export const formatInstantDate = ({
   readonly timeZone?: string;
 }): string => formatMillisDate(locale, parseInstantMillis(instant), style, timeZone);
 
+const formatMillisTime = (locale: Locale, millis: number, timeZone: string): string =>
+  dateFormat(locale, {
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    timeZone,
+  }).format(millis);
+
+/** Formats an instant (ISO timestamp or Date) as a 24-hour time in Europe/Prague: `14:05`. */
+export const formatTime = ({
+  locale,
+  instant,
+  timeZone = BUSINESS_TIME_ZONE,
+}: {
+  readonly locale: Locale;
+  readonly instant: string | Date;
+  readonly timeZone?: string;
+}): string => formatMillisTime(locale, parseInstantMillis(instant), timeZone);
+
 /** Formats an instant (ISO timestamp or Date) in Europe/Prague: cs `23. 11. 2026 14:05`. */
 export const formatDateTime = ({
   locale,
@@ -149,12 +168,7 @@ export const formatDateTime = ({
 }): string => {
   const millis = parseInstantMillis(instant);
   const date = formatMillisDate(locale, millis, "default", timeZone);
-  const time = dateFormat(locale, {
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-    timeZone,
-  }).format(millis);
+  const time = formatMillisTime(locale, millis, timeZone);
   return `${date}${byLocale(locale, DATE_TIME_SEPARATOR)}${time}`;
 };
 

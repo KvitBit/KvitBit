@@ -119,7 +119,7 @@ const HeldItem = {
   dependents: Schema.Array(ItemLabel), // items held because this one is
 };
 
-const numberTaken = Schema.TaggedStruct("NumberTaken", {
+const documentConflict = {
   ...HeldItem,
   imported: ImportComparedDocument,
   existing: ImportComparedDocument,
@@ -127,11 +127,11 @@ const numberTaken = Schema.TaggedStruct("NumberTaken", {
   payments: Schema.Array(ImportPaymentEffect),
   outstandingAfter: Money, // on the existing document once `add` payments are recorded
   canEditNumber: Schema.Boolean,
-});
+};
 
 export const ImportIssue = Schema.Union([
-  numberTaken,
-  Schema.TaggedStruct("PossibleDuplicate", numberTaken.fields),
+  Schema.TaggedStruct("NumberTaken", documentConflict),
+  Schema.TaggedStruct("PossibleDuplicate", documentConflict),
   /** An earlier importer saved the document, then its number update failed (rule I3). */
   Schema.TaggedStruct("SavedWithDifferentNumber", {
     ...HeldItem,
@@ -209,7 +209,13 @@ export const ImportSessionView = Schema.Struct({
     payment: KindCounts,
   }),
   open: Schema.Array(ImportIssue), // in source order
-  checking: Schema.NullOr(Schema.Struct({ item: ItemLabel, checkedAt: Schema.String })),
+  checking: Schema.NullOr(
+    Schema.Struct({
+      item: ItemLabel,
+      document: Schema.NullOr(DocumentId), // the saved document a checked payment belongs to
+      checkedAt: Schema.String,
+    }),
+  ),
   files: Schema.Array(ImportSessionFile), // empty once closed
   /** Settled without creating a record, or left out when the session closed. */
   notAdded: Schema.Array(

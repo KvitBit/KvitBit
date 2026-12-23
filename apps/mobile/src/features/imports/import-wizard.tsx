@@ -1,32 +1,36 @@
+import type { ImportSessionView } from "@kvitbit/api-contract";
 import {
-  canDismissImportOutcome,
   canImportData,
-  type ImportResult,
-  type ImportSelection,
-  type ImportStatusView,
-  importCopy,
-  isSkippedImportItem,
+  findImportIssue,
+  type ImportSessionIssue,
+  importSessionCopy,
+  presentAbandonConfirmation,
+  presentImportSessionScreen,
 } from "@kvitbit/ui-port/view-models";
-import * as Arr from "effect/Array";
-import ArrowRight from "lucide-react-native/icons/arrow-right";
-import Share2 from "lucide-react-native/icons/share-2";
-import { useState } from "react";
-import { View } from "react-native";
+import { useEffect, useState } from "react";
+import { BackHandler, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
 import { useSession } from "../../session/session-provider";
-import { Badge, Banner, Button, Card, LoadingIndicator, Text } from "../../ui";
+import { Banner } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
-import { ImportOutcome } from "./import-outcome";
+import { useScreenHeaderOverride } from "../shared/screen-header-override";
+import { ImportIssueCompareScreen } from "./import-issue-compare";
+import { ImportIssueFieldScreen } from "./import-issue-field";
+import { ImportIssueFileScreen } from "./import-issue-file";
+import { ImportIssuePaymentScreen } from "./import-issue-payment";
+import { ImportIssueSavedNumberScreen } from "./import-issue-saved-number";
+import { ImportIssueUnsupportedScreen } from "./import-issue-unsupported";
 import { ImportPreview } from "./import-preview";
+import { ImportSessionAbandonScreen } from "./import-session-abandon";
+import { fileIssueForReplacement, openRecordTarget } from "./import-session-api";
+import { ImportSessionClosedScreen } from "./import-session-closed";
+import { ImportPaymentFocusScreen, ImportSessionOverviewScreen } from "./import-session-overview";
+import { StandaloneBackBar } from "./import-session-parts";
+import { ImportSessionProgressScreen } from "./import-session-progress";
+import { ImportSessionSummaryScreen } from "./import-session-summary";
 import { ChooseImportProvider, ImportLossyDialog, ImportUpload } from "./import-upload";
-import {
-  canReturnToPreview,
-  eligibleCorrectionPredecessor,
-  importCategories,
-  type OutcomeStep,
-  useImportWizard,
-} from "./use-import";
+import { type ImportStep, type ImportWizardController, useImportWizard } from "./use-import";
 
 export function ImportWizard() {
   const { workspace } = useWorkspace();
@@ -40,22 +44,74 @@ export function ImportWizard() {
   );
 }
 
+const headerTitleForStep = (
+  step: ImportStep,
+  copy: ReturnType<typeof importSessionCopy>,
+): string | null => {
+  if (step.tag === "choose") return null;
+  if (step.tag === "session" && step.view.kind !== "root") return copy.backToIssues;
+  return copy.header;
+};
+
 function Wizard() {
   const wizard = useImportWizard();
+  const { locale } = useI18n();
+  const copy = importSessionCopy(locale);
+  const title = headerTitleForStep(wizard.step, copy);
+
+  const hosted = useScreenHeaderOverride(
+    title === null ? null : { title, onBack: () => wizard.goBack() },
+  );
+
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => wizard.goBack());
+    return () => subscription.remove();
+  }, [wizard]);
+
+  const activeSessionId = wizard.step.tag === "session" ? wizard.step.session.id : null;
+  const reloadLabel =
+    wizard.error?.shouldReload === true && activeSessionId !== null
+      ? wizard.error.reloadLabel
+      : null;
+
   return (
     <View className="gap-4">
-      {wizard.error !== null && <Banner text={wizard.error} />}
+      {!hosted && title !== null && (
+        <StandaloneBackBar label={title} onBack={() => wizard.goBack()} />
+      )}
+      {wizard.error !== null &&
+        (reloadLabel !== null && activeSessionId !== null ? (
+          <Banner
+            text={wizard.error.message}
+            tone="error"
+            action={{
+              label: reloadLabel,
+              onPress: () => {
+                wizard.reloadSession(activeSessionId);
+              },
+            }}
+          />
+        ) : (
+          <Banner text={wizard.error.message} tone="error" />
+        ))}
       <WizardStep wizard={wizard} />
       <LossyDialogHost wizard={wizard} />
     </View>
   );
 }
 
-function WizardStep({ wizard }: { readonly wizard: ReturnType<typeof useImportWizard> }) {
+function WizardStep({ wizard }: { readonly wizard: ImportWizardController }) {
   const { step } = wizard;
   switch (step.tag) {
     case "choose":
-      return <ChooseImportProvider choose={wizard.choose} />;
+      return (
+        <ChooseImportProvider
+          choose={wizard.choose}
+          sessions={wizard.sessions}
+          busy={wizard.busy !== null}
+          onOpenSession={wizard.openSession}
+        />
+      );
     case "upload":
     case "lossy":
       return <ImportUpload provider={step.provider} wizard={wizard} />;
@@ -63,213 +119,259 @@ function WizardStep({ wizard }: { readonly wizard: ReturnType<typeof useImportWi
       return (
         <ImportPreview provider={step.provider} inspection={step.inspection} wizard={wizard} />
       );
-    case "importing":
-      return <ImportProgress include={step.include} />;
-    case "outcome":
-      return <OutcomeStepView step={step} wizard={wizard} />;
-    case "done":
-      return <ImportDone result={step.result} wizard={wizard} />;
+    case "session":
+      return <SessionStepView session={step.session} view={step.view} wizard={wizard} />;
   }
 }
 
-function OutcomeStepView({
-  step,
+function SessionStepView({
+  session,
+  view,
   wizard,
 }: {
-  readonly step: OutcomeStep;
-  readonly wizard: ReturnType<typeof useImportWizard>;
-}) {
-  const predecessor =
-    step.statusLookupError === null ? eligibleCorrectionPredecessor(step.status) : null;
-  const provider = step.provider;
-  const canStartCorrection = predecessor !== null && provider !== null;
-  const onStartCorrection = () => {
-    if (predecessor === null || provider === null) return;
-    wizard.startCorrection(provider, predecessor, step.handle);
-  };
-  return (
-    <ImportOutcome
-      handle={step.handle}
-      status={step.status}
-      requestId={step.requestId}
-      delivery={step.delivery}
-      statusLookupError={step.statusLookupError}
-      fallbackReason={step.fallbackReason}
-      recovered={step.recovered}
-      checking={wizard.busy === "status"}
-      sharing={wizard.busy === "share"}
-      copyFeedback={wizard.copyFeedback}
-      canReturnToPreview={canReturnToPreview(step)}
-      canStartCorrection={canStartCorrection}
-      warnings={step.warnings}
-      onCheckStatus={() => wizard.checkStatus(step)}
-      onCopyReference={wizard.copyReference}
-      onReturnToPreview={() => wizard.returnToPreview(step)}
-      onStartCorrection={onStartCorrection}
-      onShareWarnings={() => wizard.shareWarnings(step.warnings)}
-      onDismiss={canDismissImportOutcome(step) ? () => wizard.dismissOutcome(step) : null}
-    />
-  );
-}
-
-function ImportProgress({ include }: { readonly include: ImportSelection }) {
-  const { locale } = useI18n();
-  const copy = importCopy(locale);
-  return (
-    <Card>
-      <View className="flex-row items-center gap-3" accessibilityLiveRegion="polite">
-        <LoadingIndicator />
-        <Text variant="titleMedium">{copy.importing}</Text>
-      </View>
-      <View className="flex-row gap-1">
-        {Arr.map(importCategories, (category) => (
-          <View key={category} className="flex-1 gap-1">
-            <View
-              className={
-                include[category] ? "h-1 rounded bg-primary" : "h-1 rounded bg-outline-variant"
-              }
-            />
-            <Text variant="bodySmall" color="onSurfaceVariant">
-              {copy[category]}
-            </Text>
-          </View>
-        ))}
-      </View>
-    </Card>
-  );
-}
-
-const noop = () => undefined;
-
-const doneWarnings = (result: ImportResult): ImportResult["warnings"] =>
-  result.outcome?.warnings !== undefined && result.outcome.warnings.length > 0
-    ? result.outcome.warnings
-    : result.warnings;
-
-const hasReportableIssues = (
-  outcome: ImportStatusView,
-  warnings: ImportResult["warnings"],
-): boolean => warnings.length > 0 || outcome.skipped > 0 || outcome.blocked > 0;
-
-function ImportDone({
-  result,
-  wizard,
-}: {
-  readonly result: ImportResult;
-  readonly wizard: ReturnType<typeof useImportWizard>;
-}) {
-  if (result.outcome !== undefined) {
-    return <CanonicalImportDone result={result} outcome={result.outcome} wizard={wizard} />;
-  }
-  return <LegacyImportDone result={result} wizard={wizard} />;
-}
-
-function CanonicalImportDone({
-  result,
-  outcome,
-  wizard,
-}: {
-  readonly result: ImportResult;
-  readonly outcome: ImportStatusView;
-  readonly wizard: ReturnType<typeof useImportWizard>;
-}) {
-  const { locale } = useI18n();
-  const copy = importCopy(locale);
-  const warnings = doneWarnings(result);
-  const donePredecessor = hasReportableIssues(outcome, warnings)
-    ? eligibleCorrectionPredecessor(outcome)
-    : null;
-  const onStartCorrection = () => {
-    if (donePredecessor === null) return;
-    wizard.startCorrection(result.provider, donePredecessor, null);
-  };
-  return (
-    <ImportOutcome
-      handle={null}
-      status={outcome}
-      requestId={null}
-      delivery={null}
-      statusLookupError={null}
-      fallbackReason={null}
-      recovered={false}
-      checking={false}
-      sharing={wizard.busy === "share"}
-      copyFeedback={wizard.copyFeedback}
-      canReturnToPreview={false}
-      canStartCorrection={donePredecessor !== null}
-      warnings={warnings}
-      dismissLabel={copy.restart}
-      onCheckStatus={noop}
-      onCopyReference={wizard.copyReference}
-      onReturnToPreview={noop}
-      onStartCorrection={onStartCorrection}
-      onShareWarnings={() => wizard.shareWarnings(warnings)}
-      onDismiss={wizard.restart}
-    />
-  );
-}
-
-function LegacyImportDone({
-  result,
-  wizard,
-}: {
-  readonly result: ImportResult;
-  readonly wizard: ReturnType<typeof useImportWizard>;
+  readonly session: ImportSessionView;
+  readonly view: Extract<ImportStep, { readonly tag: "session" }>["view"];
+  readonly wizard: ImportWizardController;
 }) {
   const { locale } = useI18n();
   const { workspace } = useWorkspace();
-  const copy = importCopy(locale);
-  const skipped = Arr.filter(result.warnings, isSkippedImportItem).length;
-  return (
-    <View className="gap-4">
-      <View className="flex-row items-center justify-between gap-2">
-        <Text variant="headlineSmall" accessibilityRole="header">
-          {copy.complete}
-        </Text>
-        <Badge label={copy.done} tone="success" />
-      </View>
-      <Card>
-        <View className="flex-row flex-wrap gap-y-4">
-          {Arr.map(importCategories, (category) => (
-            <View key={category} className="w-1/2 gap-1">
-              <Text variant="headlineSmall">{result[`${category}Imported`]}</Text>
-              <Text variant="bodyMedium" color="onSurfaceVariant">
-                {copy[category]}
-              </Text>
-            </View>
-          ))}
-        </View>
-      </Card>
-      {result.warnings.length > 0 && (
-        <View className="gap-2">
-          <Banner
-            text={
-              skipped > 0 ? `${copy.skipped(skipped)}. ${copy.addSkippedManually}` : copy.details
-            }
-            tone={skipped > 0 ? "warning" : "info"}
-          />
-          <Button
-            kind="outlined"
-            icon={Share2}
-            label={copy.share}
-            busy={wizard.busy === "share"}
-            onPress={() => wizard.share(result)}
-          />
-        </View>
-      )}
-      <Button
-        label={copy.invoices}
-        icon={ArrowRight}
-        onPress={() =>
-          navigate({ _tag: "Documents", ws: workspace.slug, query: {} }, { replace: true })
-        }
+
+  if (view.kind === "abandon") {
+    return (
+      <ImportSessionAbandonScreen
+        view={presentAbandonConfirmation({ session, locale })}
+        busy={wizard.busy === "abandon"}
+        blocked={wizard.resolveBlocked}
+        onKeepOpen={wizard.backToSessionRoot}
+        onConfirmAbandon={() => wizard.abandonSession(session)}
       />
-      <Button label={copy.restart} kind="text" onPress={wizard.restart} />
-    </View>
+    );
+  }
+
+  if (view.kind === "replace_file") {
+    const fileIssue = fileIssueForReplacement({ session, fileId: view.fileId });
+    if (fileIssue !== null) {
+      return (
+        <ImportIssueFileScreen
+          key={`file:${view.fileId}`}
+          issue={fileIssue}
+          session={session}
+          busyPreview={wizard.busy === "replace_preview"}
+          busyApply={wizard.busy === "replace_apply"}
+          blocked={wizard.resolveBlocked}
+          onPickAndPreview={(onPicked) =>
+            wizard.pickAndPreviewReplacement(session, view.fileId, onPicked)
+          }
+          onApply={(file) => wizard.applyReplacement(session, view.fileId, file)}
+        />
+      );
+    }
+  }
+
+  if (view.kind === "issue") {
+    const issue = findImportIssue({ session, issueId: view.issueId });
+    if (issue !== null) {
+      return (
+        <SessionIssueView key={view.issueId} session={session} issue={issue} wizard={wizard} />
+      );
+    }
+  }
+
+  return (
+    <SessionRootView
+      session={session}
+      wizard={wizard}
+      onOpenRecord={(target) => openRecordTarget({ ws: workspace.slug, target })}
+    />
   );
 }
 
-function LossyDialogHost({ wizard }: { readonly wizard: ReturnType<typeof useImportWizard> }) {
+function SessionRootView({
+  session,
+  wizard,
+  onOpenRecord,
+}: {
+  readonly session: ImportSessionView;
+  readonly wizard: ImportWizardController;
+  readonly onOpenRecord: (target: Parameters<typeof openRecordTarget>[0]["target"]) => void;
+}) {
+  const { locale } = useI18n();
+  const { workspace } = useWorkspace();
+  const screen = presentImportSessionScreen({
+    session,
+    locale,
+    online: wizard.online,
+    resumedItem: wizard.resumedItem,
+  });
+
+  switch (screen._tag) {
+    case "Progress":
+      return (
+        <ImportSessionProgressScreen
+          view={screen.view}
+          copyFeedback={wizard.copyFeedback}
+          busy={wizard.busy !== null}
+          onBackToImports={() => wizard.leaveSession(session)}
+          onCopyReference={wizard.copyReference}
+          onOpenRecord={onOpenRecord}
+          onAbandon={wizard.openAbandon}
+          onSelectFile={(fileId) => wizard.openFileReplacement(fileId)}
+        />
+      );
+    case "Overview": {
+      const single = session.open.length === 1 ? session.open[0] : undefined;
+      if (wizard.cameFromChecking && single?._tag === "AmbiguousPayment") {
+        return (
+          <ImportPaymentFocusScreen
+            session={session}
+            issue={single}
+            overview={screen.view}
+            copyFeedback={wizard.copyFeedback}
+            busy={wizard.busy !== null}
+            onCompare={() => wizard.openIssue(single.item.key)}
+            onDecideLater={() => wizard.leaveSession(session)}
+            onCopyReference={wizard.copyReference}
+            onAbandon={wizard.openAbandon}
+            onSelectFile={(fileId) => wizard.openFileReplacement(fileId)}
+          />
+        );
+      }
+      return (
+        <ImportSessionOverviewScreen
+          view={screen.view}
+          copyFeedback={wizard.copyFeedback}
+          busy={wizard.busy !== null}
+          onOpenIssue={wizard.openIssue}
+          onCopyReference={wizard.copyReference}
+          onAbandon={wizard.openAbandon}
+          onSelectFile={(fileId) => wizard.openFileReplacement(fileId)}
+        />
+      );
+    }
+    case "Closed":
+      return (
+        <ImportSessionClosedScreen
+          view={screen.view}
+          copyFeedback={wizard.copyFeedback}
+          onBackToImports={() => wizard.leaveSession(session)}
+          onStartAnother={() => wizard.leaveSession(session)}
+          onCopyReference={wizard.copyReference}
+        />
+      );
+    case "Summary":
+      return (
+        <ImportSessionSummaryScreen
+          view={screen.view}
+          copyFeedback={wizard.copyFeedback}
+          onGoToInvoices={() =>
+            navigate({ _tag: "Documents", ws: workspace.slug, query: {} }, { replace: true })
+          }
+          onImportMore={() => wizard.leaveSession(session)}
+          onOpenRecord={onOpenRecord}
+          onCopyReference={wizard.copyReference}
+        />
+      );
+  }
+}
+
+function SessionIssueView({
+  session,
+  issue,
+  wizard,
+}: {
+  readonly session: ImportSessionView;
+  readonly issue: ImportSessionIssue;
+  readonly wizard: ImportWizardController;
+}) {
+  const { workspace } = useWorkspace();
+  const busyResolve = wizard.busy === "resolve";
+  const onOpenRecord = (target: Parameters<typeof openRecordTarget>[0]["target"]) =>
+    openRecordTarget({ ws: workspace.slug, target });
+
+  switch (issue._tag) {
+    case "NumberTaken":
+    case "PossibleDuplicate":
+      return (
+        <ImportIssueCompareScreen
+          sessionId={session.id}
+          issue={issue}
+          provider={session.provider}
+          busy={busyResolve}
+          blocked={wizard.resolveBlocked}
+          onCheck={wizard.checkResolutions}
+          onResolve={(resolutions, action) => wizard.resolveIssues(session, resolutions, action)}
+          registerSubBack={wizard.registerSubBack}
+        />
+      );
+    case "SavedWithDifferentNumber":
+      return (
+        <ImportIssueSavedNumberScreen
+          sessionId={session.id}
+          issue={issue}
+          provider={session.provider}
+          busy={busyResolve}
+          blocked={wizard.resolveBlocked}
+          onCheck={wizard.checkResolutions}
+          onResolve={(resolutions) => wizard.resolveIssues(session, resolutions)}
+          onDecideLater={wizard.backToSessionRoot}
+          onOpenRecord={onOpenRecord}
+          registerSubBack={wizard.registerSubBack}
+        />
+      );
+    case "AmbiguousPayment":
+      return (
+        <ImportIssuePaymentScreen
+          issue={issue}
+          provider={session.provider}
+          busy={busyResolve}
+          blocked={wizard.resolveBlocked}
+          onResolve={(resolutions) => wizard.resolveIssues(session, resolutions)}
+          onDecideLater={wizard.backToSessionRoot}
+          onOpenRecord={onOpenRecord}
+        />
+      );
+    case "InvalidField":
+      return (
+        <ImportIssueFieldScreen
+          sessionId={session.id}
+          issue={issue}
+          provider={session.provider}
+          busy={busyResolve}
+          blocked={wizard.resolveBlocked}
+          onCheck={wizard.checkResolutions}
+          onResolve={(resolutions) => wizard.resolveIssues(session, resolutions)}
+          registerSubBack={wizard.registerSubBack}
+        />
+      );
+    case "Unsupported":
+      return (
+        <ImportIssueUnsupportedScreen
+          issue={issue}
+          busy={busyResolve}
+          blocked={wizard.resolveBlocked}
+          onSkip={(resolutions) => wizard.resolveIssues(session, resolutions)}
+          onReplaceFile={(fileId) => wizard.openFileReplacement(fileId, issue.item.key)}
+          onDecideLater={wizard.backToSessionRoot}
+        />
+      );
+    case "UnreadableFile":
+      return (
+        <ImportIssueFileScreen
+          issue={issue}
+          session={session}
+          busyPreview={wizard.busy === "replace_preview"}
+          busyApply={wizard.busy === "replace_apply"}
+          blocked={wizard.resolveBlocked}
+          onPickAndPreview={(onPicked) =>
+            wizard.pickAndPreviewReplacement(session, issue.fileId, onPicked)
+          }
+          onApply={(file) => wizard.applyReplacement(session, issue.fileId, file)}
+        />
+      );
+  }
+}
+
+function LossyDialogHost({ wizard }: { readonly wizard: ImportWizardController }) {
   const { step } = wizard;
   const activeLossy =
     step.tag === "lossy" ? { provider: step.provider, inspection: step.inspection } : null;

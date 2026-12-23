@@ -64,9 +64,9 @@ import { type PendingEdit, pendingEdits, pendingIntents, pendingLabels } from ".
 import * as Remote from "../../app/remote";
 import { reportExportKey, startReportExport } from "../../app/report-export";
 import { href } from "../../app/routing";
-import { restorePendingImportCommand } from "../import/recovery";
-import type { ImportMessage } from "../import/state";
-import { updateImport } from "../import/update";
+import { importSubscriptions } from "../import/commands";
+import { type ImportMessage, initialChoose } from "../import/state";
+import { syncImportRoute, updateImport } from "../import/update";
 import { AddressBooks } from "./address-books";
 import {
   BankMailFeedSection,
@@ -105,33 +105,6 @@ const parseBankAccounts = Fn.compose(
   Option.getOrElse(() => []),
 );
 
-/** Re-reads queued edits when a section that badges them opens; returns the read's sequence. */
-const startPendingLoad = (
-  commands: Array<PageCommand<Message>>,
-  seq: number,
-  wsId: WorkspaceId | undefined,
-  section: SettingsSection | undefined,
-): number => {
-  if (wsId === undefined || section === undefined || !PENDING_SECTIONS.has(section)) return seq;
-  commands.push(cmdLoadPending(wsId, seq + 1));
-  return seq + 1;
-};
-
-const startImportRecovery = (
-  commands: Array<PageCommand<Message>>,
-  model: Model,
-  ctx: PageContext,
-  wsId: WorkspaceId | undefined,
-  section: SettingsSection | undefined,
-): void => {
-  if (section !== "importData" || wsId === undefined || model.importWizard._tag !== "Choose")
-    return;
-  const restore = restorePendingImportCommand({ ctx, workspaceId: wsId });
-  if (restore !== null) {
-    commands.push(Command.map(restore, (reply) => Message.Import({ message: reply })));
-  }
-};
-
 const loadSection = (model: Model, ctx: PageContext): PageReturn<Model, Message> => {
   const section = ctx.route._tag === "Settings" ? ctx.route.section : undefined;
   const reads = section === undefined ? [] : settingsReads(section);
@@ -139,10 +112,11 @@ const loadSection = (model: Model, ctx: PageContext): PageReturn<Model, Message>
   const wsId = workspaceIdOf(ctx);
   const start = startSettingsLoad(commands, wsId);
   const pendingSeq = startPendingLoad(commands, model.pendingSeq, wsId, section);
-  startImportRecovery(commands, model, ctx, wsId, section);
+  const importWizard = syncImportOnLoad(commands, model.importWizard, ctx, wsId);
   return {
     model: {
       ...model,
+      importWizard,
       pendingSeq,
       ...AddressBooks.startLoads({ start, model, section, ctx }),
       ...TaxProfileSection.startLoads({ start, model, section, ctx }),
@@ -173,6 +147,32 @@ const loadSection = (model: Model, ctx: PageContext): PageReturn<Model, Message>
     },
     commands,
   };
+};
+
+/** Re-reads queued edits when a section that badges them opens; returns the read's sequence. */
+const startPendingLoad = (
+  commands: Array<PageCommand<Message>>,
+  seq: number,
+  wsId: WorkspaceId | undefined,
+  section: SettingsSection | undefined,
+): number => {
+  if (wsId === undefined || section === undefined || !PENDING_SECTIONS.has(section)) return seq;
+  commands.push(cmdLoadPending(wsId, seq + 1));
+  return seq + 1;
+};
+
+const syncImportOnLoad = (
+  commands: Array<PageCommand<Message>>,
+  importWizard: Model["importWizard"],
+  ctx: PageContext,
+  wsId: WorkspaceId | undefined,
+): Model["importWizard"] => {
+  if (ctx.route._tag !== "Settings") return importWizard;
+  const synced = syncImportRoute({ state: importWizard, route: ctx.route, ctx, workspaceId: wsId });
+  for (const command of synced.commands ?? []) {
+    commands.push(Command.map(command, (reply) => Message.Import({ message: reply })));
+  }
+  return synced.model;
 };
 
 const workspaceIdOf = (ctx: PageContext): WorkspaceId | undefined =>
@@ -1101,30 +1101,61 @@ const initialSettingsForms = (ctx: PageContext) =>
 
 export { instanceKey } from "./instance-key";
 
+const openedSectionMessage = (route: Extract<Route, { readonly _tag: "Settings" }>): Message => {
+  if (route.session !== undefined && route.issue !== undefined) {
+    return Message.OpenedSection({
+      section: route.section,
+      session: route.session,
+      issue: route.issue,
+    });
+  }
+  if (route.session !== undefined) {
+    return Message.OpenedSection({ section: route.section, session: route.session });
+  }
+  if (route.issue !== undefined) {
+    return Message.OpenedSection({ section: route.section, issue: route.issue });
+  }
+  return Message.OpenedSection({ section: route.section });
+};
+
 export const onRouteChange = (route: Route): RouteChange<Message> | null =>
   route._tag === "Settings"
-    ? { key: route.section, message: Message.OpenedSection({ section: route.section }) }
+    ? {
+        key: [route.section, route.session ?? "", route.issue ?? ""],
+        message: openedSectionMessage(route),
+      }
     : null;
 
-export const subscriptions = (ctx: PageContext) => {
+const subscriptionsImpl = (ctx: PageContext, model: Model) => {
   const { route, workspace } = ctx;
+  const importSubs = importSubscriptions({
+    ctx,
+    state: model.importWizard,
+    wrap: (message) => Message.Import({ message }),
+  });
   if (
     route._tag !== "Settings" ||
     workspace === null ||
     (route.section !== "team" && route.section !== "notifications")
   ) {
-    return [];
+    return importSubs;
   }
   return [
     Subscription.make("settings-view-cache", workspace.id, (workspaceId) =>
       Stream.map(localCacheChanges(workspaceId, []), () => Message.ClickedRetry()),
     ),
+    ...importSubs,
   ];
 };
 
+export const subscriptions: {
+  (model: Model): (ctx: PageContext) => ReturnType<typeof subscriptionsImpl>;
+  (ctx: PageContext, model: Model): ReturnType<typeof subscriptionsImpl>;
+} = Fn.dual(2, subscriptionsImpl);
+
 const initialModel = (route: Route, ctx: PageContext): Model => ({
   route,
-  importWizard: { _tag: "Choose" },
+  importWizard: initialChoose(),
   workspace: Remote.idle,
   refreshFailures: { workspace: null, branding: null },
   addressBooks: Remote.idle,
@@ -1212,7 +1243,14 @@ const openSection = (
 ): PageReturn<Model, Message> => {
   const route = ctx.route;
   if (route._tag !== "Settings" || route.section !== section) return { model };
-  if (model.route._tag === "Settings" && model.route.section === section) return { model };
+  if (
+    model.route._tag === "Settings" &&
+    model.route.section === section &&
+    model.route.session === route.session &&
+    model.route.issue === route.issue
+  ) {
+    return { model };
+  }
   return loadSection(
     {
       ...model,
@@ -3773,6 +3811,7 @@ const dispatchImport = (
     commands: Arr.map(next.commands ?? [], (command) =>
       Command.map(command, (reply) => Message.Import({ message: reply })),
     ),
+    outMessage: next.outMessage,
   };
 };
 

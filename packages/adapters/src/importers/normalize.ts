@@ -5,6 +5,7 @@
 import type { Locale, PaymentMethod, VatTreatment } from "@kvitbit/domain/contract";
 import { CurrencyCode, IsoDate, parseLocale as parseLanguageTag } from "@kvitbit/domain/contract";
 import * as Fn from "effect/Function";
+import * as Schema from "effect/Schema";
 import * as EffectString from "effect/String";
 import { countryCode } from "../vcard";
 import type { ImportWarning } from "./types";
@@ -13,7 +14,8 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const EMAIL_SPLIT_RE = /[,;\s]+/;
 const COUNTRY_RE = /^[A-Z]{2}$/;
 const CURRENCY_RE = /^[A-Z]{3}$/;
-const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+/** Also rejects impossible days such as 2026-11-31. */
+const isIsoDate = Schema.is(IsoDate);
 
 export interface WarningSink {
   readonly entity: ImportWarning["entity"];
@@ -78,7 +80,7 @@ export const parseIsoDate = (raw: string | null | undefined): IsoDate | null => 
     return null;
   }
   const cleaned = EffectString.slice(0, 10)(EffectString.trim(raw));
-  return ISO_DATE_RE.test(cleaned) ? IsoDate.make(cleaned) : null;
+  return isIsoDate(cleaned) ? cleaned : null;
 };
 
 export const parseLocale = (raw: string | null | undefined): Locale | undefined => {

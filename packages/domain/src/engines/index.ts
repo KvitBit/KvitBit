@@ -27,6 +27,16 @@ export { computeExpenseFigures, ExpenseFigures, ExpenseMath } from "./expenses";
 export type { FxRate } from "./fx";
 export { Fx, toCzk } from "./fx";
 export { isValidIco } from "./ico";
+export type {
+  DocumentDifference,
+  PaymentMatch,
+} from "./importMatching";
+export {
+  documentDifferences,
+  isSimilarDocument,
+  overpayment,
+  splitPayments,
+} from "./importMatching";
 export type { NumberPattern, PatternToken } from "./numbering";
 export {
   checkNextCounter,

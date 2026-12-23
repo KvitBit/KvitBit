@@ -1,13 +1,17 @@
 import type { WorkspaceId } from "@kvitbit/domain/contract";
 import { canManageWebhooks, type SettingsSection } from "@kvitbit/ui-port/view-models";
 import { router } from "expo-router";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { hrefOf, navigate } from "../../navigation/routes";
 import { useSession } from "../../session/session-provider";
 import { Badge, EmptyState, Screen } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
+import {
+  type ScreenHeaderOverride,
+  ScreenHeaderOverrideContext,
+} from "../shared/screen-header-override";
 import { AboutSection } from "./about-section";
 import { AddressBooksSection } from "./address-books-section";
 import { ApiKeysSection } from "./api-keys-section";
@@ -124,6 +128,7 @@ export function SettingsScreen(props: {
 }) {
   const { workspace } = useWorkspace();
   const { t } = useI18n();
+  const [headerOverride, setHeaderOverride] = useState<ScreenHeaderOverride | null>(null);
   const section = parseSettingsSection(props.sectionParam);
 
   if (props.sectionParam === "webhooks" && canManageWebhooks(workspace.role)) {
@@ -152,8 +157,13 @@ export function SettingsScreen(props: {
   }
 
   return (
-    <Screen title={t(sectionTitleKey(section))} back>
-      {renderSection(section, workspace.id, props.panels)}
-    </Screen>
+    <ScreenHeaderOverrideContext.Provider value={setHeaderOverride}>
+      <Screen
+        title={headerOverride?.title ?? t(sectionTitleKey(section))}
+        back={headerOverride?.onBack ?? true}
+      >
+        {renderSection(section, workspace.id, props.panels)}
+      </Screen>
+    </ScreenHeaderOverrideContext.Provider>
   );
 }

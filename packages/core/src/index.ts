@@ -75,6 +75,7 @@ export {
   DeliveryEmailRenderer,
 } from "./modules/documents/deliveries/emailRenderer";
 export { ExpensesRepo } from "./modules/expenses";
+export { ImportSessionJobs, type ImportSessionWake } from "./modules/imports/jobs";
 export {
   AlertJobs,
   Alerts,

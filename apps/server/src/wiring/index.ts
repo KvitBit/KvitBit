@@ -11,6 +11,7 @@ import {
   type CoreExternalPorts,
   type CoreStore,
   type DocumentsRepo,
+  type ImportSessionJobs,
   type UserDirectory,
   type WorkspacesRepo,
 } from "@kvitbit/core";
@@ -69,7 +70,7 @@ export const ApiKeyGeneratorLive: Layer.Layer<ApiKeyGenerator> = Layer.succeed(
  * by PDF rendering (`CoreStore`, `DocumentsRepo`, `WorkspacesRepo`).
  */
 export const CoreExternalPortsLive: Layer.Layer<
-  ServerExternalPorts,
+  ServerExternalPorts | ImportSessionJobs,
   Config.ConfigError | BlobUnavailable | KeyDerivationError,
   | BootRuntimeConfig
   | SqlClient.SqlClient

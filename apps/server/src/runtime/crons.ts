@@ -8,8 +8,9 @@
  *   + stale `running` exports + stale `pending` invitations + stale Member Alert events and
  *   notification deliveries (ADR-0009)
  * - `housekeeping`: expired rows and orphaned attachments, plus daily share-view rollups, the
- *   90-day TTL of notifications, finished alert events and ended System Notices, and the daily
- *   quiet-hours release and digest safety net (`notificationDigestSweep`, ADR-0011)
+ *   90-day TTL of notifications, finished alert events and ended System Notices, the daily
+ *   quiet-hours release and digest safety net (`notificationDigestSweep`, ADR-0011), and import
+ *   session expiry, purge and restarts (`importSessionSweep`, ADR 0019)
  * - `addressBookProbe`: daily safety net that (re)starts `AddressBookProbeWorkflow` wakes for BYO
  *   address books due a probe within the next day
  *
@@ -18,7 +19,7 @@
  */
 
 import { cronSpecs, cronsLayer } from "@kvitbit/adapters/jobs";
-import { exportBlobKey, FxFixings } from "@kvitbit/core";
+import { exportBlobKey, FxFixings, ImportSessionJobs } from "@kvitbit/core";
 import { pragueDate } from "@kvitbit/core/engines";
 import {
   AddressBookProbe,
@@ -53,8 +54,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
 import { loadKvitbitEnv } from "../config-contract";
 import { maintainImports } from "../imports/reconciliation";
+import { maintainImportSessions } from "../imports/sessions/maintain";
 import { type HousekeepingRepo, makeHousekeepingRepo } from "../persistence/repos/housekeeping";
 import { AttachmentInventory, AttachmentInventoryLive } from "../wiring/attachmentInventory";
+import { ImportSessionWorkflow } from "./importSessionWorkflow";
 import { pruneCompletedWorkflow } from "./wakeRetention";
 import {
   AddressBookProbeWorkflow,
@@ -73,6 +76,7 @@ const pruneCompletedWakes = (completedBefore: number) =>
       pruneCompletedWorkflow(NotificationReleaseWorkflow, completedBefore),
       pruneCompletedWorkflow(DigestWakeWorkflow, completedBefore),
       pruneCompletedWorkflow(RecurringIssuanceWorkflow, completedBefore),
+      pruneCompletedWorkflow(ImportSessionWorkflow, completedBefore),
     ],
     { concurrency: 1, discard: true },
   );
@@ -138,6 +142,20 @@ const addressBookProbeSweep = Effect.gen(function* () {
     { concurrency: 1, discard: true },
   );
 });
+
+/** Import session upkeep and the daily safety net for its workers (ADR 0019). */
+const importSessionSweep = Effect.gen(function* () {
+  const jobs = yield* ImportSessionJobs;
+  const sql = yield* SqlClient.SqlClient;
+  const wakes = yield* maintainImportSessions(sql);
+  yield* Effect.forEach(wakes, jobs.start, { concurrency: 1, discard: true });
+}).pipe(
+  Effect.catchCause((cause) =>
+    Cause.hasInterrupts(cause)
+      ? Effect.interrupt
+      : Effect.logWarning("Housekeeping: import session upkeep failed", cause),
+  ),
+);
 
 const reminderSweep = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -394,6 +412,7 @@ const runHousekeeping = Effect.fnUntraced(function* (
   yield* repo.purgeOldBankMailInboundLogs(nowIso);
 
   yield* maintainImports(sql);
+  yield* importSessionSweep;
 
   // 2. Expired idempotency request_log rows (> 24h)
   yield* repo.purgeExpiredRequestLog(requestLogCutoff);

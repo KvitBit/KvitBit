@@ -7,7 +7,12 @@ import {
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type { ReactNode } from "react";
-import { Text as RNText, type TextProps as RNTextProps, type TextStyle } from "react-native";
+import {
+  Platform,
+  Text as RNText,
+  type TextProps as RNTextProps,
+  type TextStyle,
+} from "react-native";
 import { useTheme } from "../theme/theme-provider";
 import { textStyle } from "./text-style";
 
@@ -18,11 +23,17 @@ export interface TextProps extends Omit<RNTextProps, "style"> {
   readonly color?: M3ColorRole;
   /** Tabular figures for amounts and dates. */
   readonly numeric?: boolean;
+  /** Monospace face for document numbers, IČO/DIČ and support references. */
+  readonly mono?: boolean;
   readonly align?: TextStyle["textAlign"];
   readonly style?: TextStyle;
   readonly className?: string;
   readonly children?: ReactNode;
 }
+
+const MONO_STYLE: TextStyle = {
+  fontFamily: Platform.OS === "web" ? '"JetBrains Mono", ui-monospace, monospace' : "monospace",
+};
 
 const isOperateVariant = Schema.is(Schema.Literals(OPERATE_SCALE_NAMES));
 
@@ -40,6 +51,7 @@ export function Text({
   variant = "body",
   color,
   numeric = false,
+  mono = false,
   align,
   style,
   className,
@@ -55,6 +67,7 @@ export function Text({
       style={[
         textStyle(font),
         numeric === true ? textStyle(theme.numeric) : null,
+        mono === true ? MONO_STYLE : null,
         resolveTextColor(color, className, theme.colors),
         align === undefined ? null : { textAlign: align },
         style,

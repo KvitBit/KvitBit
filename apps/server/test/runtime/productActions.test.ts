@@ -35,6 +35,9 @@ const handlerEvents = [
 const background = [
   "imports.prepare",
   "imports.status",
+  "imports.checkSession",
+  "imports.previewSessionFile",
+  "imports.acknowledgeSession",
   "cliAuth.start",
   "cliAuth.poll",
   "themes.resolve",

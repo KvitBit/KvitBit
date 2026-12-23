@@ -132,15 +132,19 @@ test("only team and notification settings watch the active workspace cache", () 
   for (const section of ["team", "notifications"] as const) {
     const route: Settings.Route = { _tag: "Settings", ws: WS, section };
     const ctx = ctxFor({ route });
-    expect(Settings.subscriptions(ctx)).toHaveLength(1);
-    expect(Settings.subscriptions({ ...ctx, workspace: null })).toHaveLength(0);
+    const { model } = Settings.init(route, ctx);
+    expect(Settings.subscriptions(ctx, model)).toHaveLength(1);
+    expect(Settings.subscriptions({ ...ctx, workspace: null }, model)).toHaveLength(0);
     expect(Settings.onRouteChange(route)).toEqual({
-      key: section,
+      key: [section, "", ""],
       message: Settings.Message.OpenedSection({ section }),
     });
   }
-  const branding = ctxFor({ route: { _tag: "Settings", ws: WS, section: "branding" } });
-  expect(Settings.subscriptions(branding)).toHaveLength(0);
+  const brandingRoute: Settings.Route = { _tag: "Settings", ws: WS, section: "branding" };
+  const branding = ctxFor({ route: brandingRoute });
+  expect(
+    Settings.subscriptions(branding, Settings.init(brandingRoute, branding).model),
+  ).toHaveLength(0);
   expect(Settings.onRouteChange({ _tag: "More", ws: WS })).toBeNull();
 });
 

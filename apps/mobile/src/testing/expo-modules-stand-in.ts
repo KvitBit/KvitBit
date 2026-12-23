@@ -84,7 +84,7 @@ export const installTransferStandIn = (makeTransfer: () => Transfer): void => {
 
 export const installImportFilesStandIn = (exports: {
   readonly pickImportFiles: () => Effect.Effect<ReadonlyArray<PickedImportFile>, unknown>;
-  readonly shareImportReport: (csv: string) => Effect.Effect<void, unknown>;
+  readonly pickReplacementFile: () => Effect.Effect<PickedImportFile | null, unknown>;
 }): void => {
   mock.module(
     new URL("../features/imports/import-files.ts", import.meta.url).pathname,
