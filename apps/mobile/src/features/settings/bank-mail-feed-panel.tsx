@@ -38,6 +38,7 @@ import {
   Button,
   Card,
   IconButton,
+  InfoHint,
   ListSkeleton,
   RemoteView,
   Section,
@@ -47,7 +48,6 @@ import {
   useOverlay,
 } from "../../ui";
 import { AutosaveStatus } from "../shared/autosave-status";
-import { InfoHint } from "../shared/info-hint";
 import { forkFeatureEffect } from "../shared/ui-effect";
 import {
   type AutosaveAdapterResult,
