@@ -8,7 +8,7 @@ import * as OpenApi from "effect/http-api/OpenApi";
 import * as Schema from "effect/Schema";
 import { PayloadTooLarge, RateLimited } from "../edge-errors";
 import { NoContent } from "../http";
-import { Authentication, EdgeGuard, WorkspaceMember } from "../security";
+import { Authentication, EdgeGuard, SessionOnly, WorkspaceMember } from "../security";
 import {
   ImportCheckInput,
   ImportCheckResponse,
@@ -183,24 +183,33 @@ export class ImportsGroup extends HttpApiGroup.make("imports")
       payload: ImportSessionStartInput,
       success: ImportSessionView,
       error: SessionErrors,
-    }).annotate(OpenApi.Summary, "Start a durable import that continues in the background"),
+    })
+      .annotate(OpenApi.Summary, "Start a durable import that continues in the background")
+      .middleware(WorkspaceMember)
+      .middleware(SessionOnly),
   )
   .add(
     HttpApiEndpoint.get("listSessions", "/workspaces/:workspaceId/imports/sessions", {
       params: WorkspaceParams,
       success: Schema.Array(ImportSessionSummary),
       error: SessionErrors,
-    }).annotate(
-      OpenApi.Summary,
-      "List this member's open imports and expired ones not yet acknowledged",
-    ),
+    })
+      .annotate(
+        OpenApi.Summary,
+        "List this member's open imports and expired ones not yet acknowledged",
+      )
+      .middleware(WorkspaceMember)
+      .middleware(SessionOnly),
   )
   .add(
     HttpApiEndpoint.get("getSession", "/workspaces/:workspaceId/imports/sessions/:sessionId", {
       params: SessionParams,
       success: ImportSessionView,
       error: SessionErrors,
-    }).annotate(OpenApi.Summary, "Read an import's progress, open issues and outcome"),
+    })
+      .annotate(OpenApi.Summary, "Read the progress and open issues of an import")
+      .middleware(WorkspaceMember)
+      .middleware(SessionOnly),
   )
   .add(
     HttpApiEndpoint.post(
@@ -212,7 +221,10 @@ export class ImportsGroup extends HttpApiGroup.make("imports")
         success: ImportCheckResponse,
         error: SessionErrors,
       },
-    ).annotate(OpenApi.Summary, "Validate issue resolutions without saving them"),
+    )
+      .annotate(OpenApi.Summary, "Validate issue resolutions without saving them")
+      .middleware(WorkspaceMember)
+      .middleware(SessionOnly),
   )
   .add(
     HttpApiEndpoint.post(
@@ -224,7 +236,10 @@ export class ImportsGroup extends HttpApiGroup.make("imports")
         success: ImportSessionView,
         error: SessionErrors,
       },
-    ).annotate(OpenApi.Summary, "Resolve import issues and continue the import"),
+    )
+      .annotate(OpenApi.Summary, "Resolve import issues and continue the import")
+      .middleware(WorkspaceMember)
+      .middleware(SessionOnly),
   )
   .add(
     HttpApiEndpoint.post(
@@ -236,7 +251,10 @@ export class ImportsGroup extends HttpApiGroup.make("imports")
         success: ImportReplacePreview,
         error: SessionErrors,
       },
-    ).annotate(OpenApi.Summary, "Preview a replacement for one import file"),
+    )
+      .annotate(OpenApi.Summary, "Preview a replacement for one import file")
+      .middleware(WorkspaceMember)
+      .middleware(SessionOnly),
   )
   .add(
     HttpApiEndpoint.post(
@@ -248,7 +266,10 @@ export class ImportsGroup extends HttpApiGroup.make("imports")
         success: ImportSessionView,
         error: SessionErrors,
       },
-    ).annotate(OpenApi.Summary, "Replace one import file and import its new items"),
+    )
+      .annotate(OpenApi.Summary, "Replace one import file and import its new items")
+      .middleware(WorkspaceMember)
+      .middleware(SessionOnly),
   )
   .add(
     HttpApiEndpoint.post(
@@ -260,7 +281,10 @@ export class ImportsGroup extends HttpApiGroup.make("imports")
         success: ImportSessionView,
         error: SessionErrors,
       },
-    ).annotate(OpenApi.Summary, "Close an import and keep the records it added"),
+    )
+      .annotate(OpenApi.Summary, "Close an import and keep the records it added")
+      .middleware(WorkspaceMember)
+      .middleware(SessionOnly),
   )
   .add(
     HttpApiEndpoint.post(
@@ -271,7 +295,10 @@ export class ImportsGroup extends HttpApiGroup.make("imports")
         success: NoContent,
         error: SessionErrors,
       },
-    ).annotate(OpenApi.Summary, "Hide a closed import from the import list"),
+    )
+      .annotate(OpenApi.Summary, "Hide a closed import from the import list")
+      .middleware(WorkspaceMember)
+      .middleware(SessionOnly),
   )
   .middleware(WorkspaceMember)
   .middleware(EdgeGuard)

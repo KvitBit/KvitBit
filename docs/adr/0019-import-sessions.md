@@ -35,6 +35,8 @@ The person can close the app and return on any device.
   already lists them as distinct.
 - **I3 No second issue.** A session never creates a document for an item with a saved record.
   Recovery corrects or accepts the saved number. It never merges or deletes records.
+  It does not cancel a record an older importer saved, even when the source now shows it as cancelled,
+  because the person may have used that record since. New documents are saved with their cancellation.
 - **I4 Payments on a matched document.** Each existing payment can account for one imported payment.
   Same amount, currency and date: already recorded. Same amount and currency with another date, or an
   amount above what is outstanding: held. Anything else is new. The person sees this split before

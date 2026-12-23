@@ -7,6 +7,16 @@ import { CurrencyCode } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as EffectString from "effect/String";
 import {
+  acceptContact,
+  acceptDocument,
+  acceptExpense,
+  type ContactDraft,
+  type DocumentDraft,
+  type ExpenseDraft,
+  type ParsedFragment,
+  type PaymentDraft,
+} from "./drafts";
+import {
   mapVatRate,
   parseCountry,
   parseCurrency,
@@ -22,17 +32,9 @@ import type {
   ImportedDocumentLine,
   ImportedExpense,
   ImportedExpenseVatLine,
-  ImportedPayment,
   ImportWarning,
 } from "./types";
 import { findBlocks, findTag } from "./xml";
-
-export interface ParsedFragment {
-  readonly contacts: ReadonlyArray<ImportedContact>;
-  readonly documents: ReadonlyArray<ImportedDocument>;
-  readonly expenses: ReadonlyArray<ImportedExpense>;
-  readonly warnings: ReadonlyArray<ImportWarning>;
-}
 
 const mapRoles = (type: string | null): readonly [ContactRole, ...Array<ContactRole>] => {
   if (type === "supplier") {
@@ -64,17 +66,20 @@ const parseSubjectBlock = (
   block: string,
   index: number,
   warnings: Array<ImportWarning>,
-): ImportedContact | null => {
+): ContactDraft => {
   const name = findTag({ xml: block, tag: "name" });
-  if (name === null) {
-    return null;
-  }
   const externalId = findTag({ xml: block, tag: "id" }) ?? `fakturoid-subject-${index}`;
   const dueRaw = findTag({ xml: block, tag: "due" });
   const dueDays = dueRaw !== null ? Number.parseInt(dueRaw, 10) : Number.NaN;
   const currency = findTag({ xml: block, tag: "currency" });
   const language = parseLocale(findTag({ xml: block, tag: "language" }));
-  const sink: WarningSink = { entity: "contact", externalId, contactName: name, warnings };
+  const sink: WarningSink = {
+    entity: "contact",
+    externalId,
+    contactName: name ?? undefined,
+    // A nameless contact is not imported, so its other fields need no notice.
+    warnings: name === null ? [] : warnings,
+  };
   const { country, ico, note, previousRegistration } = registration(block, "", sink);
   const hasDue = Number.isFinite(dueDays) && dueDays > 0;
 
@@ -137,86 +142,43 @@ const parsePayments = (
   currency: CurrencyCode,
   methodRaw: string | null,
   warnings: Array<ImportWarning>,
-): ReadonlyArray<ImportedPayment> => {
-  const out: Array<ImportedPayment> = [];
-  const blocks = findBlocks({ xml: block, tag: "payment" });
-  for (let i = 0; i < blocks.length; i += 1) {
-    const p = blocks[i];
-    if (p === undefined) {
-      continue;
-    }
-    const paidOn = parseIsoDate(findTag({ xml: p, tag: "paid_on" }));
+): ReadonlyArray<PaymentDraft> =>
+  EffectArray.map(findBlocks({ xml: block, tag: "payment" }), (p, i) => {
+    const paidOn = findTag({ xml: p, tag: "paid_on" });
     const amount = findTag({ xml: p, tag: "amount" });
-    if (paidOn === null || amount === null) {
-      continue;
-    }
-    const method = parsePaymentMethod(methodRaw);
     const payCurrency = findTag({ xml: p, tag: "currency" });
     const externalId = `${prefix}:${findTag({ xml: p, tag: "id" }) ?? i}`;
-    out.push({
+    const usable = parseIsoDate(paidOn) !== null && amount !== null;
+    return {
       externalId,
       amount,
       currency:
         payCurrency !== null
-          ? parseCurrency(payCurrency, { entity: "payment", externalId, warnings })
+          ? parseCurrency(payCurrency, {
+              entity: "payment",
+              externalId,
+              warnings: usable ? warnings : [],
+            })
           : currency,
       paidOn,
-      method,
-    });
-  }
-  return out;
+      method: parsePaymentMethod(methodRaw),
+    };
+  });
+
+const documentKind = (docType: string): DocumentDraft["kind"] => {
+  if (docType === "invoice") return "invoice";
+  return docType === "proforma" || docType === "partial_proforma" ? "proforma" : null;
 };
 
-const parseInvoiceBlock = (
+const parseInvoiceDraft = (
   block: string,
   index: number,
   warnings: Array<ImportWarning>,
-): ImportedDocument | null => {
+): DocumentDraft => {
   const externalId = findTag({ xml: block, tag: "id" }) ?? `fakturoid-inv-${index}`;
   const number = findTag({ xml: block, tag: "number" }) ?? externalId;
-  const docType = findTag({ xml: block, tag: "document_type" }) ?? "invoice";
-  const issuedOn = parseIsoDate(findTag({ xml: block, tag: "issued_on" }));
-  const dueOn = parseIsoDate(findTag({ xml: block, tag: "due_on" })) ?? issuedOn;
-  const total = findTag({ xml: block, tag: "total" });
-
-  if (docType !== "invoice" && docType !== "proforma" && docType !== "partial_proforma") {
-    warnings.push({
-      entity: "document",
-      externalId,
-      documentNumber: number,
-      date: issuedOn ?? undefined,
-      total: total ?? undefined,
-      code: "document.unsupported_type",
-      message: `Skipped ${docType} ${number}.`,
-    });
-    return null;
-  }
-
-  if (issuedOn === null || dueOn === null) {
-    warnings.push({
-      entity: "document",
-      externalId,
-      documentNumber: number,
-      code: "document.missing_date",
-      message: `Skipped ${number}: missing issue date.`,
-    });
-    return null;
-  }
-
   const reverseCharge = findTag({ xml: block, tag: "transferred_tax_liability" }) === "true";
   const lines = parseInvoiceLines(block, reverseCharge, externalId, warnings);
-  const [firstLine, ...restLines] = lines;
-  if (firstLine === undefined) {
-    warnings.push({
-      entity: "document",
-      externalId,
-      documentNumber: number,
-      code: "document.empty_lines",
-      message: `Skipped ${number}: no line items.`,
-    });
-    return null;
-  }
-
   const currency = parseCurrency(findTag({ xml: block, tag: "currency" }), {
     entity: "document",
     externalId,
@@ -224,34 +186,51 @@ const parseInvoiceBlock = (
     warnings,
   });
   const fxRate = findTag({ xml: block, tag: "exchange_rate" });
-  const taxableSupplyOn = parseIsoDate(findTag({ xml: block, tag: "taxable_fulfillment_due" }));
-  const language = parseLocale(findTag({ xml: block, tag: "language" }));
   const paymentMethodRaw = findTag({ xml: block, tag: "payment_method" });
-  const paymentMethod = parsePaymentMethod(paymentMethodRaw);
-  const variableSymbol = findTag({ xml: block, tag: "variable_symbol" });
-  const orderNumber = findTag({ xml: block, tag: "order_number" });
-  const note = findTag({ xml: block, tag: "note" });
-
   return {
     externalId,
-    kind: docType === "invoice" ? "invoice" : "proforma",
+    kind: documentKind(findTag({ xml: block, tag: "document_type" }) ?? "invoice"),
     number,
     contactExternalId: findTag({ xml: block, tag: "subject_id" }) ?? "",
-    issuedOn,
-    taxableSupplyOn: taxableSupplyOn ?? undefined,
-    dueOn,
+    issuedOn: findTag({ xml: block, tag: "issued_on" }),
+    taxableSupplyOn: findTag({ xml: block, tag: "taxable_fulfillment_due" }),
+    dueOn: findTag({ xml: block, tag: "due_on" }),
     currency,
-    language,
+    language: parseLocale(findTag({ xml: block, tag: "language" })),
     pricesIncludeVat: findTag({ xml: block, tag: "vat_price_mode" }) === "from_total_with_vat",
-    variableSymbol: variableSymbol ?? undefined,
-    orderNumber: orderNumber ?? undefined,
-    note: note ?? undefined,
-    paymentMethod,
+    variableSymbol: findTag({ xml: block, tag: "variable_symbol" }) ?? undefined,
+    orderNumber: findTag({ xml: block, tag: "order_number" }) ?? undefined,
+    note: findTag({ xml: block, tag: "note" }) ?? undefined,
+    paymentMethod: parsePaymentMethod(paymentMethodRaw),
     manualFxRate: currency !== CurrencyCode.make("CZK") && fxRate !== null ? fxRate : undefined,
     cancelled: findTag({ xml: block, tag: "status" }) === "cancelled",
-    lines: [firstLine, ...restLines],
+    lines,
     payments: parsePayments(block, externalId, currency, paymentMethodRaw, warnings),
   };
+};
+
+/** Why the one-shot importer leaves a document out. */
+const skippedDocument = (block: string, draft: DocumentDraft): ImportWarning => {
+  const { externalId, number } = draft;
+  const row = { entity: "document", externalId, documentNumber: number } as const;
+  const issuedOn = parseIsoDate(draft.issuedOn);
+  if (draft.kind === null) {
+    const docType = findTag({ xml: block, tag: "document_type" }) ?? "invoice";
+    return {
+      ...row,
+      date: issuedOn ?? undefined,
+      total: findTag({ xml: block, tag: "total" }) ?? undefined,
+      code: "document.unsupported_type",
+      message: `Skipped ${docType} ${number}.`,
+    };
+  }
+  return issuedOn === null
+    ? {
+        ...row,
+        code: "document.missing_date",
+        message: `Skipped ${number}: missing issue date.`,
+      }
+    : { ...row, code: "document.empty_lines", message: `Skipped ${number}: no line items.` };
 };
 
 const expenseVat = (
@@ -308,18 +287,12 @@ const expenseFields = (block: string, externalId: string, warnings: ImportWarnin
   return { ico, note, vatLines, previousFields };
 };
 
-const parseExpenseBlock = (
+const parseExpenseDraft = (
   block: string,
   index: number,
   warnings: Array<ImportWarning>,
-): ImportedExpense | null => {
+): ExpenseDraft => {
   const externalId = findTag({ xml: block, tag: "id" }) ?? `fakturoid-exp-${index}`;
-  const issuedOn = parseIsoDate(findTag({ xml: block, tag: "issued_on" }));
-  const total = findTag({ xml: block, tag: "total" });
-  if (issuedOn === null || total === null) {
-    return null;
-  }
-
   const currency = parseCurrency(findTag({ xml: block, tag: "currency" }), {
     entity: "expense",
     externalId,
@@ -346,11 +319,11 @@ const parseExpenseBlock = (
           }
         : undefined,
     supplierDocumentNumber: findTag({ xml: block, tag: "original_number" }),
-    issuedOn,
-    taxableSupplyOn: parseIsoDate(findTag({ xml: block, tag: "taxable_fulfillment_due" })),
-    dueOn: parseIsoDate(findTag({ xml: block, tag: "due_on" })),
+    issuedOn: findTag({ xml: block, tag: "issued_on" }),
+    taxableSupplyOn: findTag({ xml: block, tag: "taxable_fulfillment_due" }),
+    dueOn: findTag({ xml: block, tag: "due_on" }),
     currency,
-    total,
+    total: findTag({ xml: block, tag: "total" }),
     vatLines,
     tags,
     note,
@@ -360,45 +333,44 @@ const parseExpenseBlock = (
 
 export const parseFakturoidXml = (xml: string): ParsedFragment => {
   const warnings: Array<ImportWarning> = [];
-  const contacts: Array<ImportedContact> = [];
   const documents: Array<ImportedDocument> = [];
   const expenses: Array<ImportedExpense> = [];
 
-  const subjectBlocks = findBlocks({ xml, tag: "subject" });
-  for (let i = 0; i < subjectBlocks.length; i += 1) {
-    const block = subjectBlocks[i];
-    if (block === undefined) {
-      continue;
+  const contactDrafts = EffectArray.map(findBlocks({ xml, tag: "subject" }), (block, i) =>
+    parseSubjectBlock(block, i, warnings),
+  );
+  // Notes about a row's fields are reported only when the row itself is imported.
+  const documentDrafts = EffectArray.map(findBlocks({ xml, tag: "invoice" }), (block, i) => {
+    const notes: Array<ImportWarning> = [];
+    const draft = parseInvoiceDraft(block, i, notes);
+    const document = acceptDocument(draft);
+    if (document === null) {
+      warnings.push(skippedDocument(block, draft));
+    } else {
+      documents.push(document);
+      warnings.push(...notes);
     }
-    const contact = parseSubjectBlock(block, i, warnings);
-    if (contact !== null) {
-      contacts.push(contact);
+    return draft;
+  });
+  const expenseDrafts = EffectArray.map(findBlocks({ xml, tag: "expense" }), (block, i) => {
+    const notes: Array<ImportWarning> = [];
+    const draft = parseExpenseDraft(block, i, notes);
+    const expense = acceptExpense(draft);
+    if (expense !== null) {
+      expenses.push(expense);
+      warnings.push(...notes);
     }
-  }
-
-  const invoiceBlocks = findBlocks({ xml, tag: "invoice" });
-  for (let i = 0; i < invoiceBlocks.length; i += 1) {
-    const block = invoiceBlocks[i];
-    if (block === undefined) {
-      continue;
-    }
-    const doc = parseInvoiceBlock(block, i, warnings);
-    if (doc !== null) {
-      documents.push(doc);
-    }
-  }
-
-  const expenseBlocks = findBlocks({ xml, tag: "expense" });
-  for (let i = 0; i < expenseBlocks.length; i += 1) {
-    const block = expenseBlocks[i];
-    if (block === undefined) {
-      continue;
-    }
-    const exp = parseExpenseBlock(block, i, warnings);
-    if (exp !== null) {
-      expenses.push(exp);
-    }
-  }
-
-  return { contacts, documents, expenses, warnings };
+    return draft;
+  });
+  const contacts: ReadonlyArray<ImportedContact> = EffectArray.flatMap(contactDrafts, (draft) => {
+    const contact = acceptContact(draft);
+    return contact === null ? [] : [contact];
+  });
+  return {
+    contacts,
+    documents,
+    expenses,
+    warnings,
+    drafts: { contacts: contactDrafts, documents: documentDrafts, expenses: expenseDrafts },
+  };
 };

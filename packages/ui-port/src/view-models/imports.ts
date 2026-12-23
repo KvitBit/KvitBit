@@ -7,11 +7,9 @@ import type {
 } from "@kvitbit/api-contract";
 import { roleCan } from "@kvitbit/core/contract";
 import { byLocale, type Locale, Role } from "@kvitbit/domain/contract";
-import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
-import * as Str from "effect/String";
 import {
   type ExplainedImportWarning,
   type ImportCopy,
@@ -25,8 +23,7 @@ export type ImportProvider = typeof ImportProviderIdSchema.Type;
 export type ImportFile = typeof ImportFilePayload.Type;
 export type ImportSelection = typeof ImportIncludeSchema.Type;
 export type ImportInspection = typeof ImportInspectResponse.Type;
-export type ImportResult = typeof ImportExecuteResponse.Type;
-export type ImportWarning = ImportResult["warnings"][number];
+export type ImportWarning = (typeof ImportExecuteResponse.Type)["warnings"][number];
 
 export const toggleImportCategory: {
   (category: keyof ImportSelection): (selection: ImportSelection) => ImportSelection;
@@ -65,27 +62,14 @@ export const canImportData = (role: string | null | undefined) =>
   isRole(role) && roleCan(role, "import.run");
 
 export type { ImportCopy, ImportGuide } from "./imports-copy";
-export type {
-  ImportOutcomeCountItem,
-  ImportOutcomeView,
-  ImportStatusLookupError,
-  ImportStatusView,
-} from "./imports-outcome";
-export {
-  canDismissImportOutcome,
-  classifyImportStatusError,
-  correctionPredecessorOf,
-  decodePendingImport,
-  describeImportOutcome,
-  encodePendingImport,
-  importFailureReasonCode,
-  importOutcomeCopy,
-  isConfirmedImportRejection,
-  isImportConfirmedComplete,
-  PendingImportRecord,
-  pendingImportStorageKey,
-  sanitizePendingImportStatus,
-} from "./imports-outcome";
+/** Where clients before import sessions kept a recovery record; read only to delete it. */
+export const pendingImportStorageKey = ({
+  workspaceId,
+  userId,
+}: {
+  readonly workspaceId: string;
+  readonly userId: string;
+}): string => `kvitbit:import-recovery:${userId}:${workspaceId}`;
 
 export const importGuide: {
   (provider: ImportProvider): (locale: Locale) => ImportGuide;
@@ -117,30 +101,3 @@ export const isSkippedImportItem = (warning: ImportWarning) =>
   warning.code === "document.missing_date" ||
   warning.code === "document.empty_lines" ||
   warning.code === "document.missing_contact";
-
-const spreadsheetFormula = /^[\s]*[=+@-]|^[\t\r\n]/;
-
-const csvCell = (value: string | undefined) => {
-  const text = value ?? "";
-  const escaped = spreadsheetFormula.test(text) ? `'${text}` : text;
-  return `"${Str.replaceAll(escaped, '"', '""')}"`;
-};
-
-export const importReport: {
-  (locale: Locale): (warnings: readonly ImportWarning[]) => string;
-  (warnings: readonly ImportWarning[], locale: Locale): string;
-} = Fn.dual(2, (warnings: readonly ImportWarning[], locale: Locale): string => {
-  const labels = importCopy(locale);
-  const rows = Arr.map(warnings, (warning) => [
-    warning.documentNumber ?? warning.externalId,
-    warning.contactName,
-    warning.date,
-    warning.total,
-    importWarningReason(warning, locale),
-  ]);
-  return Fn.pipe(
-    [[labels.number, labels.customer, labels.date, labels.total, labels.reason], ...rows],
-    Arr.map((row) => Fn.pipe(row, Arr.map(csvCell), Arr.join(","))),
-    Arr.join("\r\n"),
-  );
-});

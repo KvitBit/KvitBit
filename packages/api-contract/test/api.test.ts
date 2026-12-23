@@ -219,6 +219,15 @@ imports inspect POST {ws}/imports/inspect 200 -
 imports prepare POST {ws}/imports/prepare 200 -
 imports status POST {ws}/imports/status 200 -
 imports execute POST {ws}/imports/execute 200 -
+imports startSession POST {ws}/imports/sessions 200 -
+imports listSessions GET {ws}/imports/sessions 200 -
+imports getSession GET {ws}/imports/sessions/:sessionId 200 -
+imports checkSession POST {ws}/imports/sessions/:sessionId/check 200 -
+imports resolveSession POST {ws}/imports/sessions/:sessionId/resolve 200 -
+imports previewSessionFile POST {ws}/imports/sessions/:sessionId/files/:fileId/preview 200 -
+imports replaceSessionFile POST {ws}/imports/sessions/:sessionId/files/:fileId/replace 200 -
+imports abandonSession POST {ws}/imports/sessions/:sessionId/abandon 200 -
+imports acknowledgeSession POST {ws}/imports/sessions/:sessionId/acknowledge 204 -
 `;
 
 interface Row {
@@ -322,10 +331,10 @@ const hasError = (r: Reflected, status: number, sample: ErrorSample): boolean =>
   Arr.some(r.errors.get(status) ?? [], (schema) => Schema.is(schema)(sample));
 
 describe("Api definition integrity", () => {
-  test("has exactly the spec's 31 groups and 180 endpoints", () => {
+  test("has exactly the spec's 31 groups and 189 endpoints", () => {
     expect(new Set(Arr.map(reflected, (r) => r.group)).size).toBe(31);
-    expect(reflected.length).toBe(180);
-    expect(spec.length).toBe(180);
+    expect(reflected.length).toBe(189);
+    expect(spec.length).toBe(189);
   });
 
   test.each(Arr.map(spec, (row) => [`${row.group}.${row.name}`, row] as const))(
@@ -432,6 +441,9 @@ describe("Api definition integrity", () => {
           r.name === "rotateFeed" ||
           r.name === "listInboundLogs")
       ) {
+        return [schema, auth, guard, session, member];
+      }
+      if (r.group === "imports" && Str.includes("Session")(r.name)) {
         return [schema, auth, guard, session, member];
       }
       return expectations.get(r.group) ?? [schema, auth, guard, member];
@@ -703,6 +715,15 @@ imports.inspect Imports.inspect Invalid,NotFound,Conflict,Unavailable,Forbidden
 imports.prepare Imports.prepare Invalid,NotFound,Conflict,Unavailable,Forbidden
 imports.status Imports.status Invalid,NotFound,Conflict,Unavailable,Forbidden
 imports.execute Imports.execute Invalid,NotFound,Conflict,Unavailable,Forbidden
+imports.startSession ImportSessions.startSession Invalid,NotFound,Conflict,Unavailable,Forbidden
+imports.listSessions ImportSessions.listSessions Invalid,NotFound,Conflict,Unavailable,Forbidden
+imports.getSession ImportSessions.getSession Invalid,NotFound,Conflict,Unavailable,Forbidden
+imports.checkSession ImportSessions.checkSession Invalid,NotFound,Conflict,Unavailable,Forbidden
+imports.resolveSession ImportSessions.resolveSession Invalid,NotFound,Conflict,Unavailable,Forbidden
+imports.previewSessionFile ImportSessions.previewSessionFile Invalid,NotFound,Conflict,Unavailable,Forbidden
+imports.replaceSessionFile ImportSessions.replaceSessionFile Invalid,NotFound,Conflict,Unavailable,Forbidden
+imports.abandonSession ImportSessions.abandonSession Invalid,NotFound,Conflict,Unavailable,Forbidden
+imports.acknowledgeSession ImportSessions.acknowledgeSession Invalid,NotFound,Conflict,Unavailable,Forbidden
 `;
 
 describe("endpoints declare their core method's errors", () => {
