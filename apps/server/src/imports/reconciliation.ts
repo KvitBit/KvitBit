@@ -8,6 +8,7 @@ import {
 } from "@kvitbit/domain/contract";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type * as SqlClient from "effect/sql/SqlClient";
@@ -108,15 +109,22 @@ export const maintainImports = Effect.fn("Import.maintain")(function* (sql: SqlC
 
 // Run on the API fleet so the Cloud Run alert sees expired workers even when
 // nobody checks status. The conditional update elects a single reporter.
+// Idle instances resume with stale connections or a suspended Neon compute, so
+// only a sweep that keeps failing for ~15 s is reported, with its cause logged.
 export const monitorImportLeases = (sql: SqlClient.SqlClient) =>
   expireAttempts(sql).pipe(
-    Effect.catch(() =>
-      emitMissingTerminalEvidence({
-        operation: "imports.execute",
-        observationSource: "reconciliation",
-        failureClass: "unavailable",
-        reason: "database",
-      }),
+    Effect.retry({ times: 3, schedule: Schedule.exponential("2 seconds") }),
+    Effect.catch((error) =>
+      Effect.logWarning("Import lease sweep failed", error).pipe(
+        Effect.andThen(
+          emitMissingTerminalEvidence({
+            operation: "imports.execute",
+            observationSource: "reconciliation",
+            failureClass: "unavailable",
+            reason: "database",
+          }),
+        ),
+      ),
     ),
     Effect.delay(Duration.minutes(1)),
     Effect.forever,
