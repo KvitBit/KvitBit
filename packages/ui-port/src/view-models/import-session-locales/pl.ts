@@ -629,6 +629,7 @@ export const pl: ImportSessionLocaleCatalog<"pl"> = {
       "Plik kończy się niespodziewanie. Wyeksportuj go ponownie, aby zawierał brakujące dane.",
     subtitleUnrecognized:
       "Kvitbit nie rozpoznał tego formatu pliku. Wyeksportuj plik ponownie w obsługiwanym formacie.",
+    subtitleReadable: "Wybierz nowy eksport, który zastąpi ten plik.",
     subtitleEmpty:
       "Ten plik nie zawiera pozycji do importu. Wyeksportuj go ponownie i sprawdź zakres dat.",
     fileImported: "Zaimportowano · {items}",

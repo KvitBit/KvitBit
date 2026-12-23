@@ -346,6 +346,7 @@ export const sampleReplacePreviewOk: typeof ImportReplacePreview.Type = {
     },
   ],
   onHold: [],
+  skipped: [],
 };
 
 export const sampleReplacePreviewWrong: typeof ImportReplacePreview.Type = {
@@ -353,6 +354,7 @@ export const sampleReplacePreviewWrong: typeof ImportReplacePreview.Type = {
   ready: [],
   alreadyImported: [],
   onHold: [],
+  skipped: [],
 };
 
 export const makeSessionView = (overrides?: Partial<ImportSessionView>): ImportSessionView => ({

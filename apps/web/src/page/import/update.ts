@@ -534,6 +534,8 @@ const handleSessionLoaded = (
   ctx: PageContext,
   workspaceId: WorkspaceId,
 ): ImportReturn => {
+  // A slow poll can answer after a decision has already moved the session on.
+  if (state.session !== null && session.revision < state.session.revision) return { model: state };
   const dropIssue = shouldDropActiveIssue(state, session);
   const shouldAck = session.state === "expired" && !state.acknowledged;
   const nextModel: SessionWizard = {

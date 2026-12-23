@@ -254,3 +254,16 @@ export const blockerOf = ({
   }
   return parent ?? null;
 };
+
+/** Skipping an item skips everything that depends on it, including rows a later file adds. */
+export const isUnderSkipped = ({
+  items,
+  parent,
+}: {
+  readonly items: ReadonlyMap<string, ItemRow>;
+  readonly parent: string | null;
+}): boolean => {
+  const row = parent === null ? undefined : items.get(parent);
+  if (row === undefined) return false;
+  return row.outcome === "skipped" || isUnderSkipped({ items, parent: row.parent });
+};

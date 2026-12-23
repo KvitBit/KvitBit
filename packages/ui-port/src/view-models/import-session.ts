@@ -1289,9 +1289,11 @@ export type {
   ImportInvoiceComparisonView,
   ImportSavedNumberView,
   PaymentComparisonRowView,
+  ReplaceableFile,
   SavedDocumentCardView,
 } from "./import-session-issues";
 export {
+  findReplaceableFile,
   presentAmbiguousPayment,
   presentBulkFieldPreview,
   presentFileReplacement,

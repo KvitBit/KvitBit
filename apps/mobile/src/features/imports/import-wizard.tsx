@@ -2,6 +2,7 @@ import type { ImportSessionView } from "@kvitbit/api-contract";
 import {
   canImportData,
   findImportIssue,
+  findReplaceableFile,
   type ImportSessionIssue,
   importSessionCopy,
   presentAbandonConfirmation,
@@ -23,7 +24,7 @@ import { ImportIssueSavedNumberScreen } from "./import-issue-saved-number";
 import { ImportIssueUnsupportedScreen } from "./import-issue-unsupported";
 import { ImportPreview } from "./import-preview";
 import { ImportSessionAbandonScreen } from "./import-session-abandon";
-import { fileIssueForReplacement, openRecordTarget } from "./import-session-api";
+import { openRecordTarget } from "./import-session-api";
 import { ImportSessionClosedScreen } from "./import-session-closed";
 import { ImportPaymentFocusScreen, ImportSessionOverviewScreen } from "./import-session-overview";
 import { StandaloneBackBar } from "./import-session-parts";
@@ -149,7 +150,7 @@ function SessionStepView({
   }
 
   if (view.kind === "replace_file") {
-    const fileIssue = fileIssueForReplacement({ session, fileId: view.fileId });
+    const fileIssue = findReplaceableFile({ session, fileId: view.fileId });
     if (fileIssue !== null) {
       return (
         <ImportIssueFileScreen

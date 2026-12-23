@@ -22,11 +22,18 @@ import { digest } from "../commit";
 import { type Attempt, supervise } from "../coordinator";
 import { makeDecide } from "./decide";
 import { held, IDLE, invalidIssue, patchOf, unsupported, type Verdict } from "./issues";
-import { type ItemPatch, type ItemRow, isClosed, type SessionRow } from "./model";
+import { type ItemPatch, type ItemRow, isClosed, isUnderSkipped, type SessionRow } from "./model";
 import { makeRecords, type Records } from "./records";
 import { type Settlement, settleSession } from "./settle";
 import { openFiles, planOf } from "./sources";
-import { database, makeSessionStore, newUuid, orUnavailable, type SessionStore } from "./store";
+import {
+  applyPatches,
+  database,
+  makeSessionStore,
+  newUuid,
+  orUnavailable,
+  type SessionStore,
+} from "./store";
 
 export interface ImportSessionWakeRef {
   readonly workspaceId: WorkspaceId;
@@ -170,6 +177,8 @@ const settle = Effect.fn("ImportSessions.record")(function* (
 });
 
 const BLOCKED: ItemPatch = { ...IDLE, outcome: "held", issue: null, decision: null };
+const SKIPPED: ItemPatch = { ...BLOCKED, outcome: "skipped", recordId: null };
+const RUN_AGAIN: ItemPatch = { ...BLOCKED, outcome: "pending" };
 
 const parentOutcome = (items: ReadonlyMap<string, ItemRow>, item: PlanItem) =>
   item.parent === null ? undefined : items.get(item.parent)?.outcome;
@@ -257,8 +266,9 @@ const runItem = Effect.fn("ImportSessions.item")(function* (
   item: PlanItem,
   ordinal: number,
 ) {
-  if (item.problem === null && isBlocked(ctx.items, item)) {
-    yield* settle(ctx, item.key, BLOCKED);
+  const isSkipped = isUnderSkipped({ items: ctx.items, parent: item.parent });
+  if (isSkipped || (item.problem === null && isBlocked(ctx.items, item))) {
+    yield* settle(ctx, item.key, isSkipped ? SKIPPED : BLOCKED);
     return yield* journalVerdict(log, item, ordinal, { _tag: "Blocked" });
   }
   const verdict = yield* decide(item, ordinal).pipe(
@@ -324,6 +334,21 @@ const runItems = Effect.fn("ImportSessions.run")(function* (ctx: RunContext, log
   if (ctx.deferred !== null) return yield* ctx.deferred;
 });
 
+/**
+ * What a decision about a parent means for items that reached the hold after it was judged. Without
+ * this they would wait for an issue that no longer exists.
+ */
+const catchUp = (items: ReadonlyMap<string, ItemRow>) =>
+  Arr.flatMap(
+    Arr.fromIterable(items.values()),
+    (item): ReadonlyArray<readonly [string, ItemPatch]> => {
+      if (item.outcome !== "held" || item.parent === null) return [];
+      if (isUnderSkipped({ items, parent: item.parent })) return [[item.key, SKIPPED]];
+      const isWaiting = item.issue !== null || items.get(item.parent)?.outcome === "held";
+      return isWaiting ? [] : [[item.key, RUN_AGAIN]];
+    },
+  );
+
 /** After the last item: waits for the person, or closes when nothing is open (rule I7). */
 const conclude = Effect.fn("ImportSessions.conclude")(function* (
   store: SessionStore,
@@ -335,7 +360,13 @@ const conclude = Effect.fn("ImportSessions.conclude")(function* (
         const current = yield* store.find(session.workspaceId, session.id, "lock");
         if (current === null || isClosed(current.state)) return DONE;
         if (current.revision !== session.revision || current.wake !== session.wake) return AGAIN;
-        const items = Arr.fromIterable((yield* store.items(session.id)).values());
+        const stored = yield* store.items(session.id);
+        const changes = catchUp(stored);
+        yield* Effect.forEach(changes, ([key, patch]) => store.patch(session.id, key, patch), {
+          concurrency: 1,
+          discard: true,
+        });
+        const items = Arr.fromIterable(applyPatches({ items: stored, changes }).values());
         if (Arr.some(items, ({ outcome }) => outcome === "pending" || outcome === "saving"))
           return AGAIN;
         const files = yield* store.files(session.id);
@@ -369,6 +400,24 @@ const waitFor = Effect.fn("ImportSessions.wait")(function* (
   } satisfies StepResult;
 });
 
+/** Forgets rows the plan no longer has, unless the member changed the session since it was read. */
+const dropMissing = Effect.fn("ImportSessions.dropMissing")(function* (
+  store: SessionStore,
+  session: SessionRow,
+  plan: ImportPlan,
+) {
+  return yield* store.sql
+    .withTransaction(
+      Effect.gen(function* () {
+        const current = yield* store.find(session.workspaceId, session.id, "lock");
+        if (current?.revision !== session.revision || current.wake !== session.wake) return false;
+        yield* store.dropMissing(session.id, plan.items);
+        return true;
+      }),
+    )
+    .pipe(orUnavailable);
+});
+
 const runPending = Effect.fn("ImportSessions.pending")(function* (
   store: SessionStore,
   session: SessionRow,
@@ -380,7 +429,7 @@ const runPending = Effect.fn("ImportSessions.pending")(function* (
   const sealed = yield* store.files(session.id);
   const files = yield* openFiles(session, sealed);
   const plan = planOf({ session, files, items });
-  yield* store.dropMissing(session.id, plan.items);
+  if (!(yield* dropMissing(store, session, plan))) return AGAIN;
   const attempt = yield* admitRun(store.sql, session);
   if (attempt === null)
     return { _tag: "Wait", seconds: LOOK_AGAIN_SECONDS, lease: "" } satisfies StepResult;

@@ -1,4 +1,4 @@
-import type { ImportResolution, ImportSessionView } from "@kvitbit/api-contract";
+import type { ImportResolution } from "@kvitbit/api-contract";
 import {
   ContactId,
   DocumentId,
@@ -13,11 +13,9 @@ import {
   type ImportRecordLinkTarget,
   type ImportSelection,
   pendingImportStorageKey,
-  type UnreadableFileIssue,
 } from "@kvitbit/ui-port/view-models";
-import * as Arr from "effect/Array";
+import type * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import { randomUUID } from "expo-crypto";
 import { navigate } from "../../navigation/routes";
 import type { KeyValueStorage } from "../../platform/key-value-storage";
@@ -61,31 +59,6 @@ export const openRecordTarget = ({
       navigate({ _tag: "Expense", ws, id: ExpenseId.make(target.id), mode: "view" });
       return;
   }
-};
-
-/** Resolves the `UnreadableFileIssue` for a file id, synthesizing one for valid files replaced via Unsupported. */
-export const fileIssueForReplacement = ({
-  session,
-  fileId,
-}: {
-  readonly session: Pick<ImportSessionView, "open" | "files">;
-  readonly fileId: string;
-}): UnreadableFileIssue | null => {
-  const existing = Arr.findFirst(
-    session.open,
-    (issue): issue is UnreadableFileIssue =>
-      issue._tag === "UnreadableFile" && issue.fileId === fileId,
-  );
-  if (Option.isSome(existing)) return existing.value;
-  const file = Arr.findFirst(session.files, (entry) => entry.id === fileId);
-  if (Option.isNone(file)) return null;
-  return {
-    _tag: "UnreadableFile",
-    fileId: file.value.id,
-    fileName: file.value.name,
-    reason: "incomplete",
-    contents: file.value.contents,
-  };
 };
 
 export const fetchSessions = ({

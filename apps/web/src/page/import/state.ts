@@ -47,7 +47,7 @@ export type SessionActionKind = typeof SessionActionKind.Type;
 
 const AmbiguousChoice = Schema.Literals(["same", "separate", "skip"]);
 
-const FilePreviewGroupKind = Schema.Literals(["ready", "already_imported", "on_hold"]);
+const FilePreviewGroupKind = Schema.Literals(["ready", "already_imported", "on_hold", "skipped"]);
 
 const CheckResultItem = Schema.Struct({
   key: Schema.NonEmptyString,

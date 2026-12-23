@@ -357,6 +357,24 @@ const loadFile = Effect.fn("ImportSessions.file")(function* (
   return { deciding, read, problem };
 });
 
+type Fate = "ready" | "alreadyImported" | "onHold" | "skipped";
+
+/** What the worker will do with each row of a replacement; dependents follow their parent. */
+const makeFate = (plan: ReadonlyArray<PlanItem>, items: ReadonlyMap<string, ItemRow>) => {
+  const rows = new Map(Arr.map(plan, (item) => [item.key, item] as const));
+  const fateOf = (item: PlanItem): Fate => {
+    const current = items.get(item.key);
+    if (current !== undefined && isSettled(current.outcome))
+      return current.outcome === "skipped" ? "skipped" : "alreadyImported";
+    const parent = item.parent === null ? undefined : rows.get(item.parent);
+    const above = parent === undefined ? "ready" : fateOf(parent);
+    if (above === "skipped") return "skipped";
+    const isHeld = current?.outcome === "held" && current.issue !== null;
+    return above === "onHold" || item.problem !== null || isHeld ? "onHold" : "ready";
+  };
+  return fateOf;
+};
+
 const previewFile = Effect.fn("ImportSessions.previewFile")(function* (
   ctx: ServiceContext,
   caller: MemberCaller,
@@ -371,20 +389,22 @@ const previewFile = Effect.fn("ImportSessions.previewFile")(function* (
       ready: [],
       alreadyImported: [],
       onHold: [],
+      skipped: [],
     } satisfies typeof ImportReplacePreview.Type;
   const { plan, items } = replaced(deciding, input);
   const own = Arr.filter(plan.items, ({ fileId }) => fileId === input.fileId);
-  const isDone = ({ key }: PlanItem) => {
-    const outcome = items.get(key)?.outcome;
-    return outcome !== undefined && isSettled(outcome);
-  };
-  const open = Arr.filter(own, (item) => !isDone(item));
-  const labels = (rows: ReadonlyArray<PlanItem>) => Arr.map(rows, labelOf);
+  const fateOf = makeFate(plan.items, items);
+  const labels = (fate: Fate) =>
+    Arr.map(
+      Arr.filter(own, (item) => fateOf(item) === fate),
+      labelOf,
+    );
   return {
     problem: null,
-    ready: labels(Arr.filter(open, (item) => item.problem === null)),
-    alreadyImported: labels(Arr.filter(own, isDone)),
-    onHold: labels(Arr.filter(open, (item) => item.problem !== null)),
+    ready: labels("ready"),
+    alreadyImported: labels("alreadyImported"),
+    onHold: labels("onHold"),
+    skipped: labels("skipped"),
   } satisfies typeof ImportReplacePreview.Type;
 });
 

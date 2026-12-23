@@ -40,6 +40,7 @@ import {
   daysInMonth,
   describeImportSessionError,
   findImportIssue,
+  findReplaceableFile,
   type ImportSessionStateValue,
   INITIAL_AMBIGUOUS_PAYMENT_CHOICE,
   type InvalidFieldIssue,
@@ -1221,6 +1222,7 @@ describe("issue list overview and every issue tag", () => {
           date: date("2026-12-03"),
         },
       ],
+      skipped: [],
     };
 
     const vm06b = presentFileReplacement({
@@ -1248,11 +1250,41 @@ describe("issue list overview and every issue tag", () => {
         ready: [],
         alreadyImported: [],
         onHold: [],
+        skipped: [],
       },
     });
     expect(vm06c.mode).toBe("wrong_file");
     expect(vm06c.wrongFile?.errorText).toBe("This is a contact export. Choose an invoice file.");
     expect(vm06c.hintText).toBe("Nothing changed. Your original files are still available.");
+
+    const withSkipped = presentFileReplacement({
+      issue: unreadable,
+      session,
+      locale: "en",
+      preview: {
+        ...previewOk,
+        alreadyImported: [],
+        onHold: [],
+        skipped: previewOk.alreadyImported,
+      },
+    });
+    expect(withSkipped.preview?.groups[1]).toMatchObject({
+      kind: "skipped",
+      title: "Skipped by you",
+      description: "1 invoice",
+    });
+  });
+
+  test("replacing a file that was read correctly makes no claim that it is broken", () => {
+    const session = sampleSession();
+    const readable = Arr.findFirst(session.files, ({ status }) => status === "ok");
+    if (readable._tag === "None") throw new Error("The sample needs a readable file");
+    const file = findReplaceableFile({ session, fileId: readable.value.id });
+    expect(file).toMatchObject({ fileName: readable.value.name, reason: null });
+    if (file === null) return;
+    const vm = presentFileReplacement({ issue: file, session, locale: "en" });
+    expect(vm.subtitle).toBe("Choose a new export to use instead of this file.");
+    expect(findReplaceableFile({ session, fileId: "missing" })).toBeNull();
   });
 });
 
