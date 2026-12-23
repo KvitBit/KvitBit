@@ -38,14 +38,38 @@ export {
   UnlockInput,
 } from "./documents";
 export {
-  ImportExecuteInput,
-  ImportExecuteResponse,
+  ImportCheckInput,
+  ImportCheckResponse,
+  ImportComparedDocument,
+  ImportComparedField,
+  ImportComparedPayment,
+  ImportEditableField,
+  ImportIssue,
+  ImportItemKindSchema,
+  ImportItemOutcome,
+  ImportPaymentEffect,
+  ImportReplaceFileInput,
+  ImportReplacePreview,
+  ImportResolution,
+  ImportResolveInput,
+  ImportSessionFile,
+  ImportSessionRevisionInput,
+  ImportSessionStartInput,
+  ImportSessionState,
+  ImportSessionSummary,
+  ImportSessionView,
+} from "./importSessions";
+export {
   ImportFilePayload,
   ImportIncludeSchema,
+  ImportProviderIdSchema,
+} from "./importShared";
+export {
+  ImportExecuteInput,
+  ImportExecuteResponse,
   ImportInspectInput,
   ImportInspectResponse,
   ImportPrepareInput,
-  ImportProviderIdSchema,
   ImportStatus,
 } from "./imports";
 export {
