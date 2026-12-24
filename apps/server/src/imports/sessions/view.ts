@@ -336,6 +336,13 @@ const issueOf = Effect.fn("ImportSessions.issue")(
   },
   // The compared record can be gone, or the row no longer valid, since the item was held.
   Effect.catchTags({ NotFound: () => Effect.succeed(null), Invalid: () => Effect.succeed(null) }),
+  // One comparison that needs a rate must not hide the other issues or a decision already saved.
+  (reading, state, held) =>
+    Effect.catchTag(reading, "Unavailable", (error) =>
+      error.dependency === "exchange_rates"
+        ? Effect.succeed(unsupportedIssue(state, held, "import.rates_unavailable"))
+        : Effect.fail(error),
+    ),
 );
 
 /** Reads for one issue; the store has its own limit on connections. */

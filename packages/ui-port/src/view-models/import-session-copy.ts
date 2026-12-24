@@ -4,6 +4,7 @@ import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Rec from "effect/Record";
+import * as Str from "effect/String";
 import { interpolate, pluralCategory } from "../i18n/translate";
 import type { TextParam } from "../text";
 import { cs } from "./import-session-locales/cs";
@@ -103,7 +104,7 @@ const explainedWarnings: ReadonlySet<string> = new Set(Rec.keys(importWarningRea
 const isExplainedWarning = (code: string): code is ExplainedImportWarning =>
   explainedWarnings.has(code);
 
-/** Translates a server `reason` code (`import.*` or domain `IssueCode`), keeping unknown codes visible. */
+/** Explains a server `reason` code (`import.*` or domain `IssueCode`); any other refusal reads as a failed save, and any other code as invalid data. */
 export const importSessionReasonText: {
   (locale: Locale): (reason: string) => string;
   (reason: string, locale: Locale): string;
@@ -111,5 +112,6 @@ export const importSessionReasonText: {
   const copy = importSessionCopy(locale);
   if (isKnownSessionReason(reason)) return copy.reasons[reason];
   if (isExplainedWarning(reason)) return byLocale(locale, importWarningReasons)[reason];
-  return reason;
+  if (Str.startsWith("conflict.")(reason)) return copy.reasons["import.failed"];
+  return byLocale(locale, importWarningReasons)["import.invalid"];
 });

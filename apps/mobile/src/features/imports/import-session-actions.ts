@@ -17,6 +17,7 @@ import {
   type ImportSessionErrorView,
   importCopy,
   importSessionCopy,
+  initialImportSelection,
   isImportSessionClosed,
 } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
@@ -125,7 +126,7 @@ export const inspectFilesEffect = Effect.fn("imports.inspectFiles")(function* (p
     return;
   }
   params.startKeyRef.current = null;
-  params.setInclude(initialSelection(result.value.preview));
+  params.setInclude(initialImportSelection);
   params.deps.setStep({
     tag: Arr.isReadonlyArrayNonEmpty(result.value.lossyWarnings) ? "lossy" : "preview",
     provider: params.provider,
@@ -345,18 +346,6 @@ export const abandonSessionEffect = Effect.fn("imports.abandonSession")(function
 
 const payloadFiles = (files: Arr.NonEmptyReadonlyArray<PickedImportFile>) =>
   Arr.map(files, ({ name, content }): ImportFile => ({ name, content }));
-
-const initialSelection = (preview: ImportInspection["preview"]): ImportSelection => {
-  const contacts = preview.contactsTotal > 0;
-  const documents = contacts && preview.invoicesCount + preview.proformasCount > 0;
-  const expenses = preview.expensesCount > 0;
-  return {
-    contacts,
-    documents,
-    expenses,
-    payments: preview.paymentsCount > 0 && (documents || expenses),
-  };
-};
 
 const makeSimpleError = (message: string): ImportSessionErrorView => ({
   kind: "unexpected",

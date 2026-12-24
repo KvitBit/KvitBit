@@ -6,11 +6,14 @@ import * as Rec from "effect/Record";
 import * as Str from "effect/String";
 import {
   canImportData,
+  hasSelectedImportItems,
   type ImportSelection,
   importCopy,
   importGuide,
+  importPreviewCounts,
   importProviders,
   importWarningReason,
+  initialImportSelection,
   isSkippedImportItem,
   pendingImportStorageKey,
   toggleImportCategory,
@@ -98,4 +101,25 @@ test("the pre-session recovery key stays scoped by user and workspace so cleanup
   expect(pendingImportStorageKey({ workspaceId: "ws-1", userId: "usr-1" })).toBe(
     "kvitbit:import-recovery:usr-1:ws-1",
   );
+});
+
+test("a file whose invoices all need fixing can still be imported", () => {
+  const preview = {
+    provider: "fakturoid" as const,
+    contactsTotal: 0,
+    contactsNew: 0,
+    contactsMatchedByIco: 0,
+    invoicesCount: 0,
+    proformasCount: 0,
+    paymentsCount: 0,
+    expensesCount: 0,
+    warnings: [warning("document.missing_date")],
+    plan: { contacts: 0, documents: 3, payments: 0, expenses: 0 },
+  };
+  expect(importPreviewCounts(preview).documents).toBe(3);
+  expect(hasSelectedImportItems({ preview, include: initialImportSelection })).toBe(true);
+  const include = toggleImportCategory(initialImportSelection, "documents");
+  expect(hasSelectedImportItems({ preview, include })).toBe(false);
+  const { plan: _, ...before } = preview;
+  expect(importPreviewCounts({ ...before, invoicesCount: 2, proformasCount: 1 }).documents).toBe(3);
 });

@@ -967,6 +967,23 @@ describe("Durable import sessions wizard", () => {
         Str.endsWith("/sessions/sess-poll")(r.path),
       ).length;
       expect(pollsAfterForeground).toBeGreaterThan(pollsBeforeForeground);
+
+      // A slow answer from before the last change does not bring the old state back.
+      sessionById.set("sess-poll", checkingSession);
+      for (const status of ["background", "active"] as const) {
+        await act(() => {
+          for (const l of listeners) l(status);
+        });
+      }
+      await waitForRender({
+        check: () =>
+          Arr.filter(requests, (r) => Str.endsWith("/sessions/sess-poll")(r.path)).length >
+          pollsAfterForeground,
+        attempts: 100,
+        label: "another poll",
+      });
+      await act(() => Effect.runPromise(Effect.sleep("20 millis")));
+      expect(root.container().textContent).not.toContain("Checking one payment");
     } finally {
       appStateSpy.mockRestore();
     }

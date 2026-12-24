@@ -48,6 +48,7 @@ import {
   importSessionCatalogs,
   importSessionCopy,
   importSessionPollPolicy,
+  importSessionReasonText,
   initBulkSelection,
   isBulkKeySelected,
   isImportSessionActionable,
@@ -1551,4 +1552,27 @@ describe("state helpers, polling policy, and error copy", () => {
     expect(offline.kind).toBe("offline");
     expect(offline.retryable).toBe(true);
   });
+});
+
+test("every reason the server can give is explained in words, in every language", () => {
+  const codes = [
+    "import.failed",
+    "import.rates_unavailable",
+    "import.document_cancelled",
+    "import.payment_ambiguous",
+    "import.saved_earlier",
+    "import.tax_date_unsupported",
+    "import.invalid_line",
+    "import.invalid_exchange_rate",
+    "import.field_not_editable",
+    "conflict.illegal_transition",
+    "vat.some_new_code",
+  ];
+  for (const locale of LOCALES) {
+    const texts = Arr.map(codes, (code) => importSessionReasonText(code, locale));
+    for (const [index, text] of texts.entries()) {
+      expect(text).not.toContain(codes[index] ?? "");
+      expect(text).toContain(" ");
+    }
+  }
 });

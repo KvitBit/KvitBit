@@ -710,6 +710,18 @@ export const en = {
     unexpected: "Something went wrong. Try again.",
   },
   reasons: {
+    "import.failed": "Something went wrong while saving this item.",
+    "import.rates_unavailable":
+      "The exchange rate for this invoice isn’t available right now, so we can’t compare it yet. Open it again later.",
+    "import.document_cancelled": "The invoice this payment belongs to is cancelled.",
+    "import.payment_ambiguous": "This payment may already be recorded on the expense.",
+    "import.saved_earlier":
+      "An earlier import may have already saved this item. Check your records before adding it again.",
+    "import.tax_date_unsupported":
+      "The taxable supply date is earlier than the VAT rates we support.",
+    "import.invalid_line": "A line item has an invalid quantity or price.",
+    "import.invalid_exchange_rate": "The exchange rate in the file isn’t valid.",
+    "import.field_not_editable": "This field can’t be changed here.",
     "import.invalid_date": "This date isn’t valid.",
     "import.missing_value": "This value is required.",
     "import.number_taken": "This number is already in use.",

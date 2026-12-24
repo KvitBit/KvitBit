@@ -7,6 +7,7 @@ import {
   importExecuteRequirements,
   importInspectRequirements,
   inspectImportFiles,
+  planImport,
   previewImportBundle,
 } from "@kvitbit/adapters/importers";
 import { Api, RequestCaller } from "@kvitbit/api-contract";
@@ -62,6 +63,20 @@ const authorizeExecute = Effect.fn("imports.authorize")(function* (caller: Calle
   return { caller, bundle, grants };
 });
 
+const plannedCounts = (files: ReadonlyArray<ImportFileInput>) => {
+  const { items } = planImport({
+    files: EffectArray.map(files, (file, index) => ({ ...file, id: String(index) })),
+  });
+  const count = (kind: (typeof items)[number]["kind"]) =>
+    EffectArray.countBy(items, (item) => item.kind === kind);
+  return {
+    contacts: count("contact"),
+    documents: count("document"),
+    payments: count("payment"),
+    expenses: count("expense"),
+  };
+};
+
 export const runImportInspect = Effect.fn("imports.runInspect")(function* (
   contacts: Contacts["Service"],
   caller: Caller,
@@ -82,7 +97,7 @@ export const runImportInspect = Effect.fn("imports.runInspect")(function* (
   return {
     detectedFiles: inspected.detectedFiles,
     lossyWarnings: inspected.lossyWarnings,
-    preview,
+    preview: { ...preview, plan: plannedCounts(payload.files) },
   };
 });
 

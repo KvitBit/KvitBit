@@ -859,6 +859,18 @@ export const pl: ImportSessionLocaleCatalog<"pl"> = {
     unexpected: "Coś poszło nie tak. Spróbuj ponownie.",
   },
   reasons: {
+    "import.failed": "Podczas zapisywania tej pozycji coś poszło nie tak.",
+    "import.rates_unavailable":
+      "Kurs waluty dla tej faktury jest teraz niedostępny, więc nie możemy jej jeszcze porównać. Otwórz ją ponownie później.",
+    "import.document_cancelled": "Faktura, której dotyczy ta płatność, jest anulowana.",
+    "import.payment_ambiguous": "Ta płatność może już być zapisana przy wydatku.",
+    "import.saved_earlier":
+      "Tę pozycję mógł już zapisać wcześniejszy import. Zanim dodasz ją ponownie, sprawdź swoje rekordy.",
+    "import.tax_date_unsupported":
+      "Data dostawy lub wykonania usługi jest wcześniejsza niż obsługiwane stawki VAT.",
+    "import.invalid_line": "Jedna z pozycji ma nieprawidłową ilość lub cenę.",
+    "import.invalid_exchange_rate": "Kurs waluty w pliku jest nieprawidłowy.",
+    "import.field_not_editable": "Tego pola nie można tutaj zmienić.",
     "import.invalid_date": "Ta data jest nieprawidłowa.",
     "import.missing_value": "Ta wartość jest wymagana.",
     "import.number_taken": "Ten numer jest już zajęty.",

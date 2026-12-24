@@ -1,6 +1,9 @@
 /** Decisions and files that arrive around a worker step leave nothing stuck or lost (I1, I7, I9). */
 import { expect, test } from "bun:test";
+import { FixtureRates } from "@kvitbit/core/testing";
+import { CurrencyCode, IsoDate } from "@kvitbit/domain/contract";
 import { SecretBox } from "@kvitbit/domain/ports";
+import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 import * as Str from "effect/String";
@@ -164,6 +167,62 @@ test(
         });
         const again = yield* view(id);
         expect(again.checking).toEqual(woken.checking);
+      }),
+    ),
+  T,
+);
+
+test(
+  "I1: an exchange-rate outage hides one comparison, not the session or a saved decision",
+  () =>
+    runSessions(
+      Effect.gen(function* () {
+        const { imported, sessions, caller, view } = yield* world;
+        const rates = yield* FixtureRates;
+        const fixing = (day: string) => ({
+          fixingDate: IsoDate.make(day),
+          sequence: 1,
+          rates: [
+            {
+              code: CurrencyCode.make("EUR"),
+              quantity: 1,
+              rate: BigDecimal.fromStringUnsafe("25"),
+            },
+          ],
+        });
+        yield* Ref.set(rates.fixings, [fixing("2025-05-09"), fixing("2025-06-09")]);
+        yield* imported(
+          ACME,
+          invoices({ id: "10", number: "A-1", currency: "EUR" }, { id: "11", number: "A-2" }),
+        );
+        const held = yield* imported(
+          ACME,
+          invoices(
+            {
+              id: "20",
+              number: "A-1",
+              currency: "EUR",
+              issuedOn: "2025-06-10",
+              dueOn: "2025-06-24",
+            },
+            { id: "21", number: "A-2", issuedOn: "2025-06-10", dueOn: "2025-06-24" },
+          ),
+        );
+        expect(issueTags(held)).toEqual(["NumberTaken", "NumberTaken"]);
+
+        yield* Ref.set(rates.unavailable, true);
+        const dark = yield* view(held.id);
+        expect(issueTags(dark)).toEqual(["Unsupported", "NumberTaken"]);
+        expect(issue({ view: dark, tag: "Unsupported" }).reason).toBe("import.rates_unavailable");
+        const skipped = yield* sessions.resolve(caller, held.id, {
+          revision: dark.revision,
+          resolutions: [{ _tag: "Skip", key: "document:21" }],
+        });
+        expect(issueTags(skipped)).toEqual(["Unsupported"]);
+
+        yield* Ref.set(rates.unavailable, false);
+        const back = yield* view(held.id);
+        expect(issueTags(back)).toEqual(["NumberTaken"]);
       }),
     ),
   T,

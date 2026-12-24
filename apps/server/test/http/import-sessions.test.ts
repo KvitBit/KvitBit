@@ -3,6 +3,7 @@ import { StartedImportSessions } from "@kvitbit/core/testing";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 import { ISDOC_XML } from "../import-fixture";
 import { as, json, makeHarness } from "./harness";
@@ -13,6 +14,7 @@ const Started = Schema.Struct({
   files: Schema.NonEmptyArray(Schema.Struct({ id: Schema.String })),
 });
 const decodeStarted = Schema.decodeUnknownPromise(Started);
+const issueDate = /<IssueDate>[^<]*</;
 const source = { name: "invoice.isdoc", content: ISDOC_XML };
 
 test("the session endpoints serve the member who started the import and nobody else", async () => {
@@ -44,6 +46,18 @@ test("the session endpoints serve the member who started the import and nobody e
         method,
         headers: { ...headers, "content-type": "application/json" },
       });
+
+    // The preview counts what a session takes, so rows it would hold are not left out.
+    const undated = Str.replace(issueDate, "<IssueDate>2025-02-31<")(source.content);
+    const inspected = await h.fetch(`/api/v1/workspaces/${workspaceId}/imports/inspect`, {
+      ...json({ provider: "other", files: [{ ...source, content: undated }] }),
+      method: "POST",
+      headers: { ...as.mobile(owner), "content-type": "application/json" },
+    });
+    expect(undated).not.toBe(source.content);
+    expect(await inspected.json()).toMatchObject({
+      preview: { invoicesCount: 0, plan: { contacts: 1, documents: 1, payments: 0, expenses: 0 } },
+    });
 
     const input = { requestKey: "import-1", provider: "other", files: [source] };
     const response = await call("POST", "", input);

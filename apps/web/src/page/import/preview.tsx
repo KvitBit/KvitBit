@@ -1,10 +1,12 @@
 /** @jsxImportSource @kvitbit/effect-ui-jsx */
 import type { Action } from "@kvitbit/effect-ui-jsx/runtime";
 import {
+  hasSelectedImportItems,
   type ImportInspection,
   type ImportSelection,
   type ImportWarning,
   importCopy,
+  importPreviewCounts,
   importWarningReason,
   isSkippedImportItem,
 } from "@kvitbit/ui-port/view-models";
@@ -23,7 +25,6 @@ import {
   Table,
 } from "../../ui/kit";
 import { ImportMessage, type PreviewWizard } from "./state";
-import { hasImportSelection } from "./update";
 
 type Copy = ReturnType<typeof importCopy>;
 
@@ -49,15 +50,16 @@ export const viewPreview = ({
 }): Markup => {
   const copy = importCopy(locale);
   const { preview } = state.inspection;
-  const counts = categoryCounts(preview);
+  const counts = importPreviewCounts(preview);
+  const canStart = hasSelectedImportItems({ preview, include: state.include });
   return (
     <Card padding="responsive">
       {focusHeading ?? <CardTitle title={copy.preview} />}
       <div class="grid gap-2 @form:grid-cols-2">
-        {Arr.map(counts, ([category, count]) =>
+        {Arr.map(IMPORT_CATEGORIES, (category) =>
           categoryOption({
             category,
-            count,
+            count: counts[category],
             include: state.include,
             preview,
             locale,
@@ -66,7 +68,9 @@ export const viewPreview = ({
           }),
         )}
       </div>
-      {Arr.every(counts, ([, count]) => count === 0) && <Banner text={copy.noData} />}
+      {Arr.every(IMPORT_CATEGORIES, (category) => counts[category] === 0) && (
+        <Banner text={copy.noData} />
+      )}
       {reviewWarnings(state, locale, copy, send)}
       {state.startError !== null && <Banner tone="error" text={state.startError.message} />}
       <CardActions>
@@ -75,7 +79,7 @@ export const viewPreview = ({
           label={state.starting ? copy.importing : copy.start}
           variant="primary"
           busy={state.starting}
-          disabled={!hasImportSelection(state.include) || state.starting}
+          disabled={!canStart || state.starting}
           onClick={send(ImportMessage.StartSession())}
         />
       </CardActions>
@@ -108,7 +112,7 @@ const categoryOption = ({
         native
         id={`kb-import-${category}`}
         label={`${copy[category]} · ${count}`}
-        checked={include[category]}
+        checked={include[category] && count > 0}
         disabled={disabled || count === 0 || dependency !== undefined}
         onToggle={() => send(ImportMessage.Include({ category }))}
       />
@@ -214,14 +218,7 @@ const reviewWarnings = (
   );
 };
 
-const categoryCounts = (
-  preview: ImportInspection["preview"],
-): ReadonlyArray<readonly [keyof ImportSelection, number]> => [
-  ["contacts", preview.contactsTotal],
-  ["documents", preview.invoicesCount + preview.proformasCount],
-  ["payments", preview.paymentsCount],
-  ["expenses", preview.expensesCount],
-];
+const IMPORT_CATEGORIES = ["contacts", "documents", "payments", "expenses"] as const;
 
 const categoryDependency = (
   category: keyof ImportSelection,

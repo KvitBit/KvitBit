@@ -154,10 +154,13 @@ export type {
 } from "./imports";
 export {
   canImportData,
+  hasSelectedImportItems,
   importCopy,
   importGuide,
+  importPreviewCounts,
   importProviders,
   importWarningReason,
+  initialImportSelection,
   isSkippedImportItem,
   pendingImportStorageKey,
   toggleImportCategory,

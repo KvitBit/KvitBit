@@ -847,6 +847,18 @@ export const sk: ImportSessionLocaleCatalog<"sk"> = {
     unexpected: "Niečo sa nepodarilo. Skúste to znova.",
   },
   reasons: {
+    "import.failed": "Pri ukladaní tejto položky sa niečo pokazilo.",
+    "import.rates_unavailable":
+      "Kurz pre túto faktúru teraz nie je dostupný, takže ju zatiaľ nemôžeme porovnať. Otvorte ju znova neskôr.",
+    "import.document_cancelled": "Faktúra, ku ktorej platba patrí, je stornovaná.",
+    "import.payment_ambiguous": "Táto platba už možno je pri náklade zaznamenaná.",
+    "import.saved_earlier":
+      "Túto položku už možno uložil skorší import. Skôr než ju znova pridáte, skontrolujte svoje záznamy.",
+    "import.tax_date_unsupported":
+      "Dátum zdaniteľného plnenia predchádza sadzbám DPH, ktoré podporujeme.",
+    "import.invalid_line": "Niektorá položka má neplatné množstvo alebo cenu.",
+    "import.invalid_exchange_rate": "Kurz uvedený v súbore nie je platný.",
+    "import.field_not_editable": "Tento údaj tu nemožno zmeniť.",
     "import.invalid_date": "Tento dátum nie je platný.",
     "import.missing_value": "Tento údaj je povinný.",
     "import.number_taken": "Toto číslo sa už používa.",

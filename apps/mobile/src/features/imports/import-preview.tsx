@@ -1,9 +1,11 @@
 import {
+  hasSelectedImportItems,
   type ImportInspection,
   type ImportProvider,
   type ImportSelection,
   type ImportWarning,
   importCopy,
+  importPreviewCounts,
   importWarningReason,
   isSkippedImportItem,
 } from "@kvitbit/ui-port/view-models";
@@ -15,15 +17,6 @@ import { BackdropModal, Banner, Button, Card, Text, useMeasureSheet } from "../.
 import { TouchSwitch } from "../../ui/controls";
 import { insetPadding, useWindowInsets } from "../../ui/safe-area";
 import { type ImportWizardController, importCategories } from "./use-import";
-
-const previewCounts = (
-  preview: ImportInspection["preview"],
-): Record<keyof ImportSelection, number> => ({
-  contacts: preview.contactsTotal,
-  documents: preview.invoicesCount + preview.proformasCount,
-  payments: preview.paymentsCount,
-  expenses: preview.expensesCount,
-});
 
 const unavailableCategory = (category: keyof ImportSelection, include: ImportSelection) =>
   (category === "documents" && !include.contacts) ||
@@ -122,11 +115,11 @@ export function ImportPreview({
   const { locale } = useI18n();
   const copy = importCopy(locale);
   const [details, setDetails] = useState(false);
-  const counts = previewCounts(inspection.preview);
-  const selected = Arr.some(
-    importCategories,
-    (category) => wizard.include[category] && counts[category] > 0,
-  );
+  const counts = importPreviewCounts(inspection.preview);
+  const selected = hasSelectedImportItems({
+    preview: inspection.preview,
+    include: wizard.include,
+  });
   return (
     <View className="gap-4">
       <Text variant="headlineSmall" accessibilityRole="header">
@@ -143,7 +136,7 @@ export function ImportPreview({
             </Text>
             <TouchSwitch
               accessibilityLabel={copy[category]}
-              value={wizard.include[category]}
+              value={wizard.include[category] && counts[category] > 0}
               disabled={counts[category] === 0 || unavailableCategory(category, wizard.include)}
               onValueChange={() => wizard.toggle(category)}
             />
