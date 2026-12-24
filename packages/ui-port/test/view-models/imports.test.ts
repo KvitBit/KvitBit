@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { LOCALES } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
+import * as Fn from "effect/Function";
 import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
 import * as Str from "effect/String";
@@ -13,6 +14,7 @@ import {
   importGuide,
   importPreviewCounts,
   importProviders,
+  importSelectionToStart,
   importWarningReason,
   initialImportSelection,
   isSkippedImportItem,
@@ -98,11 +100,7 @@ test("a file whose invoices all need fixing can still be imported", () => {
   };
   expect(importPreviewCounts(preview).documents).toBe(3);
   expect(hasSelectedImportItems({ preview, include: initialImportSelection })).toBe(true);
-  const include = toggleImportCategory({
-    preview,
-    include: initialImportSelection,
-    category: "documents",
-  });
+  const include = toggleImportCategory(initialImportSelection, "documents");
   expect(hasSelectedImportItems({ preview, include })).toBe(false);
   const { plan: _, ...before } = preview;
   expect(importPreviewCounts({ ...before, invoicesCount: 2, proformasCount: 1 }).documents).toBe(3);
@@ -124,8 +122,7 @@ const previewWith = (plan: Readonly<Record<keyof ImportSelection, number>>) => (
 test("payments need a selected record that the files actually hold", () => {
   const preview = previewWith({ contacts: 1, documents: 1, payments: 1, expenses: 0 });
   for (const category of ["contacts", "documents"] as const) {
-    const include = toggleImportCategory({ preview, include: initialImportSelection, category });
-    expect(include.payments).toBe(false);
+    const include = toggleImportCategory(initialImportSelection, category);
     expect(importCategoryChoices({ preview, include }).payments).toEqual({
       count: 1,
       selected: false,
@@ -138,12 +135,13 @@ test("payments need a selected record that the files actually hold", () => {
 
 test("payments stay selected while expenses in the files are", () => {
   const preview = previewWith({ contacts: 1, documents: 1, payments: 1, expenses: 1 });
-  const include = toggleImportCategory({
-    preview,
-    include: initialImportSelection,
-    category: "contacts",
+  const include = toggleImportCategory(initialImportSelection, "contacts");
+  expect(importSelectionToStart(include)).toEqual({
+    contacts: false,
+    documents: false,
+    payments: true,
+    expenses: true,
   });
-  expect(include).toEqual({ contacts: false, documents: false, payments: true, expenses: true });
   const choices = importCategoryChoices({ preview, include });
   expect(choices.documents.needs).toBe("contacts");
   expect(choices.payments.selected).toBe(true);
@@ -155,4 +153,41 @@ test("an empty category stays in the selection for replacement files without sho
   expect(choices.contacts).toEqual({ count: 0, selected: false, needs: null });
   expect(choices.documents.selected).toBe(true);
   expect(initialImportSelection.expenses).toBe(true);
+});
+
+test("turning any category off and on again changes nothing, whatever the files hold", () => {
+  const plans = [
+    { contacts: 1, documents: 1, payments: 0, expenses: 0 },
+    { contacts: 1, documents: 0, payments: 0, expenses: 0 },
+    { contacts: 1, documents: 0, payments: 0, expenses: 1 },
+    { contacts: 1, documents: 1, payments: 1, expenses: 1 },
+  ];
+  for (const category of ["contacts", "documents", "payments", "expenses"] as const) {
+    const back = Fn.pipe(
+      initialImportSelection,
+      toggleImportCategory(category),
+      toggleImportCategory(category),
+    );
+    expect(importSelectionToStart(back)).toEqual(initialImportSelection);
+    for (const plan of plans) {
+      const preview = previewWith(plan);
+      expect(importCategoryChoices({ preview, include: back })).toEqual(
+        importCategoryChoices({ preview, include: initialImportSelection }),
+      );
+    }
+  }
+});
+
+test("turning off expenses keeps the payments of invoices a replacement file may bring", () => {
+  const include = toggleImportCategory(initialImportSelection, "expenses");
+  expect(importSelectionToStart(include)).toEqual({ ...initialImportSelection, expenses: false });
+});
+
+test("an import never starts with a category whose parents were turned off", () => {
+  const start = (include: Partial<ImportSelection>) =>
+    importSelectionToStart({ ...initialImportSelection, ...include });
+  expect(start({ contacts: false }).documents).toBe(false);
+  expect(start({ contacts: false, expenses: false }).payments).toBe(false);
+  expect(start({ documents: false, expenses: false }).payments).toBe(false);
+  expect(start({ payments: false }).payments).toBe(false);
 });

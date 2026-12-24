@@ -136,7 +136,7 @@ export function ImportPreview({
               accessibilityLabel={copy[category]}
               value={choices[category].selected}
               disabled={choices[category].count === 0 || choices[category].needs !== null}
-              onValueChange={() => wizard.toggle({ preview: inspection.preview, category })}
+              onValueChange={() => wizard.toggle(category)}
             />
           </View>
         ))}

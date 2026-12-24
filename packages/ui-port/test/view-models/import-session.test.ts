@@ -1175,6 +1175,11 @@ describe("issue list overview and every issue tag", () => {
       expect(outage.heading).not.toBe(other.heading);
       expect(outage.body).not.toBe(other.body);
     }
+    const overview = presentImportSessionOverview({
+      session: sampleSession({ open: [issue], issues: 1 }),
+      locale: "en",
+    });
+    expect(overview.issues[0]?.title).toBe("Exchange rate unavailable");
   });
 
   test("unsupported item and file replacement screens (06, 06b, 06c)", () => {
