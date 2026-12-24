@@ -1160,6 +1160,23 @@ describe("issue list overview and every issue tag", () => {
     );
   });
 
+  test("an exchange-rate outage reads as temporary and never blames the file", () => {
+    const issue = { ...sampleUnsupported(), reason: "import.rates_unavailable" };
+    const view = presentUnsupportedIssue({ issue, locale: "en" });
+    expect(issue.fileId).not.toBeNull();
+    expect(view).toMatchObject({
+      heading: "Exchange rate unavailable",
+      body: "This is usually temporary. Leave this item for now and open it again later, or skip it.",
+      canReplaceFile: false,
+    });
+    for (const locale of LOCALES) {
+      const other = presentUnsupportedIssue({ issue: sampleUnsupported(), locale });
+      const outage = presentUnsupportedIssue({ issue, locale });
+      expect(outage.heading).not.toBe(other.heading);
+      expect(outage.body).not.toBe(other.body);
+    }
+  });
+
   test("unsupported item and file replacement screens (06, 06b, 06c)", () => {
     const unsupported = presentUnsupportedIssue({ issue: sampleUnsupported(), locale: "en" });
     expect(unsupported.heading).toBe("Item can’t be imported");

@@ -513,6 +513,37 @@ describe("Durable import sessions wizard", () => {
     expect(seenKeys[1]).toBe(seenKeys[0]);
   });
 
+  test("turning off contacts clears payments and blocks Start when the files hold no expenses", async () => {
+    const { storage } = makeMemoryStorage();
+    await mountWizard(storage);
+    await pressLabel("Fakturoid");
+    await pressText("Add files");
+    await waitForText("invoices.xml");
+    await pressText("Continue to preview");
+    await waitForText("Ready to import");
+
+    const switchFor = (label: string): Element => {
+      const node = Arr.findFirst(
+        Array.from(root.container().querySelectorAll("*")),
+        (candidate) =>
+          reactProp(candidate, "accessibilityLabel") === label &&
+          Predicate.isFunction(reactProp(candidate, "onValueChange")),
+      );
+      return Option.getOrThrow(node);
+    };
+    expect(reactProp(switchFor("Payments"), "value")).toBe(true);
+    const toggle = reactProp(switchFor("Contacts"), "onValueChange");
+    if (!Predicate.isFunction(toggle)) throw new Error("expected the Contacts switch to toggle");
+    await act(() => {
+      toggle(false);
+    });
+    expect(reactProp(switchFor("Payments"), "value")).toBe(false);
+    expect(isDisabled(switchFor("Payments"))).toBe(true);
+    const start = findPressableByText("Start import");
+    if (start === undefined) throw new Error("expected the Start button");
+    expect(isDisabled(start)).toBe(true);
+  });
+
   test("ImportLossyDialog stays mounted through its exit animation when leaving lossy step", async () => {
     const { storage } = makeMemoryStorage();
     nextPickedFile = csvFile;

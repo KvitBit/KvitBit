@@ -8,6 +8,7 @@ import {
   canImportData,
   hasSelectedImportItems,
   type ImportSelection,
+  importCategoryChoices,
   importCopy,
   importGuide,
   importPreviewCounts,
@@ -41,27 +42,6 @@ test("importProviders use local monograms with no third-party favicon URLs or En
     Arr.every(named, (provider) => provider.monogram !== null && provider.monogram.length > 0),
   ).toBe(true);
   expect(other).toEqual([{ id: "other", name: null, monogram: null }]);
-});
-
-test("turning off contacts removes dependent documents and payments", () => {
-  const selection: ImportSelection = {
-    contacts: true,
-    documents: true,
-    payments: true,
-    expenses: false,
-  };
-  expect(toggleImportCategory(selection, "contacts")).toEqual({
-    contacts: false,
-    documents: false,
-    payments: false,
-    expenses: false,
-  });
-  expect(toggleImportCategory({ ...selection, expenses: true }, "contacts")).toEqual({
-    contacts: false,
-    documents: false,
-    payments: true,
-    expenses: true,
-  });
 });
 
 const warning = (code: string) => ({
@@ -118,8 +98,61 @@ test("a file whose invoices all need fixing can still be imported", () => {
   };
   expect(importPreviewCounts(preview).documents).toBe(3);
   expect(hasSelectedImportItems({ preview, include: initialImportSelection })).toBe(true);
-  const include = toggleImportCategory(initialImportSelection, "documents");
+  const include = toggleImportCategory({
+    preview,
+    include: initialImportSelection,
+    category: "documents",
+  });
   expect(hasSelectedImportItems({ preview, include })).toBe(false);
   const { plan: _, ...before } = preview;
   expect(importPreviewCounts({ ...before, invoicesCount: 2, proformasCount: 1 }).documents).toBe(3);
+});
+
+const previewWith = (plan: Readonly<Record<keyof ImportSelection, number>>) => ({
+  provider: "fakturoid" as const,
+  contactsTotal: plan.contacts,
+  contactsNew: plan.contacts,
+  contactsMatchedByIco: 0,
+  invoicesCount: plan.documents,
+  proformasCount: 0,
+  paymentsCount: plan.payments,
+  expensesCount: plan.expenses,
+  warnings: [],
+  plan,
+});
+
+test("payments need a selected record that the files actually hold", () => {
+  const preview = previewWith({ contacts: 1, documents: 1, payments: 1, expenses: 0 });
+  for (const category of ["contacts", "documents"] as const) {
+    const include = toggleImportCategory({ preview, include: initialImportSelection, category });
+    expect(include.payments).toBe(false);
+    expect(importCategoryChoices({ preview, include }).payments).toEqual({
+      count: 1,
+      selected: false,
+      needs: "records",
+    });
+    // Without contacts nothing is left to import; without documents the contacts still are.
+    expect(hasSelectedImportItems({ preview, include })).toBe(category === "documents");
+  }
+});
+
+test("payments stay selected while expenses in the files are", () => {
+  const preview = previewWith({ contacts: 1, documents: 1, payments: 1, expenses: 1 });
+  const include = toggleImportCategory({
+    preview,
+    include: initialImportSelection,
+    category: "contacts",
+  });
+  expect(include).toEqual({ contacts: false, documents: false, payments: true, expenses: true });
+  const choices = importCategoryChoices({ preview, include });
+  expect(choices.documents.needs).toBe("contacts");
+  expect(choices.payments.selected).toBe(true);
+});
+
+test("an empty category stays in the selection for replacement files without showing as selected", () => {
+  const preview = previewWith({ contacts: 0, documents: 2, payments: 0, expenses: 0 });
+  const choices = importCategoryChoices({ preview, include: initialImportSelection });
+  expect(choices.contacts).toEqual({ count: 0, selected: false, needs: null });
+  expect(choices.documents.selected).toBe(true);
+  expect(initialImportSelection.expenses).toBe(true);
 });

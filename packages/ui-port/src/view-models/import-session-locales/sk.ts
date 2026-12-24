@@ -609,6 +609,9 @@ export const sk: ImportSessionLocaleCatalog<"sk"> = {
   unsupported: {
     heading: "Položku nemožno importovať",
     body: "Túto položku nie je možné opraviť priamo. Môžete ju preskočiť alebo nahradiť zdrojový súbor.",
+    ratesHeading: "Kurz nie je dostupný",
+    ratesBody:
+      "Zvyčajne je to len dočasné. Nechajte položku zatiaľ tak a otvorte ju neskôr, alebo ju preskočte.",
     skipItem: "Preskočiť položku",
     skipItemAndDependents: "Preskočiť položku aj naviazané záznamy",
     replaceFile: "Nahradiť zdrojový súbor",

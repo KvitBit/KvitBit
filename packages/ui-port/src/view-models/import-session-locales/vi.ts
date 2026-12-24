@@ -424,6 +424,9 @@ export const vi: ImportSessionLocaleCatalog<"vi"> = {
   unsupported: {
     heading: "Không thể nhập mục này",
     body: "Không thể sửa trực tiếp mục này. Bạn có thể bỏ qua nó hoặc thay thế tệp nguồn.",
+    ratesHeading: "Chưa có tỷ giá",
+    ratesBody:
+      "Tình trạng này thường chỉ là tạm thời. Hãy để mục này lại và mở sau, hoặc bỏ qua nó.",
     skipItem: "Bỏ qua mục này",
     skipItemAndDependents: "Bỏ qua mục này và các mục liên quan",
     replaceFile: "Thay thế tệp nguồn",

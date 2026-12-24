@@ -610,6 +610,9 @@ export const pl: ImportSessionLocaleCatalog<"pl"> = {
   unsupported: {
     heading: "Nie można zaimportować pozycji",
     body: "Tej pozycji nie można poprawić bezpośrednio. Możesz ją pominąć lub podmienić plik źródłowy.",
+    ratesHeading: "Kurs waluty niedostępny",
+    ratesBody:
+      "Zwykle to tymczasowe. Zostaw tę pozycję na razie i otwórz ją później albo ją pomiń.",
     skipItem: "Pomiń pozycję",
     skipItemAndDependents: "Pomiń pozycję i powiązane rekordy",
     replaceFile: "Podmień plik źródłowy",

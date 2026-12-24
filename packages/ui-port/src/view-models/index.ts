@@ -155,6 +155,8 @@ export type {
 export {
   canImportData,
   hasSelectedImportItems,
+  type ImportCategoryChoice,
+  importCategoryChoices,
   importCopy,
   importGuide,
   importPreviewCounts,

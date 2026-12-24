@@ -610,6 +610,9 @@ export const cs: ImportSessionLocaleCatalog<"cs"> = {
   unsupported: {
     heading: "Položku nelze importovat",
     body: "Tuto položku nejde opravit přímo. Můžete ji přeskočit, nebo nahradit zdrojový soubor.",
+    ratesHeading: "Kurz není dostupný",
+    ratesBody:
+      "Většinou je to jen dočasné. Nechte položku zatím být a otevřete ji později, nebo ji přeskočte.",
     skipItem: "Přeskočit položku",
     skipItemAndDependents: "Přeskočit položku i navázané záznamy",
     replaceFile: "Nahradit zdrojový soubor",

@@ -2,10 +2,9 @@ import {
   hasSelectedImportItems,
   type ImportInspection,
   type ImportProvider,
-  type ImportSelection,
   type ImportWarning,
+  importCategoryChoices,
   importCopy,
-  importPreviewCounts,
   importWarningReason,
   isSkippedImportItem,
 } from "@kvitbit/ui-port/view-models";
@@ -17,10 +16,6 @@ import { BackdropModal, Banner, Button, Card, Text, useMeasureSheet } from "../.
 import { TouchSwitch } from "../../ui/controls";
 import { insetPadding, useWindowInsets } from "../../ui/safe-area";
 import { type ImportWizardController, importCategories } from "./use-import";
-
-const unavailableCategory = (category: keyof ImportSelection, include: ImportSelection) =>
-  (category === "documents" && !include.contacts) ||
-  (category === "payments" && !include.documents && !include.expenses);
 
 function WarningRows({ warnings }: { readonly warnings: readonly ImportWarning[] }) {
   const { locale } = useI18n();
@@ -115,7 +110,10 @@ export function ImportPreview({
   const { locale } = useI18n();
   const copy = importCopy(locale);
   const [details, setDetails] = useState(false);
-  const counts = importPreviewCounts(inspection.preview);
+  const choices = importCategoryChoices({
+    preview: inspection.preview,
+    include: wizard.include,
+  });
   const selected = hasSelectedImportItems({
     preview: inspection.preview,
     include: wizard.include,
@@ -132,13 +130,13 @@ export function ImportPreview({
               {copy[category]}
             </Text>
             <Text variant="labelLarge" numeric>
-              {counts[category]}
+              {choices[category].count}
             </Text>
             <TouchSwitch
               accessibilityLabel={copy[category]}
-              value={wizard.include[category] && counts[category] > 0}
-              disabled={counts[category] === 0 || unavailableCategory(category, wizard.include)}
-              onValueChange={() => wizard.toggle(category)}
+              value={choices[category].selected}
+              disabled={choices[category].count === 0 || choices[category].needs !== null}
+              onValueChange={() => wizard.toggle({ preview: inspection.preview, category })}
             />
           </View>
         ))}
@@ -146,11 +144,13 @@ export function ImportPreview({
           {copy.matches(inspection.preview.contactsMatchedByIco)}
         </Text>
       </Card>
-      {!wizard.include.contacts && <Text variant="bodySmall">{copy.documentsNeedContacts}</Text>}
-      {!(wizard.include.documents || wizard.include.expenses) && (
+      {choices.documents.count > 0 && choices.documents.needs !== null && (
+        <Text variant="bodySmall">{copy.documentsNeedContacts}</Text>
+      )}
+      {choices.payments.count > 0 && choices.payments.needs !== null && (
         <Text variant="bodySmall">{copy.paymentsNeedRecords}</Text>
       )}
-      {Arr.every(importCategories, (category) => counts[category] === 0) && (
+      {Arr.every(importCategories, (category) => choices[category].count === 0) && (
         <Banner text={copy.noData} tone="warning" />
       )}
       {inspection.preview.warnings.length > 0 && (

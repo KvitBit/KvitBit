@@ -26,6 +26,7 @@ import {
   formatKindBreakdown,
   formatSessionFileRow,
   type ImportSessionFileRowView,
+  isRatesUnavailable,
 } from "./import-session-issues";
 import {
   type AmbiguousPaymentIssue,
@@ -430,7 +431,9 @@ const presentUnsupportedRow = (
   return {
     id: importIssueId(issue),
     tag: issue._tag,
-    title: catalog.issueTitles.unsupported,
+    title: isRatesUnavailable(issue)
+      ? catalog.unsupported.ratesHeading
+      : catalog.issueTitles.unsupported,
     number: item.number,
     subtitle: item.line,
     detail: deps ?? importSessionReasonText(issue.reason, locale),

@@ -47,26 +47,66 @@ export const importPreviewCounts = (
     expenses: preview.expensesCount,
   };
 
-/** Whether the files hold anything of a category the person left selected. */
-export const hasSelectedImportItems = ({
-  preview,
-  include,
-}: {
+interface ImportSelectionState {
   readonly preview: ImportInspection["preview"];
   readonly include: ImportSelection;
-}): boolean => {
+}
+
+export interface ImportCategoryChoice {
+  readonly count: number;
+  /** The category is selected and the files hold something of it. */
+  readonly selected: boolean;
+  /** What must be selected before this category can be. */
+  readonly needs: "contacts" | "records" | null;
+}
+
+/**
+ * What each category's control shows. An empty category may stay in the selection for the sake of
+ * replacement files, but it never counts as selected here, nor as the record a payment belongs to.
+ */
+export const importCategoryChoices = ({
+  preview,
+  include,
+}: ImportSelectionState): Readonly<Record<keyof ImportSelection, ImportCategoryChoice>> => {
   const counts = importPreviewCounts(preview);
-  return Rec.some(counts, (count, category) => count > 0 && include[category]);
+  const documents = include.contacts && include.documents && counts.documents > 0;
+  const expenses = include.expenses && counts.expenses > 0;
+  const records = documents || expenses;
+  return {
+    contacts: {
+      count: counts.contacts,
+      selected: include.contacts && counts.contacts > 0,
+      needs: null,
+    },
+    documents: {
+      count: counts.documents,
+      selected: documents,
+      needs: include.contacts ? null : "contacts",
+    },
+    payments: {
+      count: counts.payments,
+      selected: records && include.payments && counts.payments > 0,
+      needs: records ? null : "records",
+    },
+    expenses: { count: counts.expenses, selected: expenses, needs: null },
+  };
 };
 
-export const toggleImportCategory: {
-  (category: keyof ImportSelection): (selection: ImportSelection) => ImportSelection;
-  (selection: ImportSelection, category: keyof ImportSelection): ImportSelection;
-} = Fn.dual(2, (selection: ImportSelection, category: keyof ImportSelection): ImportSelection => {
-  const next = { ...selection, [category]: !selection[category] };
-  const documents = next.contacts && next.documents;
-  return { ...next, documents, payments: next.payments && (documents || next.expenses) };
-});
+/** Whether the files hold anything of a category the person left selected. */
+export const hasSelectedImportItems = (state: ImportSelectionState): boolean =>
+  Rec.some(importCategoryChoices(state), (choice) => choice.selected);
+
+/** Turning a category off also turns off the ones that need it. */
+export const toggleImportCategory = ({
+  preview,
+  include,
+  category,
+}: ImportSelectionState & { readonly category: keyof ImportSelection }): ImportSelection => {
+  const toggled = { ...include, [category]: !include[category] };
+  const next = { ...toggled, documents: toggled.contacts && toggled.documents };
+  const { payments } = importCategoryChoices({ preview, include: next });
+  return { ...next, payments: next.payments && payments.needs === null };
+};
 
 export type ImportProviderOption =
   | {

@@ -497,6 +497,9 @@ export const en = {
   unsupported: {
     heading: "Item can’t be imported",
     body: "This item can’t be fixed directly. You can skip it or replace its source file.",
+    ratesHeading: "Exchange rate unavailable",
+    ratesBody:
+      "This is usually temporary. Leave this item for now and open it again later, or skip it.",
     skipItem: "Skip item",
     skipItemAndDependents: "Skip item and linked items",
     replaceFile: "Replace source file",
