@@ -390,8 +390,10 @@ const runCommand = async (
   }
 };
 
-const PAYMENTS_CHECKED = /<input(?=[^>]*id="kb-import-payments")(?=[^>]*\schecked)[^>]*>/;
-const START_DISABLED = /<button(?=[^>]*\sdisabled)[^>]*>(?:(?!<\/button>).)*Start import/s;
+const PAYMENTS_CHECKED = /<input(?=[^>]*id="kb-import-payments")(?=[^>]*\schecked[\s=>])[^>]*>/;
+const SAVE_NUMBER_DISABLED =
+  /<button(?=[^>]*\sdisabled[\s=>])[^>]*>(?:(?!<\/button>).)*Save new number/s;
+const START_DISABLED = /<button(?=[^>]*\sdisabled[\s=>])[^>]*>(?:(?!<\/button>).)*Start import/s;
 
 const previewState = (): PreviewWizard => ({
   _tag: "Preview",
@@ -615,7 +617,9 @@ describe("Choose step, legacy local cleanup & startSession request-key reuse", (
       }),
     );
     const paymentsTicked = (page: string) => PAYMENTS_CHECKED.test(page);
-    expect(paymentsTicked((await renderWizard(inspected.model)).html)).toBe(true);
+    const before = (await renderWizard(inspected.model)).html;
+    expect(paymentsTicked(before)).toBe(true);
+    expect(before).not.toMatch(START_DISABLED);
     const toggled = step(inspected.model, ImportMessage.Include({ category: "contacts" }));
     const { html } = await renderWizard(toggled.model);
     expect(paymentsTicked(html)).toBe(false);
@@ -1061,5 +1065,77 @@ describe("Recovery screens, accessibility & resolution transitions", () => {
       unreadableFileIssue._tag,
     ];
     expect(coveredIssueTags).toHaveLength(7);
+  });
+
+  test("a corrected invoice number is checked before it can be saved, before and after import", async () => {
+    const cases = [
+      {
+        issue: numberTakenIssue,
+        open: ImportMessage.ToggleEditInvoiceNumber({ open: true }),
+        inputId: "kb-import-invoice-number",
+        taken: numberTakenIssue.existing.number,
+      },
+      {
+        issue: savedNumberIssue,
+        open: ImportMessage.ToggleSavedNumberEdit({ open: true }),
+        inputId: "kb-import-saved-number",
+        taken: "FV-2026-042",
+      },
+    ] as const;
+    const isSaveBlocked = (page: string) => SAVE_NUMBER_DISABLED.test(page);
+    await Promise.all(
+      Arr.map(cases, async ({ issue, open, inputId, taken }) => {
+        const issueId = importIssueId(issue);
+        const closed = initialSessionState({
+          sessionId: "sess-1",
+          session: makeSession({ open: [issue] }),
+          activeIssueId: issueId,
+        });
+        const opened = step(closed, open).model;
+        const blank = (await renderWizard(opened)).html;
+        expect(blank).toContain(`id="${inputId}"`);
+        expect(isSaveBlocked(blank)).toBe(true);
+
+        const usedAlready = step(opened, ImportMessage.ChangeDraftText({ value: taken }));
+        const usedHtml = (await renderWizard(usedAlready.model)).html;
+        expect(usedHtml).toContain(`aria-describedby="${inputId}-error"`);
+        expect(isSaveBlocked(usedHtml)).toBe(true);
+
+        const typed = step(opened, ImportMessage.ChangeDraftText({ value: "FV-2026-077" }));
+        expect(typed.commands ?? []).toHaveLength(1);
+        const checkingHtml = (await renderWizard(typed.model)).html;
+        expect(checkingHtml).toContain("Checking availability…");
+        expect(isSaveBlocked(checkingHtml)).toBe(true);
+
+        if (typed.model._tag !== "Session") throw new Error("Expected the session screen");
+        const seq = typed.model.draft?.checkSeq ?? 0;
+        const answer = (reason: string | null) =>
+          step(
+            typed.model,
+            ImportMessage.CheckFinished({
+              sessionId: "sess-1",
+              issueId,
+              seq,
+              results: [
+                {
+                  key: issue.item.key,
+                  problem: reason === null ? null : { field: "number", reason },
+                },
+              ],
+            }),
+          ).model;
+        const free = answer(null);
+        const freeHtml = (await renderWizard(free)).html;
+        expect(freeHtml).toContain("Available");
+        expect(isSaveBlocked(freeHtml)).toBe(false);
+
+        const refusedHtml = (await renderWizard(answer("import.number_taken"))).html;
+        expect(refusedHtml).toContain("This number is already in use.");
+        expect(isSaveBlocked(refusedHtml)).toBe(true);
+
+        if (free._tag !== "Session") throw new Error("Expected the session screen");
+        expect(isSaveBlocked((await renderWizard({ ...free, mutating: true })).html)).toBe(true);
+      }),
+    );
   });
 });
