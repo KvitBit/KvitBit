@@ -2,11 +2,12 @@
 import type { Action } from "@kvitbit/effect-ui-jsx/runtime";
 import {
   hasSelectedImportItems,
+  type ImportCategoryChoice,
   type ImportInspection,
   type ImportSelection,
   type ImportWarning,
+  importCategoryChoices,
   importCopy,
-  importPreviewCounts,
   importWarningReason,
   isSkippedImportItem,
 } from "@kvitbit/ui-port/view-models";
@@ -50,7 +51,7 @@ export const viewPreview = ({
 }): Markup => {
   const copy = importCopy(locale);
   const { preview } = state.inspection;
-  const counts = importPreviewCounts(preview);
+  const choices = importCategoryChoices({ preview, include: state.include });
   const canStart = hasSelectedImportItems({ preview, include: state.include });
   return (
     <Card padding="responsive">
@@ -59,8 +60,7 @@ export const viewPreview = ({
         {Arr.map(IMPORT_CATEGORIES, (category) =>
           categoryOption({
             category,
-            count: counts[category],
-            include: state.include,
+            choice: choices[category],
             preview,
             locale,
             disabled: state.starting,
@@ -68,7 +68,7 @@ export const viewPreview = ({
           }),
         )}
       </div>
-      {Arr.every(IMPORT_CATEGORIES, (category) => counts[category] === 0) && (
+      {Arr.every(IMPORT_CATEGORIES, (category) => choices[category].count === 0) && (
         <Banner text={copy.noData} />
       )}
       {reviewWarnings(state, locale, copy, send)}
@@ -89,31 +89,29 @@ export const viewPreview = ({
 
 const categoryOption = ({
   category,
-  count,
-  include,
+  choice,
   preview,
   locale,
   disabled,
   send,
 }: {
   readonly category: keyof ImportSelection;
-  readonly count: number;
-  readonly include: ImportSelection;
+  readonly choice: ImportCategoryChoice;
   readonly preview: ImportInspection["preview"];
   readonly locale: PageContext["locale"];
   readonly disabled: boolean;
   readonly send: (message: ImportMessage) => Action;
 }): Markup => {
   const copy = importCopy(locale);
-  const dependency = categoryDependency(category, include, copy);
+  const { count, selected, needs } = choice;
   return (
     <div class="grid gap-1 rounded-panel border border-outline-variant p-3">
       <Checkbox
         native
         id={`kb-import-${category}`}
         label={`${copy[category]} · ${count}`}
-        checked={include[category] && count > 0}
-        disabled={disabled || count === 0 || dependency !== undefined}
+        checked={selected}
+        disabled={disabled || count === 0 || needs !== null}
         onToggle={() => send(ImportMessage.Include({ category }))}
       />
       {category === "contacts" && (
@@ -121,8 +119,10 @@ const categoryOption = ({
           {`${tPreview(locale, "newContacts", { count: preview.contactsNew })} · ${copy.matches(preview.contactsMatchedByIco)}`}
         </p>
       )}
-      {count > 0 && dependency !== undefined && (
-        <p class="text-sm text-on-surface-variant">{dependency}</p>
+      {count > 0 && needs !== null && (
+        <p class="text-sm text-on-surface-variant">
+          {needs === "contacts" ? copy.documentsNeedContacts : copy.paymentsNeedRecords}
+        </p>
       )}
     </div>
   );
@@ -219,17 +219,3 @@ const reviewWarnings = (
 };
 
 const IMPORT_CATEGORIES = ["contacts", "documents", "payments", "expenses"] as const;
-
-const categoryDependency = (
-  category: keyof ImportSelection,
-  include: ImportSelection,
-  copy: Copy,
-): string | undefined => {
-  if (category === "documents" && !include.contacts) {
-    return copy.documentsNeedContacts;
-  }
-  if (category === "payments" && !include.documents && !include.expenses) {
-    return copy.paymentsNeedRecords;
-  }
-  return undefined;
-};

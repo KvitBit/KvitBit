@@ -341,7 +341,11 @@ const previewHandlers = (
       ? {
           model: {
             ...state,
-            include: toggleImportCategory(state.include, category),
+            include: toggleImportCategory({
+              preview: state.inspection.preview,
+              include: state.include,
+              category,
+            }),
             requestKey: null,
             startError: null,
           },

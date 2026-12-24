@@ -1364,6 +1364,9 @@ interface ImportUnsupportedIssueView {
   readonly laterLabel: string;
 }
 
+export const isRatesUnavailable = (issue: UnsupportedIssue): boolean =>
+  issue.reason === "import.rates_unavailable";
+
 export const presentUnsupportedIssue = ({
   issue,
   locale,
@@ -1373,16 +1376,18 @@ export const presentUnsupportedIssue = ({
 }): ImportUnsupportedIssueView => {
   const catalog = importSessionCopy(locale);
   const copy = catalog.unsupported;
+  // A rate outage passes by itself, so the item's file is not at fault.
+  const ratesUnavailable = isRatesUnavailable(issue);
   return {
     issueId: importIssueId(issue),
     backLabel: catalog.backToIssues,
-    heading: copy.heading,
+    heading: ratesUnavailable ? copy.ratesHeading : copy.heading,
     reasonText: importSessionReasonText(issue.reason, locale),
-    body: copy.body,
+    body: ratesUnavailable ? copy.ratesBody : copy.body,
     item: formatItemLabel({ item: issue.item, locale }),
     dependentsText: formatDependentsWaiting({ dependents: issue.dependents, locale }),
     skipLabel: issue.dependents.length > 0 ? copy.skipItemAndDependents : copy.skipItem,
-    canReplaceFile: issue.fileId !== null,
+    canReplaceFile: issue.fileId !== null && !ratesUnavailable,
     fileId: issue.fileId,
     replaceFileLabel: copy.replaceFile,
     laterLabel: copy.decideLater,

@@ -390,6 +390,9 @@ const runCommand = async (
   }
 };
 
+const PAYMENTS_CHECKED = /<input(?=[^>]*id="kb-import-payments")(?=[^>]*\schecked)[^>]*>/;
+const START_DISABLED = /<button(?=[^>]*\sdisabled)[^>]*>(?:(?!<\/button>).)*Start import/s;
+
 const previewState = (): PreviewWizard => ({
   _tag: "Preview",
   provider: "fakturoid",
@@ -596,6 +599,30 @@ describe("Choose step, legacy local cleanup & startSession request-key reuse", (
     // Changing included categories on a failed preview resets requestKey for the new submission.
     const toggled = step(afterFail.model, ImportMessage.Include({ category: "payments" }));
     expect(toggled.model).toMatchObject({ _tag: "Preview", requestKey: null });
+  });
+
+  test("turning off contacts clears payments and blocks Start when the files hold no expenses", async () => {
+    const plan = { contacts: 1, documents: 1, payments: 1, expenses: 0 };
+    const up = step(choose, ImportMessage.Choose({ provider: "fakturoid" }));
+    const added = step(
+      up.model,
+      ImportMessage.AddFiles({ files: [new File(["<invoices />"], "invoices.xml")] }),
+    );
+    const inspected = step(
+      step(added.model, ImportMessage.Inspect()).model,
+      ImportMessage.Inspected({
+        inspection: { ...inspection, lossyWarnings: [], preview: { ...inspection.preview, plan } },
+      }),
+    );
+    const paymentsTicked = (page: string) => PAYMENTS_CHECKED.test(page);
+    expect(paymentsTicked((await renderWizard(inspected.model)).html)).toBe(true);
+    const toggled = step(inspected.model, ImportMessage.Include({ category: "contacts" }));
+    const { html } = await renderWizard(toggled.model);
+    expect(paymentsTicked(html)).toBe(false);
+    expect(html).toMatch(START_DISABLED);
+    const start = step(toggled.model, ImportMessage.StartSession());
+    expect(start.model).toBe(toggled.model);
+    expect(start.commands ?? []).toHaveLength(0);
   });
 
   test("Upload, Inspect, Lossy and Preview sheet remain intact", async () => {
