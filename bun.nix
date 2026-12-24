@@ -1386,6 +1386,10 @@
     url = "https://registry.npmjs.org/@react-native/asset-utils/-/asset-utils-0.88.1.tgz";
     hash = "sha512-BLb5FF7NgggGYiCsA7KKkK2qFhn0K+6iGXOI+4Ucd+G7Robzw9Gt4WsWwxLt+Od+G+/hyqfz8ASokyWFZ6VcLw==";
   };
+  "@react-native/asset-utils@0.88.2" = fetchurl {
+    url = "https://registry.npmjs.org/@react-native/asset-utils/-/asset-utils-0.88.2.tgz";
+    hash = "sha512-pgCxATgFs5rR7f61ZluwEIW4WDc3qH9HlFqY9NxBO02SgoO9pfhMG/RmDu3TlVLprsfXGLb5hStbd2VEnnARCg==";
+  };
   "@react-native/babel-plugin-codegen@0.88.1" = fetchurl {
     url = "https://registry.npmjs.org/@react-native/babel-plugin-codegen/-/babel-plugin-codegen-0.88.1.tgz";
     hash = "sha512-2r7aeE3dXu3hawHNYHgazWQl9MJNjcnA/gxLApFK2gPMxBCLiQOHVUSaemDQz4mKPs5svulbhtDehxo6LzTzpQ==";
@@ -2574,9 +2578,9 @@
     url = "https://registry.npmjs.org/expo-updates-interface/-/expo-updates-interface-58.0.1.tgz";
     hash = "sha512-OF+3BtMXtUsXWDfpHVNus9yHpx7WjMwjxDfeeN9LQBYSq/UtYmNNHBSfzChYTuqljWFSOAHRfsDykV9EB73Wlg==";
   };
-  "expo-updates@58.0.23" = fetchurl {
-    url = "https://registry.npmjs.org/expo-updates/-/expo-updates-58.0.23.tgz";
-    hash = "sha512-fffmDGWbkxhGOLuqlNn1rW8Mh/fnyODUi4rA0kcgs2mOnHXAPa3w8Co/kaosX8DLF4QsON7fJt79ZUKgMxlk6w==";
+  "expo-updates@58.0.24" = fetchurl {
+    url = "https://registry.npmjs.org/expo-updates/-/expo-updates-58.0.24.tgz";
+    hash = "sha512-7ii//10yE6GGwsr9V2pRS17wQyYiHJq7UoLh6+gbwbWqMSz/r+y8eq31MjZfYoB/n1cO0zkRR+kGKOshMc8vLw==";
   };
   "expo-web-browser@58.1.0" = fetchurl {
     url = "https://registry.npmjs.org/expo-web-browser/-/expo-web-browser-58.1.0.tgz";
