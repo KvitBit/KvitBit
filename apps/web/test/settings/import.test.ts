@@ -625,6 +625,33 @@ describe("Choose step, legacy local cleanup & startSession request-key reuse", (
     expect(start.commands ?? []).toHaveLength(0);
   });
 
+  test("starts with what the person chose, and never with invoices but no contacts", async () => {
+    const plan = { contacts: 1, documents: 1, payments: 0, expenses: 1 };
+    const preview: PreviewWizard = {
+      ...previewState(),
+      include: { contacts: true, documents: true, payments: true, expenses: true },
+      inspection: { ...inspection, lossyWarnings: [], preview: { ...inspection.preview, plan } },
+    };
+    const decodeInclude = Schema.decodeUnknownOption(Schema.Struct({ include: Schema.Unknown }));
+    const sent = async (state: Wizard) => {
+      let include: unknown = null;
+      await runCommand(step(state, ImportMessage.StartSession()).commands?.[0], async (req) => {
+        ({ include } = Option.getOrThrow(decodeInclude(await req.json())));
+        return Response.json({ _tag: "Unavailable" }, { status: 503 });
+      });
+      return include;
+    };
+    const off = step(preview, ImportMessage.Include({ category: "contacts" })).model;
+    expect(await sent(off)).toEqual({
+      contacts: false,
+      documents: false,
+      payments: true,
+      expenses: true,
+    });
+    const on = step(off, ImportMessage.Include({ category: "contacts" })).model;
+    expect(await sent(on)).toEqual(preview.include);
+  });
+
   test("Upload, Inspect, Lossy and Preview sheet remain intact", async () => {
     const up = step(choose, ImportMessage.Choose({ provider: "fakturoid" }));
     const file = new File(["a,b\n1,2"], "export.csv");

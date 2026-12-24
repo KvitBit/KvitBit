@@ -484,15 +484,9 @@ function buildNavigationHandlers(params: {
       state.setError(null);
       state.setStep({ ...review, tag: "preview" });
     },
-    toggle: ({
-      preview,
-      category,
-    }: {
-      readonly preview: ImportInspection["preview"];
-      readonly category: keyof ImportSelection;
-    }) => {
+    toggle: (category: keyof ImportSelection) => {
       state.startKeyRef.current = null;
-      state.setInclude((include) => toggleImportCategory({ preview, include, category }));
+      state.setInclude(toggleImportCategory(category));
     },
     back: (provider: ImportProvider) => {
       state.startKeyRef.current = null;

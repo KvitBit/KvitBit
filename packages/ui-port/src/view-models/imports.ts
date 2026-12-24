@@ -61,8 +61,8 @@ export interface ImportCategoryChoice {
 }
 
 /**
- * What each category's control shows. An empty category may stay in the selection for the sake of
- * replacement files, but it never counts as selected here, nor as the record a payment belongs to.
+ * What each category's control shows. The selection holds only what the person chose, so a category
+ * counts as selected here when the files also hold some of it and what it needs is selected.
  */
 export const importCategoryChoices = ({
   preview,
@@ -96,16 +96,25 @@ export const importCategoryChoices = ({
 export const hasSelectedImportItems = (state: ImportSelectionState): boolean =>
   Rec.some(importCategoryChoices(state), (choice) => choice.selected);
 
-/** Turning a category off also turns off the ones that need it. */
-export const toggleImportCategory = ({
-  preview,
-  include,
-  category,
-}: ImportSelectionState & { readonly category: keyof ImportSelection }): ImportSelection => {
-  const toggled = { ...include, [category]: !include[category] };
-  const next = { ...toggled, documents: toggled.contacts && toggled.documents };
-  const { payments } = importCategoryChoices({ preview, include: next });
-  return { ...next, payments: next.payments && payments.needs === null };
+/**
+ * Changes only the category the person touched. What depends on it follows from
+ * `importCategoryChoices`, so turning it back on restores the rest, including empty categories.
+ */
+export const toggleImportCategory: {
+  (category: keyof ImportSelection): (include: ImportSelection) => ImportSelection;
+  (include: ImportSelection, category: keyof ImportSelection): ImportSelection;
+} = Fn.dual(
+  2,
+  (include: ImportSelection, category: keyof ImportSelection): ImportSelection => ({
+    ...include,
+    [category]: !include[category],
+  }),
+);
+
+/** The selection an import starts with. It also decides what later replacement files bring. */
+export const importSelectionToStart = (include: ImportSelection): ImportSelection => {
+  const documents = include.contacts && include.documents;
+  return { ...include, documents, payments: include.payments && (documents || include.expenses) };
 };
 
 export type ImportProviderOption =

@@ -7,6 +7,7 @@ import {
   findImportIssue,
   hasSelectedImportItems,
   type ImportSessionIssue,
+  importSelectionToStart,
   importSessionCopy,
   initBulkSelection,
   initialImportSelection,
@@ -341,11 +342,7 @@ const previewHandlers = (
       ? {
           model: {
             ...state,
-            include: toggleImportCategory({
-              preview: state.inspection.preview,
-              include: state.include,
-              category,
-            }),
+            include: toggleImportCategory(state.include, category),
             requestKey: null,
             startError: null,
           },
@@ -367,7 +364,7 @@ const previewHandlers = (
           workspaceId,
           provider: state.provider,
           files: state.files,
-          include: state.include,
+          include: importSelectionToStart(state.include),
           requestKey: state.requestKey,
           locale: ctx.locale,
         }),

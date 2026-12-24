@@ -2,8 +2,15 @@
 import { expect, test } from "bun:test";
 import { ImportSessionJobs } from "@kvitbit/core";
 import { StartedImportSessions } from "@kvitbit/core/testing";
+import {
+  importSelectionToStart,
+  initialImportSelection,
+  toggleImportCategory,
+} from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
+import * as Fn from "effect/Function";
 import * as Ref from "effect/Ref";
 import * as Str from "effect/String";
 import { maintainImportSessions } from "../../../src/imports/sessions/maintain";
@@ -396,6 +403,47 @@ test(
         });
         const documentsCount = yield* count("documents");
         expect(documentsCount).toBe(2);
+      }),
+    ),
+  T,
+);
+
+test(
+  "a category turned off and on again still brings its payments with a replacement file",
+  () =>
+    runSessions(
+      Effect.gen(function* () {
+        const { sessions, caller, view, count } = yield* world;
+        const whole = invoices(
+          { id: "10", number: "A-1" },
+          { id: "11", number: "A-2", payments: [{ id: "7", on: "2025-05-20", amount: "1210" }] },
+        );
+        const cut = { ...whole, content: Str.split("<id>11</id>")(whole.content)[0] };
+        const include = Fn.pipe(
+          initialImportSelection,
+          toggleImportCategory("documents"),
+          toggleImportCategory("documents"),
+          importSelectionToStart,
+        );
+        const { id } = yield* sessions.start(caller, {
+          requestKey: SecureRandom.uuidV7Unsafe(),
+          provider: "fakturoid",
+          files: [ACME, cut],
+          include,
+        });
+        yield* drain();
+        const held = yield* view(id);
+        expect(held.counts.payment.total).toBe(0);
+        const { fileId } = issue({ view: held, tag: "UnreadableFile" });
+        yield* sessions.replaceFile(caller, id, { fileId, revision: held.revision, file: whole });
+        yield* drain();
+        const shown = yield* view(id);
+        expect(shown).toMatchObject({
+          state: "completed",
+          counts: { document: { added: 2 }, payment: { total: 1, added: 1 } },
+        });
+        const paymentsCount = yield* count("payments");
+        expect(paymentsCount).toBe(1);
       }),
     ),
   T,

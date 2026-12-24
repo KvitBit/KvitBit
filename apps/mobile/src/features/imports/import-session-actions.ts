@@ -16,6 +16,7 @@ import {
   type ImportSelection,
   type ImportSessionErrorView,
   importCopy,
+  importSelectionToStart,
   importSessionCopy,
   initialImportSelection,
   isImportSessionClosed,
@@ -152,7 +153,7 @@ export const startSessionEffect = Effect.fn("imports.startSession")(function* (p
     requestKey,
     provider: params.preview.provider,
     files: payloadFiles(params.files),
-    include: params.include,
+    include: importSelectionToStart(params.include),
   });
   if (!params.deps.isCurrentScope()) return;
   if (result._tag !== "Ok") {

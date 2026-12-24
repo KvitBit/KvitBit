@@ -542,6 +542,27 @@ describe("Durable import sessions wizard", () => {
     const start = findPressableByText("Start import");
     if (start === undefined) throw new Error("expected the Start button");
     expect(isDisabled(start)).toBe(true);
+
+    const toggleBack = reactProp(switchFor("Contacts"), "onValueChange");
+    if (!Predicate.isFunction(toggleBack)) throw new Error("expected the Contacts switch");
+    await act(() => {
+      toggleBack(true);
+    });
+    expect(reactProp(switchFor("Payments"), "value")).toBe(true);
+    const dropDocuments = reactProp(switchFor("Issued documents"), "onValueChange");
+    if (!Predicate.isFunction(dropDocuments)) throw new Error("expected the Documents switch");
+    await act(() => {
+      dropDocuments(false);
+    });
+    await pressText("Start import");
+    await waitForText("Importing from Fakturoid");
+    const posted = Arr.findFirst(
+      requests,
+      ({ method, path }) => method === "POST" && path === `${BASE}/sessions`,
+    );
+    expect(Option.getOrThrow(posted).body).toMatchObject({
+      include: { contacts: true, documents: false, payments: true, expenses: true },
+    });
   });
 
   test("ImportLossyDialog stays mounted through its exit animation when leaving lossy step", async () => {
