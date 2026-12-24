@@ -18,7 +18,7 @@ import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import { IDLE, invalidIssue } from "./issues";
+import { IDLE, invalidIssue, SKIPPED } from "./issues";
 import {
   documentId,
   type Edits,
@@ -312,22 +312,14 @@ const separatePayment = Effect.fn("ImportSessions.separatePayment")(function* (
   return runAgain(state, item.key, { decision: { _tag: "Separate", overpaysBy: current } });
 });
 
-const skip = (state: Deciding, item: ItemRow): ReadonlyArray<Change> => {
-  const skipped: ItemPatch = {
-    ...IDLE,
-    outcome: "skipped",
-    issue: null,
-    decision: null,
-    recordId: null,
-  };
-  return Arr.map(
+const skip = (state: Deciding, item: ItemRow): ReadonlyArray<Change> =>
+  Arr.map(
     [
       item,
       ...Arr.filter(descendantsOf(state.items, item.key), ({ outcome }) => outcome === "held"),
     ],
-    ({ key }) => [key, skipped] as const,
+    ({ key }) => [key, SKIPPED] as const,
   );
-};
 
 /** The changes one resolution makes. Reads only. */
 const judge = Effect.fn("ImportSessions.judge")(function* (

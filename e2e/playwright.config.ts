@@ -69,7 +69,7 @@ const FLOW_PROJECTS = {
   "settings-api-mcp": {
     name: "settings-api-mcp",
     dependencies: ["setup"],
-    testMatch: "flows/settings-api-mcp.pw.ts",
+    testMatch: ["flows/settings-api-mcp.pw.ts", "flows/settings-import.pw.ts"],
     use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 } },
   },
   "pwa-ui": {

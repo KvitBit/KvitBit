@@ -66,6 +66,15 @@ export const matched = (record: string): Verdict => ({
 /** No write is in flight any more. */
 export const IDLE = { attempt: null, operation: null, identity: null } as const;
 
+/** The person left the item out; nothing about it is saved. */
+export const SKIPPED: ItemPatch = {
+  ...IDLE,
+  outcome: "skipped",
+  issue: null,
+  decision: null,
+  recordId: null,
+};
+
 export const patchOf = (verdict: Verdict): ItemPatch =>
   verdict._tag === "Saved"
     ? {

@@ -1,4 +1,5 @@
 import {
+  hasSelectedImportItems,
   type ImportInspection,
   type ImportProvider,
   type ImportSessionSummaryValue,
@@ -266,8 +267,10 @@ export function ImportLossyDialog({
   const { locale } = useI18n();
   const copy = importCopy(locale);
   const review = { provider, inspection };
-  const canContinue =
-    wizard.include.contacts || wizard.include.documents || wizard.include.expenses;
+  const canContinue = hasSelectedImportItems({
+    preview: inspection.preview,
+    include: wizard.include,
+  });
   const padding = useInsetPadding({ base: 16 });
   return (
     <BackdropModal

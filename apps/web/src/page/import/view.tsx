@@ -2,6 +2,7 @@
 import type { Action } from "@kvitbit/effect-ui-jsx/runtime";
 import {
   findImportIssue,
+  hasSelectedImportItems,
   importCopy,
   importGuide,
   importProviders,
@@ -28,7 +29,6 @@ import {
   type UploadWizard,
   type Wizard,
 } from "./state";
-import { hasImportSelection } from "./update";
 
 type Copy = ReturnType<typeof importCopy>;
 type UploadOrLossy = UploadWizard | LossyWizard;
@@ -153,7 +153,7 @@ const lossyDialog = (state: LossyWizard, copy: Copy, send: (message: ImportMessa
       </ul>,
     ]}
     actions={[
-      ...(hasImportSelection(state.include)
+      ...(hasSelectedImportItems({ preview: state.inspection.preview, include: state.include })
         ? [<Button label={copy.continueLossy} onClick={send(ImportMessage.AcceptLossy())} />]
         : []),
       <Button label={copy.useXml} onClick={send(ImportMessage.ReplaceLossy())} variant="primary" />,

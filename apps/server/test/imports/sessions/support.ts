@@ -50,6 +50,7 @@ export interface InvoiceSource {
   readonly dueOn?: string;
   readonly price?: string;
   readonly type?: string;
+  readonly currency?: string;
   readonly payments?: ReadonlyArray<PaymentSource>;
 }
 const payments = (rows: ReadonlyArray<PaymentSource> = []) =>
@@ -65,7 +66,7 @@ const payments = (rows: ReadonlyArray<PaymentSource> = []) =>
 const invoice = (source: InvoiceSource) => `<invoice><id>${source.id}</id>
 <document_type>${source.type ?? "invoice"}</document_type><number>${source.number}</number>
 <subject_id>${source.subject ?? "1"}</subject_id><issued_on>${source.issuedOn ?? "2025-05-10"}</issued_on>
-<due_on>${source.dueOn ?? "2025-05-24"}</due_on><currency>CZK</currency>
+<due_on>${source.dueOn ?? "2025-05-24"}</due_on><currency>${source.currency ?? "CZK"}</currency>
 <lines><line><name>Work</name><quantity>1</quantity><unit_price>${source.price ?? "1000"}</unit_price><vat_rate>21</vat_rate></line></lines>
 ${payments(source.payments)}</invoice>`;
 

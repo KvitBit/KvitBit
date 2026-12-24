@@ -21,7 +21,7 @@ import { encodeJson } from "../../persistence/codec";
 import { digest } from "../commit";
 import { type Attempt, supervise } from "../coordinator";
 import { makeDecide } from "./decide";
-import { held, IDLE, invalidIssue, patchOf, unsupported, type Verdict } from "./issues";
+import { held, IDLE, invalidIssue, patchOf, SKIPPED, unsupported, type Verdict } from "./issues";
 import { type ItemPatch, type ItemRow, isClosed, isUnderSkipped, type SessionRow } from "./model";
 import { makeRecords, type Records } from "./records";
 import { type Settlement, settleSession } from "./settle";
@@ -177,8 +177,7 @@ const settle = Effect.fn("ImportSessions.record")(function* (
 });
 
 const BLOCKED: ItemPatch = { ...IDLE, outcome: "held", issue: null, decision: null };
-const SKIPPED: ItemPatch = { ...BLOCKED, outcome: "skipped", recordId: null };
-const RUN_AGAIN: ItemPatch = { ...BLOCKED, outcome: "pending" };
+const UNBLOCKED: ItemPatch = { ...BLOCKED, outcome: "pending" };
 
 const parentOutcome = (items: ReadonlyMap<string, ItemRow>, item: PlanItem) =>
   item.parent === null ? undefined : items.get(item.parent)?.outcome;
@@ -345,7 +344,7 @@ const catchUp = (items: ReadonlyMap<string, ItemRow>) =>
       if (item.outcome !== "held" || item.parent === null) return [];
       if (isUnderSkipped({ items, parent: item.parent })) return [[item.key, SKIPPED]];
       const isWaiting = item.issue !== null || items.get(item.parent)?.outcome === "held";
-      return isWaiting ? [] : [[item.key, RUN_AGAIN]];
+      return isWaiting ? [] : [[item.key, UNBLOCKED]];
     },
   );
 

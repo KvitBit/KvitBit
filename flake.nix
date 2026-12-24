@@ -209,7 +209,7 @@
               environmentFile = lib.mkOption {
                 type = lib.types.nullOr lib.types.path;
                 default = null;
-                description = "Path to an EnvironmentFile containing DML-only runtime secrets for the kvitbit server unit (KVITBIT_DB_APP_POOL_URL or DATABASE_URL with a dedicated NOSUPERUSER NOCREATEDB NOCREATEROLE app role distinct from the migration owner, granted USAGE and SELECT/INSERT/UPDATE/DELETE plus sequence USAGE/SELECT on both public and auth schemas, BETTER_AUTH_SECRET, ALTCHA_HMAC_KEY, RESEND_API_KEY, KVITBIT_SMTP_URL, KVITBIT_MOBILE_UPDATES_SIGNING_KEY). Never include migration owner credentials here.";
+                description = "Path to an EnvironmentFile containing DML-only runtime secrets for the kvitbit server unit (KVITBIT_DB_APP_POOL_URL or DATABASE_URL with a dedicated NOSUPERUSER NOCREATEDB NOCREATEROLE app role distinct from the migration owner, granted USAGE and SELECT/INSERT/UPDATE/DELETE plus sequence USAGE/SELECT on both public and auth schemas, BETTER_AUTH_SECRET, ALTCHA_HMAC_KEY, KVITBIT_SECRETS_KEYS with KVITBIT_SECRETS_ACTIVE_KID for imports and address books, RESEND_API_KEY, KVITBIT_SMTP_URL, KVITBIT_MOBILE_UPDATES_SIGNING_KEY). Never include migration owner credentials here.";
               };
 
               migrationEnvironmentFile = lib.mkOption {

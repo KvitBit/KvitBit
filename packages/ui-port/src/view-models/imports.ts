@@ -25,6 +25,40 @@ export type ImportSelection = typeof ImportIncludeSchema.Type;
 export type ImportInspection = typeof ImportInspectResponse.Type;
 export type ImportWarning = (typeof ImportExecuteResponse.Type)["warnings"][number];
 
+/**
+ * Everything is selected until the person says otherwise. A category the files show nothing of yet
+ * stays selected too, so that a replacement for an unreadable file still brings its rows.
+ */
+export const initialImportSelection: ImportSelection = {
+  contacts: true,
+  documents: true,
+  payments: true,
+  expenses: true,
+};
+
+/** How many items of each category the import takes, including the ones that need fixing first. */
+export const importPreviewCounts = (
+  preview: ImportInspection["preview"],
+): Readonly<Record<keyof ImportSelection, number>> =>
+  preview.plan ?? {
+    contacts: preview.contactsTotal,
+    documents: preview.invoicesCount + preview.proformasCount,
+    payments: preview.paymentsCount,
+    expenses: preview.expensesCount,
+  };
+
+/** Whether the files hold anything of a category the person left selected. */
+export const hasSelectedImportItems = ({
+  preview,
+  include,
+}: {
+  readonly preview: ImportInspection["preview"];
+  readonly include: ImportSelection;
+}): boolean => {
+  const counts = importPreviewCounts(preview);
+  return Rec.some(counts, (count, category) => count > 0 && include[category]);
+};
+
 export const toggleImportCategory: {
   (category: keyof ImportSelection): (selection: ImportSelection) => ImportSelection;
   (selection: ImportSelection, category: keyof ImportSelection): ImportSelection;

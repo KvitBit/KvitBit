@@ -5,11 +5,11 @@ import {
   buildChangeSavedNumberResolution,
   buildEditFieldResolution,
   findImportIssue,
-  type ImportInspection,
-  type ImportSelection,
+  hasSelectedImportItems,
   type ImportSessionIssue,
   importSessionCopy,
   initBulkSelection,
+  initialImportSelection,
   isImportSessionClosed,
   toggleBulkSelection,
   toggleImportCategory,
@@ -67,22 +67,6 @@ const navigateIfWs = (
 ): Intent | undefined => {
   const slug = wsSlugOf(ctx);
   return slug === undefined ? undefined : Intent_.navigate(path(slug), replace);
-};
-
-export const hasImportSelection = (include: ImportSelection): boolean =>
-  include.contacts || include.documents || include.payments || include.expenses;
-
-const defaultSelection = (inspection: ImportInspection): ImportSelection => {
-  const counts = inspection.preview;
-  const contacts = counts.contactsTotal > 0;
-  const documents = contacts && counts.invoicesCount + counts.proformasCount > 0;
-  const expenses = counts.expensesCount > 0;
-  return {
-    contacts,
-    documents,
-    expenses,
-    payments: counts.paymentsCount > 0 && (documents || expenses),
-  };
 };
 
 const upload = (
@@ -278,7 +262,7 @@ const uploadHandlers = (
       files: state.files,
       picker: state.picker,
       inspection,
-      include: defaultSelection(inspection),
+      include: initialImportSelection,
     };
     return {
       model:
@@ -337,7 +321,8 @@ const previewHandlers = (
     return { model: upload(state.provider, remaining, state.picker) };
   },
   AcceptLossy: () =>
-    state._tag === "Lossy" && hasImportSelection(state.include)
+    state._tag === "Lossy" &&
+    hasSelectedImportItems({ preview: state.inspection.preview, include: state.include })
       ? {
           model: {
             ...state,
@@ -366,7 +351,7 @@ const previewHandlers = (
     if (
       state._tag !== "Preview" ||
       state.starting ||
-      !hasImportSelection(state.include) ||
+      !hasSelectedImportItems({ preview: state.inspection.preview, include: state.include }) ||
       !Arr.isReadonlyArrayNonEmpty(state.files)
     ) {
       return { model: state };

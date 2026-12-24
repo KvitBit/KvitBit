@@ -121,6 +121,15 @@ const ImportPreviewSchema = Schema.Struct({
   proformasCount: Schema.Int,
   paymentsCount: Schema.Int,
   expensesCount: Schema.Int,
+  // What an import session takes, including rows it holds for the person to fix.
+  plan: Schema.optionalKey(
+    Schema.Struct({
+      contacts: Schema.Int,
+      documents: Schema.Int,
+      payments: Schema.Int,
+      expenses: Schema.Int,
+    }),
+  ),
   warnings: Schema.Array(ImportWarningSchema),
 });
 

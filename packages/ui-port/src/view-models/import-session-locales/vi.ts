@@ -632,6 +632,18 @@ export const vi: ImportSessionLocaleCatalog<"vi"> = {
     unexpected: "Đã xảy ra lỗi. Hãy thử lại.",
   },
   reasons: {
+    "import.failed": "Đã xảy ra lỗi khi lưu mục này.",
+    "import.rates_unavailable":
+      "Hiện chưa có tỷ giá cho hóa đơn này nên chúng tôi chưa thể so sánh. Hãy mở lại sau.",
+    "import.document_cancelled": "Hóa đơn của khoản thanh toán này đã bị hủy.",
+    "import.payment_ambiguous": "Khoản thanh toán này có thể đã được ghi nhận trong chi phí.",
+    "import.saved_earlier":
+      "Một lần nhập trước có thể đã lưu mục này. Hãy kiểm tra dữ liệu của bạn trước khi thêm lại.",
+    "import.tax_date_unsupported":
+      "Ngày cung ứng chịu thuế sớm hơn các mức thuế GTGT mà chúng tôi hỗ trợ.",
+    "import.invalid_line": "Một dòng hàng có số lượng hoặc đơn giá không hợp lệ.",
+    "import.invalid_exchange_rate": "Tỷ giá trong tệp không hợp lệ.",
+    "import.field_not_editable": "Không thể thay đổi trường này tại đây.",
     "import.invalid_date": "Ngày này không hợp lệ.",
     "import.missing_value": "Trường này là bắt buộc.",
     "import.number_taken": "Số này đã được sử dụng.",

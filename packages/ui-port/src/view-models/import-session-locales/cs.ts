@@ -849,6 +849,18 @@ export const cs: ImportSessionLocaleCatalog<"cs"> = {
     unexpected: "Něco se nepovedlo. Zkuste to znovu.",
   },
   reasons: {
+    "import.failed": "Při ukládání této položky se něco pokazilo.",
+    "import.rates_unavailable":
+      "Kurz pro tuto fakturu teď není dostupný, takže ji zatím nemůžeme porovnat. Otevřete ji znovu později.",
+    "import.document_cancelled": "Faktura, ke které platba patří, je stornovaná.",
+    "import.payment_ambiguous": "Tato platba už možná je u nákladu zaznamenaná.",
+    "import.saved_earlier":
+      "Tuto položku už možná uložil dřívější import. Než ji znovu přidáte, zkontrolujte své záznamy.",
+    "import.tax_date_unsupported":
+      "Datum zdanitelného plnění předchází sazbám DPH, které podporujeme.",
+    "import.invalid_line": "Některá položka má neplatné množství nebo cenu.",
+    "import.invalid_exchange_rate": "Kurz uvedený v souboru není platný.",
+    "import.field_not_editable": "Tento údaj tady nelze změnit.",
     "import.invalid_date": "Toto datum není platné.",
     "import.missing_value": "Tento údaj je povinný.",
     "import.number_taken": "Toto číslo se už používá.",
