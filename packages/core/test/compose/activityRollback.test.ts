@@ -97,9 +97,7 @@ const world = ShareLinksTestLayer.pipe(
 );
 
 type Services =
-  | Layer.Success<typeof world>
-  | Layer.Success<ReturnType<typeof InMemoryPortsLive>>
-  | TestCaller;
+  Layer.Success<typeof world> | Layer.Success<ReturnType<typeof InMemoryPortsLive>> | TestCaller;
 
 const series = Effect.flatMap(CoreStore, (store) =>
   store.transaction(

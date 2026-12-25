@@ -167,6 +167,4 @@ export interface PaletteContext {
 
 /** Whether a command can run now. Hidden commands are not listed at all. */
 export type Availability =
-  | { readonly _tag: "Hidden" }
-  | { readonly _tag: "Ready" }
-  | { readonly _tag: "Offline" };
+  { readonly _tag: "Hidden" } | { readonly _tag: "Ready" } | { readonly _tag: "Offline" };

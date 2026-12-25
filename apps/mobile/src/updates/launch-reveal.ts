@@ -75,13 +75,7 @@ export const nextLaunchReveal = ({
 
 type LaunchBase = "routes" | "skeleton" | "none";
 type LaunchOverlay =
-  | "none"
-  | "splash"
-  | "loader"
-  | "settling"
-  | "required"
-  | "reveal-splash"
-  | "reveal-updating";
+  "none" | "splash" | "loader" | "settling" | "required" | "reveal-splash" | "reveal-updating";
 
 export interface LaunchLayers {
   readonly base: LaunchBase;
