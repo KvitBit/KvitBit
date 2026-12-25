@@ -1790,9 +1790,9 @@
     url = "https://registry.npmjs.org/@types/react-test-renderer/-/react-test-renderer-19.3.1.tgz";
     hash = "sha512-9AwMfeBOcXsN5kC4oAauNTOKEwqLHtc69tkJC2CihQ5fCELDwzfQvookvtyaxm6i+vc5LLD0V5OLB8arzY8Smw==";
   };
-  "@types/react@19.3.3" = fetchurl {
-    url = "https://registry.npmjs.org/@types/react/-/react-19.3.3.tgz";
-    hash = "sha512-K8uWpJc4teiuOPdiP1umjeA9rGMgVPiXuoL66fcS1QlwBT1WMqY8PORmub9FadopIs+RCW6siYEs7Lpq+vDlog==";
+  "@types/react@19.3.4" = fetchurl {
+    url = "https://registry.npmjs.org/@types/react/-/react-19.3.4.tgz";
+    hash = "sha512-T+yZThgNTZ3fbdj82vUZZMO8JtHd6YiHXHhd65LkIyi8wrWmc3rMXgQsFM0M7AqNqkr+A0Yvvg9+Do6MlK5GbA==";
   };
   "@types/trusted-types@2.0.7" = fetchurl {
     url = "https://registry.npmjs.org/@types/trusted-types/-/trusted-types-2.0.7.tgz";
