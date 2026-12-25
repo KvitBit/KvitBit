@@ -65,7 +65,7 @@
     "better-auth": "1.7.30",
     "drizzle-orm": "1.0.0-rc.5",
     "effect": "4.2.1",
-    "nodemailer": "10.6.6",
+    "nodemailer": "10.6.7",
     "playwright-core": "1.65.1",
     "qrcode": "1.5.4"
   },
