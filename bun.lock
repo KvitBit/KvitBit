@@ -150,7 +150,7 @@
         "@kvitbit/local-adapters": "workspace:*",
         "@kvitbit/ui-port": "workspace:*",
         "@ui-sdk/core": "0.1.0-beta.24",
-        "@ui-sdk/web": "0.1.0-beta.24",
+        "@ui-sdk/web": "0.1.0-beta.25",
         "effect": "4.2.1",
         "hash-wasm": "4.13.0",
         "posthog-js": "^1.455.4",
@@ -1227,7 +1227,7 @@
 
     "@ui-sdk/core": ["@ui-sdk/core@0.1.0-beta.24", "", {}, "sha512-TuWtM1As1YzkciHUqEgdNho7KbhPYa23LDHAHZTc+Yo+epnKhEYP9EHJxHJaBc0DNqzkAueF+cnNnWSebCIKTQ=="],
 
-    "@ui-sdk/web": ["@ui-sdk/web@0.1.0-beta.24", "", { "peerDependencies": { "@ui-sdk/core": "^0.1.0-beta.24" } }, "sha512-xP2LkmX+xFFJ/RutTKvtl5lVGIDo/EVg9Jtt2xpGakeiwk2iGJPwic2YWf8ZpTlSfQnKUvf1jeEs6gRPTuAmAA=="],
+    "@ui-sdk/web": ["@ui-sdk/web@0.1.0-beta.25", "", { "peerDependencies": { "@ui-sdk/core": "^0.1.0-beta.25" } }, "sha512-Nb2uax3QkYkQjvpL48hMmSv/7BV1HYeYFnUcvjSwuKAnvm2ZVbkp+Qsfu7y03f127N+vg/RD5HjufzkUJDLSDw=="],
 
     "@ungap/structured-clone": ["@ungap/structured-clone@1.4.0", "", {}, "sha512-1mEZtMKPM09vDmQt5y7YvmN2+DFTP7Tg0EWXdic8/C6VRnpb33e4ghisCIE3WZjsE2N8mf+QV1Zqh7ZFYLWInQ=="],
 
