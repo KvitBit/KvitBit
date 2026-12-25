@@ -1898,9 +1898,9 @@
     url = "https://registry.npmjs.org/@ui-sdk/core/-/core-0.1.0-beta.24.tgz";
     hash = "sha512-TuWtM1As1YzkciHUqEgdNho7KbhPYa23LDHAHZTc+Yo+epnKhEYP9EHJxHJaBc0DNqzkAueF+cnNnWSebCIKTQ==";
   };
-  "@ui-sdk/web@0.1.0-beta.24" = fetchurl {
-    url = "https://registry.npmjs.org/@ui-sdk/web/-/web-0.1.0-beta.24.tgz";
-    hash = "sha512-xP2LkmX+xFFJ/RutTKvtl5lVGIDo/EVg9Jtt2xpGakeiwk2iGJPwic2YWf8ZpTlSfQnKUvf1jeEs6gRPTuAmAA==";
+  "@ui-sdk/web@0.1.0-beta.26" = fetchurl {
+    url = "https://registry.npmjs.org/@ui-sdk/web/-/web-0.1.0-beta.26.tgz";
+    hash = "sha512-WM96w0WqTgiIhOnij6vRXypSxcTXPv9daSXoW7TcNim6altojLq9vcJVxHsL/QK87HkORvmN/RJeFq6MnO3CpQ==";
   };
   "@ungap/structured-clone@1.4.0" = fetchurl {
     url = "https://registry.npmjs.org/@ungap/structured-clone/-/structured-clone-1.4.0.tgz";
