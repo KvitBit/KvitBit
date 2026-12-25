@@ -2434,9 +2434,9 @@
     url = "https://registry.npmjs.org/expo-asset/-/expo-asset-58.0.21.tgz";
     hash = "sha512-qaJmuTtswggXdBQfiUdpxrVGM7l+tH8iEDHwVDMuxyCF/kAau8sUGVuWrDKYNW4yAx7Z8ncgsT8s27pXjRH5GA==";
   };
-  "expo-background-task@58.0.13" = fetchurl {
-    url = "https://registry.npmjs.org/expo-background-task/-/expo-background-task-58.0.13.tgz";
-    hash = "sha512-1AbMsRPgD9eHgvWWhNCdPwR7u4J2c1pCZDWjZ0NiNVkbaVof5Jqaqk8I6vWN+Z9taFD+C9ACE61PsK3NIJqSzg==";
+  "expo-background-task@58.0.15" = fetchurl {
+    url = "https://registry.npmjs.org/expo-background-task/-/expo-background-task-58.0.15.tgz";
+    hash = "sha512-dBkinYv1isfKf/07mS3G3y/emu2vveR4homlQa5JfXHI9CQRDQUQlowOBEdHFiuT2Yu5za/JSreYdiSI+KE42w==";
   };
   "expo-build-properties@58.0.12" = fetchurl {
     url = "https://registry.npmjs.org/expo-build-properties/-/expo-build-properties-58.0.12.tgz";
@@ -2569,6 +2569,10 @@
   "expo-task-manager@58.0.14" = fetchurl {
     url = "https://registry.npmjs.org/expo-task-manager/-/expo-task-manager-58.0.14.tgz";
     hash = "sha512-a8GFlS0pcL7P7FFY9nukmeQz9gBpRFftXDEdA08NkWZDjVn2VNjdJw2nSbElEnLQCLYzKMkITJLbnixXqVoQdQ==";
+  };
+  "expo-task-manager@58.0.16" = fetchurl {
+    url = "https://registry.npmjs.org/expo-task-manager/-/expo-task-manager-58.0.16.tgz";
+    hash = "sha512-vnbLT/WJBiGaLpyaUDjBgwGDhOJDoCPHrN2kK3JKFwgSF6yOKhOk9eTtyfjDR0qOvmqtANq4FsVqDfTjj/hwdQ==";
   };
   "expo-updates-interface@58.0.1" = fetchurl {
     url = "https://registry.npmjs.org/expo-updates-interface/-/expo-updates-interface-58.0.1.tgz";
