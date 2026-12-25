@@ -1298,17 +1298,17 @@
     url = "https://registry.npmjs.org/@posthog/core/-/core-1.69.2.tgz";
     hash = "sha512-toMfPKklwLW+a4ZY3/EzM3GNMVXmk2ylGb8NPJXRH4igXMoI8wgNL2jqXOiglWAXqFBLZGYFN1oQx6LVmUTxTg==";
   };
-  "@posthog/core@1.72.1" = fetchurl {
-    url = "https://registry.npmjs.org/@posthog/core/-/core-1.72.1.tgz";
-    hash = "sha512-eV+sJHSLFx5d23e/BdQfhSpqK0HDLbAE85eYB9zsE9fXI2wcZFaU+mArOD4KAPWm47stEWT+HiJlHo0Z9whvJA==";
+  "@posthog/core@1.73.3" = fetchurl {
+    url = "https://registry.npmjs.org/@posthog/core/-/core-1.73.3.tgz";
+    hash = "sha512-I9ubfhjJKSYHrVYHP5rlJlYi9CGWrfoLRlqkmHY2Pv+LdpXy69Xuc1d97jq3PkRvom3keBz90xIvvEt0ksC2Cg==";
   };
   "@posthog/types@1.427.2" = fetchurl {
     url = "https://registry.npmjs.org/@posthog/types/-/types-1.427.2.tgz";
     hash = "sha512-86GJtdFt7zkk6tDpCFKfxyTtuXyLpiWPmTn5nlLDGlxGeky4s4l2fiWSRvYi6Lfn5MRrjiHE24RgKR4A75K+xA==";
   };
-  "@posthog/types@1.428.1" = fetchurl {
-    url = "https://registry.npmjs.org/@posthog/types/-/types-1.428.1.tgz";
-    hash = "sha512-Aq35UVDX/fUIlsfIYtau18Rn10ZCcNy9fEwkED6GfsvCjYn+VGE1EtXj/qZN+3RmBkltBxRAzNw2XTXgxuXD7Q==";
+  "@posthog/types@1.429.0" = fetchurl {
+    url = "https://registry.npmjs.org/@posthog/types/-/types-1.429.0.tgz";
+    hash = "sha512-PjlCxurkPXpBjozGGR560r7qEfFXGQqYd5f2JHTH0Y5u9YCa6BJjSHQ1kt983pdBk27z/HLpSpxx3F4nvRmkSw==";
   };
   "@puppeteer/browsers@3.3.0" = fetchurl {
     url = "https://registry.npmjs.org/@puppeteer/browsers/-/browsers-3.3.0.tgz";
@@ -3501,9 +3501,9 @@
     url = "https://registry.npmjs.org/posthog-js/-/posthog-js-1.455.4.tgz";
     hash = "sha512-CTuF1QH/Xa2hBjrfH7YABVE+vrB5u9WaFR1hicJ5bPJvRZZFSgyyNoQULGY+8cSVNqcDQIE6O31+b1Iwyd9++w==";
   };
-  "posthog-node@6.8.4" = fetchurl {
-    url = "https://registry.npmjs.org/posthog-node/-/posthog-node-6.8.4.tgz";
-    hash = "sha512-s94LVUfmmqLljE7p/ob3g7x4UmLIi66IyUOwtw8ZsHVhsUkTL010UNS5/2z8edNrIo4gHhRAb4sqs9xT1ZwdUw==";
+  "posthog-node@6.9.2" = fetchurl {
+    url = "https://registry.npmjs.org/posthog-node/-/posthog-node-6.9.2.tgz";
+    hash = "sha512-eaoUPQ0gQ1xfdtNZB6wuzAXwbxFJvNGHA8jX+JG5M+C0+sBWfgkghELwRR0I9IU3grrsIbshI4qBujwK77NrYQ==";
   };
   "preact@10.29.8" = fetchurl {
     url = "https://registry.npmjs.org/preact/-/preact-10.29.8.tgz";
