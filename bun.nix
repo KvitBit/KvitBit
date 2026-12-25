@@ -1290,25 +1290,25 @@
     url = "https://registry.npmjs.org/@playwright/test/-/test-1.65.1.tgz";
     hash = "sha512-y+NCIRm2LvY4slUVWvGh1nujJ8RF/hEisIsq2mtUPgdQC4L701bq5hZGMhrpeXjACvwvO9tj5dJqhvM6TP9lbw==";
   };
-  "@posthog/browser-common@0.14.2" = fetchurl {
-    url = "https://registry.npmjs.org/@posthog/browser-common/-/browser-common-0.14.2.tgz";
-    hash = "sha512-oqDCqFYG9R4ydOwA8qaC8yGERxXCW7Ar5U1WjGZ+wFbI6pHFVty67h0Jq7+3Svd3XfH8zGQh1Ib8eDcXSYo9mw==";
-  };
-  "@posthog/core@1.69.2" = fetchurl {
-    url = "https://registry.npmjs.org/@posthog/core/-/core-1.69.2.tgz";
-    hash = "sha512-toMfPKklwLW+a4ZY3/EzM3GNMVXmk2ylGb8NPJXRH4igXMoI8wgNL2jqXOiglWAXqFBLZGYFN1oQx6LVmUTxTg==";
+  "@posthog/browser-common@0.16.7" = fetchurl {
+    url = "https://registry.npmjs.org/@posthog/browser-common/-/browser-common-0.16.7.tgz";
+    hash = "sha512-ArzE6rnSfWhB7z9F/Ouix+MrbSpig3GKcmpbHhyFGVqqq04C9vjOg0x96LBdIYX0m+xTQsYEzVNkECDBPrEuGA==";
   };
   "@posthog/core@1.72.1" = fetchurl {
     url = "https://registry.npmjs.org/@posthog/core/-/core-1.72.1.tgz";
     hash = "sha512-eV+sJHSLFx5d23e/BdQfhSpqK0HDLbAE85eYB9zsE9fXI2wcZFaU+mArOD4KAPWm47stEWT+HiJlHo0Z9whvJA==";
   };
-  "@posthog/types@1.427.2" = fetchurl {
-    url = "https://registry.npmjs.org/@posthog/types/-/types-1.427.2.tgz";
-    hash = "sha512-86GJtdFt7zkk6tDpCFKfxyTtuXyLpiWPmTn5nlLDGlxGeky4s4l2fiWSRvYi6Lfn5MRrjiHE24RgKR4A75K+xA==";
+  "@posthog/core@1.73.4" = fetchurl {
+    url = "https://registry.npmjs.org/@posthog/core/-/core-1.73.4.tgz";
+    hash = "sha512-1m9ePRLT5iVVUElUEGTTUVtIKrBhoPkQuSt0H9vwLziwT4w4BLk6Rb33gKFg2BzFM7yT1tE6sXBSIZsr6yUK9Q==";
   };
   "@posthog/types@1.428.1" = fetchurl {
     url = "https://registry.npmjs.org/@posthog/types/-/types-1.428.1.tgz";
     hash = "sha512-Aq35UVDX/fUIlsfIYtau18Rn10ZCcNy9fEwkED6GfsvCjYn+VGE1EtXj/qZN+3RmBkltBxRAzNw2XTXgxuXD7Q==";
+  };
+  "@posthog/types@1.429.1" = fetchurl {
+    url = "https://registry.npmjs.org/@posthog/types/-/types-1.429.1.tgz";
+    hash = "sha512-+LyEf1t7t2y/8XGijKA4Rbt+1AsHXfVShPmabiBiIxQnHdzGy3wk3dB0ex3LPxsG8/B09cnQeVHjKY7hHFimIg==";
   };
   "@puppeteer/browsers@3.3.0" = fetchurl {
     url = "https://registry.npmjs.org/@puppeteer/browsers/-/browsers-3.3.0.tgz";
@@ -3497,9 +3497,9 @@
     url = "https://registry.npmjs.org/postgres-interval/-/postgres-interval-1.2.0.tgz";
     hash = "sha512-9ZhXKM/rw350N1ovuWHbGxnGh/SNJ4cnxHiM0rxE4VN41wsg8P8zWn9hv/buK00RP4WvlOyr/RBDiptyxVbkZQ==";
   };
-  "posthog-js@1.455.4" = fetchurl {
-    url = "https://registry.npmjs.org/posthog-js/-/posthog-js-1.455.4.tgz";
-    hash = "sha512-CTuF1QH/Xa2hBjrfH7YABVE+vrB5u9WaFR1hicJ5bPJvRZZFSgyyNoQULGY+8cSVNqcDQIE6O31+b1Iwyd9++w==";
+  "posthog-js@1.462.0" = fetchurl {
+    url = "https://registry.npmjs.org/posthog-js/-/posthog-js-1.462.0.tgz";
+    hash = "sha512-s1vBXu3aieyXN9bs1KsJi9AqOrZTGZY1oZxWZgr0UwNjbZPKdR54et0k6xmvbQVQdfX0JcSB6r+8gEX2p9Anxw==";
   };
   "posthog-node@6.8.4" = fetchurl {
     url = "https://registry.npmjs.org/posthog-node/-/posthog-node-6.8.4.tgz";
