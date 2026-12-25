@@ -2442,9 +2442,9 @@
     url = "https://registry.npmjs.org/expo-build-properties/-/expo-build-properties-58.0.12.tgz";
     hash = "sha512-Wrs1X1iz0kigrBBDs3qILxvXmANccvbsjpR937KqX0Qq7ON6ISk2uJyfz7Tb7/GFhDuJ6MAfW0jR+oryYdOhcg==";
   };
-  "expo-camera@58.0.14" = fetchurl {
-    url = "https://registry.npmjs.org/expo-camera/-/expo-camera-58.0.14.tgz";
-    hash = "sha512-yEiMuJ2d7A+EqsP8rlGIvgaUzdk/rW9CXR6R7WKqludxU3H+JcSUbPC3ldr3ZpmaYlgXP3x+oOO9BfQy7yKK2A==";
+  "expo-camera@58.0.15" = fetchurl {
+    url = "https://registry.npmjs.org/expo-camera/-/expo-camera-58.0.15.tgz";
+    hash = "sha512-ijacifX3f8TgCSuVaXkd6I/TdOHXwbicEK2Y8l7+Toe/B7WIgxCsQivpH6N6B8ylmRYraCvTdLaZ+roWxeOTOQ==";
   };
   "expo-clipboard@58.0.4" = fetchurl {
     url = "https://registry.npmjs.org/expo-clipboard/-/expo-clipboard-58.0.4.tgz";
