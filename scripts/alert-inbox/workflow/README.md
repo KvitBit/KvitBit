@@ -2,8 +2,8 @@
 
 `kvitbit-alert-inbox.ts` defines two T3 Code workflows. `kvitbit-alert-inbox` runs every five
 minutes, calls the stateless poller `scripts/alert-inbox/service.ts` with its dedup state, and
-starts a `kvitbit-alert-triage` run for each new alert. The triage run gives the alert to an agent
-in a fresh worktree and asks a person when the agent needs a decision.
+starts a `kvitbit-alert-triage` run for each new alert. The triage run investigates the alert in a
+fresh worktree and asks a person when it needs a decision.
 `kvitbit-alert-inbox-lib/gcm.ts` groups Google Cloud Monitoring (GCM) alerts into investigations.
 
 The T3 runtime runs these two files with Node's type stripping and injects `T3`, `Effect`,
@@ -13,10 +13,29 @@ importers (`gcm.test.ts`, `seed-gcm-investigation.ts`) with index access uncheck
 `TextDecoder`. Nothing type-checks the workflow file; `workflow.test.ts` loads it against a mock
 `T3`.
 
+## Shared t3-workflows library
+
+Version 4 imports `./lib/runtime-v1.ts`, `./lib/drone1.ts` and `./lib/report1.ts`. These files
+belong to the private t3-workflows library in `~/.t3/workflows/lib/` on the T3 host. KvitBit does
+not vendor them, so the repo copy of the workflow names files that exist only on the host. Keep
+those imports as they are: the repo copy must stay byte-identical to the deployed file.
+
+- `safeRuntime` registers v4 with `resumeAfter: []`, keeps `step`, and sends `agent.try` through
+  the host's model budget. The budget can stop a run, or ask a quota card through `ask`.
+- `DRONE` is the cheap model for the read-only first pass.
+- `note` journals one `note/<step>` report record.
+
+`workflow.test.ts` registers a Bun plugin that serves these three imports from in-memory doubles,
+so the tests run in CI without `~/.t3/workflows/lib/`. The doubles copy the contract the workflow
+relies on, not the library's internals. When the library changes that contract, update the
+doubles. The tests cannot detect such a change.
+
 ## Deploy
 
 The live copies are `~/.t3/workflows/kvitbit-alert-inbox.ts` and
-`~/.t3/workflows/kvitbit-alert-inbox-lib/`. To deploy, copy both from this folder:
+`~/.t3/workflows/kvitbit-alert-inbox-lib/`. The workflow also needs the t3-workflows library in
+`~/.t3/workflows/lib/`, which this repo does not ship. Without it the file fails to load and the
+last good version keeps running. To deploy, copy both from this folder:
 
 ```sh
 cp scripts/alert-inbox/workflow/kvitbit-alert-inbox.ts ~/.t3/workflows/
@@ -45,7 +64,39 @@ diff ~/.t3/workflows/kvitbit-alert-inbox.ts scripts/alert-inbox/workflow/kvitbit
 
 To run the tests against the deployed workflow file instead of this copy, set
 `KVITBIT_ALERT_WORKFLOW_FILE=$HOME/.t3/workflows/kvitbit-alert-inbox.ts` before `bun run
-test:alert-inbox`.
+test:alert-inbox`. The doubles still replace the deployed `./lib/` imports, so this run checks the
+deployed workflow file and not the host library.
+
+## Triage v4
+
+v4 has two tiers. Each model turn passes through the shared model budget.
+
+1. `triage-classify` runs the `DRONE` model in a fresh worktree from the `kvitbit-alert-drones`
+   pool (limit 4). The drone is read-only and returns `false_positive`, `resolved_no_code`,
+   `needs_fix` or `needs_human`, with `findings` for the next pass.
+2. `needs_fix` starts `triage-fix` on Claude Opus in a fresh worktree from the
+   `kvitbit-alert-workers` pool (limit 2), with the drone's findings as untrusted notes. It returns
+   the v1-v3 triage outcomes.
+3. `needs_human` from either pass asks `human-decision` (7 days, at most three rounds). After the
+   drone, round 1 starts a fresh Opus worktree. The brief carries the drone's notes, because the
+   budget does not let a continuation change its thread's model. After Opus, and in later rounds,
+   the decision continues the existing Opus thread with only `thread`, `brief`, `returns` and
+   `timeout`.
+
+A failed drone ends the run. The workflow does not retry it on another model, because choosing a
+model is a separate decision for a person.
+
+Every v4 ending journals exactly one `note/outcome` (`done`, `warn` for an unanswered question, or
+`failed`). A failure, an unanswered question, or three unresolved rounds also tag the run
+`needs-attention`. If the guarded agent stops the run (closed budget, "Keep stopped" on a quota
+card, an expired card, an interrupted receipt), the workflow records it as a failed attempt with
+that note and tag. A skip or an unexpected error passes through unchanged. Quota cards ask through
+the workflow's `ask` wrapper. That wrapper sets a 30-minute timeout when the card has none, so an
+unanswered card frees its `within` pool slot.
+
+Inbox v4 registers through the same runtime and dispatches triage v4. Its poll stays a bounded
+`step.try` without `reconnect`. A failed poll journals `note/poll-failed`, tags the run
+`needs-attention`, and stops.
 
 ## Delivery state
 
@@ -88,8 +139,9 @@ quoted-printable included, and takes exactly one incident link
 - The poll step is safe to repeat. Evidence is keyed by `dedupKey`, the store writes of one poll run
   in one transaction, and starts are keyed.
 
-Inbox v2 stays registered without its trigger, so a v2 run in progress at deploy time could finish.
-Triage v1 and v2 stay registered, and their waiting runs keep their questions.
+Inbox v2 and v3 stay registered without their triggers, so a run in progress at deploy time can
+finish. Each one dispatches to the triage version of the same number. Triage v1-v3 stay registered
+on raw T3, and their waiting runs keep their questions.
 
 ### Store schema
 
