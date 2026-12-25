@@ -722,6 +722,10 @@
     url = "https://registry.npmjs.org/@expo/log-box/-/log-box-58.0.15.tgz";
     hash = "sha512-IBpaJcTdJlSqmiEtyI9XDiNPSRUZNpeWdRbzE4ic6I4k17mpy0LxWJ4Mz2hB7B48b9BrleUKFeZ+6VseglmvGQ==";
   };
+  "@expo/log-box@58.0.16" = fetchurl {
+    url = "https://registry.npmjs.org/@expo/log-box/-/log-box-58.0.16.tgz";
+    hash = "sha512-4/0NuTxzegCMlvCCkueKGSeaYDCN044nmnV6ST7BlhH57DOAr6amCbBU6g5h0gU//qKF8SheuaXN6IPUR/sJBQ==";
+  };
   "@expo/metro-config@58.0.24" = fetchurl {
     url = "https://registry.npmjs.org/@expo/metro-config/-/metro-config-58.0.24.tgz";
     hash = "sha512-ZrP43MJJQhKyhikqZKVH67Jqic4RBOAzn8YwoSvF5mvKygvUz1ioHpr96uW0mCC/w9+5fPOYGYneoxOjcbphBg==";
@@ -733,6 +737,10 @@
   "@expo/metro-runtime@58.0.17" = fetchurl {
     url = "https://registry.npmjs.org/@expo/metro-runtime/-/metro-runtime-58.0.17.tgz";
     hash = "sha512-onJvBi90uwLj69F1EaVPmPeds/ndxc2/vNc0Z5n8rqcMKToMyLxGaL3Be6yf7OVjPhGvoDj+LWQ/IcbpN1hnoA==";
+  };
+  "@expo/metro-runtime@58.0.19" = fetchurl {
+    url = "https://registry.npmjs.org/@expo/metro-runtime/-/metro-runtime-58.0.19.tgz";
+    hash = "sha512-79sGaqzMJMXGoMg0wMlv3VyE+6ZgTVgRr0mQyb/XvDuu1RsfAiQUqOV++RBdcu0bTQUO2J35/PA9fFWH3VBLbg==";
   };
   "@expo/metro@58.0.0" = fetchurl {
     url = "https://registry.npmjs.org/@expo/metro/-/metro-58.0.0.tgz";
@@ -1437,6 +1445,10 @@
   "@react-native/normalize-colors@0.88.1" = fetchurl {
     url = "https://registry.npmjs.org/@react-native/normalize-colors/-/normalize-colors-0.88.1.tgz";
     hash = "sha512-2SAKiLyZRf+peBLkhhJWGY5vC26w1Uj9QBgUZvjAnOxjgeEKUGBE5riPS0R7+YoqSrRL0w8ucwZB4M+vvy9HMg==";
+  };
+  "@react-native/normalize-colors@0.88.2" = fetchurl {
+    url = "https://registry.npmjs.org/@react-native/normalize-colors/-/normalize-colors-0.88.2.tgz";
+    hash = "sha512-mNyPIowOVF69TtapUamISRBdvUd5KHMlUhRz72837XoZyQkL/XM6X/oa7lMlSth+WyMlztPEiQtmWOiDK0UtlQ==";
   };
   "@react-native/virtualized-lists@0.88.1" = fetchurl {
     url = "https://registry.npmjs.org/@react-native/virtualized-lists/-/virtualized-lists-0.88.1.tgz";
@@ -2534,9 +2546,9 @@
     url = "https://registry.npmjs.org/expo-notifications/-/expo-notifications-58.1.10.tgz";
     hash = "sha512-yhuNo16PrN4XYp5xgHWvClbh+Gri5vHvWE2KC05VW8BOKEaOCOcooK/5I7IouNszZ/0d5pylrj/dzHcDrSb9xA==";
   };
-  "expo-router@58.0.33" = fetchurl {
-    url = "https://registry.npmjs.org/expo-router/-/expo-router-58.0.33.tgz";
-    hash = "sha512-964hR/xwQgSyNq6BqM3QiiHR11uHmzbqB6eu3b055xRRIB6xIjD79L6yiUa3187hei4iDKfeMXJyToJ9TqEa+g==";
+  "expo-router@58.1.1" = fetchurl {
+    url = "https://registry.npmjs.org/expo-router/-/expo-router-58.1.1.tgz";
+    hash = "sha512-qYfvk1XHFqcMFcSXg7WrAKTowuJAhjptG7PfTdda+Xn5HbzF0UWocCOrDXhxyi+wg4aVhZFpFzolwwblS7Czeg==";
   };
   "expo-secure-store@58.0.3" = fetchurl {
     url = "https://registry.npmjs.org/expo-secure-store/-/expo-secure-store-58.0.3.tgz";
@@ -2545,6 +2557,10 @@
   "expo-server@58.1.0" = fetchurl {
     url = "https://registry.npmjs.org/expo-server/-/expo-server-58.1.0.tgz";
     hash = "sha512-jo7I6uHnP5OQYKx3+7lbpdVVnOEwFj2ryDkQdauUQSwgh2HuMUkiFXWUIVe01ts6DLRoff5U0Tv+uNb3CMq/kw==";
+  };
+  "expo-server@58.1.2" = fetchurl {
+    url = "https://registry.npmjs.org/expo-server/-/expo-server-58.1.2.tgz";
+    hash = "sha512-scpiqNAaRtWYfLIgRPECPg5qsclbLZrdGyVCZH7yFZPZBA1jEwxswyOqo6cNUlr0kfjL/4RpENldrvxYqvrJIg==";
   };
   "expo-sharing@58.0.24" = fetchurl {
     url = "https://registry.npmjs.org/expo-sharing/-/expo-sharing-58.0.24.tgz";
@@ -2557,6 +2573,10 @@
   "expo-status-bar@58.0.5" = fetchurl {
     url = "https://registry.npmjs.org/expo-status-bar/-/expo-status-bar-58.0.5.tgz";
     hash = "sha512-Lq1h7QpNY2FY7+Dyrn15atrFZs1Yd4IfMfhwyyWb3TqWc+vwtYZH54W9VhhjqXtgitXe+RVAX7YZoCekjbLmug==";
+  };
+  "expo-status-bar@58.0.6" = fetchurl {
+    url = "https://registry.npmjs.org/expo-status-bar/-/expo-status-bar-58.0.6.tgz";
+    hash = "sha512-gIIWZtPJlLmVBpsEfNxVZ+w0K0vahcVUxtqEt+JyaZ62hONFljnNVf4OCGUPu6dEaR+Tur9/EkkfYf+Gwynuag==";
   };
   "expo-structured-headers@58.0.1" = fetchurl {
     url = "https://registry.npmjs.org/expo-structured-headers/-/expo-structured-headers-58.0.1.tgz";
