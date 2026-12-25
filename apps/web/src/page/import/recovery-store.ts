@@ -75,7 +75,13 @@ export const hasLegacyCachedDetails = (record: PendingImportRecord): boolean =>
   record.status !== undefined || record.reference !== undefined || record.attemptId !== undefined;
 
 const readRaw = (store: LocalStoreService, key: string): Effect.Effect<Option.Option<string>> =>
-  store.keyValue.get("local", key).pipe(Effect.catchCause(() => Effect.succeedNone));
+  store.keyValue
+    .get("local", key)
+    .pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Import recovery slot read failed", cause).pipe(Effect.as(Option.none())),
+      ),
+    );
 
 const readSlot = (
   store: LocalStoreService,
@@ -98,7 +104,13 @@ const findSlotForHandle = Effect.fn("Import.findSlotForHandle")(function* (
       // A failed storage read also returns None. Only explicit absence is safe.
       const present = yield* store.keyValue
         .localPresence(key)
-        .pipe(Effect.catchCause(() => Effect.succeedNone));
+        .pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Import recovery slot presence check failed", cause).pipe(
+              Effect.as(Option.none()),
+            ),
+          ),
+        );
       if (Option.isSome(present) && !present.value) firstEmpty ??= key;
       continue;
     }
@@ -155,7 +167,9 @@ export const persistPreparedSlot = Effect.fn("Import.persistPreparedSlot")(funct
       if (targetKey === null) return false;
       const written = yield* store.keyValue.set("local", targetKey, encoded.value).pipe(
         Effect.as(true),
-        Effect.catchCause(() => Effect.succeed(false)),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Import recovery slot write failed", cause).pipe(Effect.as(false)),
+        ),
       );
       if (!written) return false;
       const verified = yield* readSlot(store, targetKey);

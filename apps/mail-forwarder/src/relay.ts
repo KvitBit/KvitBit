@@ -424,8 +424,11 @@ const accessToken = (
         reason: `metadata HTTP ${response.status}`,
       });
     }
+    // Name the failure kind only: the body text can hold the access token.
     const body = yield* response.json.pipe(
-      Effect.mapError(() => MetadataTokenError.make({ reason: "invalid token JSON" })),
+      Effect.mapError((error) =>
+        MetadataTokenError.make({ reason: `invalid token JSON (${error.reason._tag})` }),
+      ),
     );
     if (
       !(

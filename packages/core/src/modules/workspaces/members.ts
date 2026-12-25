@@ -272,8 +272,10 @@ export const peekInvitation = Effect.fnUntraced(function* (
   ...[caller]: Parameters<WorkspacesImpl["peekInvitation"]>
 ) {
   // The invitation page sees only NotFound, whoever asks.
-  yield* Effect.mapError(authorize(caller, "invitation.peek"), () =>
-    NotFound.make({ entity: "Invitation", id: "token" }),
+  yield* Effect.catch(authorize(caller, "invitation.peek"), (error) =>
+    Effect.logDebug("Invitation peek refused", error).pipe(
+      Effect.andThen(Effect.fail(NotFound.make({ entity: "Invitation", id: "token" }))),
+    ),
   );
   if (caller._tag !== "InvitationHolder") {
     return yield* NotFound.make({ entity: "Invitation", id: "token" });

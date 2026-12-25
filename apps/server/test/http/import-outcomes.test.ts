@@ -14,6 +14,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Tracer from "effect/Tracer";
 import { coordinate } from "../../src/imports/coordinator";
 import { lookup, prepare } from "../../src/imports/journal";
+import { type ImportLeaseWake, ImportLeaseWakeups } from "../../src/imports/reconciliation";
 import { makeServerLogger } from "../../src/logging/logger";
 import { encodeJson } from "../../src/persistence/codec";
 import { captureAnalytics } from "../analytics-fixture";
@@ -27,7 +28,16 @@ const payload = {
 const prepared = Schema.decodeUnknownPromise(Schema.Struct({ handle: Schema.String }));
 test("a lost import response is recoverable only in the authorized workspace", async () => {
   const analytics = captureAnalytics();
-  const h = makeHarness({ analytics: analytics.layer });
+  const wakes: Array<ImportLeaseWake> = [];
+  const h = makeHarness({
+    analytics: analytics.layer,
+    logger: Layer.succeed(ImportLeaseWakeups, {
+      schedule: (wake) =>
+        Effect.sync(() => {
+          wakes.push(wake);
+        }),
+    }),
+  });
   try {
     const owner = h.addUser("Olga");
     const caller = await h.createWorkspace(owner);
@@ -52,6 +62,9 @@ test("a lost import response is recoverable only in the authorized workspace", a
     expect((await post("execute", { ...payload, provider: "idoklad", handle })).status).toBe(409);
     const response = await post("execute", { ...payload, handle });
     expect(response.status).toBe(200);
+    expect(wakes).toContainEqual(
+      expect.objectContaining({ workspaceId: caller.workspaceId, attemptId: expect.any(String) }),
+    );
     const reference = response.headers.get("x-request-id");
     const result = await (await post("status", { reference: handle })).json();
     expect(result).toMatchObject({

@@ -315,6 +315,14 @@ export const classifyBoundaryFailure = (cause: unknown): FailureClassification =
     : UNKNOWN_FAILURE_CLASSIFICATION;
 };
 
+const SAFE_ERROR_NAME = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+
+/** A defect's class name for telemetry; never its message, stack, or fields. */
+export const defectType = <D>(defect: D): string => {
+  if (!Predicate.isError(defect)) return "unknown";
+  return SAFE_ERROR_NAME.test(defect.name) ? defect.name : "Error";
+};
+
 const PRE_ADMISSION_BY_STATUS: Readonly<Record<number, FailureClassification>> = {
   400: {
     failureClass: "bad_request",
@@ -767,6 +775,18 @@ interface DiagnosticSignalSinkService {
 
 const MAX_DEDUPE_IDS = 4096;
 
+/** Frees a failed event's id so a retry is not deduplicated away. */
+const releaseFailedEvent =
+  (seen: Set<string>, eventId: string) =>
+  <E>(cause: Cause.Cause<E>) =>
+    Effect.sync(() => {
+      seen.delete(eventId);
+    }).pipe(
+      Effect.andThen(
+        Effect.logDebug("Diagnostic sink emit failed; its event id can be retried", cause),
+      ),
+    );
+
 export const makeDeduplicatingSink = ({
   inner,
   maxEntries = MAX_DEDUPE_IDS,
@@ -792,21 +812,34 @@ export const makeDeduplicatingSink = ({
           seen.delete(record.eventId);
           return Effect.die(attempt.failure);
         }
-        return attempt.success.pipe(
-          Effect.onError(() =>
-            Effect.sync(() => {
-              seen.delete(record.eventId);
-            }),
-          ),
-        );
+        return attempt.success.pipe(Effect.onError(releaseFailedEvent(seen, record.eventId)));
       }),
   };
 };
 
-const emitToStructuredLog = Effect.fnUntraced(function* (record: SerializedDiagnosticRecord) {
-  const correlation = yield* RequestLogContext;
+type DiagnosticAnnotationValue =
+  | string
+  | number
+  | boolean
+  | DiagnosticDispositionCounts
+  | Readonly<Record<string, number>>
+  | undefined;
+
+export interface StructuredDiagnosticLogPayload {
+  readonly severity: "INFO" | "WARNING" | "ERROR";
+  readonly message: string;
+  readonly annotations: Readonly<Record<string, DiagnosticAnnotationValue>>;
+}
+
+export const diagnosticRecordLogPayload = ({
+  record,
+  correlation,
+}: {
+  readonly record: SerializedDiagnosticRecord;
+  readonly correlation: ReturnType<typeof RequestLogContext.defaultValue>;
+}): StructuredDiagnosticLogPayload => {
   const { requestId, traceId, ...rest } = record;
-  const annotations = Object.assign(EffectRecord.empty<string, unknown>(), {
+  const annotations = Object.assign(EffectRecord.empty<string, DiagnosticAnnotationValue>(), {
     event: `diagnostic.${record.eventKind}`,
     ...rest,
   });
@@ -826,7 +859,19 @@ const emitToStructuredLog = Effect.fnUntraced(function* (record: SerializedDiagn
   const isNormalInfo =
     record.eventKind === "attempt_started" ||
     (record.eventKind === "attempt_terminal" && record.failureClass === undefined);
-  yield* (isNormalInfo ? Effect.logInfo(message) : Effect.logWarning(message)).pipe(
+  return {
+    severity: isNormalInfo ? "INFO" : "WARNING",
+    message,
+    annotations,
+  };
+};
+
+export const emitToStructuredLog = Effect.fnUntraced(function* (
+  record: SerializedDiagnosticRecord,
+) {
+  const correlation = yield* RequestLogContext;
+  const { severity, message, annotations } = diagnosticRecordLogPayload({ record, correlation });
+  yield* (severity === "INFO" ? Effect.logInfo(message) : Effect.logWarning(message)).pipe(
     Effect.annotateLogs(annotations),
   );
 });
@@ -840,7 +885,9 @@ export const DiagnosticSink = Context.Reference<DiagnosticSinkService>(
   { defaultValue: () => defaultStructuredLogSink },
 );
 
-const emitSignalToLog = Effect.fnUntraced(function* (signal: DiagnosticSignal) {
+export const diagnosticSignalLogPayload = (
+  signal: DiagnosticSignal,
+): StructuredDiagnosticLogPayload => {
   const annotations = Object.assign(EffectRecord.empty<string, string>(), {
     event: DIAGNOSTIC_SIGNAL_EVENT,
     signal: signal.signal,
@@ -856,9 +903,16 @@ const emitSignalToLog = Effect.fnUntraced(function* (signal: DiagnosticSignal) {
   if (signal.sinkFailure !== undefined) {
     annotations["sinkFailure"] = signal.sinkFailure;
   }
-  yield* Effect.logError(`Diagnostic signal: ${signal.signal}`).pipe(
-    Effect.annotateLogs(annotations),
-  );
+  return {
+    severity: "ERROR",
+    message: `Diagnostic signal: ${signal.signal}`,
+    annotations,
+  };
+};
+
+export const emitSignalToLog = Effect.fnUntraced(function* (signal: DiagnosticSignal) {
+  const { message, annotations } = diagnosticSignalLogPayload(signal);
+  yield* Effect.logError(message).pipe(Effect.annotateLogs(annotations));
 });
 
 const defaultDiagnosticSignalSink: DiagnosticSignalSinkService = {
@@ -1121,7 +1175,7 @@ export const emitPreAdmissionOutcome = Effect.fnUntraced(function* (
 
 /** Pre-admission edge middleware errors (excludes handler-level 412/428 precondition errors). */
 export const isPreAdmissionEdgeError = (error: DeclaredFailure | Types.unhandled): boolean => {
-  if (!Predicate.isObject(error) || !Predicate.hasProperty(error, "_tag")) return false;
+  if (!(Predicate.isObject(error) && Predicate.hasProperty(error, "_tag"))) return false;
   switch (error._tag) {
     case "Unauthorized":
     case "OriginRejected":

@@ -47,30 +47,40 @@ function useRestoreSession<E>(
   }, [load, setState, tokenRef]);
 }
 
+function restoreSessionRequest(
+  auth: ReturnType<typeof makeAuthFetch>,
+  tokenRef: RefObject<string | null>,
+  setState: (state: SessionState) => void,
+) {
+  return fromMobilePromise(() => auth("/get-session")).pipe(
+    Effect.matchEffect({
+      // Keep a stored bearer when restoring the session offline.
+      onFailure: (error) =>
+        Effect.logWarning("Session restore request failed", error).pipe(
+          Effect.andThen(
+            Effect.sync(() => {
+              setState({ status: "signed-out", reason: "offline" });
+              return false;
+            }),
+          ),
+        ),
+      onSuccess: (response) =>
+        Effect.sync(() => {
+          const restored = restoredSession(response, tokenRef.current);
+          setState(restored);
+          return restored.status === "signed-in";
+        }),
+    }),
+  );
+}
+
 export function SessionProvider(props: { readonly children: ReactNode; readonly origin?: string }) {
   const origin = props.origin ?? apiOrigin();
   const [state, setState] = useState<SessionState>({ status: "restoring" });
   const tokenRef = useRef<string | null>(null);
   const auth = useMemo(() => makeAuthFetch(origin, () => tokenRef.current), [origin]);
 
-  const load = useCallback(
-    () =>
-      fromMobilePromise(() => auth("/get-session")).pipe(
-        Effect.match({
-          // Keep a stored bearer when restoring the session offline.
-          onFailure: () => {
-            setState({ status: "signed-out", reason: "offline" });
-            return false;
-          },
-          onSuccess: (response) => {
-            const restored = restoredSession(response, tokenRef.current);
-            setState(restored);
-            return restored.status === "signed-in";
-          },
-        }),
-      ),
-    [auth],
-  );
+  const load = useCallback(() => restoreSessionRequest(auth, tokenRef, setState), [auth]);
 
   useRestoreSession(tokenRef, load, setState);
 

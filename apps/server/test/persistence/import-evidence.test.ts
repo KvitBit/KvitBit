@@ -1,14 +1,46 @@
 import { expect, test } from "bun:test";
-import { Conflict, type MemberCaller, Unavailable, UserId } from "@kvitbit/domain/contract";
+import { fromAccessToken } from "@distilled.cloud/gcp/Credentials";
+import {
+  WORKER_DIAGNOSTIC_LOG_ID_ENV,
+  WORKER_DIAGNOSTIC_RESOURCE_TYPE,
+  workerDiagnosticLogId,
+  workerDiagnosticLogName,
+} from "@kvitbit/config-contract";
+import {
+  Conflict,
+  type MemberCaller,
+  Unavailable,
+  UserId,
+  type WorkspaceId,
+} from "@kvitbit/domain/contract";
+import * as Arr from "effect/Array";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
+import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
+import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
 import { ImportWrite, witnessCommit } from "../../src/imports/commit";
 import { coordinate } from "../../src/imports/coordinator";
 import { admit, journal, lookup, prepare } from "../../src/imports/journal";
-import { monitorImportLeases } from "../../src/imports/reconciliation";
-import { DiagnosticSignalSink } from "../../src/logging/diagnostics";
+import { ImportLeaseWakeups } from "../../src/imports/reconciliation";
+import {
+  makeCloudLoggingDiagnosticLayers,
+  WorkerCloudLoggingDiagnosticsLive,
+} from "../../src/logging/cloudLogging";
+import { DiagnosticSignalSink, emitDiagnostic } from "../../src/logging/diagnostics";
+import { col } from "../../src/persistence/table";
+import { ImportLeaseExpiryWorkflow, importLeaseExpiryLayer } from "../../src/runtime/workflows";
+import { ImportLeaseWakeupsLive } from "../../src/wiring/workflows";
 import { runStore, seedWorkspace } from "./support";
 
 const fixture = Effect.gen(function* () {
@@ -513,35 +545,409 @@ test(
   30000,
 );
 
-test(
-  "the API sweep flags a missing terminal once without a status request",
-  () =>
-    runStore(
-      Effect.gen(function* () {
-        const { sql, caller, input } = yield* fixture;
-        const { id } = yield* admit(sql, caller, input, []);
-        yield* sql`update import_attempts set lease=now()-interval '1 minute' where id=${id}`;
-        const signals: string[] = [];
-        yield* Effect.gen(function* () {
-          yield* monitorImportLeases(sql);
-          yield* TestClock.adjust("2 minutes");
-        }).pipe(
-          Effect.scoped,
-          Effect.provide(TestClock.layer()),
-          Effect.provideService(DiagnosticSignalSink, {
-            emit: ({ signal }) =>
-              Effect.sync(() => {
-                signals.push(signal);
-              }),
+/** The lease wake on an in-memory engine; `signals` collects every diagnostic signal. */
+const leaseWakes = (signals: string[]) =>
+  importLeaseExpiryLayer.pipe(
+    Layer.provideMerge(ImportLeaseWakeupsLive),
+    Layer.provideMerge(WorkflowEngine.layerMemory),
+    Layer.provideMerge(
+      Layer.succeed(DiagnosticSignalSink, {
+        emit: ({ signal }) =>
+          Effect.sync(() => {
+            signals.push(signal);
           }),
-        );
-        expect(signals).toEqual(["attempt_unresolved"]);
-        const rows = yield* sql`select state from import_attempts where id=${id}`;
-        expect(rows).toEqual([{ state: "unresolved" }]);
       }),
     ),
-  30000,
-);
+    Layer.provideMerge(TestClock.layer()),
+  );
+
+/** The attempt's stored lease, as the wake key formats it. */
+const leaseOf = (id: string) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const [row] = yield* sql<{
+      lease: string;
+    }>`select ${sql.unsafe(col.instant("lease"))} from import_attempts where id=${id}`;
+    if (row === undefined) return yield* Effect.die(new Error("Missing attempt"));
+    return row.lease;
+  });
+
+/** Polls one lease wake until it is suspended in its sleep or complete. */
+const awaitWake = (
+  wake: { workspaceId: WorkspaceId; attemptId: string; dueAt: string },
+  tag: "Suspended" | "Complete",
+) =>
+  Effect.gen(function* () {
+    const executionId = yield* ImportLeaseExpiryWorkflow.executionId(wake);
+    for (let wait = 0; wait < 300; wait++) {
+      const result = yield* ImportLeaseExpiryWorkflow.poll(executionId);
+      if (Option.isSome(result) && result.value._tag === tag) return result.value;
+      yield* Effect.promise(() => Bun.sleep(10));
+    }
+    return yield* Effect.die(new Error(`lease wake did not reach ${tag}`));
+  });
+
+const wakeOutcome = (wake: { workspaceId: WorkspaceId; attemptId: string; dueAt: string }) =>
+  Effect.flatMap(awaitWake(wake, "Complete"), (result) =>
+    result._tag === "Complete" && Exit.isSuccess(result.exit)
+      ? Effect.succeed(result.exit.value)
+      : Effect.die(new Error("lease wake did not succeed")),
+  );
+
+/** Admits an attempt and arms its lease wake the way `coordinate` does. */
+const admitWithWake = Effect.gen(function* () {
+  const { sql, caller, input } = yield* fixture;
+  const { id, lease } = yield* admit(sql, caller, input, []);
+  // Align the engine clock with the database clock at admission (lease = now + 5 minutes).
+  yield* TestClock.setTime(Date.parse(lease) - 5 * 60_000);
+  const wake = { workspaceId: caller.workspaceId, attemptId: id, dueAt: lease };
+  yield* (yield* ImportLeaseWakeups).schedule(wake);
+  yield* awaitWake(wake, "Suspended");
+  return { sql, caller, input, wake };
+});
+
+test("the lease wake flags a crashed worker once without a status request", () => {
+  const signals: string[] = [];
+  return runStore(
+    Effect.gen(function* () {
+      const { sql, wake } = yield* admitWithWake;
+      // The worker died without renewing: its lease lapses before the wake fires.
+      yield* sql`update import_attempts set lease=now()-interval '1 minute' where id=${wake.attemptId}`;
+      yield* TestClock.adjust("6 minutes");
+      const expired = yield* wakeOutcome(wake);
+      expect(expired).toBe("expired");
+      expect(signals).toEqual(["attempt_unresolved"]);
+      const rows = yield* sql`select state from import_attempts where id=${wake.attemptId}`;
+      expect(rows).toEqual([{ state: "unresolved" }]);
+    }).pipe(Effect.provide(leaseWakes(signals))),
+  );
+}, 30000);
+
+test("a renewed lease re-arms the wake, which fences the worker once it stops renewing", () => {
+  const signals: string[] = [];
+  return runStore(
+    Effect.gen(function* () {
+      const { sql, wake } = yield* admitWithWake;
+      // Progress renews the lease past the first wake.
+      yield* sql`update import_attempts set lease=now()+interval '10 minutes' where id=${wake.attemptId}`;
+      const renewed = { ...wake, dueAt: yield* leaseOf(wake.attemptId) };
+      yield* TestClock.adjust("6 minutes");
+      const first = yield* wakeOutcome(wake);
+      expect(first).toBe("rescheduled");
+      yield* awaitWake(renewed, "Suspended");
+      const running = yield* sql`select state from import_attempts where id=${wake.attemptId}`;
+      expect(running).toEqual([{ state: "running" }]);
+      expect(signals).toEqual([]);
+      // The worker then crashes; the follow-up wake fences it at the renewed deadline.
+      yield* sql`update import_attempts set lease=now()-interval '1 minute' where id=${wake.attemptId}`;
+      yield* TestClock.adjust("6 minutes");
+      const followUp = yield* wakeOutcome(renewed);
+      expect(followUp).toBe("expired");
+      expect(signals).toEqual(["attempt_unresolved"]);
+      const rows = yield* sql`select state from import_attempts where id=${wake.attemptId}`;
+      expect(rows).toEqual([{ state: "unresolved" }]);
+    }).pipe(Effect.provide(leaseWakes(signals))),
+  );
+}, 30000);
+
+test("an early wake with an unchanged lease sleeps again in place and fences the worker once the lease lapses", () => {
+  const signals: string[] = [];
+  return runStore(
+    Effect.gen(function* () {
+      const { sql, wake } = yield* admitWithWake;
+      // Database clock still trails the wake: lease deadline is unchanged and still in the future.
+      yield* TestClock.adjust("6 minutes");
+      yield* awaitWake(wake, "Suspended");
+      const stillRunning = yield* sql`select state from import_attempts where id=${wake.attemptId}`;
+      expect(stillRunning).toEqual([{ state: "running" }]);
+      expect(signals).toEqual([]);
+      // Once the database clock passes the lease and the skew sleep finishes, the same execution fences it.
+      yield* sql`update import_attempts set lease=now()-interval '1 minute' where id=${wake.attemptId}`;
+      yield* TestClock.adjust("6 minutes");
+      const outcome = yield* wakeOutcome(wake);
+      expect(outcome).toBe("expired");
+      expect(signals).toEqual(["attempt_unresolved"]);
+      const rows = yield* sql`select state from import_attempts where id=${wake.attemptId}`;
+      expect(rows).toEqual([{ state: "unresolved" }]);
+    }).pipe(Effect.provide(leaseWakes(signals))),
+  );
+}, 30000);
+
+test("worker Cloud Logging ships attempt_unresolved diagnostics matching the worker alert metric filter", () => {
+  const logId = workerDiagnosticLogId("kvitbit-prod");
+  const CloudLoggingPayloadSchema = Schema.Struct({
+    logName: Schema.String,
+    resource: Schema.Struct({
+      type: Schema.Literal(WORKER_DIAGNOSTIC_RESOURCE_TYPE),
+      labels: Schema.Struct({ project_id: Schema.String }),
+    }),
+    entries: Schema.Array(
+      Schema.Struct({
+        severity: Schema.Literals(["INFO", "WARNING", "ERROR"]),
+        jsonPayload: Schema.Struct({
+          message: Schema.String,
+          annotations: Schema.Record(Schema.String, Schema.Unknown),
+        }),
+      }),
+    ),
+  });
+  type CapturedBody = typeof CloudLoggingPayloadSchema.Type;
+  const captured: Array<{
+    readonly url: string;
+    readonly auth: string | undefined;
+    readonly body: CapturedBody;
+  }> = [];
+  const decodeBody = Schema.decodeUnknownEffect(Schema.fromJsonString(CloudLoggingPayloadSchema));
+
+  const cloudLoggingLayer = makeCloudLoggingDiagnosticLayers({
+    projectId: "kvitbit-prod",
+    logId,
+  }).pipe(
+    Layer.provide(
+      fromAccessToken({ accessToken: Redacted.make("gcp-test-token"), project: "kvitbit-prod" }),
+    ),
+    Layer.provide(
+      Layer.succeed(
+        HttpClient.HttpClient,
+        HttpClient.make((request) =>
+          Effect.gen(function* () {
+            const raw =
+              request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "";
+            const body = yield* decodeBody(raw).pipe(Effect.orDie);
+            captured.push({ url: request.url, auth: request.headers["authorization"], body });
+            return HttpClientResponse.fromWeb(request, new Response("{}", { status: 200 }));
+          }),
+        ),
+      ),
+    ),
+  );
+
+  const workerWakes = importLeaseExpiryLayer.pipe(
+    Layer.provideMerge(ImportLeaseWakeupsLive),
+    Layer.provideMerge(WorkflowEngine.layerMemory),
+    Layer.provideMerge(cloudLoggingLayer),
+    Layer.provideMerge(TestClock.layer()),
+  );
+
+  return runStore(
+    Effect.gen(function* () {
+      const { sql, wake } = yield* admitWithWake;
+      yield* sql`update import_attempts set lease=now()-interval '1 minute' where id=${wake.attemptId}`;
+      yield* TestClock.adjust("6 minutes");
+      const expired = yield* wakeOutcome(wake);
+      expect(expired).toBe("expired");
+      expect(captured).toHaveLength(2);
+      for (const req of captured) {
+        expect(req.url).toBe("https://logging.googleapis.com/v2/entries:write");
+        expect(req.auth).toBe("Bearer gcp-test-token");
+        expect(req.body.logName).toBe(
+          workerDiagnosticLogName({ projectId: "kvitbit-prod", logId }),
+        );
+        expect(req.body.resource).toEqual({
+          type: WORKER_DIAGNOSTIC_RESOURCE_TYPE,
+          labels: { project_id: "kvitbit-prod" },
+        });
+      }
+      const attemptEvent = Option.getOrUndefined(
+        Arr.findFirst(
+          captured,
+          (req) =>
+            req.body.entries[0]?.jsonPayload.annotations["event"] ===
+            "diagnostic.attempt_unresolved",
+        ),
+      );
+      expect(attemptEvent?.body.entries[0]).toMatchObject({
+        severity: "WARNING",
+        jsonPayload: {
+          annotations: {
+            event: "diagnostic.attempt_unresolved",
+            operation: "imports.execute",
+            eventKind: "attempt_unresolved",
+            phase: "unresolved",
+          },
+        },
+      });
+      const signalEvent = Option.getOrUndefined(
+        Arr.findFirst(
+          captured,
+          (req) => req.body.entries[0]?.jsonPayload.annotations["event"] === "diagnostic_signal",
+        ),
+      );
+      expect(signalEvent?.body.entries[0]).toMatchObject({
+        severity: "ERROR",
+        jsonPayload: {
+          annotations: {
+            event: "diagnostic_signal",
+            signal: "attempt_unresolved",
+            eventKind: "attempt_unresolved",
+            operation: "imports.execute",
+            phase: "unresolved",
+          },
+        },
+      });
+      const signalJson = JSON.stringify(signalEvent?.body.entries[0]);
+      for (const forbidden of ["requestId", "attemptId", "traceId", "eventId", "predecessor"]) {
+        expect(signalJson).not.toContain(forbidden);
+      }
+    }).pipe(Effect.provide(workerWakes)),
+  );
+}, 30000);
+
+test("failed worker Cloud Logging record write emits sink_delivery_failed and releases dedupe id", () => {
+  const logId = workerDiagnosticLogId("kvitbit-prod");
+  const seenEvents: string[] = [];
+  let recordAttempts = 0;
+  let failRecord = true;
+
+  const cloudLoggingLayer = makeCloudLoggingDiagnosticLayers({
+    projectId: "kvitbit-prod",
+    logId,
+  }).pipe(
+    Layer.provide(
+      fromAccessToken({ accessToken: Redacted.make("gcp-test-token"), project: "kvitbit-prod" }),
+    ),
+    Layer.provide(
+      Layer.succeed(
+        HttpClient.HttpClient,
+        HttpClient.make((request) =>
+          Effect.sync(() => {
+            const raw =
+              request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "";
+            const isSignal = Str.includes('"diagnostic_signal"')(raw);
+            if (!isSignal) {
+              recordAttempts += 1;
+              if (failRecord) {
+                return HttpClientResponse.fromWeb(
+                  request,
+                  new Response('{"error":{"code":403,"status":"PERMISSION_DENIED"}}', {
+                    status: 403,
+                  }),
+                );
+              }
+            }
+            seenEvents.push(raw);
+            return HttpClientResponse.fromWeb(request, new Response("{}", { status: 200 }));
+          }),
+        ),
+      ),
+    ),
+  );
+
+  return Effect.runPromise(
+    Effect.gen(function* () {
+      const input = {
+        eventKind: "attempt_unresolved" as const,
+        eventId: "attempt-retry-1:attempt_unresolved",
+        attemptId: "attempt-retry-1",
+        requestId: "req-retry-1",
+        provider: "other" as const,
+        channel: "web" as const,
+        operation: "imports.execute",
+        parserVersion: "1",
+        observationSource: "reconciliation" as const,
+        phase: "unresolved" as const,
+      };
+      // First attempt fails record delivery with 403 -> must trigger sink_delivery_failed signal.
+      yield* emitDiagnostic(input);
+      expect(recordAttempts).toBe(1);
+      expect(Arr.some(seenEvents, Str.includes('"sink_delivery_failed"'))).toBe(true);
+      // Event ID was released on sink failure, so retrying the same eventId delivers the record.
+      failRecord = false;
+      yield* emitDiagnostic(input);
+      expect(recordAttempts).toBe(2);
+      expect(Arr.some(seenEvents, Str.includes('"diagnostic.attempt_unresolved"'))).toBe(true);
+    }).pipe(Effect.provide(cloudLoggingLayer)),
+  );
+}, 30000);
+
+test("WorkerCloudLoggingDiagnosticsLive activates from env and posts via metadata server token", () => {
+  const logId = workerDiagnosticLogId("kvitbit-prod");
+  const urls: string[] = [];
+  const fetchUrl = (input: string | URL | Request): string => {
+    if (Str.isString(input)) return input;
+    return input instanceof URL ? input.href : input.url;
+  };
+  const fakeFetch: typeof fetch = Object.assign(
+    (input: string | URL | Request) => {
+      const url = fetchUrl(input);
+      urls.push(url);
+      if (Str.includes("metadata.google.internal")(url)) {
+        return Promise.resolve(
+          new Response('{"access_token":"meta-token","expires_in":3600,"token_type":"Bearer"}', {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      return Promise.resolve(
+        new Response("{}", { status: 200, headers: { "content-type": "application/json" } }),
+      );
+    },
+    { preconnect: globalThis.fetch.preconnect },
+  );
+
+  const envLayer = WorkerCloudLoggingDiagnosticsLive.pipe(
+    Layer.provide(
+      ConfigProvider.layer(
+        ConfigProvider.fromEnv({
+          env: {
+            GOOGLE_CLOUD_PROJECT: "kvitbit-prod",
+            [WORKER_DIAGNOSTIC_LOG_ID_ENV]: logId,
+          },
+        }),
+      ),
+    ),
+    Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fakeFetch)),
+  );
+
+  return Effect.runPromise(
+    emitDiagnostic({
+      eventKind: "attempt_unresolved",
+      eventId: "env-wiring-1:attempt_unresolved",
+      attemptId: "env-wiring-1",
+      requestId: "req-env-1",
+      provider: "other",
+      channel: "web",
+      operation: "imports.execute",
+      parserVersion: "1",
+      observationSource: "reconciliation",
+      phase: "unresolved",
+    }).pipe(
+      Effect.provide(envLayer),
+      Effect.andThen(
+        Effect.sync(() => {
+          expect(Arr.some(urls, Str.includes("metadata.google.internal"))).toBe(true);
+          expect(
+            Arr.filter(urls, (url) => url === "https://logging.googleapis.com/v2/entries:write"),
+          ).toHaveLength(2);
+        }),
+      ),
+    ),
+  );
+}, 30000);
+
+test("a completed import settles its lease wake without a signal", () => {
+  const signals: string[] = [];
+  return runStore(
+    Effect.gen(function* () {
+      const { sql, caller, input } = yield* fixture;
+      const { outcome } = yield* coordinate(sql, caller, input, [], () => Effect.void);
+      expect(outcome.state).toBe("completed");
+      if (outcome.attemptId === undefined) throw new Error("Missing attempt");
+      const lease = yield* leaseOf(outcome.attemptId);
+      const wake = { workspaceId: caller.workspaceId, attemptId: outcome.attemptId, dueAt: lease };
+      yield* TestClock.setTime(Date.parse(lease) - 5 * 60_000);
+      yield* awaitWake(wake, "Suspended");
+      const before = [...signals];
+      yield* TestClock.adjust("6 minutes");
+      const settled = yield* wakeOutcome(wake);
+      expect(settled).toBe("settled");
+      expect(signals).toEqual(before);
+      const rows = yield* sql`select state from import_attempts where id=${wake.attemptId}`;
+      expect(rows).toEqual([{ state: "completed" }]);
+    }).pipe(Effect.provide(leaseWakes(signals))),
+  );
+}, 30000);
 
 test(
   "a stopped unknown write blocks corrections and exact resubmissions until reconciled",

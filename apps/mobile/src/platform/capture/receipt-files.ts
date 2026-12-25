@@ -95,7 +95,11 @@ const save = Effect.fn("ReceiptFiles.save")(function* (
       if (staged.exists) staged.delete();
     }),
   );
-  yield* fromMobilePromise(() => staged.write(bytes)).pipe(Effect.tapError(() => discardStaged));
+  yield* fromMobilePromise(() => staged.write(bytes)).pipe(
+    Effect.tapError((error) =>
+      Effect.logDebug("Receipt staging write failed", error).pipe(Effect.andThen(discardStaged)),
+    ),
+  );
   // A short write (for example on low space) must not be published.
   if (staged.size !== bytes.byteLength) {
     yield* discardStaged;
@@ -113,7 +117,9 @@ const save = Effect.fn("ReceiptFiles.save")(function* (
       (saved) => saved !== null,
       () => unsafeKey,
     ),
-    Effect.tapError(() => discardStaged),
+    Effect.tapError((error) =>
+      Effect.logDebug("Receipt publish failed", error).pipe(Effect.andThen(discardStaged)),
+    ),
   );
 });
 

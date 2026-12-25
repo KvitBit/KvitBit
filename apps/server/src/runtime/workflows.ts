@@ -11,6 +11,8 @@
  * - `NotificationReleaseWorkflow`: sleeps until a quiet window ends, then
  *   `alertSteps.releaseDeferred` (ADR-0011)
  * - `DigestWakeWorkflow`: sleeps until a user's digest slot, then `runDigestWake` (ADR-0011)
+ * - `ImportLeaseExpiryWorkflow`: sleeps until an import attempt's lease, then fences it if the
+ *   worker stopped renewing it, or arms the next wake at the renewed lease
  * - `MemberInvitationWorkflow`: `invitationJob.getPending` -> E04 invitation email ->
  *   `DurableClock.sleep` until expiry -> `invitationJob.expirePending`
  *
@@ -68,6 +70,7 @@ import * as Activity from "effect/workflow/Activity";
 import * as DurableClock from "effect/workflow/DurableClock";
 import * as Workflow from "effect/workflow/Workflow";
 import { loadValidatedAppOrigin } from "../config-contract";
+import { checkImportLease, ImportLeaseWakeups } from "../imports/reconciliation";
 import { archivePages } from "../persistence/repos/reportArchivePages";
 import { RecurringOutcome, runWake } from "./recurringWake";
 import { retryWakeStep, sleepUntil } from "./sleepUntil";
@@ -172,6 +175,28 @@ export const DigestWakeWorkflow = Workflow.make("kvitbit/DigestWake", {
   idempotencyKey: ({ userId, kind, slot }) => `digest:${userId}:${kind}:${Date.parse(slot)}`,
   success: DigestWakeOutcome,
 });
+
+const ImportLeaseOutcome = Schema.Literals(["expired", "settled", "rescheduled"]);
+
+/**
+ * One wake per (attempt, lease deadline). A worker renewing its lease moves the deadline, so the
+ * wake that finds a live lease arms a new key instead of polling.
+ */
+export const ImportLeaseExpiryWorkflow = Workflow.make("kvitbit/ImportLeaseExpiry", {
+  payload: {
+    workspaceId: WorkspaceId,
+    attemptId: Schema.String,
+    dueAt: Schema.String,
+  },
+  idempotencyKey: ({ attemptId, dueAt }) => `import-lease:${attemptId}:${Date.parse(dueAt)}`,
+  success: ImportLeaseOutcome,
+});
+
+const ImportLeaseCheckSchema = Schema.Union([
+  Schema.TaggedStruct("Settled", {}),
+  Schema.TaggedStruct("Expired", {}),
+  Schema.TaggedStruct("Active", { dueAt: Schema.String, remainingMs: Schema.Int }),
+]);
 
 const DataExportOutcome = Schema.Literals(["ready", "failed"]);
 
@@ -301,7 +326,9 @@ const makeDurableRetry = Effect.fnUntraced(function* <Failure>(
   let retryNumber = 0;
   return Effect.fn("retryDurably")(function* (failure: Failure) {
     const retry = yield* nextRetry(scheduledElapsed, failure).pipe(
-      Effect.catchIf(Cause.isDone, () => Effect.succeed(null)),
+      Effect.catchIf(Cause.isDone, (done) =>
+        Effect.logDebug(`${timerPrefix}: retry schedule exhausted`, done).pipe(Effect.as(null)),
+      ),
     );
     if (retry === null) return false;
     const [, duration] = retry;
@@ -401,8 +428,16 @@ const ALERT_STATUS = Schema.Literals(["pending", "fanning_out", "fanned_out", "f
 const WebhookAttempt = Schema.Literals(["delivered", "rejected", "skipped", "retry"]);
 type WebhookAttempt = typeof WebhookAttempt.Type;
 
-// Store outages and unexpected defects retry on the delivery schedule like a non-2xx.
-const retryLater = () => Effect.succeed("retry" as const);
+// Store outages and unexpected defects retry on the delivery schedule like a non-2xx; the
+// cause is logged so a persistent failure stays visible.
+const recoverLogged =
+  <B>(message: string, fallback: B) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.catchCause(effect, (cause) =>
+      Cause.hasInterrupts(cause)
+        ? Effect.interrupt
+        : Effect.logWarning(message, cause).pipe(Effect.as(fallback)),
+    );
 
 /** Matching webhook ids, retried durably; `[]` once retries are exhausted. */
 const webhookTargetsDurably = Effect.fn("webhookTargetsDurably")(function* (
@@ -417,10 +452,9 @@ const webhookTargetsDurably = Effect.fn("webhookTargetsDurably")(function* (
     targets = yield* Activity.make({
       name: `webhook-targets-${attempt}`,
       success: WebhookId.pipe(Schema.Array, Schema.NullOr),
-      execute: webhookJob.targets(workspaceId, alertEventId).pipe(
-        Effect.orElseSucceed(() => null),
-        Effect.catchDefect(() => Effect.succeed(null)),
-      ),
+      execute: webhookJob
+        .targets(workspaceId, alertEventId)
+        .pipe(recoverLogged("Webhook target lookup failed; retrying", null)),
     });
     attempt += 1;
   } while (targets === null && (yield* retryTargets(null)));
@@ -450,7 +484,7 @@ const deliverWebhookDurably = Effect.fn("deliverWebhookDurably")(function* (
       success: WebhookAttempt,
       execute: webhookJob
         .deliver(workspaceId, alertEventId, webhookId, attempt + 1)
-        .pipe(Effect.catch(retryLater), Effect.catchDefect(retryLater)),
+        .pipe(recoverLogged("Webhook delivery failed; retrying", "retry" as const)),
     });
     attempt += 1;
   } while (outcome === "retry" && (yield* retryDelivery(outcome)));
@@ -565,6 +599,39 @@ export const digestWakeLayer = DigestWakeWorkflow.toLayer(
       success: DigestWakeOutcome,
       execute: runDigestWake(wake).pipe(retryWakeStep, Effect.orDie),
     });
+  }),
+);
+
+/**
+ * Fences an attempt whose lease lapsed. A renewed lease arms a new wake key; an early wake with
+ * an unchanged deadline (DB clock trailing worker clock) sleeps again inside the same execution.
+ */
+export const importLeaseExpiryLayer = ImportLeaseExpiryWorkflow.toLayer(
+  Effect.fn("handleImportLeaseExpiry")(function* ({ workspaceId, attemptId, dueAt }) {
+    const initialDueMs = Date.parse(dueAt);
+    yield* sleepUntil("lease/0", initialDueMs);
+    const sql = yield* SqlClient.SqlClient;
+    for (let round = 0; ; round += 1) {
+      const check = yield* Activity.make({
+        name: `check/${round}`,
+        success: ImportLeaseCheckSchema,
+        execute: retryWakeStep(checkImportLease(sql, workspaceId, attemptId)).pipe(Effect.orDie),
+      });
+      if (check._tag !== "Active") {
+        return check._tag === "Expired" ? ("expired" as const) : ("settled" as const);
+      }
+      if (Date.parse(check.dueAt) !== initialDueMs) {
+        const wakeups = yield* ImportLeaseWakeups;
+        yield* wakeups.schedule({ workspaceId, attemptId, dueAt: check.dueAt });
+        return "rescheduled" as const;
+      }
+      // Unchanged deadline means the database clock is still behind the wake; sleep again in place.
+      yield* DurableClock.sleep({
+        name: `skew/${round + 1}`,
+        duration: Duration.millis(Math.max(1_000, check.remainingMs)),
+        inMemoryThreshold: Duration.zero,
+      });
+    }
   }),
 );
 
@@ -860,7 +927,7 @@ const memberInvitationLayer = (
 /**
  * Registers handlers for all Kvitbit workflows (`DocumentDelivery`, `AlertFanout`,
  * `NotificationDispatch`, `RecurringIssuance`, `DataExport`, `MemberInvitation`, `AddressBookProbe`,
- * `NotificationRelease`, `DigestWake`).
+ * `NotificationRelease`, `DigestWake`, `ImportLeaseExpiry`).
  */
 export const makeWorkflowHandlersLayer = (options: WorkflowHandlerOptions = {}) => {
   const retrySchedule = options.deliveryRetrySchedule ?? DEFAULT_DELIVERY_RETRY_SCHEDULE;
@@ -879,6 +946,7 @@ export const makeWorkflowHandlersLayer = (options: WorkflowHandlerOptions = {}) 
     addressBookProbeLayer,
     notificationReleaseLayer,
     digestWakeLayer,
+    importLeaseExpiryLayer,
   );
 };
 

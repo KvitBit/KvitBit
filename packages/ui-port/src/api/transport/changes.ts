@@ -19,7 +19,11 @@ export const subscribeChangesWith =
   (api: KvitbitApiClient) =>
   (workspaceId: string, cursor: string | null): Stream.Stream<RemotePushEvent, UiError> =>
     Schema.decodeEffect(WorkspaceId)(workspaceId).pipe(
-      Effect.mapError(() => UiError.unexpected()),
+      Effect.catch((error) =>
+        Effect.logWarning("Change feed workspace id did not decode", error).pipe(
+          Effect.andThen(Effect.fail(UiError.unexpected())),
+        ),
+      ),
       Effect.flatMap((id) =>
         api.sync
           .subscribeChanges({

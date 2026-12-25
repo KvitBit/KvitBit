@@ -461,6 +461,7 @@ export {
   rateLimitText,
   restQuotaGuide,
 } from "./rateLimits";
+export { schemaIssuePaths } from "./schema-issues";
 export {
   Authentication,
   CurrentPrincipal,

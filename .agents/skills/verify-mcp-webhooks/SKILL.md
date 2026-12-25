@@ -67,4 +67,5 @@ Exact sha256 coverage lives in `formal/manifest.json`:
 
 ## Coverage record
 
+- In sync at `b12dfea60`: `apps/server/src/mcp/{transport,resources}.ts` annotate sanitized defect types or log decode errors, and `packages/core/src/modules/notifications/{webhooks-live,webhook-steps,personal-webhooks-live}.ts` use `Effect.fromOption` or log caught errors/defects for `no-dropped-error-argument` without altering MCP session ownership, user isolation, scope rechecks, generation fences, webhook dual-signature grace, redeliver audit trails, or personal webhook eligibility/deferral/purge; `mcp-webhooks.subscriptions`, `mcp-webhooks.webhooks`, and `mcp-webhooks.replay` rerun green.
 - In sync at `24d6b0531` (merge of `#874`). `apps/server/src/mcp/routes.ts` adds `TrustedTracingDisabledLive` and pre-admission logging on `PUT`/`PATCH` 405 responses without altering session ownership, user isolation, scope recheck, generation fence, closed-session silence, or rollover. `mcp-webhooks.subscriptions` (`1,613,504` distinct states + 7 mutants) and `mcp-webhooks.replay` (`9` pass, `0` fail) passed.

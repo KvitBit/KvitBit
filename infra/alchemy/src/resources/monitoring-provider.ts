@@ -153,7 +153,7 @@ function monitoringResponse(
       : response.json.pipe(
           Effect.mapBoth({
             onSuccess: object,
-            onFailure: () => failed("invalid JSON response"),
+            onFailure: (error) => failed(`invalid JSON response: ${error.message}`),
           }),
         );
   }

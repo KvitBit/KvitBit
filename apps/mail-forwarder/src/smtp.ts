@@ -606,12 +606,17 @@ class SmtpSession {
     };
     this.resetTransaction();
     const result = yield* Effect.suspend(() => this.context.options.onMessage(message)).pipe(
-      Effect.catchDefect(() =>
-        Effect.succeed({
-          smtpCode: 451 as const,
-          smtpMessage: "4.3.0 Temporary local error",
-        }),
-      ),
+      Effect.catchDefect((defect) => {
+        const rawName = Predicate.isError(defect) ? defect.name : "UnknownDefect";
+        const defectClass = Str.replace(/[^A-Za-z0-9_]/g, "")(rawName) || "UnknownDefect";
+        return Effect.logError("smtp_message_handler_defect").pipe(
+          Effect.annotateLogs({ remoteIp: message.remoteIp, defectClass }),
+          Effect.as({
+            smtpCode: 451 as const,
+            smtpMessage: "4.3.0 Temporary local error",
+          }),
+        );
+      }),
     );
     this.writeLine(`${result.smtpCode} ${result.smtpMessage}`);
   }

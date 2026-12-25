@@ -18,13 +18,16 @@ import * as Str from "effect/String";
 import { ReleaseError } from "./ledger";
 
 export const failure = (message: string) => ReleaseError.make({ message });
+/** Wraps an underlying error as the `cause` that `formatReleaseFailure` prints. */
+export const failureWith = (message: string) => (cause: unknown) =>
+  ReleaseError.make({ message, cause });
 export const config = <A>(value: Config.Config<A>) =>
-  Effect.mapError(value, () => failure("Missing or invalid release configuration"));
+  Effect.mapError(value, failureWith("Missing or invalid release configuration"));
 // @effect-diagnostics-next-line missingPipeableSignature:off -- Construct a decoder at the I/O boundary.
 export function decode<S extends Schema.Decoder<unknown, never>>(schema: S, message: string) {
   const parse = Schema.decodeUnknownEffect(schema);
   return (value: Parameters<typeof parse>[0]) =>
-    Effect.mapError(parse(value), () => failure(message));
+    Effect.mapError(parse(value), failureWith(message));
 }
 export const json = decode(Schema.fromJsonString(Schema.Unknown), "Invalid JSON");
 
@@ -113,7 +116,7 @@ const drain = (
   options: { readonly name: string; readonly diagnostic: boolean; readonly keep: boolean },
 ) =>
   stream.pipe(
-    Stream.mapError(() => failure(`Could not read ${options.name}`)),
+    Stream.mapError(failureWith(`Could not read ${options.name}`)),
     Stream.decodeText(),
     Stream.splitLines,
     Stream.runFoldEffect(
@@ -201,13 +204,13 @@ export const command = Effect.fn(function* (
     Effect.gen(function* () {
       const child = yield* spawner
         .spawn(spec)
-        .pipe(Effect.mapError(() => failure(`${label} could not start`)));
+        .pipe(Effect.mapError(failureWith(`${label} could not start`)));
       return yield* Effect.all(
         [
           child.exitCode.pipe(
             Effect.mapBoth({
               onSuccess: Number,
-              onFailure: () => failure(`${label} could not complete`),
+              onFailure: failureWith(`${label} could not complete`),
             }),
           ),
           drain(child.stdout, redact, {
@@ -241,10 +244,12 @@ export const makeCommand = Effect.fn(function* (): Effect.fn.Return<
 
 export const request = Effect.fn(function* (req: HttpClientRequest.HttpClientRequest) {
   const client = (yield* HttpClient.HttpClient).pipe(HttpClient.timeout("30 seconds"));
-  const response = yield* client.execute(req).pipe(
-    Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
-    Effect.mapError(() => failure("Release HTTP request failed")),
-  );
+  const response = yield* client
+    .execute(req)
+    .pipe(
+      Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
+      Effect.mapError(failureWith("Release HTTP request failed")),
+    );
   if (response.status < 200 || response.status >= 300) {
     return yield* failure(`Release HTTP request returned ${response.status}`);
   }
@@ -253,6 +258,6 @@ export const request = Effect.fn(function* (req: HttpClientRequest.HttpClientReq
 
 export const responseJson = (response: HttpClientResponse.HttpClientResponse) =>
   response.text.pipe(
-    Effect.mapError(() => failure("Could not read release HTTP response")),
+    Effect.mapError(failureWith("Could not read release HTTP response")),
     Effect.flatMap(json),
   );

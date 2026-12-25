@@ -139,7 +139,13 @@ const result = (text: string, structuredContent: Schema.JsonObject): McpToolCall
 const checkSchema = (schema: Schema.Top, input: Schema.Json | undefined, field: string) =>
   Schema.decodeEffect(Schema.make<Schema.Codec<unknown, unknown>>(schema.ast), {
     onExcessProperty: "error",
-  })(input).pipe(Effect.mapError(() => invalid(`Invalid ${field}`)));
+  })(input).pipe(
+    Effect.catch((error) =>
+      Effect.logDebug(`MCP tool ${field} failed validation`, error).pipe(
+        Effect.andThen(Effect.fail(invalid(`Invalid ${field}`))),
+      ),
+    ),
+  );
 
 const validateEndpointInput = Effect.fnUntraced(function* (
   tool: HttpTool,

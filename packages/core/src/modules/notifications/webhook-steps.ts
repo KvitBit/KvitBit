@@ -149,7 +149,11 @@ const decryptSecret = (cipher: WebhookSecretCipher["Service"], ciphertext: strin
   cipher
     .decrypt(ciphertext)
     .pipe(
-      Effect.catchDefect(() => Effect.fail(WebhookRejected.make({ reason: "secret_unreadable" }))),
+      Effect.catchDefect((defect) =>
+        Effect.logError("Webhook signing secret did not decrypt", defect).pipe(
+          Effect.andThen(Effect.fail(WebhookRejected.make({ reason: "secret_unreadable" }))),
+        ),
+      ),
     );
 
 /** Whether the previous secret is still inside its rotation grace window at `now`. */

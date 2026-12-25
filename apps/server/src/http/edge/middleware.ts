@@ -237,8 +237,10 @@ const withBodyLimit = <A, E, R>(
   // Streamed bodies that outgrow a payload limit while decoding.
   return handler.pipe(
     Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(limitBytes)),
-    Effect.catchIf(HttpApiError.HttpApiPayloadTooLarge.is, () =>
-      Effect.fail(PayloadTooLarge.make({ limitBytes })),
+    Effect.catchIf(HttpApiError.HttpApiPayloadTooLarge.is, (error) =>
+      Effect.logDebug("Request body exceeded its payload limit", error).pipe(
+        Effect.andThen(Effect.fail(PayloadTooLarge.make({ limitBytes }))),
+      ),
     ),
     Effect.catchDefect((defect) =>
       HttpServerError.isHttpServerError(defect) && isRequestBodyTooLarge(defect)

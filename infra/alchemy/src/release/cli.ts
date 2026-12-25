@@ -40,6 +40,7 @@ import {
   config,
   decode,
   failure,
+  failureWith,
   json,
   makeCommand,
   makeRedactor,
@@ -191,7 +192,7 @@ const checkCandidateDrift = Effect.fn(function* ({
 }) {
   if (candidate === undefined || candidate.releaseId === active.releaseId) return;
   const database = yield* requireDatabaseRoleUrl("MIGRATION_OWNER").pipe(
-    Effect.mapError(() => failure("Missing or invalid release migration database URL")),
+    Effect.mapError(failureWith("Missing or invalid release migration database URL")),
   );
   yield* checkMigrationEndpoint({ ...credentials, database, identity });
   yield* alchemy.preflight(candidate, active);
@@ -260,7 +261,10 @@ export const seedAdoption = Effect.fn(function* (
   const current = yield* ledger.read.pipe(
     Effect.catchIf(
       (error) => error.message === "GCS release ledger request returned 404",
-      () => Effect.undefined,
+      (missing) =>
+        Effect.logDebug("No release ledger yet; seeding adoption", missing).pipe(
+          Effect.as(undefined),
+        ),
     ),
   );
   if (current !== undefined) return yield* checkAdoption(current, manifest);
@@ -276,7 +280,12 @@ export const seedAdoption = Effect.fn(function* (
     .pipe(
       Effect.catch((error) =>
         ledger.read.pipe(
-          Effect.mapError(() => error),
+          // The write failure stays the reported error; the failed re-read goes to the log.
+          Effect.catch((reread) =>
+            Effect.logWarning("Could not re-read the release ledger", reread).pipe(
+              Effect.andThen(Effect.fail(error)),
+            ),
+          ),
           Effect.tap((state) => checkAdoption(state, manifest)),
         ),
       ),
@@ -306,7 +315,7 @@ const productionDatabaseIdentity = Effect.fn(function* (
 const readInput = (fs: FileSystem.FileSystem, file: string) =>
   fs
     .readFileString(file)
-    .pipe(Effect.mapError(() => failure("Could not read the release CLI input file")));
+    .pipe(Effect.mapError(failureWith("Could not read the release CLI input file")));
 
 export const preflightDeploy = Effect.fn(function* ({
   ledger,
@@ -401,7 +410,7 @@ const printSealedManifest = Effect.fn(function* (draft: ReleaseManifest) {
   const alchemy = yield* makeAlchemyRelease(stage);
   const sealed = yield* alchemy.seal(draft);
   const output = yield* Schema.encodeEffect(Schema.fromJsonString(ReleaseManifest))(sealed).pipe(
-    Effect.mapError(() => failure("Could not encode the sealed release manifest")),
+    Effect.mapError(failureWith("Could not encode the sealed release manifest")),
   );
   yield* Console.log(output);
 });

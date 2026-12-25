@@ -97,8 +97,14 @@ export const postBankMailWebhook = (params: {
     const nowMs = yield* Clock.currentTimeMillis;
     const timestampSec = String(Math.floor(nowMs / 1000));
     const rawBody = yield* encodeWebhookJson(payload).pipe(
-      Effect.mapError(() =>
-        BankWebhookTransientError.make({ status: 0, reason: "payload encoding failed" }),
+      Effect.catch((error) =>
+        Effect.logError("bank_mail_webhook_payload_encoding_failed", error).pipe(
+          Effect.andThen(
+            Effect.fail(
+              BankWebhookTransientError.make({ status: 0, reason: "payload encoding failed" }),
+            ),
+          ),
+        ),
       ),
     );
     const signature = yield* signBankWebhookBody({
@@ -119,8 +125,8 @@ export const postBankMailWebhook = (params: {
       ),
       Effect.timeoutOption(timeout),
     );
-    const response = yield* Effect.fromOption(responseOpt).pipe(
-      Effect.mapError(() => BankWebhookTransientError.make({ status: 408, reason: "timeout" })),
+    const response = yield* Effect.fromOption(responseOpt, () =>
+      BankWebhookTransientError.make({ status: 408, reason: "timeout" }),
     );
     if (isTransientWebhookStatus(response.status)) {
       return yield* BankWebhookTransientError.make({

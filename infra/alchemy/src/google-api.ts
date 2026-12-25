@@ -131,7 +131,10 @@ const callGoogleApi = <A, E>(
           duration: options.policy.attemptTimeout,
           orElse: () => Effect.fail(CredentialsUnavailable.make()),
         }),
-        Effect.mapError(() => options.credentialsUnavailable()),
+        // The lookup failure carries nothing by design: only its tag reaches here.
+        Effect.catchTag("CredentialsUnavailable", () =>
+          Effect.fail(options.credentialsUnavailable()),
+        ),
         Effect.flatMap((authorize) =>
           callWithAuthorization(client, Effect.succeed(authorize), options),
         ),
@@ -180,9 +183,14 @@ const runGoogleApiAttempt = <A, E>(
       authorize.pipe(
         Effect.tap(() => Ref.set(dispatched, true)),
         Effect.flatMap((authorized) =>
-          client
-            .execute(authorized(options.request))
-            .pipe(Effect.mapError(() => transient(options.noAnswer("unreachable")))),
+          client.execute(authorized(options.request)).pipe(
+            // The caller's failure names only the outcome; the transport detail goes to the log.
+            Effect.catch((error) =>
+              Effect.logDebug("Google API request got no answer", error.message).pipe(
+                Effect.andThen(Effect.fail(transient(options.noAnswer("unreachable")))),
+              ),
+            ),
+          ),
         ),
         Effect.flatMap(
           (response): Effect.Effect<A, RequestFailure<E>> =>

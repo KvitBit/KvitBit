@@ -28,6 +28,7 @@ import {
 import { ImportWrite } from "./commit";
 import { failureOf } from "./evidence";
 import { admit, type Input, journal } from "./journal";
+import { ImportLeaseWakeups, reportDiagnostic } from "./reconciliation";
 
 export const ImportActivity = Context.Reference<{ committed: boolean }>("server/ImportActivity", {
   defaultValue: () => ({ committed: false }),
@@ -103,7 +104,7 @@ const diagnostic = Effect.fn("Import.log")(function* (
     }),
     commitCertainty: certainty(status),
     recommendedAction: actions[status?.action ?? "wait"],
-  }).pipe(Effect.ignoreCause);
+  }).pipe(reportDiagnostic);
 });
 const stopped = Effect.fn("Import.stopped")(function* (
   fields: Correlation,
@@ -138,7 +139,7 @@ export const rejection = ({
       status: failure.status ?? 500,
       observationSource: "coordinator",
       commitCertainty: "none",
-    }).pipe(Effect.ignoreCause);
+    }).pipe(reportDiagnostic);
   });
 export const coordinate = Effect.fn("Import.coordinate")(function* <A, R>(
   sql: SqlClient.SqlClient,
@@ -152,6 +153,12 @@ export const coordinate = Effect.fn("Import.coordinate")(function* <A, R>(
   const attempt = yield* admit(sql, caller, input, grants).pipe(
     Effect.tapError(rejection({ operation: "imports.execute", provider: input.provider })),
   );
+  // The durable wake fences the attempt at its lease deadline even if this process dies.
+  yield* (yield* ImportLeaseWakeups).schedule({
+    workspaceId: caller.workspaceId,
+    attemptId: attempt.id,
+    dueAt: attempt.lease,
+  });
   const fields = {
     started: yield* Clock.currentTimeMillis,
     attemptId: attempt.id,
@@ -185,14 +192,19 @@ export const coordinate = Effect.fn("Import.coordinate")(function* <A, R>(
       log
         .finish(finalizing ? { ...failureOf(cause), phase: "finalization" } : failureOf(cause))
         .pipe(
-          Effect.onError(() =>
-            emitMissingTerminalEvidence({
-              operation: "imports.execute",
-              provider: fields.provider,
-              channel: fields.channel,
-              observationSource: "coordinator",
-              phase: finalizing ? "finalization" : "running",
-            }).pipe(Effect.ignoreCause),
+          Effect.onError((finishCause) =>
+            Effect.logError("Import finalization failed", finishCause).pipe(
+              Effect.andThen(
+                emitMissingTerminalEvidence({
+                  operation: "imports.execute",
+                  provider: fields.provider,
+                  channel: fields.channel,
+                  observationSource: "coordinator",
+                  phase: finalizing ? "finalization" : "running",
+                }),
+              ),
+              reportDiagnostic,
+            ),
           ),
           Effect.flatMap((status) => stopped(fields, status, cause)),
           Effect.ignoreCause,

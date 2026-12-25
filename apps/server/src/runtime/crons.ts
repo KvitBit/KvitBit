@@ -60,6 +60,7 @@ import {
   AddressBookProbeWorkflow,
   DataExportWorkflow,
   DigestWakeWorkflow,
+  ImportLeaseExpiryWorkflow,
   MemberInvitationWorkflow,
   NotificationReleaseWorkflow,
   RecurringIssuanceWorkflow,
@@ -73,6 +74,7 @@ const pruneCompletedWakes = (completedBefore: number) =>
       pruneCompletedWorkflow(NotificationReleaseWorkflow, completedBefore),
       pruneCompletedWorkflow(DigestWakeWorkflow, completedBefore),
       pruneCompletedWorkflow(RecurringIssuanceWorkflow, completedBefore),
+      pruneCompletedWorkflow(ImportLeaseExpiryWorkflow, completedBefore),
     ],
     { concurrency: 1, discard: true },
   );

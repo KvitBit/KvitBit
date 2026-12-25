@@ -3,7 +3,9 @@ import { ALL_SCOPES } from "@kvitbit/api-contract";
 import { Contacts, Documents, type Scope } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import { type ImportLeaseWake, ImportLeaseWakeups } from "../../src/imports/reconciliation";
 import { ISDOC_XML } from "../import-fixture";
 import { makeMcpHarness, type TestMcpGrant } from "./harness";
 
@@ -34,8 +36,8 @@ const decodeForbidden = Schema.decodeUnknownPromise(
 
 describe("MCP bulk import authorizes every scope area the files touch", () => {
   const harnesses: Array<ReturnType<typeof makeMcpHarness>> = [];
-  const setup = async () => {
-    const h = makeMcpHarness();
+  const setup = async (logger?: Layer.Layer<never>) => {
+    const h = makeMcpHarness(logger === undefined ? {} : { logger });
     harnesses.push(h);
     const owner = h.addUser("Owner");
     const caller = await h.createWorkspace(owner);
@@ -70,17 +72,29 @@ describe("MCP bulk import authorizes every scope area the files touch", () => {
   });
 
   test("a grant covering every area inspects and imports the mixed files", async () => {
-    const { h, grant, stored } = await setup();
+    const wakes: Array<ImportLeaseWake> = [];
+    const { h, caller, grant, stored } = await setup(
+      Layer.succeed(ImportLeaseWakeups, {
+        schedule: (wake) =>
+          Effect.sync(() => {
+            wakes.push(wake);
+          }),
+      }),
+    );
     const full = grant(ALL_SCOPES);
     const inspected = await h.callTool(full.token, "imports_inspect", { payload: mixedPayload });
     expect(inspected.result?.isError).toBe(false);
 
     const preview = await decodePreview((await execute(h, full.token)).result?.structuredContent);
     expect(await stored()).toEqual({ contacts: 0, documents: 0 });
+    expect(wakes).toEqual([]);
     const done = await execute(h, full.token, preview.confirmationToken);
     const { result } = await decodeExecuted(done.result?.structuredContent);
     expect(result.documentsImported).toBe(1);
     expect(await stored()).toEqual({ contacts: 2, documents: 1 });
+    expect(wakes).toContainEqual(
+      expect.objectContaining({ workspaceId: caller.workspaceId, attemptId: expect.any(String) }),
+    );
 
     const replay = await execute(h, full.token, preview.confirmationToken);
     expect(replay.result?.isError).toBe(false);

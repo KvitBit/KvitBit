@@ -504,7 +504,13 @@ const shareWarningsEffect = (
   locale: Locale,
   onError: () => void,
 ) =>
-  shareImportReport(importReport(warnings, locale)).pipe(Effect.catch(() => Effect.sync(onError)));
+  shareImportReport(importReport(warnings, locale)).pipe(
+    Effect.catch((error) =>
+      Effect.logWarning("Import report share failed", error).pipe(
+        Effect.andThen(Effect.sync(onError)),
+      ),
+    ),
+  );
 
 const copyReferenceEffect = (
   reference: string,
@@ -668,7 +674,11 @@ const selectFiles = ({
 }) =>
   pickImportFiles().pipe(
     Effect.tap((incoming) => Effect.sync(() => onPicked(incoming))),
-    Effect.catch(() => Effect.sync(onError)),
+    Effect.catch((error) =>
+      Effect.logWarning("Import file pick failed", error).pipe(
+        Effect.andThen(Effect.sync(onError)),
+      ),
+    ),
   );
 
 const initialSelection = (preview: ImportInspection["preview"]): ImportSelection => {

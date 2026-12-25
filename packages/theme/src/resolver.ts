@@ -152,7 +152,11 @@ const cacheKey = Effect.fn("ThemeResolver.cacheKey")(
     const digest = yield* Digest.Digest;
     return yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(encoded.value));
   },
-  Effect.catchDefect(() => Effect.undefined),
+  Effect.catchDefect((defect) =>
+    Effect.logDebug("Theme cache key could not be computed; resolving uncached", defect).pipe(
+      Effect.andThen(Effect.undefined),
+    ),
+  ),
 );
 
 const cacheGet = (key: string): ResolvedTheme | undefined => {

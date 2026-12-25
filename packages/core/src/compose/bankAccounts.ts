@@ -35,7 +35,10 @@ const relock = <A, E extends { readonly _tag: string }, R>(effect: Effect.Effect
   Effect.catchIf(
     effect,
     (error): error is E & { readonly _tag: "NotFound" } => error._tag === "NotFound",
-    () => Effect.succeed(null),
+    (error) =>
+      Effect.logDebug("Bank account reference vanished before its lock", error).pipe(
+        Effect.as(null),
+      ),
   );
 
 const locked = <A, E extends { readonly _tag: string }, R>(effect: Effect.Effect<A, E, R>) =>

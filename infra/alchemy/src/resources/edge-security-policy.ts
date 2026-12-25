@@ -425,7 +425,10 @@ const syncSecurityPolicyRules = Effect.fnUntraced(function* (
       Effect.as(true),
       Effect.catchIf(
         (error) => pass < ruleSyncPasses && isAmbiguousFailure(error),
-        () => Effect.succeed(false),
+        (lost) =>
+          Effect.logWarning("Security policy rule sync lost its answer; rereading", lost).pipe(
+            Effect.as(false),
+          ),
       ),
     );
     if (synced) {

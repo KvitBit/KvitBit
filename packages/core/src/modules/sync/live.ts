@@ -154,10 +154,7 @@ const resumeAfter = (
 ) =>
   cursor === undefined
     ? Effect.succeed({ seq: 0, viewSeq: 0 })
-    : decodeCursor(cursor, mask, watermark, viewSeq).pipe(
-        Effect.fromOption,
-        Effect.mapError(() => cursorMismatch),
-      );
+    : Effect.fromOption(decodeCursor(cursor, mask, watermark, viewSeq), () => cursorMismatch);
 
 /** Bit `i` stands for `SYNC_COLLECTIONS[i]`. */
 const collectionMask = (collections: ReadonlyArray<SyncCollection>): number =>

@@ -199,7 +199,12 @@ const provisionRuntime = Effect.fn("NeonBranch.runtime")(function* () {
         Schema.Tuple([Schema.Struct({ password: Schema.NonEmptyString })]),
       ),
     ),
-    Effect.mapError(() => NeonApiError.make({ message: "Failed to provision preview runtime" })),
+    // Report only the failure kind: a decode message could quote the generated password.
+    Effect.catchTag("SchemaError", () =>
+      NeonApiError.make({
+        message: "Failed to provision preview runtime: unexpected password row",
+      }),
+    ),
   );
   const runtime = (source: string) => {
     const url = new URL(source);

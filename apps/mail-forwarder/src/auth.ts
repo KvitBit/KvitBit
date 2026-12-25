@@ -263,10 +263,8 @@ function runDnsQuery<A>(query: () => Promise<A>): Effect.Effect<A, DnsLookupErro
       ),
   }).pipe(
     Effect.timeoutOption(DNS_QUERY_TIMEOUT),
-    Effect.flatMap((opt) =>
-      Effect.fromOption(opt).pipe(
-        Effect.mapError(() => DnsLookupError.make({ kind: "temperror", reason: "timeout" })),
-      ),
+    Effect.flatMap(
+      Effect.fromOption(() => DnsLookupError.make({ kind: "temperror", reason: "timeout" })),
     ),
   );
 }

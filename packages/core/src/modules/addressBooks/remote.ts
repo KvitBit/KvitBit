@@ -12,13 +12,7 @@ import * as EffectString from "effect/String";
 import type { ContactRow } from "../contacts/model";
 import type { AddressBookRow, BasicCredentials } from "./model";
 import { BasicCredentials as BasicCredentialsSchema } from "./model";
-import type {
-  RemoteBookConnection,
-  RemoteCard,
-  RemoteRefused,
-  RemoteUnavailable,
-  SecretBoxError,
-} from "./ports";
+import type { RemoteBookConnection, RemoteCard, RemoteRefused, RemoteUnavailable } from "./ports";
 import { SecretBox } from "./ports";
 
 const CredentialsJson = Schema.fromJsonString(BasicCredentialsSchema);
@@ -26,6 +20,10 @@ const encodeCredentials = Schema.encodeEffect(CredentialsJson);
 const decodeCredentials = Schema.decodeEffect(CredentialsJson);
 
 const addressBookUnavailable = Unavailable.make({ dependency: "address_book" });
+const unavailableAfter =
+  (message: string) =>
+  <D>(detail: D) =>
+    Effect.logWarning(message, detail).pipe(Effect.andThen(Effect.fail(addressBookUnavailable)));
 
 /** Seals `{username, password}` for one book (AAD `workspaceId|bookId`). */
 export const sealCredentials = Effect.fn("AddressBooks.sealCredentials")(function* (
@@ -37,7 +35,7 @@ export const sealCredentials = Effect.fn("AddressBooks.sealCredentials")(functio
   const json = yield* encodeCredentials(credentials).pipe(Effect.orDie);
   return yield* box
     .seal({ workspaceId, bookId }, Redacted.make(json))
-    .pipe(Effect.mapError(() => addressBookUnavailable));
+    .pipe(Effect.catch(unavailableAfter("Address book credentials did not seal")));
 });
 
 /** The connection of a stored book; a credential that does not open is `Unavailable`. */
@@ -51,11 +49,14 @@ export const connectionOf = Effect.fn("AddressBooks.connectionOf")(function* (
   const box = yield* SecretBox;
   const opened = yield* box
     .open({ workspaceId: book.workspaceId, bookId: book.id }, book.authCiphertext)
-    .pipe(Effect.mapError((_: SecretBoxError) => addressBookUnavailable));
+    .pipe(Effect.catch(unavailableAfter("Address book credentials did not open")));
   const { username, password } = yield* opened.pipe(
     Redacted.value,
     decodeCredentials,
-    Effect.mapError(() => addressBookUnavailable),
+    // Log only the tag: the decode failure can quote the opened plaintext.
+    Effect.catch((error) =>
+      unavailableAfter("Address book credentials did not decode")({ failure: error._tag }),
+    ),
   );
   return {
     kind: book.kind,

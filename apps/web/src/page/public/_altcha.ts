@@ -47,6 +47,11 @@ const WorkerReply = Schema.Union([
 ]);
 const readWorkerReply = Schema.decodeUnknownOption(WorkerReply);
 
+const reportWorkerSendDefect = (cause: unknown) =>
+  Effect.logError("Verification worker could not receive the challenge", cause).pipe(
+    Effect.andThen(WorkerSolveError.make({ reason: "Could not send verification challenge" })),
+  );
+
 const solveInWorker = (challenge: AltchaChallenge) =>
   Effect.acquireUseRelease(
     Effect.try({
@@ -86,18 +91,20 @@ const solveInWorker = (challenge: AltchaChallenge) =>
           resume(WorkerSolveError.make({ reason: "Could not read verification worker message" }));
         worker.postMessage(challenge);
         return Effect.sync(() => startup.removeEventListener("abort", stalled));
-      }).pipe(
-        Effect.catchDefect(() =>
-          WorkerSolveError.make({ reason: "Could not send verification challenge" }),
-        ),
-      ),
+      }).pipe(Effect.catchDefect(reportWorkerSendDefect)),
     (worker) => Effect.sync(() => worker.terminate()),
   );
 
 const solveInBrowser = (challenge: AltchaChallenge) =>
   Effect.suspend(() => {
     if (globalThis.Worker === undefined) return solveAltchaChallenge(challenge);
-    return solveInWorker(challenge).pipe(Effect.catch(() => solveAltchaChallenge(challenge)));
+    return solveInWorker(challenge).pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("Verification worker failed; solving on the main thread", error).pipe(
+          Effect.andThen(solveAltchaChallenge(challenge)),
+        ),
+      ),
+    );
   });
 
 const failed = (reason: string): FetchAndSolveResult => ({ _tag: "Failed", reason });

@@ -112,12 +112,9 @@ class ReleaseError extends Schema.TaggedError<ReleaseError, { readonly brand: un
 ) {}
 
 const readDirectoryIfPresent = (fs: FileSystem.FileSystem, directory: string) =>
-  fs.readDirectory(directory).pipe(
-    Effect.catchIf(
-      (error) => error.reason._tag === "NotFound",
-      () => Effect.succeed([]),
-    ),
-  );
+  fs
+    .readDirectory(directory)
+    .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed([])));
 
 const ASSET_CONTENT_TYPES: Readonly<Record<string, string>> = {
   png: "image/png",
@@ -521,14 +518,12 @@ const writeCreateOnly = Effect.fn("MobileRelease.writeCreateOnly")(function* (
     // Same-filesystem link publishes the complete file atomically and fails if it exists.
     return yield* fs.link(stagedPath, fullPath).pipe(
       Effect.as("written" as const),
-      Effect.catchIf(
-        (error) => error.reason._tag === "AlreadyExists",
-        () =>
-          options.allowExisting
-            ? Effect.succeed("exists" as const)
-            : ReleaseError.make({
-                message: `Object ${key} already exists (create-only storage refuses overwrite).`,
-              }),
+      Effect.catchReason("PlatformError", "AlreadyExists", () =>
+        options.allowExisting
+          ? Effect.succeed("exists" as const)
+          : ReleaseError.make({
+              message: `Object ${key} already exists (create-only storage refuses overwrite).`,
+            }),
       ),
     );
   }

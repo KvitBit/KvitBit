@@ -25,10 +25,8 @@ export const make = (fixings: Iterable<CnbFixing>): ExchangeRates["Service"] => 
   return {
     fixing: Effect.fnUntraced(function* (date) {
       const found = Arr.findFirst(newestFirst, (candidate) => candidate.fixingDate <= date);
-      const latest = yield* Effect.fromOption(found).pipe(
-        Effect.mapError(() =>
-          RatesUnavailable.make({ cause: NoFixingOnOrBefore.make({ message: date }) }),
-        ),
+      const latest = yield* Effect.fromOption(found, () =>
+        RatesUnavailable.make({ cause: NoFixingOnOrBefore.make({ message: date }) }),
       );
       return latest;
     }),

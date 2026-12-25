@@ -323,7 +323,13 @@ const readTemplate = (
       Effect.flatMap((templates) =>
         Effect.fromOption(
           Arr.findFirst(templates, (template) => template["id"] === templateId),
-        ).pipe(Effect.mapError(() => UiError.unexpected())),
+        ).pipe(
+          Effect.catch((missing) =>
+            Effect.logWarning("Template is missing from the template lookup", missing).pipe(
+              Effect.andThen(Effect.fail(UiError.unexpected())),
+            ),
+          ),
+        ),
       ),
     );
 

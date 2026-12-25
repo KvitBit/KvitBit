@@ -114,7 +114,11 @@ const lookup = <K extends LookupKind>(
           request.policy !== "serverOnly" &&
           Reads.isUnreachable(error) &&
           cached.entries[request.kind] !== undefined,
-        () => Effect.map(read(engine, scope, storage), (current) => current.entries),
+        (error) =>
+          Effect.logDebug("Lookup refresh unreachable; serving the cached entries", error).pipe(
+            Effect.andThen(read(engine, scope, storage)),
+            Effect.map((current) => current.entries),
+          ),
       ),
     );
     yield* requireCurrent(engine, sent);
@@ -165,9 +169,13 @@ const applyRefresh = Effect.fn("LocalEngine.applyLookupRefresh")(function* (
   // A new activation invalidates positive replies but may retain this cache.
   // Apply only the removal if the old request lost permission to a saved value.
   yield* requireCurrent(engine, sent).pipe(
-    Effect.tapError(() => {
-      if (storage === null || !lostLookup(before.entries, entries)) return Effect.void;
-      return persist(engine, sent, storage, before, {}, cursor).pipe(Effect.ignore);
+    Effect.tapError((error) => {
+      const logged = Effect.logDebug("Lookup reply outlived its activation", error);
+      if (storage === null || !lostLookup(before.entries, entries)) return logged;
+      return logged.pipe(
+        Effect.andThen(persist(engine, sent, storage, before, {}, cursor)),
+        Effect.ignore,
+      );
     }),
   );
   if (storage !== null && entries !== before.entries && Option.getOrUndefined(cursor) !== null) {

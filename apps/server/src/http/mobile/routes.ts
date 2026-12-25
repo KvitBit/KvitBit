@@ -103,11 +103,17 @@ const loadManifestPublication = Effect.fnUntraced(function* (
   if (json === undefined) return;
 
   return yield* parsePublication(json).pipe(
-    Effect.mapError(() =>
-      HttpServerResponse.text("Stored mobile update manifest is malformed", {
-        status: 500,
-        headers: noStoreHeaders,
-      }),
+    Effect.catch((error) =>
+      Effect.logError("Stored mobile update manifest is malformed", error).pipe(
+        Effect.andThen(
+          Effect.fail(
+            HttpServerResponse.text("Stored mobile update manifest is malformed", {
+              status: 500,
+              headers: noStoreHeaders,
+            }),
+          ),
+        ),
+      ),
     ),
   );
 });

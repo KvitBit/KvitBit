@@ -38,7 +38,9 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 import { HttpConfig, type HttpConfigValues } from "../http/config";
+import { failDatabaseUnavailable } from "../http/groups/credentials/helpers";
 import { AuthServer } from "./AuthServer";
+import { AuthCallbackError } from "./drizzleBridge";
 import { bindAuthLogging } from "./logging";
 import { processWorkspaceConsent, verifyWorkspaceConsent } from "./oauthWorkspace";
 
@@ -109,7 +111,7 @@ const decodeProviderCallback = Schema.decodeUnknownEffect(
 
 const forwardProviderDecision = Fn.flow(
   processWorkspaceConsent<Response>,
-  Effect.mapError(() => Unavailable.make({ dependency: "database" })),
+  Effect.catch(failDatabaseUnavailable("OAuth consent decision failed")),
 );
 
 interface ParsedConsentRequest {
@@ -231,7 +233,7 @@ const loadClient = Effect.fnUntraced(function* (
       select client_id, name, icon, disabled, redirect_uris
       from auth.oauth_client
       where client_id = ${parsed.clientId}
-      limit 1`.pipe(Effect.mapError(() => Unavailable.make({ dependency: "database" })));
+      limit 1`.pipe(Effect.catch(failDatabaseUnavailable("OAuth client lookup failed")));
   const client = rows[0];
   if (
     client === undefined ||
@@ -318,10 +320,14 @@ const replyToConsent = Effect.fnUntraced(function* (
 
   const { url: callback } = yield* Effect.tryPromise({
     try: () => response.text(),
-    catch: () => notFound,
+    catch: (cause) => AuthCallbackError.make({ cause }),
   }).pipe(
     Effect.flatMap(decodeProviderCallback),
-    Effect.mapError(() => notFound),
+    Effect.catch((error) =>
+      Effect.logWarning("OAuth provider consent callback was unreadable", error).pipe(
+        Effect.andThen(Effect.fail(notFound)),
+      ),
+    ),
   );
   if (
     accept
@@ -355,7 +361,7 @@ const makeGetConsent = (
       union all
       select id from auth.verification where id = ${decision.id}
       limit 1
-    `.pipe(Effect.mapError(() => Unavailable.make({ dependency: "database" })));
+    `.pipe(Effect.catch(failDatabaseUnavailable("OAuth consent replay lookup failed")));
     if (used.length > 0) return yield* notFound;
 
     const client = yield* loadClient(sql, parsed, consentId);
