@@ -37,7 +37,7 @@
     "better-auth": "1.7.30",
     "drizzle-orm": "1.0.0-rc.5",
     "effect": "4.2.1",
-    "posthog-node": "^6.8.4"
+    "posthog-node": "^6.10.3"
   },
   "devDependencies": {
     "@kvitbit/alchemy": "workspace:*",
