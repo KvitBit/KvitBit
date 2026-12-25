@@ -119,7 +119,7 @@
         "@effect/platform-node": "4.2.1",
         "@effect/sql-pg": "4.2.0",
         "@effect/sql-pglite": "4.2.0",
-        "@electric-sql/pglite": "0.6.0",
+        "@electric-sql/pglite": "0.6.3",
         "@kvitbit/adapters": "workspace:*",
         "@kvitbit/api-contract": "workspace:*",
         "@kvitbit/config-contract": "workspace:*",
@@ -197,7 +197,7 @@
         "@better-auth/passkey": "1.7.30",
         "@effect/platform-bun": "4.2.1",
         "@effect/sql-pglite": "4.2.0",
-        "@electric-sql/pglite": "0.6.0",
+        "@electric-sql/pglite": "0.6.3",
         "@kvitbit/api-contract": "workspace:*",
         "@kvitbit/brand": "workspace:*",
         "@kvitbit/db": "workspace:*",
@@ -259,7 +259,7 @@
         "effect": "4.2.1",
       },
       "devDependencies": {
-        "@electric-sql/pglite": "0.6.0",
+        "@electric-sql/pglite": "0.6.3",
       },
     },
     "packages/db": {
@@ -273,7 +273,7 @@
       },
       "devDependencies": {
         "@effect/platform-bun": "4.2.1",
-        "@electric-sql/pglite": "0.6.0",
+        "@electric-sql/pglite": "0.6.3",
         "@types/pg": "8.23.1",
         "drizzle-kit": "1.0.0-rc.6",
       },
@@ -631,7 +631,7 @@
 
     "@effect/ui": ["@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@5f8b357", { "peerDependencies": { "effect": "^4.1.4" } }, "sha512-fYW1fAWIB0VkliXsNrpED+JEtwNTApD870HkgTcNpINk1JY8Nn7yaaGTJhNge2S3CcxUmQJwFudZmr7vDWE2Mw=="],
 
-    "@electric-sql/pglite": ["@electric-sql/pglite@0.6.0", "", {}, "sha512-g3tAPFjRLEdN1g5FvawTl4ETo9LtmVwBRUJYnH6Erl6mhlKFRGB2mYhPABffIuXMYxki64mX0Al8U4UFUhuYDQ=="],
+    "@electric-sql/pglite": ["@electric-sql/pglite@0.6.3", "", {}, "sha512-iTCYXXUbH81ZxLZ2A79/pOSpVfPlP2lzxmWSCKTfvI6C6MoXuouHPl/PJwSPbvdq9YzJX+Vqp0SmsmykrUAYOQ=="],
 
     "@emnapi/core": ["@emnapi/core@1.11.2", "", { "dependencies": { "@emnapi/wasi-threads": "1.2.2", "tslib": "^2.4.0" } }, "sha512-TC8MkTuZUtcTSiFeuC0ksCh9QIJ5+F21MvZ4Wn4ORfYaFJ/0dsiudv5tVkejgwZlwQ39jL9WWDe2lz8x0WglOA=="],
 
