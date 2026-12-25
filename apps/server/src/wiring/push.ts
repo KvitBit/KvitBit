@@ -1,9 +1,6 @@
 /**
- * Live `PushSender` and `PushTokenCipher` wiring (ADR-0010) under the typed-mode contract:
- * `KVITBIT_PUSH_MODE` defaults to `disabled` everywhere (production included); `console` and
- * `capture` are forbidden in production; `fcm`, `web-push` and `fcm+web-push` need
- * `KVITBIT_PUSH_TOKEN_ENCRYPTION_KEY` plus their credentials. Without a key, non-production
- * runs use the fixed development key and production gets a cipher that refuses to run.
+ * Live `PushSender` and `PushTokenCipher` wiring (ADR-0010) under the discriminated
+ * `@kvitbit/config-contract` push driver config.
  */
 import {
   DEV_PUSH_TOKEN_KEY,
@@ -20,49 +17,39 @@ import { PushSender, type PushTokenCipher } from "@kvitbit/domain/ports";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
-import * as Redacted from "effect/Redacted";
-import { BootRuntimeConfig, type KvitbitEnv, type ResolvedPushConfig } from "../config-contract";
+import {
+  BootRuntimeConfig,
+  type KvitbitEnv,
+  type ResolvedFcmCredentials,
+  type ResolvedPushConfig,
+} from "../config-contract";
 
-const fcmSender = (fcm: NonNullable<ResolvedPushConfig["fcm"]>) =>
+const fcmSender = (fcm: ResolvedFcmCredentials) =>
   makeFcmPushSender(
     fcm.serviceAccount !== undefined
       ? { projectId: fcm.projectId, serviceAccount: fcm.serviceAccount }
       : { projectId: fcm.projectId },
   );
 
-const webPushSender = (vapid: NonNullable<ResolvedPushConfig["vapid"]>) =>
-  makeWebPushSender({
-    publicKey: vapid.publicKey,
-    privateKey: Redacted.value(vapid.privateKey),
-    subject: vapid.subject,
-  });
-
-// resolvePushConfig guarantees the transport's credentials for its mode.
-const required = <A>(value: A | undefined, part: string): Effect.Effect<A> =>
-  value === undefined
-    ? Effect.die(new Error(`push ${part} config missing after validation`))
-    : Effect.succeed(value);
-
 const acquirePushSender = Effect.fnUntraced(function* (resolved: ResolvedPushConfig) {
-  const vapidPublicKey = resolved.vapid?.publicKey ?? null;
   switch (resolved.mode) {
     case "disabled":
       return disabledPushSender;
     case "console":
-      return makeConsolePushSender(vapidPublicKey);
+      return makeConsolePushSender(resolved.vapid?.publicKey ?? null);
     case "capture":
-      return yield* makeCapturePushSender(vapidPublicKey);
+      return yield* makeCapturePushSender(resolved.vapid?.publicKey ?? null);
     case "fcm": {
-      const fcm = yield* Effect.flatMap(required(resolved.fcm, "fcm"), fcmSender);
+      const fcm = yield* fcmSender(resolved.fcm);
       return makeRoutingPushSender({ fcm });
     }
     case "web-push": {
-      const webPush = yield* Effect.flatMap(required(resolved.vapid, "vapid"), webPushSender);
+      const webPush = yield* makeWebPushSender(resolved.vapid);
       return makeRoutingPushSender({ webPush });
     }
     case "fcm+web-push": {
-      const fcm = yield* Effect.flatMap(required(resolved.fcm, "fcm"), fcmSender);
-      const webPush = yield* Effect.flatMap(required(resolved.vapid, "vapid"), webPushSender);
+      const fcm = yield* fcmSender(resolved.fcm);
+      const webPush = yield* makeWebPushSender(resolved.vapid);
       return makeRoutingPushSender({ fcm, webPush });
     }
   }
@@ -70,7 +57,7 @@ const acquirePushSender = Effect.fnUntraced(function* (resolved: ResolvedPushCon
 
 const cipherLayer = (env: KvitbitEnv, resolved: ResolvedPushConfig) => {
   if (resolved.tokenKey !== undefined) {
-    return resolved.tokenKey.pipe(Redacted.value, layerPushTokenCipher);
+    return layerPushTokenCipher(resolved.tokenKey);
   }
   return env === "production"
     ? layerUnconfiguredPushTokenCipher

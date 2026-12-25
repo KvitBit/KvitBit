@@ -4,7 +4,7 @@ import * as EffectArray from "effect/Array";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import { ReportCompute } from "../../../src/modules/reports";
-import type { VatSummaryView } from "../../../src/modules/reports/views";
+import { amountRowGroupKey, type VatSummaryView } from "../../../src/modules/reports/views";
 import { regimeOn as workspaceRegimeOn } from "../../../src/modules/workspaces";
 import {
   bucket,
@@ -470,5 +470,59 @@ describe("dashboard overdue documents", () => {
       ]),
     ).toEqual([["EUR", "40", "1000"]]);
     expect(view([]).overdueDocuments).toEqual([]);
+  });
+});
+
+describe("AmountRow discriminated group keys (L-06)", () => {
+  test("revenue and expenses emit typed AmountRowGroup variants matching key", () => {
+    const cid = contactId(1);
+    const docs = [
+      document(1, { contact: { id: cid, name: "Acme" } }),
+      document(2, { contact: { id: null, name: "Walk-in" }, currency: EUR, fx: fx("25") }),
+      document(3, { contact: { id: null, name: "" } }),
+    ];
+    const exps = [
+      expense(1, {
+        supplier: { contactId: cid, name: "Acme", dic: null, country: "CZ" },
+        category: "software",
+      }),
+      expense(2, { supplier: null, category: null }),
+    ];
+
+    const byMonth = ReportCompute.revenue(docs, NOV, "month");
+    expect(EffectArray.map(byMonth.rows, (r) => [r.key, r.group])).toEqual([
+      ["2026-11", { _tag: "Month", month: "2026-11" }],
+    ]);
+
+    const byContact = ReportCompute.revenue(docs, NOV, "contact");
+    expect(EffectArray.map(byContact.rows, (r) => [r.key, r.group])).toEqual([
+      [
+        amountRowGroupKey({ _tag: "Contact", id: cid, name: "Acme" }),
+        { _tag: "Contact", id: cid, name: "Acme" },
+      ],
+      ["name:", { _tag: "ContactName", name: "" }],
+      ["name:Walk-in", { _tag: "ContactName", name: "Walk-in" }],
+    ]);
+
+    const expByContact = ReportCompute.expenses(exps, NOV, "contact", 0);
+    expect(EffectArray.map(expByContact.rows, (r) => [r.key, r.group])).toEqual([
+      ["", { _tag: "UnassignedContact" }],
+      [
+        amountRowGroupKey({ _tag: "Contact", id: cid, name: "Acme" }),
+        { _tag: "Contact", id: cid, name: "Acme" },
+      ],
+    ]);
+
+    const byCurrency = ReportCompute.revenue(docs, NOV, "currency");
+    expect(EffectArray.map(byCurrency.rows, (r) => r.group)).toEqual([
+      { _tag: "Currency", currency: ReportCompute.CZK },
+      { _tag: "Currency", currency: EUR },
+    ]);
+
+    const byCategory = ReportCompute.expenses(exps, NOV, "category", 0);
+    expect(EffectArray.map(byCategory.rows, (r) => [r.key, r.group])).toEqual([
+      ["", { _tag: "Uncategorized" }],
+      ["software", { _tag: "Category", category: "software" }],
+    ]);
   });
 });

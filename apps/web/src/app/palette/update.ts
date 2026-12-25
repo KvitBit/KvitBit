@@ -11,7 +11,6 @@ import {
   type CommandId,
   type CommandSpec,
   commandSpec,
-  copyLocale,
   type PaletteItem,
   paletteText,
   parseQuery,
@@ -356,7 +355,7 @@ const command = (
 ): PaletteReturn =>
   ready
     ? openRoute(model, spec, subject)
-    : info(model, paletteText(copyLocale(model.prefs.locale))("palette.badge.offline"));
+    : info(model, paletteText(model.prefs.locale)("palette.badge.offline"));
 
 const switchTo = (model: Model, slug: WorkspaceSlug, key: string): PaletteReturn =>
   withRemembered(
@@ -425,7 +424,7 @@ const submitParam = (
   const spec = commandSpec(step.command);
   if (param === undefined || Option.isNone(spec)) return { model };
   const value = Str.trim(model.palette.draft);
-  const label = paletteText(copyLocale(model.prefs.locale))(`palette.param.${param.kind}`);
+  const label = paletteText(model.prefs.locale)(`palette.param.${param.kind}`);
   if (param.required && value === "")
     return info(model, chrome(model.prefs.locale)("paramMissing", { label }));
   const values = { ...step.values, [param.name]: value };

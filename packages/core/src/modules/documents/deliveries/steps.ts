@@ -19,6 +19,7 @@ import * as EffectArray from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import type * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { CoreStore } from "../../../store/CoreStore";
 import { Alerts } from "../../notifications/emit";
@@ -136,6 +137,10 @@ export const dispatch = Effect.fn("dispatch")(function* (workspaceId: WorkspaceI
   const store = yield* CoreStore;
   const row = yield* (yield* DeliveriesRepo).get(workspaceId, id);
   if (row.status !== "sending") return row.status;
+  // Legacy rows stored without a frozen J3 snapshot cannot recover enqueue-time branding/balance.
+  if (row.renderSnapshot?._tag === "Legacy") {
+    return yield* failMissingSnapshot(workspaceId, id);
+  }
   const renderOptions =
     row.renderSnapshot === undefined
       ? { template: row.attachment.template, language: row.language }
@@ -153,9 +158,7 @@ export const dispatch = Effect.fn("dispatch")(function* (workspaceId: WorkspaceI
     .send(
       {
         to: row.to,
-        // OutboundEmail.replyTo is required; an Issuing Entity without an email leaves it to
-        // the adapter's default sender (empty string).
-        replyTo: row.replyTo ?? "",
+        replyTo: row.replyTo,
         ...message,
         attachments: [
           { filename: row.attachment.filename, contentType: row.attachment.contentType, bytes },
@@ -168,7 +171,7 @@ export const dispatch = Effect.fn("dispatch")(function* (workspaceId: WorkspaceI
           language: row.language,
         },
       },
-      { idempotencyKey: row.id },
+      { idempotencyKey: row.id, pinnedProvider: row.attemptedProvider },
     )
     .pipe(Effect.result);
   // Counted from the locked row: overlapping attempts (a reconcile re-start) never lose one.
@@ -176,26 +179,9 @@ export const dispatch = Effect.fn("dispatch")(function* (workspaceId: WorkspaceI
   // failed while this attempt was in flight: the email did go out. Otherwise an attempt that
   // finds the delivery terminal leaves its status alone.
   const next = yield* store.transaction(
-    transition(workspaceId, id, (current) => {
-      const attempts = current.attempts + 1;
-      if (outcome._tag === "Success" && current.status !== "sent") {
-        return {
-          status: "sent",
-          attempts,
-          failure: null,
-          provider: outcome.success.provider,
-          providerMessageId: outcome.success.providerMessageId,
-        };
-      }
-      if (current.status !== "sending" || outcome._tag === "Success") return { attempts };
-      return outcome.failure._tag === "EmailRejected"
-        ? { status: "failed", attempts, failure: "rejected" }
-        : {
-            attempts,
-            lastOutcome:
-              outcome.failure._tag === "EmailNotAccepted" ? "not_accepted" : "outcome_unknown",
-          };
-    }).pipe(Effect.tap(alertIfFailed)),
+    transition(workspaceId, id, (current) => dispatchPatch(current, outcome)).pipe(
+      Effect.tap(alertIfFailed),
+    ),
   );
   if (
     next.status === "sending" &&
@@ -209,6 +195,49 @@ export const dispatch = Effect.fn("dispatch")(function* (workspaceId: WorkspaceI
   }
   return next.status;
 });
+
+const failMissingSnapshot = Effect.fnUntraced(function* (workspaceId: WorkspaceId, id: DeliveryId) {
+  const store = yield* CoreStore;
+  const updated = yield* store.transaction(
+    transition(workspaceId, id, (current) =>
+      current.status === "sending"
+        ? { status: "failed", failure: "delivery.snapshot_missing" }
+        : null,
+    ).pipe(Effect.tap(alertIfFailed)),
+  );
+  return updated.status;
+});
+
+type SendOutcome = Result.Result<
+  Effect.Success<ReturnType<EmailSender["Service"]["send"]>>,
+  Effect.Error<ReturnType<EmailSender["Service"]["send"]>>
+>;
+
+const dispatchPatch = (current: DeliveryRecord, outcome: SendOutcome): Partial<DeliveryRecord> => {
+  const attempts = current.attempts + 1;
+  if (outcome._tag === "Success" && current.status !== "sent") {
+    return {
+      status: "sent",
+      attempts,
+      failure: null,
+      attemptedProvider: outcome.success.provider,
+      provider: outcome.success.provider,
+      providerMessageId: outcome.success.providerMessageId,
+    };
+  }
+  if (current.status !== "sending" || outcome._tag === "Success") return { attempts };
+  if (outcome.failure._tag === "EmailRejected") {
+    return { status: "failed", attempts, failure: "rejected" };
+  }
+  if (outcome.failure._tag === "EmailNotAccepted") {
+    return { attempts, lastOutcome: "not_accepted" };
+  }
+  return {
+    attempts,
+    lastOutcome: "outcome_unknown",
+    attemptedProvider: outcome.failure.provider ?? current.attemptedProvider,
+  };
+};
 
 /** sending -> failed after the workflow exhausted its retries. */
 export const giveUp = Effect.fnUntraced(function* (

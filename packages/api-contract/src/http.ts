@@ -102,6 +102,24 @@ export const Revisioned = Context.Reference<boolean>("kvitbit/http/Revisioned", 
   defaultValue: () => false,
 });
 
+/** Per-user endpoint rate-limit policy kinds beyond the default credential limit (section 2.5). */
+export type EndpointRateLimitKind = "registry" | "themeResolve" | "previewPdf";
+
+/** Endpoint annotation: extra per-user rate limit enforced by EdgeGuard. */
+export const EndpointRateLimit = Context.Reference<EndpointRateLimitKind | undefined>(
+  "kvitbit/http/EndpointRateLimit",
+  { defaultValue: () => undefined },
+);
+
+/** JSON request body size limit tiers enforced by EdgeGuard (section 1). */
+export type EndpointBodyLimitKind = "default" | "theme" | "taxExport";
+
+/** Endpoint annotation: JSON body size limit tier enforced by EdgeGuard. */
+export const EndpointBodyLimit = Context.Reference<EndpointBodyLimitKind>(
+  "kvitbit/http/EndpointBodyLimit",
+  { defaultValue: () => "default" },
+);
+
 export const Created = <S extends Schema.Top>(schema: S): S["Rebuild"] =>
   schema.pipe(HttpApiSchema.status(201));
 export const Accepted = <S extends Schema.Top>(schema: S): S["Rebuild"] =>

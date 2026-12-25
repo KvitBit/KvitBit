@@ -13,7 +13,7 @@ import { defaultPrefs, type Locale } from "../../src/app/prefs";
 import { BrowserRoutes, href } from "../../src/app/routing";
 import type { SessionState } from "../../src/app/session";
 import { DEMO_USER, DEMO_WORKSPACE, DEMO_WORKSPACES } from "../../src/demo/shell";
-import { type Flags, makeApp, Navigate } from "../../src/main.etsx";
+import { type Flags, makeApp, Navigate } from "../../src/main";
 import { testRunApi } from "./local-store";
 
 export { testLocalStore, testRunApi } from "./local-store";

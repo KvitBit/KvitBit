@@ -10,9 +10,8 @@ import { UiError } from "@kvitbit/ui-port/api";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as EffectRecord from "effect/Record";
-import * as EffectString from "effect/String";
+import { appVersionHeaders, mobileApiFetch, observeApiUpgrade } from "../../runtime/app-version";
 import { fromMobilePromise, runMobileEffect } from "../../runtime/request-intent";
-import { mobileApiFetch, observeApiUpgrade } from "../../updates/app-version";
 import { blobOf } from "../capture/blob-store";
 import { tryPlatform } from "../platform-effect";
 import {
@@ -24,6 +23,7 @@ import {
   failed,
   isSuccess,
   jsonBody,
+  objectUrlRef,
   parseJson,
   type SavedFile,
   type TransferResult,
@@ -61,6 +61,7 @@ const upload = Effect.fn("WebTransfer.upload")(function* (
     for (const [name, value] of EffectRecord.toEntries({
       ...authHeaders(target.credentials),
       ...req.headers,
+      ...appVersionHeaders(),
     })) {
       xhr.setRequestHeader(name, value);
     }
@@ -128,10 +129,10 @@ const download = Effect.fn("WebTransfer.download")(function* (
     );
   }
   const blob = yield* fromMobilePromise(() => response.blob());
-  const ref = yield* tryPlatform(() => URL.createObjectURL(blob));
+  const url = yield* tryPlatform(() => URL.createObjectURL(blob));
   return done(
     downloadedFile({
-      ref,
+      ref: objectUrlRef(url),
       size: blob.size,
       request: req,
       disposition: response.headers.get("content-disposition"),
@@ -154,11 +155,22 @@ export const makeTransfer = (target: TransferTarget): Transfer => ({
 });
 
 const open = Effect.fn("WebTransfer.open")(function* (file: SavedFile) {
-  let url = file.ref;
-  if (EffectString.startsWith("idb:")(url)) {
-    const blob = yield* fromMobilePromise(() => blobOf(url));
-    if (blob === null) return failed(UiError.unexpected());
-    url = yield* tryPlatform(() => URL.createObjectURL(blob));
+  let url: string;
+  switch (file.ref._tag) {
+    case "ObjectUrl":
+      url = file.ref.url;
+      break;
+    case "FileUri":
+      url = file.ref.uri;
+      break;
+    case "IndexedDbBlob": {
+      const blob = yield* fromMobilePromise(() => blobOf(file.ref));
+      if (blob === null) return failed(UiError.unexpected());
+      url = yield* tryPlatform(() => URL.createObjectURL(blob));
+      break;
+    }
+    case "UnavailableReceipt":
+      return failed(UiError.unexpected());
   }
   yield* tryPlatform(() => window.open(url, "_blank", "noopener"));
   return done(undefined);

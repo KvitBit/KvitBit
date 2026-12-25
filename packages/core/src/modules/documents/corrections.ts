@@ -55,7 +55,7 @@ import {
 } from "./credit";
 import type { DocumentRecord, LineRecord } from "./record";
 import { DocumentsRepo } from "./repo";
-import { now, rolledBack, viewOf, withDraftRow } from "./support";
+import { now, viewOf } from "./support";
 import { guard } from "./transitions";
 import { DocumentViewCodec } from "./view";
 
@@ -355,6 +355,7 @@ export const correct = Effect.fn("correct")(
       {
         scope: { _tag: "Workspace", workspaceId },
         key: opts?.requestKey,
+        onClaim: opts?.onClaim,
         method: "Documents.correct",
         payload: {
           schema: CorrectPayload,
@@ -411,24 +412,12 @@ export const previewCorrection = Effect.fnUntraced(
       { reason, issuedOn: today, correctedOn, credit },
       { id: cnId, number: null, seriesId: null, lines, at },
     );
-    // D15: store the row and allocate from the credit-note series like correct would, then
-    // roll both back.
-    yield* rolledBack(
-      withDraftRow(
-        record,
-        Effect.fnUntraced(function* () {
-          const numbering = yield* NumberingSeries;
-          const series = yield* numbering.resolve(workspaceId, "credit_note");
-          yield* numbering.allocate({
-            workspaceId,
-            kind: "credit_note",
-            seriesId: series.id,
-            documentId: cnId,
-            issuedOn: today,
-          });
-        }),
-      ),
-    );
+    // D15: validates the credit-note series without writing or rolling back rows.
+    yield* (yield* NumberingSeries).preview({
+      workspaceId,
+      kind: "credit_note",
+      issuedOn: today,
+    });
     return yield* viewOf({ ...record, status: "draft", issuedAt: null });
   },
   fxDryRun,

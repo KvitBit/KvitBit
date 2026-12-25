@@ -171,7 +171,7 @@ test("AccessLost blocks workspace intents, stops reconnects and leaves the other
       const head = yield* storage.readCheckpoint;
       const otherHead = yield* other.readCheckpoint;
       const active = yield* Ref.get(engine.active);
-      const paused = yield* Ref.get(engine.paused);
+      const paused = (yield* Ref.get(engine.session)).paused;
       expect(rows[0]?.state).toMatchObject({ _tag: "Blocked", reason: "lostAccess" });
       expect(Option.isNone(head)).toBe(true);
       expect(Option.isSome(otherHead)).toBe(true);
@@ -204,7 +204,7 @@ test("foreground and session boundaries release the lock and reconnect catches m
       expect(cursor).toBe("1");
       yield* Queue.offer(events, { _tag: "Unauthorized" });
       yield* Queue.take(closed);
-      const paused = yield* Ref.get(engine.paused);
+      const paused = (yield* Ref.get(engine.session)).paused;
       expect(paused).toBe(true);
       yield* tab.session.activate(USER);
       yield* Queue.take(opened);
@@ -351,7 +351,7 @@ test("the newest tab leads and the older follower accepts only current health an
       const stale = {
         database: databaseName(scope),
         generation: yield* clock.now,
-        epoch: yield* Ref.get(tab.engine.sessionAt),
+        epoch: (yield* Ref.get(tab.engine.session)).sessionAt,
       };
       yield* other.session.activate(USER);
       yield* observe("activated");
@@ -395,6 +395,7 @@ const withFailure = (tab: Tab, failure: "wipe" | "outbox"): Tab => {
         ...storage,
         wipeCache: failure === "wipe" ? unavailable : storage.wipeCache,
         updateOutbox: failure === "outbox" ? () => unavailable : storage.updateOutbox,
+        settle: failure === "outbox" ? () => unavailable : storage.settle,
       }),
     );
   const engine = { ...tab.engine, persistence: { ...persistence, open } };
@@ -955,7 +956,7 @@ for (const status of [401, 404]) {
               engine.fibers,
               { startImmediately: true },
             );
-            while (!(yield* Ref.get(engine.paused))) yield* Effect.yieldNow;
+            while (!(yield* Ref.get(engine.session)).paused) yield* Effect.yieldNow;
             yield* Deferred.succeed(release, undefined);
             while (server.sent.length === 0) yield* Effect.yieldNow;
             yield* Ref.set(origin.online, false);
@@ -991,6 +992,14 @@ for (const status of [401, 404]) {
                 yield* Deferred.await(release);
               }
               return yield* storage.updateOutbox(update);
+            }),
+          settle: (update, cachePlan) =>
+            Effect.gen(function* () {
+              if (server.sent.length === 1) {
+                yield* Deferred.succeed(started, undefined);
+                yield* Deferred.await(release);
+              }
+              return yield* storage.settle(update, cachePlan);
             }),
         };
         const engine = {

@@ -1,6 +1,7 @@
 import type { ExpenseId, ExpenseSummary, WorkspaceSummary } from "@kvitbit/domain/contract";
 import { err, type Remote, Remote as RemoteOps, UiError } from "@kvitbit/ui-port/api";
 import { formatDate, formatMoney, parseIsoDate } from "@kvitbit/ui-port/format";
+import type { RecordSyncState } from "@kvitbit/ui-port/local";
 import { canWriteWorkspace } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -40,8 +41,14 @@ import {
   TextField,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
+import { SyncGlyph } from "../shared/sync-glyph";
 import { runFeatureEffect } from "../shared/ui-effect";
-import { usePendingRecords } from "../shared/use-pending-records";
+import {
+  type OverlaidRow,
+  overlayRows,
+  type PendingRecordsState,
+  usePendingRecords,
+} from "../shared/use-pending-records";
 import {
   decodeExpenseSummary,
   type ExpenseFilterState,
@@ -51,7 +58,7 @@ import {
   extractCategories,
   filterExpenses,
 } from "./model";
-import { PendingCaptures, PendingExpense } from "./pending-expenses";
+import { PendingCaptures, PendingExpenseRow } from "./pending-expenses";
 
 const settlementTone = (s: ExpenseSettlement): BadgeTone => {
   switch (s) {
@@ -72,10 +79,7 @@ export function ExpensesListScreen(props: {
 }) {
   const { workspace } = useWorkspace();
   const writable = canWriteWorkspace(workspace);
-  const { records: pending } = usePendingRecords({
-    workspaceId: workspace.id,
-    collection: "expenses",
-  });
+  const pending = usePendingRecords({ workspaceId: workspace.id, collection: "expenses" });
   const { t } = useI18n();
   const {
     remote,
@@ -98,7 +102,7 @@ export function ExpensesListScreen(props: {
 
   const openNew = useCallback(() => {
     if (!writable) return;
-    navigate({ _tag: "Expense", ws: workspace.slug, id: "new", mode: "edit" });
+    navigate({ _tag: "ExpenseNew", ws: workspace.slug });
   }, [workspace.slug, writable]);
 
   const openDetail = useCallback(
@@ -137,14 +141,6 @@ export function ExpensesListScreen(props: {
       </View>
 
       <PendingCaptures />
-      {Arr.map(pending, (record) => (
-        <PendingExpense
-          key={record.head.id}
-          record={record}
-          workspace={workspace}
-          writable={writable}
-        />
-      ))}
       <RemoteView
         state={remote.state}
         onRetry={handleRefresh}
@@ -162,6 +158,7 @@ export function ExpensesListScreen(props: {
             writable={writable}
             openCapture={openCapture}
             openDetail={openDetail}
+            workspace={workspace}
             onCategoryChange={setCategoryFilter}
             onClear={() => {
               setSearch("");
@@ -442,7 +439,8 @@ function ExpenseStatusChoice({
 }
 
 interface ExpenseListPageProps {
-  readonly pending: ReturnType<typeof usePendingRecords>["records"];
+  readonly pending: PendingRecordsState;
+  readonly workspace: WorkspaceSummary;
   readonly page: ExpensePageValue;
   readonly extraPages: readonly ExpenseSummaryData[];
   readonly loadedPages: number;
@@ -461,24 +459,18 @@ function ExpenseListPage(props: ExpenseListPageProps) {
   const { page, extraPages, loadedPages, nextCursor, filters } = props;
   const { t } = useI18n();
   const allItems = useMemo(
-    () =>
-      Arr.filter(
-        [...decodeExpensePage(page.items), ...extraPages],
-        (item) =>
-          !Arr.some(
-            props.pending,
-            ({ head }) => head.target?._tag === "Server" && head.target.id === item.id,
-          ),
-      ),
-    [page.items, extraPages, props.pending],
+    () => [...decodeExpensePage(page.items), ...extraPages],
+    [page.items, extraPages],
   );
   const cursor = loadedPages > 1 ? nextCursor : page.nextCursor;
   const complete = cursor === null && page.stale !== true;
-  if (complete && allItems.length === 0 && props.pending.length > 0) return null;
-  const matches = filterExpenses(allItems, filters);
+  // Pending edits decorate their rows in place; offline creates are rows of their own (L2).
+  const rows = overlayRows({ records: filterExpenses(allItems, filters), pending: props.pending });
+  const creates = Arr.filter(rows, (row) => row.record === null).length;
   if (
     complete &&
     allItems.length === 0 &&
+    creates === 0 &&
     Str.trim(filters.search) === "" &&
     filters.category === null
   ) {
@@ -498,8 +490,14 @@ function ExpenseListPage(props: ExpenseListPageProps) {
         category={filters.category}
         onChange={props.onCategoryChange}
       />
-      {(complete || matches.length > 0) && (
-        <ExpenseListResults items={matches} onClear={props.onClear} openDetail={props.openDetail} />
+      {(complete || rows.length > 0) && (
+        <ExpenseListResults
+          rows={rows}
+          workspace={props.workspace}
+          writable={props.writable}
+          onClear={props.onClear}
+          openDetail={props.openDetail}
+        />
       )}
       <ExpenseLoadMore cursor={cursor} busy={props.loadingMore} loadMore={props.loadMore} />
     </>
@@ -531,14 +529,16 @@ function ExpenseCategoryChoice({
 }
 
 function ExpenseListResults({
-  items,
+  rows,
   openDetail,
   onClear,
-}: Pick<ExpenseListPageProps, "openDetail" | "onClear"> & {
-  readonly items: readonly ExpenseSummaryData[];
+  workspace,
+  writable,
+}: Pick<ExpenseListPageProps, "openDetail" | "onClear" | "workspace" | "writable"> & {
+  readonly rows: ReadonlyArray<OverlaidRow<ExpenseSummaryData>>;
 }) {
   const { t } = useI18n();
-  if (items.length === 0) {
+  if (rows.length === 0) {
     return (
       <EmptyState
         title={t("common.state.noMatches")}
@@ -549,9 +549,13 @@ function ExpenseListResults({
   }
   return (
     <Section>
-      {Arr.map(items, (item) => (
-        <ExpenseListRow key={item.id} item={item} openDetail={openDetail} />
-      ))}
+      {Arr.map(rows, (row) =>
+        row.record === null ? (
+          <PendingExpenseRow key={row.id} row={row} workspace={workspace} writable={writable} />
+        ) : (
+          <ExpenseListRow key={row.id} item={row.record} sync={row.sync} openDetail={openDetail} />
+        ),
+      )}
     </Section>
   );
 }
@@ -592,9 +596,11 @@ function ExpenseSearchLabel({ search }: { readonly search: string }) {
 
 function ExpenseListRow({
   item,
+  sync,
   openDetail,
 }: {
   readonly item: ExpenseSummaryData;
+  readonly sync: RecordSyncState;
   readonly openDetail: ExpenseListPageProps["openDetail"];
 }) {
   const { t, locale } = useI18n();
@@ -613,6 +619,7 @@ function ExpenseListRow({
       {...(subtitle === undefined ? {} : { subtitle })}
       trailing={amount}
       badge={<ExpenseListBadge item={item} />}
+      action={<SyncGlyph state={sync} testID={`expense-sync-${item.id}`} />}
       onPress={() => openDetail(item.id)}
     />
   );

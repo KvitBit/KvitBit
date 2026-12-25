@@ -8,9 +8,9 @@ import type {
   AlertEventId,
   DigestMode,
   NotFound,
-  NotificationChannel,
   NotificationDeliveryId,
   NotificationId,
+  PersonalChannel,
   UserId,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
@@ -26,6 +26,8 @@ import {
   ALERT_EVENTS_DEDUPE,
   type AlertEventRecord,
   AlertEventsTable,
+  deliveryChannel,
+  deliveryTargetKey,
   NOTIFICATION_DELIVERIES_CHANNEL,
   NOTIFICATIONS_USER_EVENT,
   NotificationDeliveriesTable,
@@ -38,7 +40,7 @@ import {
 export interface NotificationPreference {
   readonly userId: UserId;
   readonly topic: string;
-  readonly channel: NotificationChannel;
+  readonly channel: PersonalChannel;
   readonly enabled: boolean;
   /** Email cadence (ADR-0011); other channels store `instant`. */
   readonly digestMode: DigestMode;
@@ -149,10 +151,15 @@ export class NotificationsRepo extends Context.Service<
     readonly findStaleDeliveries: (
       before: string,
     ) => Effect.Effect<ReadonlyArray<NotificationDeliveryRecord>, Fail>;
-    /** Those of `ids` with an email delivery row (sent instantly, or listed in a digest). */
+    /** Those of `ids` with an email delivery row or an explicit `digestedAt` stamp. */
     readonly emailedAmong: (
       ids: ReadonlyArray<NotificationId>,
     ) => Effect.Effect<ReadonlyArray<NotificationId>, Fail>;
+    /** Stamps `digestedAt` on `ids` not yet digested (replaces legacy `"digest"` sentinel rows). */
+    readonly markDigested: (
+      ids: ReadonlyArray<NotificationId>,
+      at: string,
+    ) => Effect.Effect<void, Fail>;
     /** Cross-tenant (digest sweep): `deferred` deliveries with `deliverAfter <= at`. */
     readonly findDueDeferred: (
       at: string,
@@ -257,7 +264,7 @@ const unreadOf = (
   workspaceIds.length === 0
     ? Effect.succeed<ReadonlyArray<NotificationRecord>>([])
     : inbox.listGlobal({
-        where: { userId, readAt: null },
+        where: { userId, readAt: null, inAppVisible: true, archivedAt: null },
         whereIn: { workspaceId: workspaceIds },
         orderBy: ["createdAt"],
         direction: "desc",
@@ -300,7 +307,9 @@ const userInboxOps = (
   listInbox: Effect.fn("NotificationsRepo.listInbox")(function* (q) {
     if (q.workspaceIds.length === 0) return [];
     const query: Query<NotificationRecord> = {
-      where: q.unreadOnly ? { userId: q.userId, readAt: null } : { userId: q.userId },
+      where: q.unreadOnly
+        ? { userId: q.userId, readAt: null, inAppVisible: true, archivedAt: null }
+        : { userId: q.userId, inAppVisible: true, archivedAt: null },
       whereIn: { workspaceId: q.workspaceIds },
       orderBy: ["createdAt"],
       direction: "desc",
@@ -342,14 +351,34 @@ const deliveryOps = (
   | "findStaleDeliveries"
   | "findDueDeferred"
   | "emailedAmong"
+  | "markDigested"
 > => ({
   emailedAmong: Effect.fn("NotificationsRepo.emailedAmong")(function* (ids) {
     if (ids.length === 0) return [];
-    const rows = yield* deliveries.listGlobal({
-      where: { channel: "email" },
-      whereIn: { notificationId: ids },
-    });
-    return EffectArray.dedupe(EffectArray.map(rows, (r) => r.notificationId));
+    const [deliveryRows, inboxRows] = yield* Effect.all(
+      [
+        deliveries.listGlobal({ whereIn: { notificationId: ids } }),
+        inbox.listGlobal({ whereIn: { id: ids } }),
+      ],
+      { concurrency: 1 },
+    );
+    const delivered = EffectArray.filter(deliveryRows, (r) => r.target._tag === "Email");
+    const digested = EffectArray.filter(inboxRows, (r) => r.digestedAt !== null);
+    return EffectArray.dedupe([
+      ...EffectArray.map(delivered, (r) => r.notificationId),
+      ...EffectArray.map(digested, (r) => r.id),
+    ]);
+  }),
+  markDigested: Effect.fn("NotificationsRepo.markDigested")(function* (ids, at) {
+    if (ids.length === 0) return;
+    const rows = yield* inbox.listGlobal({ whereIn: { id: ids } });
+    const pending = EffectArray.filter(rows, (r) => r.digestedAt === null);
+    yield* orDie(
+      Effect.forEach(pending, (r) => inbox.update({ ...r, digestedAt: at }, r.revision), {
+        discard: true,
+        concurrency: 1,
+      }),
+    );
   }),
   findDueDeferred: Effect.fn("NotificationsRepo.findDueDeferred")((at) =>
     deliveries.listGlobal({
@@ -361,8 +390,8 @@ const deliveryOps = (
   insertDelivery: Effect.fn("NotificationsRepo.insertDelivery")(function* (row) {
     const found = yield* deliveries.findUnique(NOTIFICATION_DELIVERIES_CHANNEL, [
       row.notificationId,
-      row.channel,
-      row.targetAddress,
+      deliveryChannel(row.target),
+      deliveryTargetKey(row.target),
     ]);
     if (Option.isSome(found)) return found.value;
     return yield* orDie(deliveries.insert(row));

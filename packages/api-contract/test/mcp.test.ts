@@ -408,13 +408,19 @@ describe("upsert_contact argument forms", () => {
 describe("list_expenses arguments", () => {
   const decode = Fn.flow(Schema.decodeUnknownEffect(ListExpensesArgs), Effect.runSync);
 
-  test("are incomplete plus paging, the same fields as the HTTP list query", () => {
+  test("are incomplete, supplierContactId plus paging, the same fields as the HTTP list query", () => {
     const properties = ListExpensesArgs.pipe(toolJsonSchema, schemaProperties, Record.keys);
-    expect(Arr.sort(properties, Order.String)).toEqual(["cursor", "incomplete", "limit"]);
+    expect(Arr.sort(properties, Order.String)).toEqual([
+      "cursor",
+      "incomplete",
+      "limit",
+      "supplierContactId",
+    ]);
     expect(Arr.sort(Record.keys(ExpenseListQuery), Order.String)).toEqual([
       "cursor",
       "incomplete",
       "limit",
+      "supplierContactId",
     ]);
   });
 

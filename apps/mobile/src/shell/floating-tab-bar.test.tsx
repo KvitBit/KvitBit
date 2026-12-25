@@ -22,6 +22,7 @@ import {
   activeDockRoute,
   createMenuActions,
   DOCK_HEIGHT,
+  dockBadge,
   dockGeometry,
   dockLabelKey,
   isTopLevelDockRoute,
@@ -149,7 +150,7 @@ describe("floating-tab-bar-model", () => {
       ["fromTemplate", "/w/acme/templates"],
       ["snapReceipt", "/w/acme/expenses/capture"],
       ["recordPayment", "/w/acme/documents?status=issued&settlement=unpaid"],
-      ["addContact", "/w/acme/contacts/new?mode=edit"],
+      ["addContact", "/w/acme/contacts/new"],
     ]);
   });
 
@@ -250,6 +251,46 @@ describe("FloatingTabBarView", () => {
     expect(badgeColor(true)).toBeDefined();
     expect(badgeColor(false)).toBeDefined();
     expect(badgeColor(true)).not.toBe(badgeColor(false));
+  });
+
+  test("the More tab carries the sync badge in its reserved slot, labelled for assistive tech", () => {
+    const capture = { count: 0, blocked: false };
+    const sync = { count: 2, blocked: true };
+    expect(dockBadge({ section: "more", capture, sync, syncLabel: "Sync" })).toEqual({
+      count: 2,
+      blocked: true,
+      label: "Sync",
+    });
+    expect(dockBadge({ section: "more", capture, sync: undefined, syncLabel: "Sync" })).toBe(
+      undefined,
+    );
+    expect(dockBadge({ section: "expenses", capture, sync, syncLabel: "Sync" })).toBe(capture);
+    expect(dockBadge({ section: "documents", capture, sync, syncLabel: "Sync" })).toBe(undefined);
+
+    const tabsWith = (badge: { count: number; blocked: boolean; label: string } | undefined) =>
+      hostTree(
+        <FloatingTabBarView
+          tabs={[{ route: "more", label: "More", icon: Menu, badge }]}
+          active="more"
+          geometry={geometry}
+          actions={[]}
+          menuOpen={false}
+          onPressTab={() => undefined}
+          onToggleMenu={() => undefined}
+          onCloseMenu={() => undefined}
+          onPressAction={() => undefined}
+        />,
+        withProviders(ws()),
+      );
+    const more = (tree: ReturnType<typeof tabsWith>) =>
+      Arr.findFirst(
+        findAll<{ testID?: string; accessibilityLabel?: string }>(tree, "Pressable"),
+        (p) => p.props.testID === "dock-tab-more",
+      ).pipe(Option.getOrUndefined);
+    const badged = tabsWith({ count: 2, blocked: true, label: "Sync" });
+    expect(more(badged)?.props.accessibilityLabel).toBe("More, Sync 2");
+    expect(Arr.some(findAll(badged, "View"), (v) => v.props.testID === "dock-badge")).toBe(true);
+    expect(more(tabsWith(undefined))?.props.accessibilityLabel).toBe("More");
   });
 
   test("closed: shows the Create button but neither the menu nor the scrim", () => {

@@ -68,7 +68,7 @@ import * as Activity from "effect/workflow/Activity";
 import * as DurableClock from "effect/workflow/DurableClock";
 import * as Workflow from "effect/workflow/Workflow";
 import { loadValidatedAppOrigin } from "../config-contract";
-import { archivePages, withReportArchivePage } from "../persistence/repos/reportArchivePages";
+import { archivePages } from "../persistence/repos/reportArchivePages";
 import { RecurringOutcome, runWake } from "./recurringWake";
 import { retryWakeStep, sleepUntil } from "./sleepUntil";
 import { workspaceLocale } from "./workspaceLocale";
@@ -578,9 +578,7 @@ const getReportingFiles = Effect.fnUntraced(function* (
   const locale = workspaceLocale(wsRows[0]?.default_language);
 
   return yield* exportJob.reportingFiles(workspaceId, locale, (table, read) =>
-    archivePages(sql, workspaceId, table, sql`id`, (rows) =>
-      withReportArchivePage(read, { table, ids: Arr.map(rows, ({ id }) => id) }),
-    ),
+    archivePages(sql, workspaceId, table, sql`id`, (rows) => read(Arr.map(rows, ({ id }) => id))),
   );
 });
 

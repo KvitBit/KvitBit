@@ -133,6 +133,7 @@ test("the plan checks surviving files and includes deleted code in Knip, Turbo, 
     ],
     ["run", "check:cycles"],
     ["run", "check:ts-directives"],
+    ["scripts/turbo-run.ts", "//#check:config-paths"],
     ["run", "knip:check"],
     ["run", "crapload", "--", "packages/domain/src/new.ts"],
     [
@@ -153,7 +154,17 @@ test("the plan checks surviving files and includes deleted code in Knip, Turbo, 
 });
 
 test("shared compiler inputs and deleted workspace manifests typecheck the whole repo", () => {
-  for (const file of ["tsconfig.effect.json", "apps/removed/package.json"]) {
+  const wholeRepo = [
+    ["run", "knip:check"],
+    ["scripts/turbo-run.ts", "typecheck"],
+    ["scripts/turbo-run.ts", "//#typecheck:scripts"],
+    ["scripts/turbo-run.ts", "//#typecheck:formal"],
+  ];
+  const cases: ReadonlyArray<readonly [string, Array<Array<string>>]> = [
+    ["tsconfig.effect.json", [["scripts/turbo-run.ts", "//#check:config-paths"], ...wholeRepo]],
+    ["apps/removed/package.json", wholeRepo],
+  ];
+  for (const [file, expected] of cases) {
     const plan = planChecks({
       files: [file],
       present: [],
@@ -161,13 +172,26 @@ test("shared compiler inputs and deleted workspace manifests typecheck the whole
       tests: [],
       covered: new Set(),
     });
-    expect(Arr.map(plan, (check) => check.args)).toEqual([
-      ["run", "knip:check"],
-      ["scripts/turbo-run.ts", "typecheck"],
-      ["scripts/turbo-run.ts", "//#typecheck:scripts"],
-      ["scripts/turbo-run.ts", "//#typecheck:formal"],
-    ]);
+    expect(Arr.map(plan, (check) => check.args)).toEqual(expected);
   }
+});
+
+test("removed code and edited path-naming configs check config paths, while added code does not", () => {
+  const input = { workspaces: [], tests: [], covered: new Set<string>() };
+  const configPaths = {
+    name: "Config paths",
+    args: ["scripts/turbo-run.ts", "//#check:config-paths"],
+  };
+  for (const [files, present] of [
+    [["apps/mail-forwarder/src/mime.ts"], []],
+    [["infra/alchemy/src/old.ts", "infra/alchemy/src/new.ts"], ["infra/alchemy/src/new.ts"]],
+    [["crapload-crap-baseline.json"], ["crapload-crap-baseline.json"]],
+    [["tsconfig.effect.json"], ["tsconfig.effect.json"]],
+  ] as const) {
+    expect(planChecks({ ...input, files, present })).toContainEqual(configPaths);
+  }
+  const added = ["packages/core/src/new.ts"];
+  expect(planChecks({ ...input, files: added, present: added })).not.toContainEqual(configPaths);
 });
 
 test("a surviving workspace manifest scopes typecheck to its workspace and dependents", () => {
@@ -190,19 +214,14 @@ test("a surviving workspace manifest scopes typecheck to its workspace and depen
   ]);
 });
 
-test("Knip config and its local type dependencies schedule scripts typechecking", () => {
-  for (const file of [
-    "knip.config.ts",
-    "packages/effect-ui-jsx/package.json",
-    "packages/effect-ui-jsx/transform.d.mts",
-  ]) {
-    expect(
-      planChecks({ files: [file], present: [file], workspaces: [], tests: [], covered: new Set() }),
-    ).toContainEqual({
-      name: "Scripts typecheck",
-      args: ["scripts/turbo-run.ts", "//#typecheck:scripts"],
-    });
-  }
+test("Knip config schedules scripts typechecking", () => {
+  const file = "knip.config.ts";
+  expect(
+    planChecks({ files: [file], present: [file], workspaces: [], tests: [], covered: new Set() }),
+  ).toContainEqual({
+    name: "Scripts typecheck",
+    args: ["scripts/turbo-run.ts", "//#typecheck:scripts"],
+  });
 });
 
 test("mobile release changes typecheck the scripts project and run tests from their workspace", () => {
@@ -229,15 +248,22 @@ test("mobile release changes typecheck the scripts project and run tests from th
   });
 });
 
-test("a changed formal manifest checks digests, while documentation does not schedule code checks", () => {
+test("a changed formal manifest checks digests and task sync, while documentation does not schedule code checks", () => {
   const input = { present: [], workspaces: [], tests: [], covered: new Set<string>() };
   expect(
     Arr.map(planChecks({ ...input, files: ["formal/manifest.json"] }), (check) => check.args),
   ).toEqual([
     ["run", "knip:check"],
     ["scripts/turbo-run.ts", "//#typecheck:formal"],
+    ["run", "check:formal-tasks"],
     ["run", "verify:formal", "--check-digests"],
   ]);
+  for (const file of ["turbo.json", "package.json", "scripts/generate-formal-tasks.ts"]) {
+    expect(planChecks({ ...input, files: [file] })).toContainEqual({
+      name: "Formal tasks sync",
+      args: ["run", "check:formal-tasks"],
+    });
+  }
   expect(planChecks({ ...input, files: ["docs/notes.md"] })).toEqual([]);
 });
 
@@ -273,9 +299,9 @@ test("rule and tool configuration changes run the lint fixtures, including delet
   expect(plan).not.toContainEqual({ name: "Lint rule fixtures", args: ["run", "test:lint-rules"] });
 });
 
-test("routes changed .etsx files through the mirror and selects nearby tests", () => {
-  const source = "apps/web/src/card.etsx";
-  const deleted = "apps/web/src/old-card.etsx";
+test("routes changed .tsx files through Biome directly and selects nearby tests", () => {
+  const source = "apps/web/src/card.tsx";
+  const deleted = "apps/web/src/old-card.tsx";
   const nearby = "apps/web/test/card.test.ts";
   const files = [source, deleted];
   const tests = selectTests({ changed: files, candidates: [nearby] });
@@ -288,12 +314,29 @@ test("routes changed .etsx files through the mirror and selects nearby tests", (
     workspaces: [{ name: "@kvitbit/web", path: "apps/web" }],
   });
   expect(plan).toContainEqual({
-    name: "Biome .etsx format",
-    args: ["scripts/biome-etsx.mjs", "format", source],
+    name: "Biome format",
+    args: [
+      "run",
+      "biome",
+      "format",
+      "--error-on-warnings",
+      "--no-errors-on-unmatched",
+      "--",
+      source,
+    ],
   });
   expect(plan).toContainEqual({
-    name: "Biome .etsx lint",
-    args: ["scripts/biome-etsx.mjs", "check", source],
+    name: "Biome lint",
+    args: [
+      "run",
+      "biome",
+      "check",
+      "--formatter-enabled=false",
+      "--error-on-warnings",
+      "--no-errors-on-unmatched",
+      "--",
+      source,
+    ],
   });
   expect(plan).toContainEqual({ name: "Import cycles", args: ["run", "check:cycles"] });
   expect(plan).toContainEqual({ name: "Knip", args: ["run", "knip:check"] });
@@ -326,8 +369,8 @@ test("deleting a JavaScript file schedules import cycles in both local gates", (
       "cycle.mjs",
       `import ${JSON.stringify(import.meta.resolve("./check-import-cycles.mjs"))};`,
     );
-    yield* write("a.etsx", 'import "./b.jsx";');
-    yield* write("b.tsx", 'import "./a.etsx";');
+    yield* write("a.tsx", 'import "./b.jsx";');
+    yield* write("b.tsx", 'import "./a.tsx";');
     yield* write("b.jsx", "export {};");
     yield* run("bun", ["install", "--ignore-scripts"]);
     yield* run("bun", ["run", "check:cycles"]);
@@ -355,7 +398,7 @@ test("deleting a JavaScript file schedules import cycles in both local gates", (
       { concurrency: "unbounded" },
     );
     expect(Number(status)).toBe(1);
-    expect(stderr).toContain("Import cycle: a.etsx -> b.tsx -> a.etsx");
+    expect(stderr).toContain("Import cycle: a.tsx -> b.tsx -> a.tsx");
 
     for (const deleted of ["b.js", "b.jsx", "b.mjs", "b.cjs"]) {
       expect(

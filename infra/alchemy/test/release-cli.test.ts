@@ -62,7 +62,6 @@ test("CLI dispatch reads a plan and builds the release adapters for drift-check"
       Effect.provide(BunServices.layer),
       Effect.runPromise,
     );
-  await run(["plan-adopt-gate", "plan.txt"]);
   await expect(run(["drift-check"])).rejects.toThrow(
     "Cannot check drift during a release operation",
   );
@@ -93,11 +92,11 @@ test("adoption resumes after a lost create acknowledgement and refuses a differe
     observations++;
   });
   await Effect.runPromise(seedAdoption(ledger, manifest, observe));
-  expect(stored).toMatchObject({ phase: "rolling_back", adopting: true });
+  expect(stored).toMatchObject({ phase: "adopting" });
   await Effect.runPromise(seedAdoption(ledger, structuredClone(manifest), observe));
   stored = {
     generation: "1",
-    phase: "rolling_back",
+    phase: "adopting",
     candidateManifest: manifest,
     lkgManifest: manifest,
     history: [],

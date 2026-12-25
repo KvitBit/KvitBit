@@ -5,10 +5,8 @@ import { type InboxTab, inboxEmptyText, type NotificationItem } from "@kvitbit/u
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import { useCallback } from "react";
-import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { useRemote } from "../../runtime/api-runtime";
-import { useSession } from "../../session/session-provider";
 import {
   Badge,
   Banner,
@@ -19,34 +17,17 @@ import {
   Screen,
   SegmentedChoice,
 } from "../../ui";
-import { EditReminders } from "../shared/edit-reminders";
-import { PendingWrites } from "../shared/pending-writes";
 import { workspaceName } from "./model";
 import { type Inbox, useInbox } from "./use-inbox";
 
 const listMine = (api: OnlineClient) => api.myWorkspaces.listMine();
 
+// Pending and failed writes live on the workspace Sync screen (ADR-0018 L3), never in-flow here.
 export function InboxScreen() {
-  const { state } = useSession();
   const workspaces = useRemote(listMine);
   const all = workspaces.state._tag === "Ready" ? workspaces.state.value : [];
   const inbox = useInbox(all);
-  return (
-    <InboxView
-      inbox={inbox}
-      workspaces={all}
-      reminders={
-        state.status === "signed-in"
-          ? Arr.map(all, (workspace) => (
-              <View key={state.user.id + workspace.id}>
-                <EditReminders workspace={workspace} />
-                <PendingWrites inbox workspaceId={workspace.id} />
-              </View>
-            ))
-          : null
-      }
-    />
-  );
+  return <InboxView inbox={inbox} workspaces={all} />;
 }
 
 function InboxRow(props: {
@@ -102,7 +83,6 @@ function InboxBody(props: {
 }
 
 function InboxView(props: {
-  readonly reminders?: import("react").ReactNode;
   readonly inbox: Inbox;
   readonly workspaces: ReadonlyArray<WorkspaceSummary>;
 }) {
@@ -140,8 +120,6 @@ function InboxView(props: {
           action={{ label: t("common.action.retry"), onPress: inbox.reload }}
         />
       )}
-      <PendingWrites />
-      {props.reminders}
       <InboxBody inbox={inbox} workspaces={props.workspaces} />
     </Screen>
   );

@@ -13,14 +13,16 @@ import * as Schema from "effect/Schema";
 import type * as Stream from "effect/Stream";
 
 import type { UiError } from "../api/errors";
-import type { ViewRead } from "./facade";
+import type { Intercept } from "./facade";
 import type { OnlineCall, OnlineClient } from "./online";
 import type {
   CachedCollection,
   CachedList,
   CachedRecord,
   Checkpoint,
+  CollectionProgress,
   Intent,
+  LookupSnapshot,
   Reply,
   SavedView,
   StorageScope,
@@ -57,10 +59,7 @@ export class StorageAborted extends Schema.TaggedError<
 }) {}
 
 export type StorageError =
-  | StorageUnavailable
-  | StorageQuota
-  | StorageVersionChanged
-  | StorageAborted;
+  StorageUnavailable | StorageQuota | StorageVersionChanged | StorageAborted;
 
 /**
  * One atomic cache write. Record puts never lower a cached revision (compare before write, in the
@@ -72,8 +71,7 @@ export interface CachePlan {
   /** Compare progress inside the transaction, including invalidations without a feed move. */
   readonly progressAfter?: {
     readonly collection: CachedCollection;
-    readonly key: string;
-    readonly previous: CachedList | null;
+    readonly previous: CollectionProgress | null;
   };
   readonly putRecords: ReadonlyArray<CachedRecord>;
   readonly deleteRecords: ReadonlyArray<{
@@ -93,8 +91,14 @@ export interface CachePlan {
     readonly collection: CachedCollection;
     readonly id: string;
   }>;
+  /** Dedicated versioned lookup snapshot update (generation-checked inside the transaction). */
+  readonly putLookup?: LookupSnapshot | undefined;
+  /** Removes a lookup snapshot by id. */
+  readonly deleteLookup?: string | undefined;
+  /** Dedicated backfill / delta-repair progress update for one collection. */
+  readonly putProgress?: CollectionProgress | undefined;
   readonly checkpoint: Option.Option<Checkpoint>;
-  /** Merge one reply inside the checkpoint transaction, or forget all views on denial. */
+  /** Merge one saved view inside the checkpoint transaction, or forget all views on denial. */
   readonly view?: {
     readonly cursor: string;
     readonly tag: string;
@@ -117,24 +121,12 @@ export interface CachePlan {
 /** One atomic observation of the feed head and durable collection progress. */
 export interface CacheCoverage {
   readonly checkpoint: Option.Option<Checkpoint>;
-  readonly markers: ReadonlyArray<CachedList>;
+  readonly progress: ReadonlyArray<CollectionProgress>;
 }
 
-/** Only the identity and revision needed to continue an open editor in another tab. */
-export const RecordConfirmations = Schema.Array(
-  Schema.Struct({
-    intentId: Schema.String,
-    collection: Schema.Literals(["priceListItems", "expenses"]),
-    createIntentId: Schema.optionalKey(Schema.String),
-    id: Schema.String,
-    revision: Schema.Int,
-  }),
-);
-export type RecordConfirmations = typeof RecordConfirmations.Type;
 export type OutboxUpdate<A> = (
   current: ReadonlyArray<Intent>,
-  confirmations: RecordConfirmations,
-) => readonly [ReadonlyArray<Intent>, A, (RecordConfirmations | undefined)?];
+) => readonly [ReadonlyArray<Intent>, A];
 
 /**
  * One scope's database. Every method is one transaction; `updateOutbox` runs `f` synchronously
@@ -143,20 +135,32 @@ export type OutboxUpdate<A> = (
  */
 export interface ScopeStorage {
   readonly readRecord: (
-    collection: CachedRecord["collection"],
+    collection: CachedCollection,
     id: string,
   ) => Effect.Effect<Option.Option<CachedRecord>, StorageError>;
   readonly readList: (
     collection: CachedCollection,
     key: string,
   ) => Effect.Effect<Option.Option<CachedList>, StorageError>;
-  readonly readCoverage: (key: string) => Effect.Effect<CacheCoverage, StorageError>;
+  readonly readLookup: (id: string) => Effect.Effect<Option.Option<LookupSnapshot>, StorageError>;
+  readonly readProgress: (
+    collection: CachedCollection,
+  ) => Effect.Effect<Option.Option<CollectionProgress>, StorageError>;
+  readonly readView: (key: string) => Effect.Effect<Option.Option<SavedView>, StorageError>;
+  readonly readCoverage: Effect.Effect<CacheCoverage, StorageError>;
   readonly readCheckpoint: Effect.Effect<Option.Option<Checkpoint>, StorageError>;
   readonly commitCache: (plan: CachePlan) => Effect.Effect<void, StorageError>;
   readonly readOutbox: Effect.Effect<ReadonlyArray<Intent>, StorageError>;
-  readonly readConfirmations: Effect.Effect<RecordConfirmations, StorageError>;
   /** Strict durability. `f` returns the next rows and a result; it must not throw or yield. */
   readonly updateOutbox: <A>(f: OutboxUpdate<A>) => Effect.Effect<A, StorageError>;
+  /**
+   * Atomically reduces the outbox and applies the derived local cache plan (if any) in one
+   * synchronous strict-durability transaction (ADR-0018 `OverlayMonotone`).
+   */
+  readonly settle: <A>(
+    f: OutboxUpdate<A>,
+    cachePlan?: (result: A) => CachePlan | null,
+  ) => Effect.Effect<A, StorageError>;
   /** Deletes every cached record, list and the checkpoint; the outbox stays. */
   readonly wipeCache: Effect.Effect<void, StorageError>;
   /**
@@ -365,7 +369,7 @@ export interface LocalRemoteService {
   /** The typed client minus store-owned endpoints; `guard` runs before every call. */
   readonly online: (
     guard: (call: OnlineCall) => Effect.Effect<void, UiError>,
-    read?: ViewRead,
+    intercept?: Intercept,
   ) => OnlineClient;
   readonly site: (request: SiteRequest) => Effect.Effect<SiteResponse, UiError>;
 }

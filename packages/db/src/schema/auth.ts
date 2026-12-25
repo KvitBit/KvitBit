@@ -279,6 +279,7 @@ export const oauthRefreshToken = authSchema.table(
     uniqueIndex("oauth_refresh_token_token_unique").on(t.token),
     index("oauth_refresh_token_client_id_idx").on(t.clientId),
     index("oauth_refresh_token_user_id_idx").on(t.userId),
+    index("oauth_refresh_token_reference_id_idx").on(t.referenceId),
     index("oauth_refresh_token_consent_id_idx").on(t.consentId),
   ],
 );
@@ -310,6 +311,7 @@ export const oauthAccessToken = authSchema.table(
     uniqueIndex("oauth_access_token_token_unique").on(t.token),
     index("oauth_access_token_client_id_idx").on(t.clientId),
     index("oauth_access_token_user_id_idx").on(t.userId),
+    index("oauth_access_token_reference_id_idx").on(t.referenceId),
     index("oauth_access_token_consent_id_idx").on(t.consentId),
     index("oauth_access_token_refresh_id_idx").on(t.refreshId),
   ],

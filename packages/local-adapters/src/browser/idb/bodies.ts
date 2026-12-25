@@ -7,13 +7,15 @@
 
 import {
   type CacheCoverage,
-  CachedCollection,
   CachedList,
   CachedRecord,
+  type CachePlan,
   Checkpoint,
+  CollectionProgress,
   Intent,
+  LookupSnapshot,
   type OutboxUpdate,
-  RecordConfirmations,
+  SavedView,
 } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Exit from "effect/Exit";
@@ -21,11 +23,12 @@ import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Schema from "effect/Schema";
 
-import { commitCacheBody } from "./cache-body";
+import { applyCommitCacheInTx, commitCacheBody } from "./cache-body";
 import type { TxBody } from "./request";
 import { CACHE_STORES, CHECKPOINT_KEY, LOST_AT_KEY, STORES, type StoreName } from "./schema";
 
 const decodeIntents = Schema.decodeUnknownExit(Schema.Array(Intent));
+const decodeProgress = Schema.decodeUnknownOption(CollectionProgress);
 const LostAt = Schema.Finite;
 const bySeq = Order.mapInput(Order.Number, (intent: Intent) => intent.seq);
 
@@ -44,27 +47,29 @@ const readRecord = (collection: string, id: string) =>
 const readList = (collection: string, key: string) =>
   readOne(STORES.lists, [collection, key], CachedList);
 
+const readLookup = (id: string) => readOne(STORES.lookups, id, LookupSnapshot);
+
+const readProgress = (collection: string) =>
+  readOne(STORES.progress, collection, CollectionProgress);
+
+const readView = (key: string) => readOne(STORES.views, key, SavedView);
+
 const readCheckpoint = readOne(STORES.meta, CHECKPOINT_KEY, Checkpoint);
 
 // IndexedDB delivers results in request order. Read the checkpoint last so
-// the markers and feed head all belong to the same readonly transaction.
-const readCoverage =
-  (key: string): TxBody<CacheCoverage> =>
-  (tx, settle) => {
-    const markers: CachedList[] = [];
-    for (const collection of CachedCollection.literals) {
-      readList(collection, key)(tx, {
-        abort: settle.abort,
-        ok: (row) => {
-          if (Option.isSome(row)) markers.push(row.value);
-        },
-      });
-    }
-    readCheckpoint(tx, {
-      abort: settle.abort,
-      ok: (checkpoint) => settle.ok({ checkpoint, markers }),
-    });
+// the progress rows and feed head all belong to the same readonly transaction.
+const readCoverage: TxBody<CacheCoverage> = (tx, settle) => {
+  const progress: CollectionProgress[] = [];
+  const request = tx.objectStore(STORES.progress).getAll();
+  request.onsuccess = () => {
+    const rows: ReadonlyArray<unknown> = request.result;
+    for (const row of rows) Option.map(decodeProgress(row), (item) => progress.push(item));
   };
+  readCheckpoint(tx, {
+    abort: settle.abort,
+    ok: (checkpoint) => settle.ok({ checkpoint, progress }),
+  });
+};
 
 /** Reads and decodes every intent, in creation order; `onIntents` runs inside the transaction. */
 const withIntents =
@@ -81,34 +86,40 @@ const withIntents =
 
 const readOutbox: TxBody<ReadonlyArray<Intent>> = withIntents((_, intents) => intents);
 
-// Keep acknowledgements across cache wipes but drop them with this scope.
-const confirmationKey = "recordConfirmations";
-const readConfirmations: TxBody<RecordConfirmations> = (tx, settle) => {
-  const request = tx.objectStore(STORES.retention).get(confirmationKey);
-  request.onsuccess = () =>
-    settle.ok(
-      Option.getOrElse(Schema.decodeUnknownOption(RecordConfirmations)(request.result), () => []),
-    );
+const writeOutboxDiff = (
+  store: IDBObjectStore,
+  current: ReadonlyArray<Intent>,
+  next: ReadonlyArray<Intent>,
+): void => {
+  const kept = new Set(Arr.map(next, (intent) => intent.id));
+  for (const intent of current) if (!kept.has(intent.id)) store.delete(intent.id);
+  for (const intent of next) store.put(intent);
 };
 
-/** Publish a confirmation and remove the intent in the same strict transaction. */
-const updateOutbox =
-  <A>(f: OutboxUpdate<A>): TxBody<A> =>
-  (tx, settle) => {
-    readConfirmations(tx, {
-      ...settle,
-      ok: (confirmed) => {
-        withIntents((store, current) => {
-          const [next, result, confirmations] = f(current, confirmed);
-          if (confirmations !== undefined)
-            tx.objectStore(STORES.retention).put(confirmations, confirmationKey);
-          const kept = new Set(Arr.map(next, (intent) => intent.id));
-          for (const intent of current) if (!kept.has(intent.id)) store.delete(intent.id);
-          for (const intent of next) store.put(intent);
-          return result;
-        })(tx, settle);
-      },
-    });
+const updateOutbox = <A>(f: OutboxUpdate<A>): TxBody<A> =>
+  withIntents((store, current) => {
+    const [next, result] = f(current);
+    writeOutboxDiff(store, current, next);
+    return result;
+  });
+
+const settleTx =
+  <A>(f: OutboxUpdate<A>, cachePlan?: (result: A) => CachePlan | null): TxBody<A> =>
+  (tx, done) => {
+    const store = tx.objectStore(STORES.outbox);
+    const request = store.getAll();
+    request.onsuccess = () =>
+      Exit.match(decodeIntents(request.result), {
+        onFailure: () => done.abort("an outbox row does not decode"),
+        onSuccess: (intents) => {
+          const current = Arr.sort(intents, bySeq);
+          const [next, result] = f(current);
+          const plan = cachePlan?.(result) ?? null;
+          writeOutboxDiff(store, current, next);
+          if (plan === null) return done.ok(result);
+          applyCommitCacheInTx({ tx, plan, onDone: () => done.ok(result) });
+        },
+      });
   };
 
 /** An undecodable stamp reads as absent: the next lost-session boot stamps it again. */
@@ -151,7 +162,12 @@ export const OUTBOX_READ = {
   durability: "default",
 } as const;
 export const OUTBOX_WRITE = {
-  stores: [STORES.outbox, STORES.retention],
+  stores: [STORES.outbox],
+  mode: "readwrite",
+  durability: "strict",
+} as const;
+export const SETTLE_WRITE = {
+  stores: [STORES.outbox, ...CACHE_STORES],
   mode: "readwrite",
   durability: "strict",
 } as const;
@@ -171,11 +187,14 @@ export const RETENTION_WRITE = {
 export const Bodies = {
   readRecord,
   readList,
+  readLookup,
+  readProgress,
+  readView,
   readCheckpoint,
   readCoverage,
   readOutbox,
-  readConfirmations,
   updateOutbox,
+  settle: settleTx,
   wipeCache,
   readLostAt,
   updateLostAt,

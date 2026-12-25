@@ -94,7 +94,7 @@ describe("webhooks guide parity", () => {
     }
     const topics = Arr.flatMap(blocksOf("Topics"), (b) => (b._tag === "Section" ? [b.title] : []));
     expect(topics).toEqual([...AlertTopic.literals]);
-    expect(topics).toHaveLength(18);
+    expect(topics).toHaveLength(19);
   });
 
   test("the envelope table lists exactly every topic event's fields", () => {

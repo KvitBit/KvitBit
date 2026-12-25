@@ -7,7 +7,8 @@ import type { Caller } from "../caller";
 import { ContactDefaults } from "../contact";
 import type { Conflict, Forbidden, Invalid, NotFound, Unavailable } from "../errors";
 import { ContactId, PriceListItemId } from "../ids";
-import type { Page, RequestOptions } from "../vocabulary";
+import type { RequestOptions } from "../ports";
+import type { Page } from "../vocabulary";
 import { CurrencyCode, VatTreatment } from "../vocabulary";
 
 export const ContactRole = Schema.Literals(["customer", "supplier"]);
@@ -52,6 +53,7 @@ const ContactFields = {
  * replaces the whole override set.
  */
 export const ContactInput = Schema.Struct({
+  id: Schema.optional(ContactId),
   roles: ContactRole.pipe(Schema.NonEmptyArray, Schema.optional),
   name: Schema.optional(Name),
   ico: Schema.optional(OptionalText),
@@ -102,8 +104,11 @@ export class Contacts extends Context.Service<
     ) => Effect.Effect<ContactView, Invalid | NotFound | Unavailable | Forbidden>;
     readonly save: (
       caller: Caller,
-      input: ContactInput & { readonly id?: ContactId; readonly expectedRevision?: number },
-      opts?: RequestOptions,
+      input: ContactInput & {
+        readonly id?: ContactId | undefined;
+        readonly expectedRevision?: number | undefined;
+      },
+      opts?: RequestOptions & { readonly create?: boolean },
     ) => Effect.Effect<ContactView, Invalid | NotFound | Conflict | Unavailable | Forbidden>;
     readonly archive: (
       caller: Caller,
@@ -113,10 +118,16 @@ export class Contacts extends Context.Service<
       caller: Caller,
       id: ContactId,
     ) => Effect.Effect<ContactView, NotFound | Unavailable | Forbidden>;
+    /** Exact active-Contact lookup by normalized IČO (whitespace stripped). Null when absent. */
+    readonly findByIco: (
+      caller: Caller,
+      ico: string,
+    ) => Effect.Effect<ContactView | null, Unavailable | Forbidden>;
     readonly search: (
       caller: Caller,
       q: {
         readonly text?: string;
+        readonly ico?: string;
         readonly role?: ContactRole;
         readonly cursor?: string;
         readonly limit?: number; // 1 to 100, default 50
@@ -137,6 +148,7 @@ const DecimalString = Schema.String.pipe(
  * a nullable one.
  */
 export const PriceListItemInput = Schema.Struct({
+  id: Schema.optional(PriceListItemId),
   name: Schema.optional(Name),
   description: Schema.optional(OptionalText),
   unit: Schema.optional(OptionalText),
@@ -168,10 +180,10 @@ export class PriceList extends Context.Service<
     readonly save: (
       caller: Caller,
       input: PriceListItemInput & {
-        readonly id?: PriceListItemId;
-        readonly expectedRevision?: number;
+        readonly id?: PriceListItemId | undefined;
+        readonly expectedRevision?: number | undefined;
       },
-      opts?: RequestOptions,
+      opts?: RequestOptions & { readonly create?: boolean },
     ) => Effect.Effect<PriceListItemView, Invalid | NotFound | Conflict | Unavailable | Forbidden>;
     readonly archive: (
       caller: Caller,

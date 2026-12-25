@@ -10,7 +10,7 @@ import { BankMailWebhookRoutesLive } from "./bankMailWebhook";
 import { DavRoutesLive } from "./dav/routes";
 import { CorsLive } from "./edge/cors";
 import { MobileVersionLive } from "./edge/mobileVersion";
-import { RequestIdsLive } from "./edge/requestId";
+import { RequestIdsLive, TrustedIntermediaryLive } from "./edge/requestId";
 import { FeedbackRoutesLive } from "./feedback/routes";
 import { HealthRoutesLive } from "./health";
 import { SiteDiscoveryRoutesLive } from "./site/routes";
@@ -21,6 +21,7 @@ export { RateLimiter, RateLimiterMemory, RateLimiterSql } from "./edge/RateLimit
 export { SsrRoutesLive };
 
 export const HttpCoreRoutesLive = Layer.mergeAll(
+  TrustedIntermediaryLive,
   RequestIdsLive,
   CorsLive,
   MobileVersionLive,

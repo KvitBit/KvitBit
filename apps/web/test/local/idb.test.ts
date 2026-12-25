@@ -1,11 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import {
+  Bodies,
+  type Connection,
   classify,
   type IdbEnvironment,
   makeConnection,
   parseScope,
   persistenceLayer,
   SCOPE_VERSION,
+  scopeStorage,
+  type TxBody,
+  type TxSpec,
   WEB_NAMESPACE,
 } from "@kvitbit/local-adapters/browser";
 import {
@@ -17,10 +22,13 @@ import {
   emptyPlan,
   INTENT_KINDS,
   type Intent,
+  LocalMemory,
   LocalPersistence,
   type LocalPersistenceService,
   type PersistenceEvent,
   type ScopeStorage,
+  type StorageError,
+  StorageQuota,
 } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -29,6 +37,7 @@ import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as References from "effect/References";
 import * as Stream from "effect/Stream";
+import { IDBFactory } from "fake-indexeddb";
 import fc from "fast-check";
 import { account, fakeIndexedDb, Rows, withoutDatabasesList, workspace } from "./fixtures";
 
@@ -246,6 +255,208 @@ describe("IndexedDB persistence: cache", () => {
     expect(result.after).toEqual(Option.none());
     expect(result.record).toEqual(Option.none());
     expect(idsOf(result.outbox)).toEqual(["i1"]);
+  });
+});
+
+// --- ADR-0018 atomic settle ----------------------------------------------------------------------
+
+/** Removes `id` from the outbox and reports whether it was there. */
+const removeIntent =
+  (id: string) =>
+  (current: ReadonlyArray<Intent>): readonly [ReadonlyArray<Intent>, boolean] => [
+    Arr.filter(current, (row) => row.id !== id),
+    Arr.some(current, (row) => row.id === id),
+  ];
+
+const settleProgram = (first: CachePlan, settled: CachePlan) => (storage: ScopeStorage) =>
+  Effect.gen(function* () {
+    yield* storage.updateOutbox(() => [[intent("i1", 1), intent("i2", 2)], undefined]);
+    yield* storage.commitCache(first);
+    const removed = yield* storage.settle(removeIntent("i1"), (found) => (found ? settled : null));
+    const outbox = yield* storage.readOutbox;
+    const cache = yield* snapshot(storage);
+    return { removed, outbox: idsOf(outbox), cache };
+  });
+
+const memoryStorage = Effect.gen(function* () {
+  const origin = yield* LocalMemory.makeOrigin;
+  const layer = yield* LocalMemory.tab(origin, { locksAvailable: true });
+  return yield* Effect.flatMap(LocalPersistence, (persistence) => persistence.open(workspace)).pipe(
+    Effect.provide(layer),
+  );
+});
+
+/**
+ * A real connection that logs each transaction and fails the next `failNext` read-write ones
+ * (never the wipe) with QuotaExceeded, as `quota.test.ts` does for `commitCache`.
+ */
+const loggingConnection = Effect.gen(function* () {
+  const log: Array<string> = [];
+  const quota = { failNext: 0 };
+  const real = yield* makeConnection({
+    factory: new IDBFactory(),
+    name: "kvitbit-web:u1:w1",
+    scope: workspace,
+    publish: () => undefined,
+    opened: Effect.void,
+  });
+  const runTx = <A>(spec: TxSpec, body: TxBody<A>): Effect.Effect<A, StorageError> =>
+    Effect.suspend(() => {
+      const name =
+        body === Bodies.wipeCache ? "wipe" : `${spec.mode}:${Arr.join(spec.stores, ",")}`;
+      log.push(name);
+      if (spec.mode === "readwrite" && name !== "wipe" && quota.failNext > 0) {
+        quota.failNext -= 1;
+        return Effect.fail(StorageQuota.make({}));
+      }
+      return real.run(spec, body);
+    });
+  const connection: Connection = { ...real, run: runTx };
+  return { storage: scopeStorage(connection), log, quota };
+});
+
+const SETTLE_TX = "readwrite:outbox,records,lists,lookups,progress,views,meta";
+
+/** A pre-mutation cached revision, the settle plan that confirms revision 2, and its checkpoint. */
+const seeded = {
+  ...emptyPlan,
+  putRecords: [record("contacts", "a", 1)],
+  checkpoint: Option.some(checkpoint("c1")),
+};
+const confirmed = {
+  ...emptyPlan,
+  putRecords: [record("contacts", "a", 2)],
+  checkpoint: Option.some(checkpoint("c2")),
+};
+
+const seedForQuota = Effect.gen(function* () {
+  const harness = yield* loggingConnection;
+  yield* harness.storage.updateOutbox(() => [[intent("i1", 1), intent("i2", 2)], undefined]);
+  yield* harness.storage.commitCache(seeded);
+  harness.log.length = 0;
+  return harness;
+});
+
+const afterSettle = (storage: ScopeStorage, failNext: number, quota: { failNext: number }) =>
+  Effect.gen(function* () {
+    quota.failNext = failNext;
+    const exit = yield* Effect.exit(storage.settle(removeIntent("i1"), () => confirmed));
+    const outbox = yield* storage.readOutbox;
+    const cached = yield* storage.readRecord("contacts", "a");
+    const stored = yield* storage.readCheckpoint;
+    return {
+      exit,
+      outbox: idsOf(outbox),
+      revision: Option.map(cached, (row) => row.revision),
+      checkpoint: Option.map(stored, (row) => row.cursor),
+    };
+  });
+
+describe("IndexedDB persistence: atomic settle (ADR-0018)", () => {
+  test("settle matches the memory adapter and the ui-port reference semantics, under forced yields", async () => {
+    await fc.assert(
+      fc.asyncProperty(planArbitrary, planArbitrary, async (first, settled) => {
+        const { environment } = fakeIndexedDb();
+        const idb = await run(environment, (persistence) =>
+          Effect.flatMap(persistence.open(workspace), settleProgram(first, settled)),
+        );
+        const memory = await Effect.runPromise(
+          memoryStorage.pipe(Effect.flatMap(settleProgram(first, settled))),
+        );
+        const expected = CachePlanner.applyCachePlan(
+          CachePlanner.applyCachePlan(emptyCache, first),
+          settled,
+        );
+        expect(idb).toEqual(memory);
+        expect(idb).toEqual({ removed: true, outbox: ["i2"], cache: asComparable(expected) });
+      }),
+      { numRuns: 40 },
+    );
+  });
+
+  test("the outbox reduction and its cache plan commit in one transaction", async () => {
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const { storage, log } = yield* loggingConnection;
+        yield* storage.updateOutbox(() => [[intent("i1", 1)], undefined]);
+        log.length = 0;
+        yield* storage.settle(removeIntent("i1"), () => confirmed);
+        const withPlan = [...log];
+        log.length = 0;
+        yield* storage.settle(removeIntent("gone"), () => null);
+        return { withPlan, withoutPlan: [...log] };
+      }),
+    );
+    expect(result.withPlan).toEqual([SETTLE_TX]);
+    expect(result.withoutPlan).toEqual([SETTLE_TX]);
+  });
+
+  test("a cache write that fails inside the settle rolls back the outbox reduction", async () => {
+    const { environment } = fakeIndexedDb();
+    const result = await run(environment, (persistence) =>
+      Effect.gen(function* () {
+        const storage = yield* persistence.open(workspace);
+        yield* storage.updateOutbox(() => [[intent("i1", 1)], undefined]);
+        yield* storage.commitCache(seeded);
+        // Structured clone runs the getter: the cache put throws inside the settle transaction.
+        const body = {
+          get reply(): string {
+            throw new Error("unclonable");
+          },
+        };
+        const unclonable = { ...record("contacts", "a", 2), body };
+        const exit = yield* Effect.exit(
+          storage.settle(removeIntent("i1"), () => ({ ...emptyPlan, putRecords: [unclonable] })),
+        );
+        const outbox = yield* storage.readOutbox;
+        const cached = yield* storage.readRecord("contacts", "a");
+        return { exit, outbox: idsOf(outbox), revision: Option.map(cached, (row) => row.revision) };
+      }),
+    );
+    expect(Exit.isFailure(result.exit)).toBe(true);
+    expect(result.outbox).toEqual(["i1"]);
+    expect(result.revision).toEqual(Option.some(1));
+  });
+
+  test("over quota, settle wipes the cache first and retries without the checkpoint", async () => {
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const { storage, log, quota } = yield* seedForQuota;
+        return { ...(yield* afterSettle(storage, 1, quota)), log: [...log] };
+      }),
+    );
+    expect(Exit.isSuccess(result.exit)).toBe(true);
+    expect(result.log.slice(0, 3)).toEqual([SETTLE_TX, "wipe", SETTLE_TX]);
+    expect(result.outbox).toEqual(["i2"]);
+    expect(result.revision).toEqual(Option.some(2));
+    expect(result.checkpoint).toEqual(Option.none());
+  });
+
+  test("a second quota failure settles the outbox alone, after the wipe, so no stale revision shows", async () => {
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const { storage, log, quota } = yield* seedForQuota;
+        return { ...(yield* afterSettle(storage, 2, quota)), log: [...log] };
+      }),
+    );
+    expect(Exit.isSuccess(result.exit)).toBe(true);
+    expect(result.log.slice(0, 4)).toEqual([SETTLE_TX, "wipe", SETTLE_TX, "readwrite:outbox"]);
+    expect(result.outbox).toEqual(["i2"]);
+    // Neither the pre-mutation revision 1 nor a partial write survives: the cache stays wiped.
+    expect(result.revision).toEqual(Option.none());
+    expect(result.checkpoint).toEqual(Option.none());
+  });
+
+  test("when even the outbox-only settle is over quota, the intent stays queued", async () => {
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const { storage, quota } = yield* seedForQuota;
+        return yield* afterSettle(storage, 3, quota);
+      }),
+    );
+    expect(result.exit).toEqual(Exit.fail(StorageQuota.make({})));
+    expect(result.outbox).toEqual(["i1", "i2"]);
+    expect(result.revision).toEqual(Option.none());
   });
 });
 
@@ -478,7 +689,7 @@ describe("IndexedDB persistence: connection lifecycle", () => {
   test("SCOPE_VERSION matches the known INTENT_KINDS vocabulary (ADR-0014 invariant 2)", () => {
     // Adding an IntentKind must bump SCOPE_VERSION in both apps/web and apps/mobile so older tabs
     // receive versionchange instead of failing to decode the new outbox row.
-    expect(SCOPE_VERSION).toBe(5);
+    expect(SCOPE_VERSION).toBe(6);
     expect([...INTENT_KINDS]).toEqual([
       "priceList.create",
       "priceList.update",

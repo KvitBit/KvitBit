@@ -22,18 +22,16 @@ import { ApiProvider } from "../../runtime/api-provider-view";
 import { ApiContext, type ApiRunner } from "../../runtime/api-runtime";
 import { makeAuthFetch } from "../../session/auth-http";
 import { type Session, SessionContext } from "../../session/session-context";
-import { SessionProvider } from "../../session/session-provider";
 import { backButtonsAt } from "../../testing/back-buttons";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { allText, hostTree } from "../../testing/element-tree";
 import { eventually } from "../../testing/eventually";
 import { expoRouterStandIn, installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { lookupResponse } from "../../testing/lookups";
-import { TestProviders } from "../../testing/providers";
+import { SignedInTestSession, TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
 import { TemplatesProbe } from "../../testing/test-probes";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
-import { PendingWrites } from "../shared/pending-writes";
 import {
   buildScheduleEvery,
   buildTemplateInput,
@@ -62,6 +60,7 @@ installExpoRouterStandIn(() => ({
 
 const { TemplatesListScreen } = await import("./templates-list-screen");
 const { TemplateDetailScreen } = await import("./template-detail-screen");
+const { SyncScreen } = await import("../sync/sync-screen");
 const { TemplateActionsProbe, TemplateFormActionsProbe } = await import(
   "./template-actions.test-probe"
 );
@@ -373,8 +372,8 @@ describe("templates screens and API integration", () => {
 
   const within = (node: ReactElement) => (
     <TestProviders overlay={recordedOverlay()}>
-      <ApiProvider token="tok" origin={server.url.origin}>
-        <SessionProvider origin={server.url.origin}>
+      <SignedInTestSession origin={server.url.origin}>
+        <ApiProvider token="tok" origin={server.url.origin}>
           <WorkspaceProvider
             workspace={WORKSPACE}
             workspaces={[WORKSPACE]}
@@ -382,8 +381,8 @@ describe("templates screens and API integration", () => {
           >
             {node}
           </WorkspaceProvider>
-        </SessionProvider>
-      </ApiProvider>
+        </ApiProvider>
+      </SignedInTestSession>
     </TestProviders>
   );
 
@@ -864,7 +863,13 @@ describe("templates screens and API integration", () => {
         await root.render(
           <ApiContext.Provider value={api}>
             <TestProviders overlay={overlay}>
-              <PendingWrites workspaceId={WS_ID} />
+              <WorkspaceProvider
+                workspace={WORKSPACE}
+                workspaces={[WORKSPACE]}
+                reload={() => undefined}
+              >
+                <SyncScreen />
+              </WorkspaceProvider>
             </TestProviders>
           </ApiContext.Provider>,
         );
@@ -899,24 +904,32 @@ describe("templates screens and API integration", () => {
         api.store((store) =>
           call({
             ...store,
-            outbox: () =>
-              Effect.succeed([
-                {
-                  id: "detach",
-                  kind: "templates.removeSchedule",
-                  scope: { _tag: "Workspace", workspaceId: WS_ID, userId: "conflicted-removal" },
-                  aggregate: `template:${TPL_1}`,
-                  target: { _tag: "Server", id: TPL_1 },
-                  requestKey: "detach",
-                  expectedRevision: 1,
-                  payload: null,
-                  attempts: 1,
-                  firstSentAt: 1,
-                  createdAt: 1,
-                  seq: 1,
-                  state: { _tag: "Stale", reason: "revisionChanged" },
-                },
-              ]),
+            outbox: (scope) =>
+              Effect.succeed(
+                scope._tag === "Account"
+                  ? []
+                  : [
+                      {
+                        id: "detach",
+                        kind: "templates.removeSchedule",
+                        scope: {
+                          _tag: "Workspace",
+                          workspaceId: WS_ID,
+                          userId: "conflicted-removal",
+                        },
+                        aggregate: `template:${TPL_1}`,
+                        target: { _tag: "Server", id: TPL_1 },
+                        requestKey: "detach",
+                        expectedRevision: 1,
+                        payload: null,
+                        attempts: 1,
+                        firstSentAt: 1,
+                        createdAt: 1,
+                        seq: 1,
+                        state: { _tag: "Stale", reason: "revisionChanged" },
+                      },
+                    ],
+              ),
           }),
         ),
     };
@@ -924,7 +937,13 @@ describe("templates screens and API integration", () => {
       await root.render(
         <ApiContext.Provider value={conflicted}>
           <TestProviders overlay={recordedOverlay()}>
-            <PendingWrites workspaceId={WS_ID} />
+            <WorkspaceProvider
+              workspace={WORKSPACE}
+              workspaces={[WORKSPACE]}
+              reload={() => undefined}
+            >
+              <SyncScreen />
+            </WorkspaceProvider>
           </TestProviders>
         </ApiContext.Provider>,
       );
@@ -1002,7 +1021,7 @@ describe("templates screens and API integration", () => {
     try {
       await root.render(
         <TestProviders overlay={recordedOverlay()}>
-          <SessionProvider origin={trailingServer.url.origin}>
+          <SignedInTestSession origin={trailingServer.url.origin}>
             <ApiProvider token="tok" origin={trailingServer.url.origin}>
               <WorkspaceProvider
                 workspace={WORKSPACE}
@@ -1020,7 +1039,7 @@ describe("templates screens and API integration", () => {
                 />
               </WorkspaceProvider>
             </ApiProvider>
-          </SessionProvider>
+          </SignedInTestSession>
         </TestProviders>,
       );
 

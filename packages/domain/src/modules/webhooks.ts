@@ -17,6 +17,7 @@ import {
   AlertSeverity,
   type AlertTopic,
   ApiKeyCreatedV1,
+  BankMailFeedFailedV1,
   BankPaymentMatchedV1,
   BankPaymentUnmatchedV1,
   CarddavServerDamagedV1,
@@ -136,6 +137,18 @@ const OPERATIONAL_TOPIC_PARAMS = {
       amount: (s) => s.annotate({ description: "Movement amount as a decimal string, if parsed." }),
       currency: (s) => s.annotate({ description: "ISO 4217 currency code, if parsed." }),
       variableSymbol: (s) => s.annotate({ description: "Parsed variable symbol, if present." }),
+    }),
+  ),
+  "bank_mail_feed.failed": BankMailFeedFailedV1.mapFields(
+    Struct.evolve({
+      bankAccountId: (s) =>
+        s.annotate({ description: "The Bank Account whose Bank Mail Feed received the email." }),
+      inboundLogId: (s) =>
+        s.annotate({ description: "The 14-day inbound log entry id, if recorded." }),
+      reason: (s) =>
+        s.annotate({
+          description: "Why the inbound bank email failed (`auth_rejected` or `unparseable`).",
+        }),
     }),
   ),
 } as const;
@@ -283,8 +296,8 @@ const TOPIC_DESCRIPTIONS = {
   "carddav.server_damaged":
     "A connected CardDAV address book has failed long enough that its sync schedules are paused.",
   "bank_payment.matched": "A Bank Movement was automatically matched and recorded as a Payment.",
-  "bank_payment.unmatched":
-    "A Bank Movement or inbound bank email requires manual review or failed authentication.",
+  "bank_payment.unmatched": "A Bank Movement requires manual review.",
+  "bank_mail_feed.failed": "An inbound bank email failed authentication or could not be parsed.",
   "document.issued": "A document was issued in the workspace.",
   "document.cancelled": "An issued document was cancelled.",
   "document.paid": "A document transitioned into a paid or overpaid settlement state.",
@@ -346,6 +359,7 @@ export const WEBHOOK_TOPIC_EVENTS = {
     "bank_payment.unmatched",
     TOPIC_PARAMS["bank_payment.unmatched"],
   ),
+  "bank_mail_feed.failed": eventOf("bank_mail_feed.failed", TOPIC_PARAMS["bank_mail_feed.failed"]),
   "document.issued": eventOf("document.issued", TOPIC_PARAMS["document.issued"]),
   "document.cancelled": eventOf("document.cancelled", TOPIC_PARAMS["document.cancelled"]),
   "document.paid": eventOf("document.paid", TOPIC_PARAMS["document.paid"]),
@@ -368,6 +382,7 @@ export const WebhookEvent = Schema.Union([
   WEBHOOK_TOPIC_EVENTS["carddav.server_damaged"],
   WEBHOOK_TOPIC_EVENTS["bank_payment.matched"],
   WEBHOOK_TOPIC_EVENTS["bank_payment.unmatched"],
+  WEBHOOK_TOPIC_EVENTS["bank_mail_feed.failed"],
   WEBHOOK_TOPIC_EVENTS["document.issued"],
   WEBHOOK_TOPIC_EVENTS["document.cancelled"],
   WEBHOOK_TOPIC_EVENTS["document.paid"],

@@ -20,11 +20,10 @@ import { Linking } from "react-native";
 import { makeSessionApiRunner } from "../../runtime/api-client-runtime";
 import { ApiProvider } from "../../runtime/api-provider-view";
 import { ApiContext } from "../../runtime/api-runtime";
-import { SessionProvider } from "../../session/session-provider";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { eventually } from "../../testing/eventually";
 import { lookupResponse } from "../../testing/lookups";
-import { TestProviders } from "../../testing/providers";
+import { SignedInTestSession, TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
 import { installUiShim, restoreRealUi } from "../../testing/ui-stand-in";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
@@ -391,7 +390,7 @@ describe("Bank Mail Feed settings panel", () => {
   ) {
     await root.render(
       <TestProviders locale="en" overlay={overlay}>
-        <SessionProvider origin={origin}>
+        <SignedInTestSession origin={origin} token={null}>
           <ApiProvider token={null} origin={origin}>
             <WorkspaceProvider
               workspace={WORKSPACE}
@@ -401,7 +400,7 @@ describe("Bank Mail Feed settings panel", () => {
               <BankAccountsSection key={key} />
             </WorkspaceProvider>
           </ApiProvider>
-        </SessionProvider>
+        </SignedInTestSession>
       </TestProviders>,
     );
 
@@ -939,7 +938,7 @@ describe("Bank Mail Feed settings panel", () => {
     try {
       await root.render(
         <TestProviders locale="en" overlay={overlay}>
-          <SessionProvider origin={origin}>
+          <SignedInTestSession origin={origin} token={null} userId="feed-offline-test">
             <ApiContext.Provider value={api}>
               <WorkspaceProvider
                 workspace={WORKSPACE}
@@ -949,7 +948,7 @@ describe("Bank Mail Feed settings panel", () => {
                 <BankAccountsSection key="feed-queued-offline" />
               </WorkspaceProvider>
             </ApiContext.Provider>
-          </SessionProvider>
+          </SignedInTestSession>
         </TestProviders>,
       );
 

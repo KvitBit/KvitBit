@@ -5,7 +5,7 @@ import {
   CurrencyCode,
   DocumentId,
   ExpenseId,
-  ExpenseView,
+  type ExpenseView,
   IsoDate,
   type RegistryResult,
   ReportView,
@@ -23,11 +23,10 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
-import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type { ReactElement } from "react";
 import { View } from "react-native";
-import { makeApiRunner } from "../../runtime/api-client-runtime";
+import { makeApiRunner, makeSessionApiRunner } from "../../runtime/api-client-runtime";
 import { ApiProvider } from "../../runtime/api-provider-view";
 import { SessionProvider } from "../../session/session-provider";
 import { installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
@@ -120,8 +119,6 @@ const within = (node: ReactElement) => <TestProviders>{node}</TestProviders>;
 
 const expenseId = (n: number) =>
   ExpenseId.make(`01937c7a-0000-7000-8000-${Str.padStart(12, "0")(String(n))}`);
-const encodeExpenseWire = (value: ExpenseView) =>
-  Effect.runSync(Schema.encodeEffect(Schema.toCodecJson(ExpenseView))(value));
 const linkedExpense = (id: ExpenseId, supplierDocumentNumber: string): ExpenseView => ({
   id,
   revision: 1,
@@ -152,71 +149,47 @@ const linkedExpense = (id: ExpenseId, supplierDocumentNumber: string): ExpenseVi
 });
 
 describe("supplier expense history", () => {
-  test("follows the expense cursor, matches the linked ID and preserves list order", async () => {
-    const ids = Array.from({ length: 7 }, (_, index) => expenseId(index + 10));
+  test("queries by supplierContactId without N+1 detail reads and preserves list order", async () => {
     const first = expenseId(10);
     const last = expenseId(16);
-    const removed = expenseId(15);
     const queries: string[] = [];
-    const reads: string[] = [];
-    let active = 0;
-    let peak = 0;
-    let failLast = false;
+    const detailReads: string[] = [];
+    let failSecondPage = false;
     const server = Bun.serve({
       port: 0,
-      fetch: async (request) => {
+      fetch: (request) => {
         const url = new URL(request.url);
         if (Str.endsWith("/expenses")(url.pathname)) {
           queries.push(url.search);
           const second = url.searchParams.has("cursor");
+          if (second && failSecondPage) {
+            return Response.json({ _tag: "Unavailable", dependency: "database" }, { status: 503 });
+          }
+          const summary = (id: ExpenseId, supplierDocumentNumber: string) => ({
+            id,
+            revision: 1,
+            status: "complete",
+            supplierContactId: sampleContact.id,
+            supplierName: sampleContact.name,
+            supplierDocumentNumber,
+            variableSymbol: null,
+            issuedOn: "2026-11-26",
+            total: "200",
+            currency: "CZK",
+            settlement: "unpaid",
+            category: null,
+            tags: [],
+            attachments: 0,
+          });
           return Response.json({
-            items: Arr.map(second ? [first, last] : ids.slice(0, -1), (listedId) => ({
-              id: listedId,
-              revision: 1,
-              status: "complete",
-              supplierName: sampleContact.name,
-              supplierDocumentNumber: null,
-              variableSymbol: null,
-              issuedOn: "2026-11-26",
-              currency: "CZK",
-              total: "200",
-              settlement: "unpaid",
-              category: null,
-              tags: [],
-              attachments: 0,
-            })),
+            items: second
+              ? [summary(first, "FIRST"), summary(last, "LATER")]
+              : [summary(first, "FIRST")],
             nextCursor: second ? null : "expense-next",
           });
         }
-        const id = ExpenseId.make(Str.split("/")(url.pathname).at(-1) ?? "");
-        reads.push(id);
-        peak = Math.max(peak, ++active);
-        await Bun.sleep(id === first ? 30 : 5);
-        active -= 1;
-        if (id === removed)
-          return Response.json({ _tag: "NotFound", entity: "Expense", id }, { status: 404 });
-        if (id === last && failLast) {
-          return Response.json({ _tag: "Unavailable", dependency: "database" }, { status: 503 });
-        }
-        const record = linkedExpense(id, id === first ? "FIRST" : "LATER");
-        return Response.json(
-          encodeExpenseWire(
-            id === first || id === last
-              ? record
-              : {
-                  ...record,
-                  supplier: {
-                    contactId:
-                      id === expenseId(11)
-                        ? ContactId.make("01937c7a-0000-7000-8000-000000000099")
-                        : null,
-                    name: sampleContact.name,
-                    ico: null,
-                    dic: null,
-                  },
-                },
-          ),
-        );
+        detailReads.push(url.pathname);
+        return Response.json({ _tag: "NotFound", entity: "Expense", id: first }, { status: 404 });
       },
     });
     const runner = makeApiRunner(server.url.origin, sessionCookie, () => "en");
@@ -238,16 +211,17 @@ describe("supplier expense history", () => {
         "expense-next",
       ]);
       expect(
-        Arr.map(queries, (query) => Arr.sort(new URLSearchParams(query).keys(), Order.String)),
-      ).toEqual([["limit"], ["cursor", "limit"]]);
+        Arr.map(queries, (query) => new URLSearchParams(query).get("supplierContactId")),
+      ).toEqual([sampleContact.id, sampleContact.id]);
       expect(
-        new Set(Arr.map(queries, (query) => new URLSearchParams(query).get("limit"))).size,
-      ).toBe(1);
-      expect(Arr.sort(reads, Order.String)).toEqual(Arr.sort(ids, Order.String));
-      expect(peak).toBeGreaterThan(1);
-      expect(peak).toBeLessThanOrEqual(4);
+        Arr.map(queries, (query) => Arr.sort(new URLSearchParams(query).keys(), Order.String)),
+      ).toEqual([
+        ["limit", "supplierContactId"],
+        ["cursor", "limit", "supplierContactId"],
+      ]);
+      expect(detailReads).toEqual([]);
 
-      failLast = true;
+      failSecondPage = true;
       const failed = await Effect.runPromiseExit(load);
       expect(Exit.isFailure(failed) && fromCause(failed.cause)._tag).toBe("Unavailable");
     } finally {
@@ -352,16 +326,6 @@ describe("contact conflict review", () => {
     ).toBe(true);
     expect(discarded).toEqual([row.id]);
   });
-  test("deduplicates device reminders and rejects other workspaces and signed out users", async () => {
-    const { editReminders } = await import("../shared/edit-model");
-    const rows = [row, { ...row, id: "follower" }];
-    const reminders = editReminders({ rows, userId: "u", workspaceId: workspace.id });
-    expect(reminders).toHaveLength(1);
-    expect(reminders[0]).not.toHaveProperty("payload");
-    expect(editReminders({ rows, userId: "other", workspaceId: workspace.id })).toEqual([]);
-    expect(editReminders({ rows, userId: "u", workspaceId: "other" })).toEqual([]);
-    expect(editReminders({ rows: [], userId: "u", workspaceId: workspace.id })).toEqual([]);
-  });
 });
 
 describe("contacts model", () => {
@@ -462,7 +426,13 @@ describe("contacts model", () => {
         return Response.json(sampleContact);
       },
     });
-    const api = makeApiRunner(server.url.origin, sessionCookie, () => "en");
+    const api = makeSessionApiRunner({
+      origin: server.url.origin,
+      credentials: sessionCookie,
+      acceptLanguage: () => "en",
+      userId: "contacts-test-user",
+      ephemeral: true,
+    });
     try {
       const saved = await api.store((store) =>
         applyRegistryPreview({

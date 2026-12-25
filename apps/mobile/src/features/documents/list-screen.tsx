@@ -1,4 +1,4 @@
-import { canImportData } from "@kvitbit/ui-port/view-models";
+import { canImportData, DocumentListQuery, roleCan } from "@kvitbit/ui-port/view-models";
 /**
  * Documents list screen (`app/w/[ws]/documents/index.tsx`): search, kind/status/settlement/overdue
  * filters, quick create (invoice, proforma, credit note), badges, and tabular currency amounts.
@@ -15,7 +15,6 @@ import {
 import { documentRowTitle, formatDate, formatMoney } from "@kvitbit/ui-port/format";
 import type { Translator } from "@kvitbit/ui-port/i18n";
 import type { LocalSnapshot, LocalStoreService, PendingCreate } from "@kvitbit/ui-port/local";
-import { DocumentListQuery } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Schema from "effect/Schema";
 import { router, useLocalSearchParams } from "expo-router";
@@ -34,6 +33,7 @@ import {
   Card,
   EmptyState,
   ListRow,
+  ListRowWithActions,
   ListSkeleton,
   RemoteView,
   Screen,
@@ -99,7 +99,7 @@ function DocumentsList({
     workspaceId: workspace.id,
     collections: [],
   });
-  const canWrite = workspace.role !== "accountant";
+  const canWrite = roleCan(workspace.role, "document.draft");
 
   const resultCount =
     list.state._tag === "Ready" && !list.hasMore ? list.state.value.length : undefined;
@@ -366,38 +366,34 @@ function DocumentRow({
     (doc.settlement === "unpaid" || doc.settlement === "partially_paid");
   const canCopyShareLink = !workspace.closed && isIssuedInvoice;
   return (
-    <View className="flex-row items-center">
-      <View className="min-w-0 flex-1">
-        <ListRow
-          testID={`document-row-${doc.id}`}
-          layout="stacked"
-          chevron={!canCopyShareLink}
-          title={row.title}
-          subtitle={row.meta}
-          trailing={formatMoney(locale, doc.total)}
-          {...(doc.locked ? { leading: Lock } : {})}
-          badge={
-            <View className="flex-row flex-wrap gap-1">
-              {doc.kind !== "invoice" && <Badge label={kind.label} tone={kind.tone} />}
-              <Badge label={status.label} tone={status.tone} />
-              {doc.status === "issued" && <Badge label={settlement.label} tone={settlement.tone} />}
-              {doc.locked && <Badge label={t("enum.badge.locked")} tone="neutral" />}
-            </View>
-          }
-          onPress={() =>
-            navigate({ _tag: "Document", ws: workspace.slug, id: doc.id, tab: "preview" })
-          }
+    <ListRowWithActions
+      testID={`document-row-${doc.id}`}
+      layout="stacked"
+      chevron={!canCopyShareLink}
+      title={row.title}
+      subtitle={row.meta}
+      trailing={formatMoney(locale, doc.total)}
+      {...(doc.locked ? { leading: Lock } : {})}
+      badge={
+        <View className="flex-row flex-wrap gap-1">
+          {doc.kind !== "invoice" && <Badge label={kind.label} tone={kind.tone} />}
+          <Badge label={status.label} tone={status.tone} />
+          {doc.status === "issued" && <Badge label={settlement.label} tone={settlement.tone} />}
+          {doc.locked && <Badge label={t("enum.badge.locked")} tone="neutral" />}
+        </View>
+      }
+      onPress={() => navigate({ _tag: "Document", ws: workspace.slug, id: doc.id, tab: "preview" })}
+      actions={
+        <DocumentQuickActions
+          documentId={doc.id}
+          workspace={workspace}
+          invoiceNumber={doc.number}
+          canRecordPayment={canRecordPayment}
+          canCopyShareLink={canCopyShareLink}
+          onActionComplete={onActionComplete}
+          testID={`document-quick-actions-${doc.id}`}
         />
-      </View>
-      <DocumentQuickActions
-        documentId={doc.id}
-        workspace={workspace}
-        invoiceNumber={doc.number}
-        canRecordPayment={canRecordPayment}
-        canCopyShareLink={canCopyShareLink}
-        onActionComplete={onActionComplete}
-        testID={`document-quick-actions-${doc.id}`}
-      />
-    </View>
+      }
+    />
   );
 }

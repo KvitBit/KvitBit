@@ -13,7 +13,12 @@ import * as EffectRecord from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import { declareKvitbitStack, KVITBIT_STACK_NAME } from "../src/bootstrap";
+import {
+  declareKvitbitFoundationStack,
+  declareKvitbitStack,
+  KVITBIT_FOUNDATION_STACK_NAME,
+  KVITBIT_STACK_NAME,
+} from "../src/bootstrap";
 import {
   bankMailWebhookSecretBinding,
   bankMailWebhookSecretId,
@@ -55,6 +60,15 @@ const PROD_MAIL_BASE_ENV = {
   KVITBIT_MAIL_FORWARD_TO: "operator@example.com",
   KVITBIT_MAIL_ALIASES: "ops,hello",
 } as const;
+
+const compileFoundationStack = (config: KvitbitStackConfig) =>
+  Effect.scoped(
+    Stack.Stack(
+      KVITBIT_FOUNDATION_STACK_NAME,
+      { state: State.inMemoryState(), providers: Layer.empty },
+      declareKvitbitFoundationStack(config).pipe(Effect.orDie),
+    ),
+  ).pipe(Effect.provideService(Stage, config.stage), Effect.runPromise);
 
 const compileStack = (config: KvitbitStackConfig) =>
   Effect.scoped(
@@ -339,16 +353,18 @@ describe("Bank mail feed Alchemy wiring (ADR-0015)", () => {
       Arr.some(runner.secrets, (s) => s.environmentVariable === "KVITBIT_BANK_MAIL_WEBHOOK_SECRET"),
     ).toBe(false);
 
-    const compiled = await compileStack(config);
+    const foundation = await compileFoundationStack(config);
     expect(
-      compiled.resources[`SecretAccess-${bankMailWebhookSecretId("prod")}-server`]?.Props,
+      foundation.resources[`SecretAccess-${bankMailWebhookSecretId("prod")}-server`]?.Props,
     ).toMatchObject({
       kind: "secretmanager.secret",
       role: "roles/secretmanager.secretAccessor",
     });
     expect(
-      compiled.resources[`SecretAccess-${bankMailWebhookSecretId("prod")}-runner`],
+      foundation.resources[`SecretAccess-${bankMailWebhookSecretId("prod")}-runner`],
     ).toBeUndefined();
+
+    const compiled = await compileStack(config);
 
     const mailGrant = compiled.resources["MailIngressBankMailWebhookSecretAccessor"];
     expect(mailGrant?.Type).toBe("GCP.IAM.Member");

@@ -25,7 +25,6 @@ import {
   SegmentedChoice,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
-import { PendingWrites } from "../shared/pending-writes";
 import {
   cadenceParts,
   decodeTemplate,
@@ -152,7 +151,7 @@ export function TemplatesListScreen() {
   });
 
   const openNew = useCallback(() => {
-    navigate({ _tag: "Template", ws: workspace.slug, id: "new", tab: "template" });
+    navigate({ _tag: "TemplateNew", ws: workspace.slug, tab: "template" });
   }, [workspace.slug]);
 
   const openDetail = useCallback(
@@ -187,7 +186,6 @@ export function TemplatesListScreen() {
         <SegmentedChoice value={filter} choices={filterChoices} onChange={setFilter} />
       </View>
 
-      <PendingWrites workspaceId={workspace.id} />
       <RemoteView
         state={remote.state}
         onRetry={remote.reload}

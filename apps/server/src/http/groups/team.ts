@@ -79,8 +79,10 @@ export const TeamGroupLive = HttpApiBuilder.group(
           workspaces.resendInvitation(caller, params.invitationId),
         ),
       )
-      .handle("transferOwnership", ({ payload }) =>
-        Effect.flatMap(RequestCaller, (caller) => workspaces.transferOwnership(caller, payload.to)),
+      .handle("transferOwnership", ({ headers, payload }) =>
+        Effect.flatMap(RequestCaller, (caller) =>
+          workspaces.transferOwnership(caller, payload.to, requestOptions(headers)),
+        ),
       );
   }),
 );

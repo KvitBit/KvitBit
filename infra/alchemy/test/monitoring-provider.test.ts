@@ -133,7 +133,12 @@ function monitoringApi(options: { loseFirstCreate?: boolean; disabledOnFirstRead
         if (Arr.isArray(created["conditions"])) {
           created["conditions"] = Arr.map(created["conditions"], (condition) => {
             const fields = Schema.is(Schema.JsonObject)(condition) ? condition : {};
-            return { ...fields, name: `${name}/conditions/1` };
+            const threshold: unknown = fields["conditionThreshold"];
+            const normalized =
+              Schema.is(Schema.JsonObject)(threshold) && threshold["thresholdValue"] === 0
+                ? { conditionThreshold: EffectRecord.remove(threshold, "thresholdValue") }
+                : {};
+            return { ...fields, ...normalized, name: `${name}/conditions/1` };
           });
         }
         resources.set(name, created);
@@ -207,11 +212,13 @@ const providers = Layer.mergeAll(
 const declare = ({
   host,
   port = 443,
+  thresholdValue = 1,
   period = "60s",
   email,
 }: {
   readonly host: string;
   readonly port?: number;
+  readonly thresholdValue?: number;
   readonly period?: UptimeCheckProps["period"];
   readonly email?: string;
 }) =>
@@ -243,7 +250,7 @@ const declare = ({
               },
             ],
             comparison: "COMPARISON_GT",
-            thresholdValue: 1,
+            thresholdValue,
             duration: "120s",
             trigger: { count: 1 },
           },
@@ -516,3 +523,19 @@ test("fresh state adopts the readiness policy and clears per-location grouping w
   });
   expect(encodeJson(writes[0]?.body)).not.toContain("groupByFields");
 }, 60_000);
+
+test("an omitted zero alert threshold survives readback and adoption but still differs from one", async () => {
+  const api = monitoringApi();
+  const apply = (thresholdValue: number) =>
+    deployWithMonitoringApi(api)(declare({ host: "first.example.com", thresholdValue })).pipe(
+      Effect.runPromise,
+    );
+  await apply(0);
+  const initial = api.requests.length;
+  await apply(0);
+  expect(Arr.every(api.requests.slice(initial), ({ method }) => method === "GET")).toBe(true);
+  await apply(1);
+  expect(Arr.filter(api.requests.slice(initial), ({ method }) => method === "PATCH")).toMatchObject(
+    [{ body: { conditions: [{ conditionThreshold: { thresholdValue: 1 } }] } }],
+  );
+});

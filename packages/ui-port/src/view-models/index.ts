@@ -63,23 +63,41 @@ export {
   FormSpec,
   mapServerIssues,
   parseDecimalText,
+  withIssueCode,
 } from "./form";
 export type {
   ImportFile,
   ImportInspection,
+  ImportOutcomeCountItem,
+  ImportOutcomeView,
   ImportProvider,
   ImportResult,
   ImportSelection,
+  ImportStatusLookupError,
+  ImportStatusView,
   ImportWarning,
 } from "./imports";
 export {
+  canDismissImportOutcome,
   canImportData,
+  classifyImportStatusError,
+  correctionPredecessorOf,
+  decodePendingImport,
+  describeImportOutcome,
+  encodePendingImport,
   importCopy,
+  importFailureReasonCode,
   importGuide,
+  importOutcomeCopy,
   importProviders,
   importReport,
   importWarningReason,
+  isConfirmedImportRejection,
+  isImportConfirmedComplete,
   isSkippedImportItem,
+  PendingImportRecord,
+  pendingImportStorageKey,
+  sanitizePendingImportStatus,
   toggleImportCategory,
 } from "./imports";
 export type {
@@ -224,4 +242,5 @@ export {
   canManageWorkspaceSettings,
   canSwitchContactsBackend,
   canWriteWorkspace,
+  roleCan,
 } from "./workspace-permissions";

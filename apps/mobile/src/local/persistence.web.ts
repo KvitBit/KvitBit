@@ -1,7 +1,7 @@
 /**
  * Web PWA `LocalPersistence`: binds `@kvitbit/local-adapters/browser` to `PWA_NAMESPACE`
  * (`kvitbit-pwa:*` databases) so Metro resolves `./persistence` to IndexedDB on web and
- * SQLite/AsyncStorage on native.
+ * SQLite/memory on native.
  */
 
 import {

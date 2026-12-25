@@ -5,7 +5,6 @@ import { cpSync, existsSync, readFileSync, statSync } from "node:fs";
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { extname, join, resolve } from "node:path";
-import { effectUiJsx } from "@kvitbit/effect-ui-jsx/vite";
 import tailwindcss from "@tailwindcss/vite";
 import * as Arr from "effect/Array";
 import * as Str from "effect/String";
@@ -113,7 +112,7 @@ const workspaceSource =
   /[\\/]packages[\\/](?:api-contract|domain|ui-port|effect-ui-jsx|brand)[\\/]src[\\/]/;
 
 export default defineConfig({
-  plugins: [effectUiJsx(), tailwindcss(), brandAssets(), preloadStages()],
+  plugins: [tailwindcss(), brandAssets(), preloadStages()],
   ssr: {
     noExternal: true,
   },

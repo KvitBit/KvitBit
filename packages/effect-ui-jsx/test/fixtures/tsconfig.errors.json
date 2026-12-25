@@ -2,5 +2,5 @@
   "extends": "../../tsconfig.json",
   "compilerOptions": { "incremental": false },
   "exclude": [],
-  "include": ["./errors.etsx"]
+  "include": ["./errors.tsx"]
 }

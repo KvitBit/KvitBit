@@ -137,7 +137,7 @@ export interface DocumentRenderModel {
   };
   /**
    * StatutoryText notes (core-ports 5.4). When omitted, the template derives them from the
-   * regime, kind and line treatments with `statutoryNotes`.
+   * regime, kind and line treatments with `StatutoryText.notes`.
    */
   readonly statutoryNotes?: ReadonlyArray<{ readonly code: string; readonly text: string }>;
   /** Payment QR payload (rule D12); rendered to SVG by the template. */
@@ -146,9 +146,7 @@ export interface DocumentRenderModel {
 }
 
 export type ReportCell =
-  | { readonly text: string }
-  | { readonly count: number }
-  | { readonly money: Money };
+  { readonly text: string } | { readonly count: number } | { readonly money: Money };
 
 /**
  * Report export (D11). Labels come localized from the caller (the Reports module knows its

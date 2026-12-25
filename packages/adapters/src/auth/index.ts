@@ -14,19 +14,18 @@ export {
 export type {
   Auth,
   AuthConfig,
-  BeforeHook,
   SecurityNotice,
 } from "./better-auth";
 export {
-  API_KEY_PLUGIN_PATHS,
   AUTH_CLIENT_IP_HEADER,
   authOptions,
-  authTables,
+  BOT_PROOF_HEADER,
   CLIENT_METADATA_GUARD_MAX_BYTES,
   FRESH_SESSION_MAX_AGE_SECONDS,
   guardClientMetadataFetch,
   isSessionFresh,
   makeAuth,
+  OAUTH_CONSENT_DISABLED_PATHS,
   SHARED_DEVICE_HEADER,
   securityNoticeHook,
 } from "./better-auth";

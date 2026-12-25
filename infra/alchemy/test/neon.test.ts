@@ -1,12 +1,13 @@
 import { expect, test } from "bun:test";
 import * as Neon from "@alchemy.run/neon";
 import * as Provider from "alchemy/Provider";
+import { passphraseEncryption } from "alchemy/State/PassphraseEncryption";
+import { stateCodec } from "alchemy/State/StateEncryption";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import { deriveNeonRuntimeUrl } from "../src/resources/adoption";
 import { NeonProductionProvider, productionNeonProvider } from "../src/resources/neon";
-import { makeStateCipher } from "../src/state-encryption";
 
 const fixtureOrigin = {
   host: "db.example.test",
@@ -67,9 +68,13 @@ const readNeonState = (project: Neon.Project["Attributes"] | undefined) =>
 
 test("production Neon state seals connection URIs and omits the native origin attributes", async () => {
   const { state, scope } = await Effect.runPromise(readNeonState(fixtureProject));
-  const cipher = makeStateCipher(Redacted.make("test-state-passphrase"));
-  const sealed = await Effect.runPromise(cipher.seal(scope, state));
-  const decoded = await Effect.runPromise(cipher.open(scope, sealed));
+  const codec = await Effect.runPromise(
+    stateCodec.pipe(
+      Effect.provide(passphraseEncryption({ passphrase: Redacted.make("test-state-passphrase") })),
+    ),
+  );
+  const sealed = await Effect.runPromise(codec.encode(scope, state));
+  const decoded = await Effect.runPromise(codec.decode(scope, sealed, "neon-state"));
   expect(sealed).not.toContain("fixture-password");
   expect(sealed).not.toContain("postgresql://");
   expect(decoded).toEqual(state);

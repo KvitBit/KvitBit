@@ -297,9 +297,9 @@ const ruleCases: readonly RuleCase[] = [
     directory: "apps/web/src/page/public",
     extension: "tsx",
     invalid:
-      'import { Card } from "../../ui/kit.etsx";\nexport const View = () => <Card class="bg-primary" />;',
+      'import { Card } from "../../ui/kit";\nexport const View = () => <Card class="bg-primary" />;',
     valid:
-      'import { Card } from "../../ui/kit.etsx";\nexport const View = () => <Card class="mt-4 w-full" />;',
+      'import { Card } from "../../ui/kit";\nexport const View = () => <Card class="mt-4 w-full" />;',
   },
   {
     rule: "design-system-no-boolean-variants",
@@ -334,9 +334,8 @@ const ruleCases: readonly RuleCase[] = [
     directory: "apps/web/src/page/public",
     extension: "tsx",
     invalid:
-      'import { Card } from "../../ui/kit.etsx";\nexport const View = () => <Card class="[&_span]:text-primary" />;',
-    valid:
-      'import { Card } from "../../ui/kit.etsx";\nexport const View = () => <Card class="mt-4" />;',
+      'import { Card } from "../../ui/kit";\nexport const View = () => <Card class="[&_span]:text-primary" />;',
+    valid: 'import { Card } from "../../ui/kit";\nexport const View = () => <Card class="mt-4" />;',
     additionalRules: ["design-system-layout-only-classname"],
   },
   {

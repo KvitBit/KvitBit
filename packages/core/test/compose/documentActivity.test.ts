@@ -82,9 +82,7 @@ const flow = Effect.gen(function* () {
 
 /** Runs `body` as the owner over `layer` after seeding both Workspaces and the series. */
 type FlowServices =
-  | Layer.Success<typeof base>
-  | Layer.Success<ReturnType<typeof InMemoryPortsLive>>
-  | TestCaller;
+  Layer.Success<typeof base> | Layer.Success<ReturnType<typeof InMemoryPortsLive>> | TestCaller;
 
 const runWith = <A, E>(layer: typeof base, body: Effect.Effect<A, E, FlowServices>) =>
   runTest(
@@ -217,26 +215,28 @@ describe("stored, replayed and rendered views carry no share link or deliveries"
 
 describe("ShareLinksRepo.viewStats", () => {
   test("counts the link's view events (not downloads, not other links) and the latest at", async () => {
-    const link = (id: string): ShareLink => ({
-      id: ShareLinkId.make(id),
+    const linkId = (suffix: string) =>
+      ShareLinkId.make(`01900000-0000-7000-8000-00000000aa${suffix}`);
+    const link = (suffix: string): ShareLink => ({
+      id: linkId(suffix),
       workspaceId: WORKSPACE_A,
       documentId: DocumentId.make("01900000-0000-7000-8000-0000d0c00001"),
-      tokenHash: `hash-${id}`,
+      tokenHash: `hash-${suffix}`,
       keyVersion: 1,
       createdBy: null,
       viewedAt: null,
-      revokedAt: id === "l1" ? "2026-11-01T00:00:00.000Z" : null,
+      revokedAt: suffix === "01" ? "2026-11-01T00:00:00.000Z" : null,
       createdAt: "2026-11-01T00:00:00.000Z",
     });
     const event = (
       id: string,
-      shareLinkId: string,
+      shareLinkSuffix: string,
       kind: "view" | "download",
       at: string,
     ): ShareViewEventRow => ({
       id: ShareViewId.make(`01900000-0000-7000-8000-0000000000${id}`),
       workspaceId: WORKSPACE_A,
-      shareLinkId: ShareLinkId.make(shareLinkId),
+      shareLinkId: linkId(shareLinkSuffix),
       kind,
       device: "desktop",
       visitorHash: VisitorHash.make("v"),
@@ -250,18 +250,18 @@ describe("ShareLinksRepo.viewStats", () => {
           const store = yield* CoreStore;
           yield* store.transaction(
             Effect.gen(function* () {
-              yield* repo.insert(link("l1"));
-              yield* repo.insert(link("l2"));
-              yield* repo.recordEvent(event("e1", "l2", "view", "2026-11-02T00:00:00.000Z"));
-              yield* repo.recordEvent(event("e2", "l2", "view", "2026-11-05T00:00:00.000Z"));
-              yield* repo.recordEvent(event("e3", "l2", "download", "2026-11-06T00:00:00.000Z"));
-              yield* repo.recordEvent(event("e4", "l1", "view", "2026-11-07T00:00:00.000Z"));
+              yield* repo.insert(link("01"));
+              yield* repo.insert(link("02"));
+              yield* repo.recordEvent(event("e1", "02", "view", "2026-11-02T00:00:00.000Z"));
+              yield* repo.recordEvent(event("e2", "02", "view", "2026-11-05T00:00:00.000Z"));
+              yield* repo.recordEvent(event("e3", "02", "download", "2026-11-06T00:00:00.000Z"));
+              yield* repo.recordEvent(event("e4", "01", "view", "2026-11-07T00:00:00.000Z"));
             }),
           );
           return {
-            l2: yield* repo.viewStats(WORKSPACE_A, ShareLinkId.make("l2")),
-            none: yield* repo.viewStats(WORKSPACE_A, ShareLinkId.make("l3")),
-            otherWorkspace: yield* repo.viewStats(WORKSPACE_B, ShareLinkId.make("l2")),
+            l2: yield* repo.viewStats(WORKSPACE_A, linkId("02")),
+            none: yield* repo.viewStats(WORKSPACE_A, linkId("03")),
+            otherWorkspace: yield* repo.viewStats(WORKSPACE_B, linkId("02")),
           };
         }).pipe(Effect.provide(ShareLinksRepoMemory)),
       ),

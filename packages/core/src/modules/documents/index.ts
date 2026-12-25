@@ -146,6 +146,7 @@ export {
 } from "./credit";
 export type {
   DeliveryBrandingSnapshot,
+  DeliveryFormatVersion,
   DeliveryRecord,
   DeliveryRenderSnapshot,
   DeliveryStatus,
@@ -160,9 +161,11 @@ export {
   DeliveriesRepo,
   DeliveriesTable,
   DeliveryBrandingSnapshotSchema,
+  DeliveryFormatVersionSchema,
   DeliveryJobs,
   DeliveryRenderSnapshotSchema,
   DeliveryRetry,
+  DeliveryShareLinks,
   DeliveryStatusSchema,
   DOCUMENT_SEQUENCE,
   DocumentSenderLive,
@@ -176,7 +179,7 @@ export {
   send,
   subjectOf,
 } from "./deliveries";
-export type { DeliveryDocument } from "./delivery";
+export type { DeliveryDocument, SharedDocumentLock } from "./delivery";
 export { DocumentDeliveryReads, DocumentDeliveryReadsLive } from "./delivery";
 export { issueFinalInvoice, previewFinalInvoice } from "./final";
 export type { CancelInput, CancelResult, IssueFrom } from "./lifecycle";
@@ -190,7 +193,13 @@ export {
   numbered,
   unlock,
 } from "./lifecycle";
-export type { Payable, PaymentTargets, RemovalBlock, SettleAudit } from "./payments";
+export type {
+  DocumentPayableCandidate,
+  Payable,
+  PaymentTargets,
+  RemovalBlock,
+  SettleAudit,
+} from "./payments";
 export {
   DocumentPayments,
   DocumentPaymentsLive,
@@ -200,6 +209,7 @@ export {
 export type {
   ContactForDocument,
   IssuerBankAccount,
+  IssuerBranding,
   IssuerForDocument,
   PriceListItemForLine,
   RenderOptions,
@@ -215,8 +225,11 @@ export type {
   IssuerSnapshotRecord,
   LineRecord,
   LinkRecord,
+  ReminderArmRecord,
 } from "./record";
 export {
+  advanceDeductionsOf,
+  amountDueOf,
   DocumentRecord,
   DocumentsTable,
   isOverdue,
@@ -266,11 +279,16 @@ export {
 } from "./transitions";
 export type { RelatedDocument, ViewContext } from "./view";
 export {
+  DocumentDetailViewCodec,
+  DocumentDetailViewData,
+  DocumentSnapshotCodec,
+  DocumentSnapshotData,
   DocumentSummaryCodec,
   DocumentSummaryData,
   DocumentViewData,
   LineViewData,
   toLineView,
+  toSnapshot,
   toSummary,
   toView,
 } from "./view";

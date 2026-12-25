@@ -31,12 +31,13 @@ export interface ClaimOptions {
 }
 
 /**
- * A claim is a placeholder row: empty `method` (a completed `method` is never empty) and a
- * `payload_hash` naming the claiming transaction, so only that transaction can complete it.
+ * A claim row has explicit `status = 'pending'` and `claim_txid = txid_current()` until
+ * `completeRequest` sets `status = 'completed'` and clears `claim_txid`.
  */
-const PENDING = "";
+type RequestLogStatus = "pending" | "completed";
 
 interface LogRow {
+  readonly status: RequestLogStatus;
   readonly method: string;
   readonly payload_hash: string;
   readonly result: unknown;
@@ -46,9 +47,6 @@ interface LogRow {
 }
 
 const encodeResult = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
-
-/** The claiming transaction's marker; `txid_current()` is the top-level id inside savepoints. */
-const OWNER = "'pending:' || txid_current()::text";
 
 const scopeWhere = (sql: SqlClient.SqlClient, scope: RequestScope, requestKey: string) =>
   scope.workspaceId !== undefined
@@ -80,9 +78,9 @@ const requireTransaction = Effect.fn("Sql.requireTransaction")(function* (
 
 /**
  * Claims a request key before the work it guards (core-ports.md C3, S2), so two calls with one
- * key never both run. The claim is a placeholder row inside the caller's transaction: a
- * concurrent claim of the same key waits for that transaction, then sees the completed entry
- * (`Existing`) or, after a rollback, claims the key itself. An expired entry, or a placeholder
+ * key never both run. The claim is a `status = 'pending'` row inside the caller's transaction:
+ * a concurrent claim of the same key waits for that transaction, then sees the completed entry
+ * (`Existing`) or, after a rollback, claims the key itself. An expired entry, or a pending row
  * committed without `completeRequest`, is taken over. Run it in the outermost transaction;
  * anywhere else, or claiming one key twice in a transaction, is a defect.
  */
@@ -113,18 +111,17 @@ const insertClaim = (
   requestKey: string,
   now: string,
 ) => {
-  const owner = sql.literal(OWNER);
   const userId = scope.workspaceId !== undefined ? null : scope.userId;
   const values = sql`(${scope.workspaceId ?? null}, ${userId}, ${requestKey},
-      ${PENDING}, ${owner}, 'null'::jsonb, ${now}::timestamptz)`;
+      'pending', txid_current(), '', '', 'null'::jsonb, ${now}::timestamptz)`;
   const conflict =
     scope.workspaceId !== undefined
       ? sql`(workspace_id, request_key) where workspace_id is not null`
       : sql`(user_id, request_key) where workspace_id is null`;
 
   return sql`
-        insert into request_log (workspace_id, user_id, request_key, method, payload_hash, result,
-          created_at)
+        insert into request_log (workspace_id, user_id, request_key, status, claim_txid, method,
+          payload_hash, result, created_at)
         values ${values}
         on conflict ${conflict} do nothing
         returning request_key`;
@@ -137,28 +134,27 @@ const resolveClaimConflict = Effect.fn("Sql.resolveClaimConflict")(function* (
   now: string,
   ttlSeconds: number,
 ) {
-  const owner = sql.literal(OWNER);
   const userId = scope.workspaceId !== undefined ? null : scope.userId;
   const rows = yield* sql<LogRow>`
-      select method, payload_hash, result, to_json(created_at) #>> '{}' as created_at,
+      select status, method, payload_hash, result, to_json(created_at) #>> '{}' as created_at,
         created_at <= ${now}::timestamptz - make_interval(secs => ${ttlSeconds}) as expired,
-        payload_hash = ${owner} as mine
+        claim_txid is not distinct from txid_current() as mine
       from request_log where ${scopeWhere(sql, scope, requestKey)}
       for update`;
   const row = rows[0];
   if (row === undefined) return;
-  if (row.method === PENDING && row.mine) {
+  if (row.status === "pending" && row.mine) {
     return yield* Effect.die(
       new Error(`sql: request key ${requestKey} is already claimed by this transaction`),
     );
   }
-  if (row.method !== PENDING && !row.expired) {
+  if (row.status === "completed" && !row.expired) {
     return { _tag: "Existing", entry: toEntry(requestKey, row) } as const;
   }
   yield* sql`
       update request_log
-      set method = ${PENDING}, payload_hash = ${owner}, result = 'null'::jsonb,
-        user_id = ${userId}, created_at = ${now}::timestamptz
+      set status = 'pending', claim_txid = txid_current(), method = '', payload_hash = '',
+        result = 'null'::jsonb, user_id = ${userId}, created_at = ${now}::timestamptz
       where ${scopeWhere(sql, scope, requestKey)}`;
   return { _tag: "Claimed" } as const;
 });
@@ -182,7 +178,7 @@ export const completeRequest = Effect.fn("Sql.completeRequest")(function* (
   yield* requireTransaction("completeRequest", false);
   const sql = yield* SqlClient.SqlClient;
   const { requestKey, method, payloadHash } = completion;
-  if (method === PENDING || completion.result === undefined) {
+  if (method === "" || completion.result === undefined) {
     return yield* Effect.die(
       new Error(`sql: request ${requestKey} needs a method and a defined result`),
     );
@@ -190,14 +186,37 @@ export const completeRequest = Effect.fn("Sql.completeRequest")(function* (
   const result = yield* encodeResult(completion.result).pipe(Effect.orDie);
   const updated = yield* sql`
       update request_log
-      set method = ${method}, payload_hash = ${payloadHash},
+      set status = 'completed', claim_txid = null, method = ${method}, payload_hash = ${payloadHash},
         result = ${result}::jsonb
-      where ${scopeWhere(sql, scope, requestKey)} and method = ${PENDING}
-        and payload_hash = ${sql.literal(OWNER)}
+      where ${scopeWhere(sql, scope, requestKey)} and status = 'pending'
+        and claim_txid = txid_current()
       returning request_key`;
   if (updated.length === 0) {
     return yield* Effect.die(
       new Error(`sql: request key ${requestKey} is not claimed by this transaction`),
     );
   }
+});
+/**
+ * The completed entry for a key, if any, without locking or claiming it. When `options` is given,
+ * entries older than `ttlHours` (default 24) count as expired and return `None`.
+ */
+export const lookupRequest = Effect.fn("Sql.lookupRequest")(function* (
+  scope: RequestScope,
+  requestKey: string,
+  options?: ClaimOptions,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const ttlSeconds = (options?.ttlHours ?? 24) * 3600;
+  const expiryClause =
+    options === undefined
+      ? sql``
+      : sql` and created_at > ${options.now}::timestamptz - make_interval(secs => ${ttlSeconds})`;
+  const rows = yield* sql<LogRow>`
+      select status, method, payload_hash, result, to_json(created_at) #>> '{}' as created_at,
+        false as expired, false as mine
+      from request_log
+      where ${scopeWhere(sql, scope, requestKey)} and status = 'completed'${expiryClause}`;
+  const row = rows[0];
+  return row === undefined ? Option.none() : Option.some(toEntry(requestKey, row));
 });

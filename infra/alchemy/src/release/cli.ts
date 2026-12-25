@@ -1,5 +1,6 @@
 import * as BunRuntime from "@effect/platform-bun/BunRuntime";
 import * as BunServices from "@effect/platform-bun/BunServices";
+import { requireDatabaseRoleUrl } from "@kvitbit/config-contract";
 import * as Arr from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Config from "effect/Config";
@@ -24,7 +25,6 @@ import { makeCloudRun } from "./cloud-run";
 import { makeConvergence } from "./convergence";
 import { checkConsoleDrift, checkMigrationEndpoint, checkNeon } from "./drift";
 import {
-  isAdoptionRecovery,
   makeGcsLedger,
   type ReleaseError,
   type ReleaseLedger,
@@ -35,7 +35,6 @@ import {
 import { isSourceAncestor, makeMigrations, resolveSourceSha } from "./migrations";
 import { makeNeonSnapshots } from "./neon-snapshot";
 import { makeReleaseOrchestrator } from "./orchestrator";
-import { gateAdoptionPlan } from "./plan-gate";
 import {
   type CommandRunner,
   config,
@@ -53,17 +52,18 @@ const usage = `Usage: bun infra/alchemy/src/release/cli.ts <command>
   deploy <manifest.json> [--force-contract]
   rollback [release-id]
   drift-check
-  plan-adopt-gate <plan-output-file>
 
 The existing release ledger defaults to release/<stage>.json in
 KVITBIT_ALCHEMY_STATE_BUCKET. Override its path with KVITBIT_RELEASE_LEDGER_OBJECT.
 For initial adoption, adopt-active verifies the serving revision and creates
-the ledger if absent, then reconciles the already-serving release with pinned traffic.
+the ledger in phase="adopting" if absent, then reconciles the already-serving
+release with pinned traffic via orchestrator.adopt().
 Seal with the intended Alchemy environment and save stdout as the release manifest.
 Use the normal Alchemy stack settings. The ledger uses GOOGLE_ACCESS_TOKEN when
 provided, or obtains an access token from gcloud for each request. Deploy and
 drift-check also use NEON_PROJECT_ID, NEON_BRANCH_ID, and NEON_API_KEY.
-Deploy reads DATABASE_URL_UNPOOLED for migration detection and execution.
+Deploy reads KVITBIT_DB_MIGRATION_OWNER_URL (or DATABASE_URL_UNPOOLED) for migration
+detection and execution.
 --force-contract bypasses the production promotion and soak requirement.
 KVITBIT_NEON_SNAPSHOT_RETENTION defaults to 1 for Neon's free plan.
 Set it higher on projects with room to create a snapshot before pruning.
@@ -160,7 +160,7 @@ const loadRelease = Effect.fn(function* (fs: FileSystem.FileSystem) {
       manifest,
       Effect.asVoid(cloudRun.observeActive(manifest).pipe(withReleaseConfig(manifest))),
     );
-    yield* release.rollback(manifest.releaseId);
+    yield* release.adopt(manifest);
   });
   const preflight = (manifest: ReleaseManifest) =>
     preflightDeploy({
@@ -190,7 +190,9 @@ const checkCandidateDrift = Effect.fn(function* ({
   readonly alchemy: AlchemyReleaseAdapter;
 }) {
   if (candidate === undefined || candidate.releaseId === active.releaseId) return;
-  const database = yield* config(Config.Redacted("DATABASE_URL_UNPOOLED"));
+  const database = yield* requireDatabaseRoleUrl("MIGRATION_OWNER").pipe(
+    Effect.mapError(() => failure("Missing or invalid release migration database URL")),
+  );
   yield* checkMigrationEndpoint({ ...credentials, database, identity });
   yield* alchemy.preflight(candidate, active);
 });
@@ -243,13 +245,10 @@ const checkAdoption = Effect.fn(function* (state: ReleaseLedger, manifest: Relea
   if (!sameReleaseManifest(state.lkgManifest, manifest)) {
     return yield* failure("Release ledger already belongs to a different operation");
   }
-  if (state.phase === "idle" && state.candidateManifest === null) return;
-  if (
-    isAdoptionRecovery(state) &&
-    state.candidateManifest !== null &&
-    sameReleaseManifest(state.candidateManifest, manifest)
-  )
+  if (state.phase === "idle") return;
+  if (state.phase === "adopting" && sameReleaseManifest(state.candidateManifest, manifest)) {
     return;
+  }
   return yield* failure("Release ledger already belongs to a different operation");
 });
 
@@ -269,8 +268,7 @@ export const seedAdoption = Effect.fn(function* (
   yield* observeActive;
   yield* ledger
     .write("0", {
-      phase: "rolling_back",
-      adopting: true,
+      phase: "adopting",
       lkgManifest: manifest,
       history: [],
       candidateManifest: manifest,
@@ -385,9 +383,6 @@ export const runReleaseCli = Effect.fn(function* (args: readonly string[]) {
   if (extra.length > 0 && !forceContract) return yield* failure(usage);
   const fs = yield* FileSystem.FileSystem;
   switch (action) {
-    case "plan-adopt-gate":
-      if (operand === undefined) return yield* failure(usage);
-      return yield* readInput(fs, operand).pipe(Effect.flatMap(gateAdoptionPlan));
     case "seal-manifest":
     case "preflight":
     case "adopt-active":

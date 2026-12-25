@@ -92,11 +92,7 @@ export const activeDockRoute = ({
 }): string => (dockRoutes.includes(focused) ? focused : "more");
 
 export type CreateActionId =
-  | "newInvoice"
-  | "fromTemplate"
-  | "snapReceipt"
-  | "recordPayment"
-  | "addContact";
+  "newInvoice" | "fromTemplate" | "snapReceipt" | "recordPayment" | "addContact";
 
 export interface CreateAction {
   readonly id: CreateActionId;
@@ -120,6 +116,32 @@ export const createMenuActions = (workspace: WorkspaceSummary): ReadonlyArray<Cr
       id: "recordPayment",
       route: { _tag: "Documents", ws, query: { status: "issued", settlement: "unpaid" } },
     },
-    { id: "addContact", route: { _tag: "Contact", ws, id: "new", mode: "edit" } },
+    { id: "addContact", route: { _tag: "ContactNew", ws } },
   ];
+};
+
+export interface DockBadgeCount {
+  readonly count: number;
+  readonly blocked: boolean;
+  /** What the count is about, for the tab's accessibility label. */
+  readonly label?: string;
+}
+
+/**
+ * Expenses carries the capture queue; More carries sync (ADR-0018 L3) in its already-reserved
+ * badge slot, so a sync transition never moves the dock.
+ */
+export const dockBadge = ({
+  section,
+  capture,
+  sync,
+  syncLabel,
+}: {
+  readonly section: NavSection;
+  readonly capture: DockBadgeCount;
+  readonly sync: DockBadgeCount | undefined;
+  readonly syncLabel: string;
+}): DockBadgeCount | undefined => {
+  if (section === "expenses") return capture;
+  return section === "more" && sync !== undefined ? { ...sync, label: syncLabel } : undefined;
 };

@@ -8,7 +8,7 @@ import * as Order from "effect/Order";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type { CaptureRows, CaptureStorage } from "../../platform/capture/capture-storage-port";
-import { done, failed } from "../../platform/transfer/http";
+import { done, failed, fileUriRef, type SavedFileRef } from "../../platform/transfer/http";
 import {
   type CaptureJob,
   type CaptureScope,
@@ -57,6 +57,7 @@ const encodeInput = (input: ExpenseInput) =>
 const ownerOf = (owner: CaptureScope) =>
   Effect.runSync(encodeCaptureJournal([owner.principalId, owner.workspaceId]));
 const sorted = (values: Iterable<string>) => Arr.sort([...values], Order.String);
+const refKey = (ref: SavedFileRef) => (ref._tag === "FileUri" ? ref.uri : ref._tag);
 const run = <A>(work: () => A): Promise<A> => Effect.sync(work).pipe(Effect.runPromise);
 
 class Crash extends Schema.TaggedError<Crash, { readonly brand: unique symbol }>()("Crash", {
@@ -165,7 +166,7 @@ function makeServer(hooks: Hooks, files: Map<string, Uint8Array<ArrayBuffer>>) {
     upload: ({ headers, file }) =>
       run(() => {
         hooks.at("before upload request");
-        const bytes = files.get(file.ref);
+        const bytes = files.get(refKey(file.ref));
         if (bytes === undefined) throw new Error("Uploaded a missing file");
         const result = upload(headers?.["idempotency-key"] ?? "", bytes, rejected);
         hooks.at("after upload request");
@@ -183,7 +184,9 @@ function makeWorld(hooks: Hooks = quiet) {
   let nextKey = 0;
   const referenced = () =>
     new Set(
-      Arr.flatMap([...store.table.values()], (row) => Arr.map(row.job.files, (f) => f.file.ref)),
+      Arr.flatMap([...store.table.values()], (row) =>
+        Arr.map(row.job.files, (f) => refKey(f.file.ref)),
+      ),
     );
   const storage: CaptureStorage = {
     load: (slot) => run(() => journal.get(slot) ?? null),
@@ -205,7 +208,7 @@ function makeWorld(hooks: Hooks = quiet) {
       read: (file) =>
         readReceipt(file, (ref) =>
           run(() => {
-            const bytes = files.get(ref);
+            const bytes = files.get(refKey(ref));
             if (bytes === undefined) return null;
             return bytes.slice();
           }),
@@ -213,14 +216,15 @@ function makeWorld(hooks: Hooks = quiet) {
       saveBytes: (key, _name, bytes) =>
         run(() => {
           files.set(`staged:${key}`, bytes.slice());
-          return `staged:${key}`;
+          return fileUriRef(`staged:${key}`);
         }),
       removeBytes: (ref) =>
         run(() => {
           // The adapter collects orphans, so the queue must never delete a file a row still names.
-          if (referenced().has(ref)) throw new Error(`Deleted referenced file ${ref}`);
+          const key = refKey(ref);
+          if (referenced().has(key)) throw new Error(`Deleted referenced file ${key}`);
           hooks.at("before file cleanup");
-          files.delete(ref);
+          files.delete(key);
           hooks.at("after file cleanup");
         }),
     });
@@ -228,7 +232,7 @@ function makeWorld(hooks: Hooks = quiet) {
     const sources = Arr.map(kinds, (kind, index) => {
       files.set(`source:${index}`, content[kind].slice());
       const name = `receipt-${index}.pdf`;
-      return { ref: `source:${index}`, name, contentType: "application/pdf", size: 5 };
+      return { ref: fileUriRef(`source:${index}`), name, contentType: "application/pdf", size: 5 };
     });
     const { job } = await start().stage(access, null, sources);
     if (job === undefined) throw new Error("Nothing staged");
@@ -355,7 +359,12 @@ describe("row-backed capture replay", () => {
     const first = await world.stage(["a"]);
     await world.start().submit(access, world.network(), first.key, fields, noProgress);
     world.files.set("source:x", content.b.slice());
-    const source = { ref: "source:x", name: "x.pdf", contentType: "application/pdf", size: 5 };
+    const source = {
+      ref: fileUriRef("source:x"),
+      name: "x.pdf",
+      contentType: "application/pdf",
+      size: 5,
+    };
     const second = await world.start().stage(access, null, [source]);
     const secondKey = second.job?.key ?? "";
     world.writes.length = 0;
@@ -370,8 +379,8 @@ describe("row-backed capture replay", () => {
     const job = await world.stage(["a", "b", "c"]);
     const [missing, altered] = job.files;
     if (missing === undefined || altered === undefined) throw new Error("Missing receipts");
-    world.files.delete(missing.file.ref);
-    world.files.set(altered.file.ref, Uint8Array.of(37, 80, 68, 70, 99));
+    world.files.delete(refKey(missing.file.ref));
+    world.files.set(refKey(altered.file.ref), Uint8Array.of(37, 80, 68, 70, 99));
     await world.start().submit(access, world.network(), job.key, fields, noProgress);
     expect(world.table.size).toBe(0);
     expect([...world.server.attachments.values()]).toEqual([hash(content.c)]);
@@ -388,7 +397,7 @@ describe("row-backed capture replay", () => {
     const job = await world.stage(["a"]);
     const faulty = makeCaptureQueue({
       storage: world.storage,
-      saveBytes: () => run(() => "unused"),
+      saveBytes: () => run(() => fileUriRef("unused")),
       removeBytes: () => run(() => undefined),
       read: () => Promise.reject(new Error("temporary read error")),
     });
@@ -530,7 +539,7 @@ describe("row-backed capture replay", () => {
     };
     const queue = makeCaptureQueue({
       storage: leaky,
-      saveBytes: () => run(() => "unused"),
+      saveBytes: () => run(() => fileUriRef("unused")),
       removeBytes: () => run(() => undefined),
     });
     expect(Arr.map(await queue.load(scope), (entry) => entry.key)).toEqual([job.key]);
@@ -543,7 +552,7 @@ describe("row-backed capture replay", () => {
     if (gone === undefined) throw new Error("Missing receipt");
     const failing = makeCaptureQueue({
       storage: world.storage,
-      saveBytes: () => run(() => "unused"),
+      saveBytes: () => run(() => fileUriRef("unused")),
       removeBytes: () =>
         run(() => {
           throw new Error("Disk busy");
@@ -553,6 +562,6 @@ describe("row-backed capture replay", () => {
     const [remaining] = await world.start().load(scope);
     expect(Arr.map(remaining?.files ?? [], (entry) => entry.key)).not.toContain(gone.key);
     world.collect();
-    expect(world.files.has(gone.file.ref)).toBe(false);
+    expect(world.files.has(refKey(gone.file.ref))).toBe(false);
   });
 });

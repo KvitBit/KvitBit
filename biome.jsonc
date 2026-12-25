@@ -1,5 +1,5 @@
 {
-  "$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
+  "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
   "vcs": {
     "enabled": true,
     "clientKind": "git",
@@ -9,7 +9,16 @@
   "css": { "parser": { "tailwindDirectives": true } },
   "files": {
     "ignoreUnknown": true,
-    "includes": ["**", "!**/drizzle/meta", "!assets", "!**/*.md"]
+    "includes": [
+      "**",
+      "!**/drizzle/meta",
+      "!assets",
+      "!**/*.md",
+      // Deployed byte-for-byte to the T3 workflow runtime, which injects T3 and Effect as globals.
+      // Its tests check it; scripts/alert-inbox/workflow/tsconfig.json type-checks the helper.
+      "!scripts/alert-inbox/workflow/kvitbit-alert-inbox.ts",
+      "!scripts/alert-inbox/workflow/kvitbit-alert-inbox-lib"
+    ]
   },
   "formatter": {
     "enabled": true,
@@ -222,9 +231,8 @@
         "!packages/adapters/src/auth/better-auth.ts",
         // The public API key verifier accepts a Promise lookup and returns a Promise.
         "!packages/adapters/src/auth/api-key.ts",
-        // Native PostHog and SMTP callbacks use the program's captured Effect context.
+        // Native PostHog callbacks use the program's captured Effect context.
         "!apps/server/src/runtime/analytics.ts",
-        "!infra/alchemy/src/mail-forwarder/smtp.ts",
         "!apps/web/src/entry.ts",
         // The browser entry evaluates the app in stages and then runs it from start.ts.
         "!apps/web/src/start.ts",
@@ -257,21 +265,21 @@
         "!apps/web/src/local/**",
         "!apps/web/src/entry.ts",
         "!apps/web/src/start.ts",
-        "!apps/web/src/entry-server.ts",
-        "!apps/web/src/demo/**"
+        "!apps/web/src/entry-server.ts"
       ]
     },
     {
       "path": "./lint/no-transport-lookup.grit",
       "resolutionKind": "config",
-      // Shell modules get LocalStore and LocalSession too; only the adapter and roots look up tags.
+      // Shell modules get LocalStore and LocalSession too; only the adapter, demo layer and roots look up tags.
       "includes": [
         "apps/web/src/**",
         "packages/ui-port/src/local/**",
         "!apps/web/src/local/**",
         "!apps/web/src/entry.ts",
         "!apps/web/src/start.ts",
-        "!apps/web/src/entry-server.ts"
+        "!apps/web/src/entry-server.ts",
+        "!apps/web/src/demo/layer.ts"
       ]
     },
     {
@@ -885,7 +893,8 @@
         "!apps/web/src/entry.ts",
         "!apps/web/src/start.ts",
         "!apps/web/src/entry-server.ts",
-        "!apps/web/src/demo/**"
+        "!apps/web/src/demo/router.ts",
+        "!apps/web/src/demo/layer.ts"
       ],
       "linter": {
         "rules": {

@@ -105,7 +105,6 @@ test("the memory and SQLite adapters agree on pending targets, ambiguous replies
           kind: "contacts.update",
           aggregate: head.aggregate,
           target: { _tag: "Pending", intentId: head.id },
-          createIntentId: head.id,
           requestKey: "edit-key",
         });
         yield* enqueue(db, {
@@ -180,28 +179,21 @@ test("future or malformed intents cannot be overwritten or discarded as empty", 
     }),
   ));
 
-test("failed settlement rolls back the intent and its confirmations together", () =>
+test("failed settlement rolls back the outbox atomically", () =>
   database(
     Effect.fnUntraced(function* (a, b) {
       const db = yield* (yield* sqlitePersistence(a)).open(scope);
       const intent = yield* enqueue(db);
-      yield* a`CREATE TEMP TRIGGER quota BEFORE UPDATE ON local_session BEGIN SELECT RAISE(ABORT,'SQLITE_FULL'); END`;
-      const confirmations = [
-        { intentId: intent.id, collection: "expenses", id: "server", revision: 1 },
-      ] as const;
-      const settle = db.updateOutbox(() => [[], true, confirmations]);
+      yield* a`CREATE TEMP TRIGGER quota BEFORE DELETE ON local_intent BEGIN SELECT RAISE(ABORT,'SQLITE_FULL'); END`;
+      const settle = db.updateOutbox(() => [[], true]);
       const error = yield* settle.pipe(Effect.flip);
       expect(error._tag).toBe("StorageQuota");
       const reader = yield* (yield* sqlitePersistence(b)).open(scope);
       const retained = yield* reader.readOutbox;
       expect(retained).toEqual([intent]);
-      const unconfirmed = yield* reader.readConfirmations;
-      expect(unconfirmed).toEqual([]);
       yield* a`DROP TRIGGER quota`;
       yield* settle;
       yield* reader.wipeCache;
-      const confirmed = yield* reader.readConfirmations;
-      expect(confirmed).toEqual(confirmations);
       const settled = yield* reader.readOutbox;
       expect(settled).toEqual([]);
     }),
@@ -300,6 +292,9 @@ test("v2 cache survives migration, wipes independently and rejects retired handl
       const plan = CachePlanner.planRecord("contacts", "contact", 1, { name: "Sample" }, 1);
       yield* previous.commitCache(plan);
       // Reconstruct the cache-only schema from the version preceding the outbox.
+      yield* a`DROP TABLE cache_view`;
+      yield* a`DROP TABLE cache_progress`;
+      yield* a`DROP TABLE cache_lookup`;
       yield* a`DROP TABLE capture_file`;
       yield* a`DROP TABLE capture_job`;
       yield* a`DROP TABLE capture_value`;
@@ -340,28 +335,103 @@ test("malformed session metadata preserves evidence and still permits cache evic
       const p = yield* sqlitePersistence(a);
       const db = yield* p.open(scope);
       yield* enqueue(db);
-      for (const [stamp, confirmations] of [
-        [-1, "[]"],
-        [10, "[{}]"],
-      ] as const) {
-        yield* db.commitCache(
-          CachePlanner.planRecord("contacts", "contact", 1, { name: "Sample" }, 1),
-        );
-        yield* b`UPDATE local_session SET lost_at=${stamp}, confirmations=${confirmations}`;
-        for (const action of [
-          db.readLostAt.pipe(Effect.asVoid),
-          db.readConfirmations.pipe(Effect.asVoid),
-          db.updateOutbox(() => [[], undefined]),
-          p.drop(scope),
-        ]) {
-          const failure = yield* action.pipe(Effect.flip);
-          expect(failure._tag).toBe("StorageAborted");
-        }
-        yield* db.wipeCache;
-        const evidence = yield* b`SELECT lost_at, confirmations FROM local_session`;
-        expect(evidence).toEqual([{ lost_at: stamp, confirmations }]);
-        const records = yield* b`SELECT * FROM cache_record`;
-        expect(records).toEqual([]);
+      const stamp = -1;
+      yield* db.commitCache(
+        CachePlanner.planRecord("contacts", "contact", 1, { name: "Sample" }, 1),
+      );
+      yield* b`UPDATE local_session SET lost_at=${stamp}`;
+      for (const action of [
+        db.readLostAt.pipe(Effect.asVoid),
+        db.updateOutbox(() => [[], undefined]),
+        p.drop(scope),
+      ]) {
+        const failure = yield* action.pipe(Effect.flip);
+        expect(failure._tag).toBe("StorageAborted");
       }
+      yield* db.wipeCache;
+      const evidence = yield* b`SELECT lost_at FROM local_session`;
+      expect(evidence).toEqual([{ lost_at: stamp }]);
+      const records = yield* b`SELECT * FROM cache_record`;
+      expect(records).toEqual([]);
+    }),
+  ));
+
+const settled = (id: string) =>
+  CachePlanner.planRecord("contacts", id, 2, { name: "Settled" }, 900);
+const settleAll = (db: ScopeStorage) =>
+  db.settle(
+    (rows) => [[], rows[0]?.id ?? "none"],
+    (id) => settled(id),
+  );
+const snapshotOf = Effect.fnUntraced(function* (db: ScopeStorage, id: string) {
+  const outbox = yield* db.readOutbox;
+  const record = yield* db.readRecord("contacts", id);
+  const checkpoint = yield* db.readCheckpoint;
+  return { outbox, record: Option.getOrUndefined(record)?.revision, checkpoint };
+});
+const seedCache = (db: ScopeStorage) =>
+  db
+    .commitCache(CachePlanner.planCheckpoint("A", "tag", 1))
+    .pipe(
+      Effect.andThen(
+        db.commitCache(CachePlanner.planRecord("contacts", "old", 1, { name: "Old" }, 1)),
+      ),
+    );
+
+test("settle commits the outbox reduction and its cache write together, like memory", () =>
+  database(
+    Effect.fnUntraced(function* (a, b) {
+      const origin = yield* LocalMemory.makeOrigin;
+      const tab = yield* LocalMemory.tab(origin, { locksAvailable: true });
+      const memory = yield* LocalPersistence.pipe(
+        Effect.flatMap((p) => p.open(scope)),
+        Effect.provide(tab),
+      );
+      const disk = yield* (yield* sqlitePersistence(a)).open(scope);
+      const reader = yield* (yield* sqlitePersistence(b)).open(scope);
+      for (const db of [memory, disk]) {
+        yield* seedCache(db);
+        yield* enqueue(db);
+        const id = yield* settleAll(db);
+        expect(id).toBe("create");
+      }
+      const fromDisk = yield* snapshotOf(reader, "create");
+      const fromMemory = yield* snapshotOf(memory, "create");
+      expect(fromDisk).toEqual(fromMemory);
+      expect(fromDisk).toMatchObject({ outbox: [], record: 2 });
+
+      const next = yield* enqueue(disk, { ...draft, id: "next", requestKey: "next" });
+      yield* a`CREATE TEMP TRIGGER boom BEFORE INSERT ON cache_record BEGIN SELECT RAISE(ABORT,'boom'); END`;
+      const failure = yield* settleAll(disk).pipe(Effect.flip);
+      expect(failure._tag).not.toBe("StorageQuota");
+      const rolledBack = yield* snapshotOf(reader, "next");
+      expect(rolledBack).toMatchObject({ outbox: [next], record: undefined });
+    }),
+  ));
+
+test("settle on quota wipes the cache, retries without a checkpoint, then settles alone", () =>
+  database(
+    Effect.fnUntraced(function* (a, b) {
+      const disk = yield* (yield* sqlitePersistence(a)).open(scope);
+      const reader = yield* (yield* sqlitePersistence(b)).open(scope);
+      yield* seedCache(disk);
+      yield* enqueue(disk);
+      // Full only while the old cache is present: the wipe-first retry has room.
+      yield* a`CREATE TEMP TRIGGER full BEFORE INSERT ON cache_record WHEN EXISTS (SELECT 1 FROM cache_checkpoint) BEGIN SELECT RAISE(ABORT,'SQLITE_FULL'); END`;
+      yield* settleAll(disk);
+      const retried = yield* snapshotOf(reader, "create");
+      expect(retried).toEqual({ outbox: [], record: 2, checkpoint: Option.none() });
+      const old = yield* reader.readRecord("contacts", "old");
+      expect(old).toEqual(Option.none());
+
+      yield* a`DROP TRIGGER full`;
+      yield* seedCache(disk);
+      yield* enqueue(disk, { ...draft, id: "late", requestKey: "late" });
+      yield* a`CREATE TEMP TRIGGER always BEFORE INSERT ON cache_record BEGIN SELECT RAISE(ABORT,'SQLITE_FULL'); END`;
+      yield* settleAll(disk);
+      const alone = yield* snapshotOf(reader, "late");
+      expect(alone).toEqual({ outbox: [], record: undefined, checkpoint: Option.none() });
+      const wiped = yield* b`SELECT count(*) AS n FROM cache_record`;
+      expect(wiped).toEqual([{ n: 0 }]);
     }),
   ));

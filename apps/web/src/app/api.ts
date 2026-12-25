@@ -43,6 +43,7 @@ import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { type PendingEdit, pendingEdit, pendingEdits } from "./pending";
+import type { ViewerPreferences } from "./viewer-preferences";
 
 const TextSchema = Schema.Struct({
   key: Schema.String,
@@ -51,9 +52,32 @@ const TextSchema = Schema.Struct({
   ),
 });
 
+const FAILURE_TAGS = [
+  "NotFound",
+  "Forbidden",
+  "Invalid",
+  "Conflict",
+  "Unavailable",
+  "Unauthorized",
+  "PreconditionFailed",
+  "PreconditionRequired",
+  "RateLimited",
+  "PayloadTooLarge",
+  "InvalidBotProof",
+  "OriginRejected",
+  "Offline",
+  "PendingSync",
+  "Timeout",
+  "Cancelled",
+  "Unexpected",
+] as const satisfies ReadonlyArray<Api.UiError["_tag"]>;
+
+export const FailureTag = Schema.Literals([...FAILURE_TAGS, "StorageUnavailable"]);
+export type FailureTag = typeof FailureTag.Type;
+
 /** What a screen needs to show a failed request (from ui-port `describeError`). */
 export const Failure = Schema.Struct({
-  tag: Schema.String,
+  tag: FailureTag,
   surface: Schema.Literals(["fields", "inline", "banner", "page", "session", "silent"]),
   text: TextSchema,
   issues: Schema.Array(Schema.Struct({ path: Schema.String, text: TextSchema })),
@@ -61,6 +85,7 @@ export const Failure = Schema.Struct({
   staleRevision: Schema.Boolean,
   freshBotProof: Schema.Boolean,
   requestId: Schema.NullOr(Schema.String),
+  delivery: Schema.optionalKey(Api.DeliveryObservationSchema),
 });
 export type Failure = typeof Failure.Type;
 
@@ -78,13 +103,14 @@ export const failureOf = (error: Api.UiError): Failure => {
     staleRevision: v.staleRevision,
     freshBotProof: v.freshBotProof,
     requestId: v.requestId,
+    delivery: Api.deliveryObservationOf(error),
   };
 };
 
 export const failureFromUnknown = Fn.flow(Api.toUiError, failureOf);
 
 /** Everything a page operation may require. Shell services live in `shell-commands.ts`. */
-export type PageServices = LocalStore;
+export type PageServices = LocalStore | ViewerPreferences;
 
 /** The typed client a page may use (store-owned endpoints removed). */
 export type Client = OnlineClient;
@@ -105,6 +131,19 @@ export class StartupConfig extends Context.Service<StartupConfig, ConfigEffect>(
   );
 }
 
+export interface RecoveryLockService {
+  readonly withLock: <A>(
+    name: string,
+    effect: Effect.Effect<A>,
+    unavailable: Effect.Effect<A>,
+  ) => Effect.Effect<A>;
+}
+
+/** Optional cross-tab exclusive lock backed by browser Web Locks in `apps/web/src/local`. */
+export class RecoveryLocks extends Context.Service<RecoveryLocks, RecoveryLockService>()(
+  "@kvitbit/web/app/api/RecoveryLocks",
+) {}
+
 /** Browser analytics, the landing page and sign-in share the startup config request. */
 export const getPublicConfig = (client: Client) =>
   StartupConfig.pipe(
@@ -112,11 +151,11 @@ export const getPublicConfig = (client: Client) =>
     Effect.flatMap(Option.getOrElse(() => fetchConfig(client))),
   );
 
-const settleImpl = <A, E, M>(
-  effect: Effect.Effect<A, E, PageServices>,
+const settleImpl = <A, E, M, R extends PageServices = LocalStore>(
+  effect: Effect.Effect<A, E, R>,
   onSuccess: (a: A) => M,
   onFailure: (f: Failure) => M,
-): Effect.Effect<M, never, PageServices> =>
+): Effect.Effect<M, never, R> =>
   effect.pipe(
     Effect.map(onSuccess),
     Effect.catchCause((cause) => cause.pipe(Api.fromCause, failureOf, onFailure, Effect.succeed)),
@@ -130,12 +169,14 @@ export const settle: {
   <A, M>(
     onSuccess: (a: A) => M,
     onFailure: (f: Failure) => M,
-  ): <E>(effect: Effect.Effect<A, E, PageServices>) => Effect.Effect<M, never, PageServices>;
-  <A, E, M>(
-    effect: Effect.Effect<A, E, PageServices>,
+  ): <E, R extends PageServices = LocalStore>(
+    effect: Effect.Effect<A, E, R>,
+  ) => Effect.Effect<M, never, R>;
+  <A, E, M, R extends PageServices = LocalStore>(
+    effect: Effect.Effect<A, E, R>,
     onSuccess: (a: A) => M,
     onFailure: (f: Failure) => M,
-  ): Effect.Effect<M, never, PageServices>;
+  ): Effect.Effect<M, never, R>;
 } = Fn.dual(3, settleImpl);
 
 /**
@@ -147,7 +188,7 @@ const requestImpl = <A, E, M>(
   call: (client: Client) => Effect.Effect<A, E>,
   onSuccess: (a: A) => M,
   onFailure: (f: Failure) => M,
-): Effect.Effect<M, never, PageServices> =>
+): Effect.Effect<M, never, LocalStore> =>
   LocalStore.pipe(
     Effect.flatMap((store) => store.online(call)),
     settle(onSuccess, onFailure),
@@ -157,18 +198,18 @@ export const request: {
   <A, E, M>(
     onSuccess: (a: A) => M,
     onFailure: (f: Failure) => M,
-  ): (call: (client: Client) => Effect.Effect<A, E>) => Effect.Effect<M, never, PageServices>;
+  ): (call: (client: Client) => Effect.Effect<A, E>) => Effect.Effect<M, never, LocalStore>;
   <A, E, M>(
     call: (client: Client) => Effect.Effect<A, E>,
     onSuccess: (a: A) => M,
     onFailure: (f: Failure) => M,
-  ): Effect.Effect<M, never, PageServices>;
+  ): Effect.Effect<M, never, LocalStore>;
 } = Fn.dual(3, requestImpl);
 
 /** A synchronized settings or editor lookup that fails with the page's typed failure. */
 export const lookupStrict = <K extends LookupKind>(
   read: LookupRequest<K>,
-): Effect.Effect<LookupValue<K>, Failure, PageServices> =>
+): Effect.Effect<LookupValue<K>, Failure, LocalStore> =>
   LocalStore.pipe(
     Effect.flatMap((store) => store.lookup(read)),
     Effect.mapError(failureOf),
@@ -186,7 +227,7 @@ const cachedListImpl = <C extends CachedCollection, M>(
   read: ListRequest<C>,
   onSuccess: (value: ListValue<C>, meta: ReadMeta) => M,
   onFailure: (f: Failure) => M,
-): Effect.Effect<M, never, PageServices> =>
+): Effect.Effect<M, never, LocalStore> =>
   LocalStore.pipe(
     Effect.flatMap((store) => store.list(read)),
     settle(
@@ -206,19 +247,19 @@ export const cachedList: {
   <C extends CachedCollection, M>(
     onSuccess: (value: ListValue<C>, meta: ReadMeta) => M,
     onFailure: (f: Failure) => M,
-  ): (read: ListRequest<C>) => Effect.Effect<M, never, PageServices>;
+  ): (read: ListRequest<C>) => Effect.Effect<M, never, LocalStore>;
   <C extends CachedCollection, M>(
     read: ListRequest<C>,
     onSuccess: (value: ListValue<C>, meta: ReadMeta) => M,
     onFailure: (f: Failure) => M,
-  ): Effect.Effect<M, never, PageServices>;
+  ): Effect.Effect<M, never, LocalStore>;
 } = Fn.dual(3, cachedListImpl);
 
 const cachedGetImpl = <C extends GettableCollection, M>(
   read: GetRequest<C>,
   onSuccess: (value: RecordValue<C>, meta: ReadMeta) => M,
   onFailure: (f: Failure) => M,
-): Effect.Effect<M, never, PageServices> =>
+): Effect.Effect<M, never, LocalStore> =>
   LocalStore.pipe(
     Effect.flatMap((store) => store.get(read)),
     settle(
@@ -232,12 +273,12 @@ export const cachedGet: {
   <C extends GettableCollection, M>(
     onSuccess: (value: RecordValue<C>, meta: ReadMeta) => M,
     onFailure: (f: Failure) => M,
-  ): (read: GetRequest<C>) => Effect.Effect<M, never, PageServices>;
+  ): (read: GetRequest<C>) => Effect.Effect<M, never, LocalStore>;
   <C extends GettableCollection, M>(
     read: GetRequest<C>,
     onSuccess: (value: RecordValue<C>, meta: ReadMeta) => M,
     onFailure: (f: Failure) => M,
-  ): Effect.Effect<M, never, PageServices>;
+  ): Effect.Effect<M, never, LocalStore>;
 } = Fn.dual(3, cachedGetImpl);
 
 export interface WriteHandlers<K extends IntentKind, M> {
@@ -281,7 +322,7 @@ const queuedWriteImpl = <K extends IntentKind, M>(
   kind: K,
   input: WriteInput<K>,
   on: WriteHandlers<K, M>,
-): Effect.Effect<M, never, PageServices> =>
+): Effect.Effect<M, never, LocalStore> =>
   Effect.flatMap(LocalStore, (store) =>
     Effect.flatMap(store.write(kind, input), (written) => withdrawn(store, written)),
   ).pipe(
@@ -294,12 +335,12 @@ export const queuedWrite: {
   <K extends IntentKind, M>(
     input: WriteInput<K>,
     on: WriteHandlers<K, M>,
-  ): (kind: K) => Effect.Effect<M, never, PageServices>;
+  ): (kind: K) => Effect.Effect<M, never, LocalStore>;
   <K extends IntentKind, M>(
     kind: K,
     input: WriteInput<K>,
     on: WriteHandlers<K, M>,
-  ): Effect.Effect<M, never, PageServices>;
+  ): Effect.Effect<M, never, LocalStore>;
 } = Fn.dual(3, queuedWriteImpl);
 
 /** A same-origin request outside the typed contract (`LocalStore.site`); online only. */
@@ -469,7 +510,7 @@ const authFetchImpl = <M, F = M>(
   init: AuthRequest,
   onSuccess: (json: Schema.Json) => M,
   onFailure: (failure: Failure) => F,
-): Effect.Effect<M | F, never, PageServices> =>
+): Effect.Effect<M | F, never, LocalStore> =>
   sendAuthRequest({ ...init, path }).pipe(
     Effect.match({
       onSuccess,
@@ -493,11 +534,11 @@ export const authFetch: {
     init: AuthRequest,
     onSuccess: (json: Schema.Json) => M,
     onFailure: (failure: Failure) => F,
-  ): (path: `/${string}`) => Effect.Effect<M | F, never, PageServices>;
+  ): (path: `/${string}`) => Effect.Effect<M | F, never, LocalStore>;
   <M, F = M>(
     path: `/${string}`,
     init: AuthRequest,
     onSuccess: (json: Schema.Json) => M,
     onFailure: (failure: Failure) => F,
-  ): Effect.Effect<M | F, never, PageServices>;
+  ): Effect.Effect<M | F, never, LocalStore>;
 } = Fn.dual(4, authFetchImpl);

@@ -8,6 +8,7 @@ import type { WorkspaceId } from "@kvitbit/domain/contract";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
+import type { ConfirmedView } from "../policy";
 import type { CachedCollection, IntentKind, StorageScope, TargetRef } from "../schema";
 import {
   COLLECTION_SCHEMAS,
@@ -60,6 +61,26 @@ export const decodeRecord: RecordDecoders = {
   expenses: decoderOf(COLLECTION_SCHEMAS.expenses.record),
   documents: decoderOf(COLLECTION_SCHEMAS.documents.record),
   bankMovements: decoderOf(COLLECTION_SCHEMAS.bankMovements.record),
+};
+
+const encodeContacts = encoderOf(COLLECTION_SCHEMAS.contacts.record);
+const encodeExpenses = encoderOf(COLLECTION_SCHEMAS.expenses.record);
+const encodeDocuments = encoderOf(COLLECTION_SCHEMAS.documents.record);
+const encodeBankMovements = encoderOf(COLLECTION_SCHEMAS.bankMovements.record);
+
+export const encodeConfirmedView = (
+  view: ConfirmedView,
+): Effect.Effect<Schema.Json, Schema.SchemaError> => {
+  switch (view.collection) {
+    case "contacts":
+      return encodeContacts(view.record);
+    case "expenses":
+      return encodeExpenses(view.record);
+    case "documents":
+      return encodeDocuments(view.record);
+    case "bankMovements":
+      return encodeBankMovements(view.record);
+  }
 };
 
 export const isGettable = (collection: CachedCollection): collection is GettableCollection =>

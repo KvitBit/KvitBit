@@ -35,7 +35,10 @@ export {
   RETAIN_AFTER_NEWEST_MS,
 } from "./outbox";
 export { pendingDraftInput } from "./pendingDraft";
-export type { LocalPolicy } from "./policy";
+export type {
+  LocalPolicy,
+  OnlineOperation,
+} from "./policy";
 export {
   LOCAL_POLICY,
   policyFor,
@@ -68,28 +71,35 @@ export {
   LocalCoordination,
   LocalPersistence,
   LocalRemote,
-  RecordConfirmations,
   StorageAborted,
   StorageQuota,
   StorageUnavailable,
   StorageVersionChanged,
 } from "./ports";
+export type { IntentPhase, OverlaidRecord, RecordSyncState } from "./presentation";
+export {
+  intentPhase,
+  isDeferredIntent,
+  isSyncSurfaceIntent,
+  overlayRecords,
+  recordSyncState,
+} from "./presentation";
 export { ExpenseSearch } from "./query-index";
 export {
   CachedCollection,
   CachedList,
   CachedRecord,
   Checkpoint,
+  CollectionProgress,
   DATABASE_PREFIX,
   databaseName,
   EpochMillis,
   INTENT_KINDS,
   Intent,
   IntentKind,
-  IntentState,
-  isCreateKind,
-  isReviewKind,
+  LookupSnapshot,
   Reply,
+  SavedView,
   StorageScope,
 } from "./schema";
 export type {
@@ -107,7 +117,9 @@ export {
   COLLECTION_SCHEMAS,
   DraftPatch,
   GETTABLE_COLLECTIONS,
+  hasReviewConflict,
   INTENT_SPECS,
+  recordIdOf,
 } from "./specs";
 export type {
   BackfillStatus,

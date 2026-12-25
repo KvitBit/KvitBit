@@ -20,7 +20,7 @@ import { ApiProvider } from "../../runtime/api-provider-view";
 import { ApiContext } from "../../runtime/api-runtime";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
-import { TestProviders } from "../../testing/providers";
+import { SignedInTestSession, TestProviders } from "../../testing/providers";
 
 installExpoRouterStandIn();
 
@@ -209,9 +209,11 @@ describe("notification settings hooks against a stub API", () => {
   });
   const within = (node: ReactNode) => (
     <TestProviders>
-      <ApiProvider token="tok" origin={server.url.origin}>
-        {node}
-      </ApiProvider>
+      <SignedInTestSession origin={server.url.origin}>
+        <ApiProvider token="tok" origin={server.url.origin}>
+          {node}
+        </ApiProvider>
+      </SignedInTestSession>
     </TestProviders>
   );
   const sent = (fragment: string) => Arr.some(requests, (r) => Str.includes(fragment)(r.line));

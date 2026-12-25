@@ -187,6 +187,7 @@ describe("sync_record_change triggers", () => {
         `attachments.sync_change:true:true:true:${args("expenses", "expenses", "expense_id", "removed_at")}`,
         `bank_movements.sync_change:true:true:true:${args("bankMovements", "bank_movements", "id", "")}`,
         `contact_preferred_series.sync_change:true:true:true:${args("contacts", "contacts", "contact_id", "")}`,
+        `contact_sync_state.sync_change:true:true:true:${args("contacts", "contacts", "contact_id", "")}`,
         `contacts.sync_change:true:true:true:${args("contacts", "contacts", "id", "")}`,
         `document_lines.sync_change:true:true:true:${args("documents", "documents", "document_id", "")}`,
         `document_relations.sync_change_from:true:true:true:${args("documents", "documents", "from_document_id", "")}`,

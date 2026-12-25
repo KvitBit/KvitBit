@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { BankAccountId, NotFound, WebhookId } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -490,10 +491,17 @@ describe("reads and sync", () => {
         const old = yield* tab.store.list(request);
         yield* Fiber.join(waiting);
         const next = yield* tab.store.list(request);
-        return [old.source, nameOf(old.value.items[0]), next.source, nameOf(next.value.items[0])];
+        return [
+          old.source,
+          old.stale,
+          nameOf(old.value.items[0]),
+          next.source,
+          next.stale,
+          nameOf(next.value.items[0]),
+        ];
       }).pipe(Effect.timeout("3 seconds")),
     );
-    expect(result).toEqual(["cache", "Acme", "cache", "Updated"]);
+    expect(result).toEqual(["cache", true, "Updated", "cache", false, "Updated"]);
   });
 
   test("a deletion wakes subscribers before another record's stalled refetch", async () => {
@@ -519,6 +527,116 @@ describe("reads and sync", () => {
       }).pipe(Effect.timeout("3 seconds")),
     );
     expect(deleted).toEqual(Option.none());
+  });
+
+  test("an upserted cached record publishes Cache only after refetch commits the fresh revision", async () => {
+    const observed = await run(
+      Effect.gen(function* () {
+        const { tab, server } = yield* setup();
+        const id = "01932f5e-7b6a-7c3d-8e9f-000000000001";
+        Fake.serverPut(server, id, "Old");
+        yield* tab.session.sync(WS);
+        Fake.serverPut(server, id, "New");
+
+        const getStarted = yield* Deferred.make<void>();
+        const releaseGet = yield* Deferred.make<void>();
+        const storage = yield* tab.engine.persistence.open(scope);
+        const seen: Array<{ readonly revision: number | null; readonly stale: boolean | null }> =
+          [];
+
+        const watcher = yield* Stream.runForEach(tab.store.changes, (change) =>
+          Effect.gen(function* () {
+            if (change._tag !== "Cache") return;
+            const cached = yield* storage.readRecord("contacts", id);
+            seen.push({
+              revision: Option.match(cached, { onNone: () => null, onSome: (r) => r.revision }),
+              stale: Option.match(cached, { onNone: () => null, onSome: (r) => r.stale }),
+            });
+          }),
+        ).pipe(Effect.forkChild({ startImmediately: true }));
+
+        const session = LocalEngineTesting.makeSession({
+          ...tab.engine,
+          remote: {
+            ...tab.engine.remote,
+            get: (workspaceId, collection, recordId) =>
+              Effect.gen(function* () {
+                if (collection === "contacts" && recordId === id) {
+                  yield* Deferred.succeed(getStarted, undefined);
+                  yield* Deferred.await(releaseGet);
+                }
+                return yield* tab.engine.remote.get(workspaceId, collection, recordId);
+              }),
+          },
+        });
+
+        const syncing = yield* Effect.forkChild(session.sync(WS), { startImmediately: true });
+        yield* Deferred.await(getStarted);
+        yield* Effect.yieldNow;
+        const whileStale = [...seen];
+        yield* Deferred.succeed(releaseGet, undefined);
+        yield* Fiber.join(syncing);
+        yield* Effect.yieldNow;
+        yield* Fiber.interrupt(watcher);
+        return { whileStale, afterRefetch: seen };
+      }).pipe(Effect.timeout("3 seconds")),
+    );
+    expect(observed.whileStale).toEqual([]);
+    expect(observed.afterRefetch).toEqual([{ revision: 2, stale: false }]);
+  });
+
+  test("an interrupted refetch still publishes Cache for committed upserts", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { tab, server } = yield* setup();
+        const id = "01932f5e-7b6a-7c3d-8e9f-000000000001";
+        Fake.serverPut(server, id, "Old");
+        yield* tab.session.sync(WS);
+        Fake.serverPut(server, id, "New");
+
+        const getStarted = yield* Deferred.make<void>();
+        const published: Array<ReadonlyArray<string>> = [];
+        const watcher = yield* Stream.runForEach(tab.store.changes, (change) =>
+          Effect.sync(() => {
+            if (change._tag === "Cache") published.push(change.collections);
+          }),
+        ).pipe(Effect.forkChild({ startImmediately: true }));
+
+        const stalledSession = LocalEngineTesting.makeSession({
+          ...tab.engine,
+          remote: {
+            ...tab.engine.remote,
+            get: () => Deferred.succeed(getStarted, undefined).pipe(Effect.andThen(Effect.never)),
+          },
+        });
+
+        const syncing = yield* Effect.forkChild(stalledSession.sync(WS), {
+          startImmediately: true,
+        });
+        yield* Deferred.await(getStarted);
+        yield* Fiber.interrupt(syncing);
+        yield* Effect.yieldNow;
+        const afterInterrupt = [...published];
+
+        // A subsequent sync receives 304 because the cursor already moved; the stale cache
+        // read triggered by the wake refreshes the record to revision 2.
+        yield* tab.session.sync(WS);
+        const first = yield* tab.store.get({ collection: "contacts", workspaceId: WS, id });
+        yield* Effect.sleep("50 millis");
+        const refreshed = yield* tab.store.get({ collection: "contacts", workspaceId: WS, id });
+        yield* Fiber.interrupt(watcher);
+        return {
+          afterInterrupt,
+          firstRev: first.value.revision,
+          refreshedName: refreshed.value.name,
+          refreshedRev: refreshed.value.revision,
+        };
+      }).pipe(Effect.timeout("3 seconds")),
+    );
+    expect(result.afterInterrupt).toEqual([["contacts"]]);
+    expect(result.firstRev).toBe(1);
+    expect(result.refreshedRev).toBe(2);
+    expect(result.refreshedName).toBe("New");
   });
 
   test("an omitted limit reads the warmed default page with its opaque cursor", async () => {
@@ -609,7 +727,7 @@ describe("reads and sync", () => {
         yield* session.sync(WS);
         const storage = yield* tab.engine.persistence.open(scope);
         const checkpoint = yield* storage.readCheckpoint;
-        return [yield* Ref.get(tab.engine.paused), Option.isNone(checkpoint)];
+        return [(yield* Ref.get(tab.engine.session)).paused, Option.isNone(checkpoint)];
       }),
     );
     expect(result).toEqual([true, true]);
@@ -840,7 +958,7 @@ describe("session", () => {
           record: yield* storage.readRecord("contacts", "01932f5e-7b6a-7c3d-8e9f-000000000001"),
           outbox: (yield* storage.readOutbox).length,
           sent: server.sent.length,
-          paused: yield* Ref.get(tab.engine.paused),
+          paused: (yield* Ref.get(tab.engine.session)).paused,
         };
       }),
     );
@@ -867,17 +985,17 @@ describe("session", () => {
         yield* Effect.yieldNow;
         server.sent.length = 0;
         yield* LocalEngineTesting.tick(tab.engine);
-        const whileOther = { paused: yield* Ref.get(tab.engine.paused), sent: server.sent.length };
-        const user = yield* Ref.get(tab.engine.user);
+        const state = yield* Ref.get(tab.engine.session);
+        const whileOther = { paused: state.paused, sent: server.sent.length };
         const written = yield* Effect.exit(tab.store.write("contacts.create", create("Late")));
         // the tab forgot its user: only its own sign-in resumes it, never another tab's
         yield* other.session.activate(USER);
         yield* Effect.yieldNow;
         return {
           whileOther,
-          user: Option.isNone(user),
+          user: state._tag === "SignedOut",
           refused: Exit.isFailure(written),
-          resumed: !(yield* Ref.get(tab.engine.paused)),
+          resumed: !(yield* Ref.get(tab.engine.session)).paused,
         };
       }),
     );
@@ -915,7 +1033,7 @@ describe("session", () => {
           written: written._tag,
           record: Option.isSome(record),
           outbox: (yield* storage.readOutbox).length,
-          paused: yield* Ref.get(tab.engine.paused),
+          paused: (yield* Ref.get(tab.engine.session)).paused,
         };
       }),
     );

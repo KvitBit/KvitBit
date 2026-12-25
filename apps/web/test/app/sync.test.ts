@@ -28,8 +28,8 @@ import {
   startSignOut,
   updateSync,
 } from "../../src/app/sync";
-import { SignOutConsent, SyncIndicator } from "../../src/app/sync.etsx";
-import { init, Navigate, update } from "../../src/main.etsx";
+import { SignOutConsent, SyncIndicator } from "../../src/app/sync-view";
+import { init, Navigate, update } from "../../src/main";
 import type { Markup } from "../../src/ui/html";
 import {
   anonymous,
@@ -90,6 +90,8 @@ const runEffect = (
   if (command._tag !== "Effect") throw new Error("Expected an effect command");
   return command.effect;
 };
+
+const DISABLED_BUTTON = /^[^>]* disabled>/;
 
 const intent = (id: string, state: Intent["state"]): Intent => ({
   id,
@@ -341,26 +343,30 @@ describe("sign-out", () => {
 });
 
 describe("sync status", () => {
-  test("the indicator hides while in sync and shows the unsynced count", async () => {
-    const model = boot();
-    expect(await renderHtml((send) => SyncIndicator({ model, ctx, send }))).not.toContain(
-      "sync-status",
-    );
-    const busy = updateSync(
-      model,
-      Message.GotSyncStatus({
-        status: {
-          mode: "queueing",
-          unsynced: 3,
-          attention: 0,
-          updatePending: false,
-          needsSession: false,
-        },
-      }),
-    ).model;
-    const html = await renderHtml((send) => SyncIndicator({ model: busy, ctx, send }));
-    expect(html).toContain('data-testid="sync-status"');
-    expect(html).toContain("Unsynced changes: 3");
+  test("the indicator stays mounted across idle, sending, deferred and attention", async () => {
+    const base = boot();
+    const at = (status: Partial<Model["sync"]["status"]>) =>
+      updateSync(base, Message.GotSyncStatus({ status: { ...base.sync.status, ...status } })).model;
+    const render = async (model: Model) =>
+      await renderHtml((send) => SyncIndicator({ model, ctx, send }));
+    const idle = await render(base);
+    // A send inside this tab's interactive wait counts in `unsynced` only: no badge, no label.
+    const sending = await render(at({ unsynced: 2 }));
+    const deferred = await render(at({ unsynced: 3, deferred: 3 }));
+    const attention = await render(at({ unsynced: 3, deferred: 1, attention: 2 }));
+    for (const html of [idle, sending, deferred, attention]) {
+      expect(html).toContain('data-testid="sync-status"');
+      expect(Str.split(html, 'data-slot="sync-status"')).toHaveLength(2);
+    }
+    expect(idle).toContain('data-state="idle"');
+    expect(sending).toBe(idle);
+    expect(deferred).toContain('data-state="deferred"');
+    expect(deferred).toContain("Unsynced changes: 3");
+    expect(deferred).toContain(">3<");
+    expect(attention).toContain('data-state="attention"');
+    expect(attention).toContain("Changes that need attention: 2");
+    expect(attention).toContain(">2<");
+    expect(attention).toContain("bg-error");
   });
 
   test("incomplete offline data stays visible until backfill completes", async () => {
@@ -389,20 +395,33 @@ describe("sync status", () => {
     );
   });
 
-  test("the panel lists pending and stale intents but excludes in-flight sends", async () => {
+  test("the panel lists deferred, in-flight and attention intents, not awaited sends or routine acks", async () => {
     const opened = updateSync(boot(), Message.ToggledSyncPanel());
     expect(opened.model.sync.panelOpen).toBe(true);
+    const ack = (id: string, state: Intent["state"]): Intent => ({
+      ...intent(id, state),
+      kind: "notifications.markRead",
+      scope: { _tag: "Account", userId: DEMO_USER.id },
+      aggregate: `notification:${id}`,
+      target: null,
+    });
+    const workspaceRows = (workspaceId: string): ReadonlyArray<Intent> =>
+      workspaceId === DEMO_WORKSPACE.id
+        ? [
+            intent("a", { _tag: "Queued" }),
+            intent("sending", { _tag: "InFlight", since: 1 }),
+            intent("awaited", { _tag: "InFlight", since: 1 }),
+            intent("b", { _tag: "Stale", reason: "revisionChanged" }),
+          ]
+        : [];
     const loaded = await runOnly(opened, {
       store: {
+        awaited: Effect.succeed(new Set(["awaited"])),
         outbox: (scope) =>
           Effect.succeed(
-            scope._tag === "Workspace" && scope.workspaceId === DEMO_WORKSPACE.id
-              ? [
-                  intent("a", { _tag: "Queued" }),
-                  intent("sending", { _tag: "InFlight", since: 1 }),
-                  intent("b", { _tag: "Stale", reason: "revisionChanged" }),
-                ]
-              : [],
+            scope._tag === "Account"
+              ? [ack("read", { _tag: "Queued" }), ack("stuck", { _tag: "NeedsSignIn" })]
+              : workspaceRows(scope.workspaceId),
           ),
       },
     });
@@ -411,8 +430,20 @@ describe("sync status", () => {
     }
     expect(Arr.map(loaded.intents, (i) => [i.intentId, i.state])).toEqual([
       ["a", "Queued"],
+      ["sending", "InFlight"],
       ["b", "Stale"],
+      ["stuck", "NeedsSignIn"],
     ]);
+    const model = updateSync(opened.model, loaded).model;
+    const html = await renderHtml((send) => SyncIndicator({ model, ctx, send }));
+    expect(html).toContain("Contact edit");
+    expect(html).toContain("Notification marked as read");
+    expect(html).not.toContain(">contacts.update");
+    expect(html).not.toContain("notifications.markRead");
+    expect(html).toContain("Sending…");
+    // Every row keeps its Discard; only the in-flight one is disabled.
+    expect(Str.split(html, ">Discard<")).toHaveLength(5);
+    expect(Arr.filter(Str.split(html, "<button"), (b) => DISABLED_BUTTON.test(b))).toHaveLength(1);
   });
 
   test("discard and resolve act on the intent's scope", async () => {

@@ -31,10 +31,9 @@ export type {
   ReportRenderModel,
 } from "./model";
 export { renderReportHtml } from "./report";
-export { statutoryNotes, statutoryTitle } from "./statutory";
 
 /** Bump when PDF template HTML/CSS changes so cached blobs invalidate automatically. */
-export const PDF_RENDERER_VERSION = "v3";
+export const PDF_RENDERER_VERSION = "v4";
 
 /** Self-contained A4 HTML for a document in the chosen template and language. */
 export const renderDocumentHtml: {

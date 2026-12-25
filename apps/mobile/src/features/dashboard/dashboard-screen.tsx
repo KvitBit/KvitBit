@@ -33,7 +33,6 @@ import {
   useWindowSizeClass,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
-import { EditReminders } from "../shared/edit-reminders";
 import {
   OverdueDocuments,
   RecentActivity,
@@ -184,7 +183,7 @@ function GettingStarted({
         <ListRow
           leading={UserPlus}
           title={t("dashboard.quick.addContact")}
-          onPress={() => onNavigate({ _tag: "Contact", ws, id: "new", mode: "edit" })}
+          onPress={() => onNavigate({ _tag: "ContactNew", ws })}
         />
         <ListRow
           leading={FilePlus2}
@@ -341,7 +340,6 @@ function WorkspaceDashboardQuery({
         </>
       }
     >
-      <EditReminders workspace={workspace} />
       <DashboardContent
         workspace={workspace}
         preset={preset}

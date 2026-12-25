@@ -12,31 +12,74 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import { makeNeonSnapshots } from "../src/release/neon-snapshot";
-import { gateAdoptionPlan, gateDeploymentPlan } from "../src/release/plan-gate";
+import {
+  gateNativeAdoptionPlan,
+  gateNativeDeploymentPlan,
+  type NativeDeploymentPlan,
+  RESOURCE_GROUP_METADATA,
+} from "../src/release/plan-gate";
 import { command } from "../src/release/support";
 
-test("the adoption gate accepts a safe Alchemy plan and rejects destructive or missing plans", async () => {
-  await gateAdoptionPlan("[12:03:04] INFO: \x1b[1mPlan:\x1b[0m 1 to create, 2 to update").pipe(
-    Effect.runPromise,
-  );
-  for (const output of [
-    "Plan: 1 to replace",
-    "Plan: 1 to delete",
-    "Plan: 1 to orphaned",
-    "planning...",
-  ]) {
-    await expect(gateAdoptionPlan(output).pipe(Effect.runPromise)).rejects.toThrow();
-  }
+const makeNativePlan = (params: {
+  readonly resources?: NativeDeploymentPlan["resources"];
+  readonly deletions?: NativeDeploymentPlan["deletions"];
+}): NativeDeploymentPlan => ({
+  resources: params.resources ?? {},
+  deletions: params.deletions ?? {},
+  actionDeletions: {},
 });
 
-test("the deployment gate allows only identified runner or mail replacement rows", async () => {
-  const plan = "[12:03:04.001] INFO: Plan: 1 to replace";
-  await gateDeploymentPlan(`${plan}\n[12:03:04.002] INFO: [KvitbitRunner1] replace`).pipe(
-    Effect.runPromise,
-  );
-  for (const output of [plan, `${plan}\n[12:03:04.002] INFO: [KvitbitBlobs] replace`]) {
-    await expect(gateDeploymentPlan(output).pipe(Effect.runPromise)).rejects.toThrow();
-  }
+test("declarative native adoption gate accepts create/update and rejects replacements or deletions", async () => {
+  expect(RESOURCE_GROUP_METADATA.replaceableInstances.length).toBeGreaterThan(0);
+  await gateNativeAdoptionPlan(makeNativePlan({})).pipe(Effect.runPromise);
+  await expect(
+    gateNativeAdoptionPlan(
+      makeNativePlan({
+        deletions: {
+          KvitbitBlobs: {
+            resource: { Type: "GCP.Storage.Bucket" },
+          },
+        },
+      }),
+    ).pipe(Effect.runPromise),
+  ).rejects.toThrow("Adoption requires an Alchemy plan");
+});
+
+test("declarative native deployment gate allows only replaceable instances and retiring edge resources", async () => {
+  await gateNativeDeploymentPlan(
+    makeNativePlan({
+      resources: {
+        KvitbitRunner1: {
+          action: "replace",
+          resource: { Type: "GCP.Compute.Instance" },
+        },
+      },
+    }),
+  ).pipe(Effect.runPromise);
+
+  await expect(
+    gateNativeDeploymentPlan(
+      makeNativePlan({
+        resources: {
+          KvitbitBlobs: {
+            action: "replace",
+            resource: { Type: "GCP.Storage.Bucket" },
+          },
+        },
+      }),
+    ).pipe(Effect.runPromise),
+  ).rejects.toThrow("protected or unrecognized resource");
+
+  await gateNativeDeploymentPlan(
+    makeNativePlan({
+      deletions: {
+        EdgeAddress: {
+          resource: { Type: "GCP.Compute.GlobalAddress" },
+        },
+      },
+    }),
+    "cloudflare",
+  ).pipe(Effect.runPromise);
 });
 
 const snapshotName = /^kvitbit-release-test-[0-9]+$/;

@@ -56,7 +56,7 @@ export const declareCloudflareEdge = Effect.fn("KvitbitStack.declareCloudflareEd
   const canonicalHost = new URL(config.appOrigin ?? "").hostname;
   const worker = yield* Cloudflare.Worker("CloudflareEdgeWorker", {
     name: `${resourceNames(config).prefix}-edge`,
-    main: fileURLToPath(new URL("../cloudflare/worker.ts", import.meta.url)),
+    main: fileURLToPath(import.meta.resolve("@kvitbit/edge-worker")),
     workersDev: { enabled: false, previewsEnabled: false },
     domain: cloudflareWorkerDomain({ canonicalHost, domains: edge.domains }),
     observability: { enabled: false },

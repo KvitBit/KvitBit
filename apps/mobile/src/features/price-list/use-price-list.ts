@@ -39,6 +39,7 @@ import { useConflictReload } from "../shared/use-conflict-reload";
 import {
   acceptEditorWrite,
   closeStatus,
+  overlayRows,
   resolveEditorTarget,
   usePendingCompletion,
   usePendingRecords,
@@ -52,6 +53,7 @@ import {
   parsePriceListItem,
   parsePriceListItems,
   priceListFormFromItem,
+  priceListRows,
   reloadPriceListItem,
   validatePriceListForm,
 } from "./model";
@@ -71,10 +73,7 @@ export function usePriceList({
   readonly searchText: string;
   readonly includeArchived: boolean;
 }) {
-  const { records: pending, ready } = usePendingRecords({
-    workspaceId,
-    collection: "priceListItems",
-  });
+  const pending = usePendingRecords({ workspaceId, collection: "priceListItems" });
   const rows = usePriceListRows(workspaceId, searchText, includeArchived);
   const draft = usePriceListDraft();
   const autosave = usePriceListAutosave({ api, workspaceId, writable, rows, draft });
@@ -110,9 +109,11 @@ export function usePriceList({
   };
   usePendingCompletion({
     workspaceId,
+    collection: "priceListItems",
+    recordId: draft.form?.editingId,
     intentId: draft.form?.queuedIntentId,
-    ready,
-    records: pending,
+    ready: pending.ready,
+    records: pending.records,
     autosave,
     accept: (id, value) => {
       const current = draft.formRef.current;
@@ -135,16 +136,12 @@ export function usePriceList({
 
   return {
     itemsRemote: rows.itemsRemote,
-    pending,
+    pending: pending.records,
     openForm,
-    visibleItems: Arr.filter(
-      rows.optimistic.value,
-      (item) =>
-        !Arr.some(
-          pending,
-          ({ head }) => head.target?._tag === "Server" && head.target.id === item.id,
-        ),
-    ),
+    rows: priceListRows({
+      rows: overlayRows({ records: rows.optimistic.value, pending }),
+      searchText,
+    }),
     draft: { ...draft, handleChangeForm, openEdit, closeEditor },
     autosave,
     handleSave,
@@ -282,7 +279,7 @@ const updatePriceListItem = (
   form: PriceListFormState,
   id: NonNullable<PriceListFormState["editingId"]>,
 ) =>
-  resolveEditorTarget(store, workspaceId, {
+  resolveEditorTarget(store, workspaceId, "priceListItems", {
     id,
     revision: form.editingRevision,
     queuedIntentId: form.queuedIntentId,
@@ -292,8 +289,6 @@ const updatePriceListItem = (
         workspaceId,
         itemId: target.id,
         expectedRevision: target.revision,
-        resolvedCreateId: target.resolvedCreateId,
-        afterIntentId: form.queuedIntentId,
         payload: buildPriceListInput(form),
       }),
     ),

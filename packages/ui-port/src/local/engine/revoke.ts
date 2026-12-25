@@ -12,7 +12,7 @@ import * as Str from "effect/String";
 import { OutboxReducer } from "../outbox";
 import type { ScopeStorage, StorageError } from "../ports";
 import { databaseName, type StorageScope } from "../schema";
-import { type Engine, EngineContext } from "./context";
+import { type Engine, EngineContext, sessionUser } from "./context";
 import { Tracking } from "./tracking";
 
 const { announce, openListed, refreshStatus, withAdmission } = EngineContext;
@@ -119,7 +119,9 @@ const isLiveForUser = (
 
 /** This tab crossed a session boundary now: notices posted before it are stale here. */
 const markBoundary = (engine: Engine) =>
-  Effect.tap(nextEpoch(engine), (epoch) => Ref.set(engine.sessionAt, epoch));
+  Effect.tap(nextEpoch(engine), (epoch) =>
+    Ref.update(engine.session, (state) => ({ ...state, sessionAt: epoch })),
+  );
 
 /**
  * Runs `use` on `scope`'s storage holding its admission lock, and only while the origin still
@@ -239,14 +241,18 @@ const deviceUnsynced = Effect.fn("LocalEngine.deviceUnsynced")(function* (engine
 const sessionLost = Effect.fn("LocalEngine.sessionLost")(function* (engine: Engine) {
   engine.queryIndexes.clear();
   yield* Ref.set(engine.coverage, new Map());
-  yield* Ref.set(engine.paused, true);
+  yield* EngineContext.clearAwaited(engine);
+  yield* EngineContext.clearWrites(engine);
+  const user = yield* Ref.modify(engine.session, (state) => [
+    sessionUser(state),
+    { ...state, paused: true },
+  ]);
   yield* Tracking.restart(engine);
   yield* clearResumed(engine);
   yield* wipeCaches(engine);
   const scopes = yield* originScopes(engine);
   yield* stampScopes(engine, scopes);
   yield* sweepExpired(engine);
-  const user = yield* Ref.get(engine.user);
   if (Option.isSome(user)) yield* noticeSession(engine, user.value, "session");
   yield* refreshStatus(engine);
 });

@@ -226,30 +226,20 @@
               // Alchemy computes rollout and bundle fingerprints while declaring resources.
               "infra/alchemy/src/env.ts",
               "infra/alchemy/src/resources/mail.ts",
-              // Archive and relay identifiers use synchronous SHA-256 digests.
-              "infra/alchemy/src/mail-forwarder/relay.ts",
               // The HTTP adapter fixture uses the same native server factory as production.
               "apps/server/test/runtime/logging.test.ts",
-              // DKIM uses Node's raw public-key import, RSA and Ed25519 verification.
-              "infra/alchemy/src/mail-forwarder/dkim-core.ts",
               // Stable IDs are generated synchronously at the CLI's serialization boundary.
               "scripts/alert-inbox/service.ts",
-              // The legacy export opens the retired poller SQLite ledger read-only.
-              "scripts/alert-inbox/legacy.ts",
               // Independent signing and POSIX inode/lock fixtures exercise the inbox boundary.
               "scripts/alert-inbox/alert-inbox.test.ts",
               // The public key verifier uses constant-time comparison and secure bytes synchronously.
               "packages/adapters/src/auth/api-key.ts",
-              // GCS signing uses a Node RSA private key.
-              "packages/adapters/src/blob/gcs-signed-url.ts",
               // Node rmdir fails atomically on nonempty directories.
               "packages/adapters/src/blob/local-disk.ts",
               // The https socket `lookup` hook checks DNS answers at connect time (SSRF, ADR-0011).
               "packages/adapters/src/webhook/http.ts",
               // Node SHA-256 independently checks stored content hashes.
               "packages/adapters/test/blob/contract.ts",
-              // Node RSA verification independently checks GCS signatures.
-              "packages/adapters/test/blob/gcs-signed-url.test.ts",
               // The CLI checks X.509 certificates and creates ephemeral verification keys.
               "scripts/release/mobile-release.ts"
             ],
@@ -274,14 +264,25 @@
             "options": { "diagnosticSeverity": { "globalTimers": "off" } }
           },
           {
-            // Native SMTP sessions own cancellable idle and lifetime timers across STARTTLS.
-            "include": ["infra/alchemy/src/mail-forwarder/smtp.ts"],
-            "options": { "diagnosticSeverity": { "globalTimers": "off" } }
-          },
-          {
             // Alchemy Resource defines a callable declaration with provider metadata.
             "include": ["infra/alchemy/src/resources/monitoring-provider.ts"],
             "options": { "diagnosticSeverity": { "missingPipeableSignature": "off" } }
+          },
+          {
+            // The alert inbox workflow helper is deployed byte-for-byte to the T3 workflow runtime,
+            // which strips types and injects no Effect into helpers.
+            "include": ["scripts/alert-inbox/workflow/kvitbit-alert-inbox-lib/*.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalDate": "off",
+                "globalJson": "off",
+                "missingPipeableSignature": "off",
+                "preferEffectArray": "off",
+                "preferEffectRecord": "off",
+                "preferEffectString": "off",
+                "strictBooleanExpressions": "off"
+              }
+            }
           },
           {
             // Validate arrays from the Bun lockfile parser before Effect is installed.

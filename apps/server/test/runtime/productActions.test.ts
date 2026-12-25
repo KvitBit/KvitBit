@@ -15,6 +15,7 @@ const handlerEvents = [
   "cliAuth.decide",
   "oauthConsent.decide",
   "myWorkspaces.create",
+  "myWorkspaces.provision",
   "team.invite",
   "apiKeys.createApiKey",
   "apiKeys.revokeApiKey",
@@ -32,6 +33,8 @@ const handlerEvents = [
 
 // Challenges, polling, previews and theme resolution may run without user intent.
 const background = [
+  "imports.prepare",
+  "imports.status",
   "cliAuth.start",
   "cliAuth.poll",
   "themes.resolve",
@@ -41,6 +44,7 @@ const background = [
   "documents.previewCorrection",
   "documents.previewFinalInvoice",
   "reports.taxExportPreview",
+  "templates.previewUse",
 ];
 
 test("every write has one analytics policy and mapped events run through the authenticated edge", () => {

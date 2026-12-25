@@ -13,14 +13,11 @@ import {
   ThemeStyle,
 } from "@kvitbit/domain";
 import { I18n } from "@kvitbit/ui-port";
-import { LocalStore } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
-import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import { browserLanguages, documentCookie, writeDocumentCookie } from "./browser";
 
 export const Locale = Schema.Literals(I18n.LOCALES);
 export type Locale = typeof Locale.Type;
@@ -48,7 +45,6 @@ export const defaultPrefs = (locale: Locale = I18n.DEFAULT_LOCALE): Prefs => ({
   theme: { _tag: "Preset", id: DEFAULT_THEME_PRESET },
 });
 
-const PREFS_STORAGE_KEY = "kvitbit.prefs";
 export const PREFS_COOKIE = "kb_prefs";
 
 const PrefsJson = Schema.fromJsonString(Prefs);
@@ -78,15 +74,6 @@ export const readCookie: {
 /** Browser-only: writes a lax 1-year cookie visible to SSR requests. */
 export { writeDocumentCookie as writeCookie } from "./browser";
 
-/** Browser-only: persists prefs to local storage and the cookie (SSR reads it). Never fails. */
-export const persistPrefs = Effect.fn("persistPrefs")(function* (prefs: Prefs) {
-  const json = serializePrefs(prefs);
-  // Storage may be blocked while cookies still work; `KeyValue` ignores that failure.
-  const store = yield* LocalStore;
-  yield* store.keyValue.set("local", PREFS_STORAGE_KEY, json);
-  writeDocumentCookie({ name: PREFS_COOKIE, value: json });
-});
-
 /** Stored prefs, else the cookie's, else defaults in the first supported browser language. */
 export const prefsFrom = (input: {
   readonly stored: string | undefined;
@@ -101,17 +88,3 @@ export const prefsFrom = (input: {
       ),
     ),
   );
-
-/** Browser-only: stored prefs, else the cookie, else the browser language, else Czech. */
-export const loadBrowserPrefs = Effect.flatMap(LocalStore, (store) =>
-  store.keyValue.get("local", PREFS_STORAGE_KEY),
-).pipe(
-  Effect.map((stored) => {
-    const rawCookie = documentCookie();
-    return prefsFrom({
-      stored: Option.getOrUndefined(stored),
-      cookie: rawCookie === undefined ? undefined : readCookie(rawCookie, PREFS_COOKIE),
-      languages: browserLanguages(),
-    });
-  }),
-);

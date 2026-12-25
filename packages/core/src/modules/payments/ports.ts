@@ -13,7 +13,7 @@ import type * as Effect from "effect/Effect";
 import type { StoreUnavailable } from "../../store/CoreStore";
 
 export type { ExpenseSettlement } from "../expenses/model";
-export type { Payable as ExpensePayable } from "../expenses/payables";
+export type { ExpensePayableCandidate, Payable as ExpensePayable } from "../expenses/payables";
 export { ExpensePayables } from "../expenses/payables";
 
 export class PaymentSettings extends Context.Service<
@@ -28,7 +28,7 @@ export class PaymentSettings extends Context.Service<
 >()("@kvitbit/core/modules/payments/ports/PaymentSettings") {}
 
 /**
- * Narrow optional seam from `Payments.remove` into `bankMovements` (ADR-0015).
+ * Narrow seam from `Payments.remove` into `bankMovements` (ADR-0015, L-01).
  * Keeps S4 lock order (`bank_movements` locked BEFORE Document/Expense) without circular module imports.
  */
 export class BankMovementPayments extends Context.Service<

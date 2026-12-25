@@ -1,9 +1,13 @@
 /**
- * Live `PrincipalResolver` (http-mcp-contracts 2.1, 6.2-6.4; settled agreement #887/#889).
+ * Live `PrincipalResolver` (http-mcp-contracts 2.1, 6.2-6.4; ADR-0017).
  *
- * - `fromApiRequest`: session cookie, session bearer, or `kvb_` Workspace API Key.
- * - `fromMcpBearer`: opaque OAuth 2.1 access token bound strictly to `${appOrigin}/mcp`,
- *   with `grantId = auth.oauth_consent.id` and `scopes = expanded(token.scopes) ∩ consent.granted_scopes`.
+ * - `fromApiRequest`: session cookie (`transport: "cookie"`), session bearer (`transport: "bearer"`),
+ *   or `kvb_` Workspace API Key from `public.workspace_api_keys`.
+ * - `fromMcpBearer`: opaque OAuth 2.1 access token bound strictly to `${appOrigin}/mcp`, joining
+ *   `public.mcp_workspace_grants` via Better Auth's stock `reference_id` (falling back to
+ *   `consent_id` for pre-cutover tokens).
+ * - `fromApiKey`, `fromSessionCookie`, `fromMcpGrant`: typed entry points for CardDAV, SSR,
+ *   feedback, and signed MCP capability links.
  */
 
 import { type Auth, apiKeyMatches, isApiKeyBearer, parseApiKey } from "@kvitbit/adapters/auth";
@@ -15,7 +19,7 @@ import {
   SESSION_COOKIE,
   Unauthorized,
 } from "@kvitbit/api-contract";
-import { type Locale, Scope, UserId, WorkspaceId } from "@kvitbit/domain/contract";
+import { type Locale, Scope, Unavailable, UserId, WorkspaceId } from "@kvitbit/domain/contract";
 import { CryptoHasher } from "bun";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
@@ -30,10 +34,16 @@ import { HttpConfig } from "../http/config";
 import { bearerToken, resolveLocale } from "../http/edge/request";
 import { AuthServer } from "./AuthServer";
 import { withDrizzleSqlContext } from "./drizzleBridge";
-import { PrincipalResolver } from "./PrincipalResolver";
+import {
+  type McpGrantIdentity,
+  PrincipalResolver,
+  type SessionCookieIdentity,
+  type SessionCookieOptions,
+} from "./PrincipalResolver";
 
 const isOAuthScopeToken = Schema.is(OAuthScopeToken);
 const isCoreScope = Schema.is(Scope);
+const decodeGrantScopes = Schema.decodeUnknownOption(Schema.Array(Scope));
 
 const hashOpaqueToken = (token: string): string => CryptoHasher.hash("sha256", token, "base64url");
 
@@ -74,7 +84,7 @@ const userLocaleOf = (
 const resolveApiKey = Effect.fn("resolveApiKey")(function* (
   sql: SqlClient.SqlClient,
   bearer: string,
-  acceptLanguage: string | undefined,
+  acceptLanguage?: string,
 ) {
   const parts = parseApiKey(bearer);
   if (Option.isNone(parts)) return yield* Unauthorized.make({ reason: "invalid" });
@@ -82,8 +92,8 @@ const resolveApiKey = Effect.fn("resolveApiKey")(function* (
 
   const rows = yield* sql<{
     id: string;
-    name: string | null;
-    key: string;
+    name: string;
+    key_hash: string;
     enabled: boolean;
     expires_at: Date | string | null;
     workspace_id: string;
@@ -94,10 +104,10 @@ const resolveApiKey = Effect.fn("resolveApiKey")(function* (
     locale: Locale | null;
   }>`
       select
-        k.id, k.name, k.key, k.enabled, k.expires_at,
+        k.id, k.name, k.key_hash, k.enabled, k.expires_at,
         k.workspace_id, k.created_by, k.scopes,
         u.email, u.deleted_at, p.locale
-      from auth.apikey k
+      from workspace_api_keys k
       join auth."user" u on u.id = k.created_by
       left join user_preferences p on p.user_id = u.id
       where k.id = ${keyId}
@@ -107,7 +117,7 @@ const resolveApiKey = Effect.fn("resolveApiKey")(function* (
   if (row === undefined || !row.enabled || row.deleted_at !== null) {
     return yield* Unauthorized.make({ reason: "invalid" });
   }
-  if (!apiKeyMatches(bearer, row.key)) {
+  if (!apiKeyMatches(bearer, row.key_hash)) {
     return yield* Unauthorized.make({ reason: "invalid" });
   }
 
@@ -122,9 +132,9 @@ const resolveApiKey = Effect.fn("resolveApiKey")(function* (
     return yield* Unauthorized.make({ reason: "invalid" });
   }
 
-  // Best-effort last_request timestamp update; never fail authentication on it.
+  // Best-effort last_used_at update; never fail authentication on it.
   yield* sql`
-      update auth.apikey set last_request = ${DateTime.toDateUtc(DateTime.makeUnsafe(nowMs))} where id = ${keyId}`.pipe(
+      update workspace_api_keys set last_used_at = ${DateTime.toDateUtc(DateTime.makeUnsafe(nowMs))} where id = ${keyId}`.pipe(
     Effect.ignore,
   );
 
@@ -136,7 +146,7 @@ const resolveApiKey = Effect.fn("resolveApiKey")(function* (
     credential: {
       _tag: "ApiKey",
       keyId,
-      keyName: row.name ?? keyId,
+      keyName: row.name.length > 0 ? row.name : keyId,
       workspaceId: WorkspaceId.make(row.workspace_id),
       scopes,
     },
@@ -186,18 +196,61 @@ const fromApiRequest = Effect.fn("fromApiRequest")(function* (
 
   const locale = yield* userLocaleOf(sql, user.id, acceptLanguage);
   const createdAt = toDate(session.createdAt) ?? DateTime.makeUnsafe(nowMs);
+  const transport = bearer !== undefined ? ("bearer" as const) : ("cookie" as const);
 
   return {
     userId: UserId.make(user.id),
     email: user.email,
-    channel: bearer !== undefined ? "mobile" : "web",
+    channel: transport === "bearer" ? "mobile" : "web",
     locale,
     credential: {
       _tag: "Session",
       sessionId: session.id,
+      transport,
       authenticatedAt: DateTime.formatIso(createdAt),
     },
   } satisfies Principal;
+});
+
+const fromSessionCookie = Effect.fn("fromSessionCookie")(function* (
+  auth: Auth,
+  sql: SqlClient.SqlClient,
+  cookieHeader: string,
+  options?: SessionCookieOptions,
+): Effect.fn.Return<Option.Option<SessionCookieIdentity>, Unavailable> {
+  if (Str.trim(cookieHeader) === "") return Option.none();
+  const sessionResult = yield* withDrizzleSqlContext(() =>
+    auth.api.getSession({
+      headers: new Headers({ cookie: cookieHeader }),
+      ...(options === undefined ? undefined : { query: options }),
+    }),
+  ).pipe(
+    Effect.provideService(SqlClient.SqlClient, sql),
+    Effect.mapError(() => Unavailable.make({ dependency: "database" })),
+  );
+  if (sessionResult === null || sessionResult === undefined) return Option.none();
+
+  const { session, user } = sessionResult;
+  const nowMs = yield* Clock.currentTimeMillis;
+  const expiresAt = toDate(session.expiresAt);
+  if (expiresAt !== null && DateTime.toEpochMillis(expiresAt) <= nowMs) {
+    return Option.none();
+  }
+
+  const tombstone = yield* sql<{ deleted_at: Date | string | null }>`
+    select deleted_at from auth."user" where id = ${user.id} limit 1
+  `.pipe(Effect.mapError(() => Unavailable.make({ dependency: "database" })));
+  if (tombstone[0] === undefined || tombstone[0].deleted_at !== null) {
+    return Option.none();
+  }
+
+  return Option.some<SessionCookieIdentity>({
+    userId: UserId.make(user.id),
+    email: user.email,
+    name: user.name ?? null,
+    emailVerified: user.emailVerified === true,
+    sharedDevice: session.sharedDevice === true,
+  });
 });
 
 const fromMcpBearer = Effect.fn("fromMcpBearer")(function* (
@@ -222,7 +275,7 @@ const fromMcpBearer = Effect.fn("fromMcpBearer")(function* (
     token_resources: unknown;
     token_expires_at: Date | string | null;
     token_revoked: Date | string | null;
-    consent_id: string | null;
+    grant_id: string | null;
     workspace_id: string | null;
     granted_scopes: unknown;
     client_id: string;
@@ -239,9 +292,9 @@ const fromMcpBearer = Effect.fn("fromMcpBearer")(function* (
         t.resources as token_resources,
         t.expires_at as token_expires_at,
         t.revoked as token_revoked,
-        c.id as consent_id,
+        g.id as grant_id,
         w.id as workspace_id,
-        c.granted_scopes,
+        g.scopes as granted_scopes,
         cl.client_id,
         cl.name as client_name,
         cl.disabled as client_disabled,
@@ -251,9 +304,11 @@ const fromMcpBearer = Effect.fn("fromMcpBearer")(function* (
         p.locale
       from auth.oauth_access_token t
       join auth.oauth_client cl on cl.client_id = t.client_id
-      left join auth.oauth_consent c
-        on c.id = t.consent_id and c.client_id = t.client_id and c.user_id = t.user_id
-      left join workspaces w on w.id = c.workspace_id and w.closed_at is null
+      left join mcp_workspace_grants g
+        on g.id = coalesce(t.reference_id, t.consent_id)
+        and g.client_id = t.client_id
+        and g.user_id = t.user_id
+      left join workspaces w on w.id = g.workspace_id and w.closed_at is null
       left join auth."user" u on u.id = t.user_id
       left join user_preferences p on p.user_id = u.id
       where t.token = ${digest}
@@ -283,23 +338,23 @@ const fromMcpBearer = Effect.fn("fromMcpBearer")(function* (
     return yield* Unauthorized.make({ reason: "invalid" });
   }
 
-  // Bound consent row required (#889): workspace_id and granted_scopes must be present.
-  if (row.consent_id === null || row.workspace_id === null) {
+  // Bound grant row required (#889 / ADR-0017): workspace_id and scopes must be present.
+  if (row.grant_id === null || row.workspace_id === null) {
     return yield* Unauthorized.make({ reason: "invalid" });
   }
-  const consentScopes = new Set(Arr.filter(toStringArray(row.granted_scopes), isCoreScope));
-  if (consentScopes.size === 0) {
+  const grantScopes = new Set(Arr.filter(toStringArray(row.granted_scopes), isCoreScope));
+  if (grantScopes.size === 0) {
     return yield* Unauthorized.make({ reason: "invalid" });
   }
 
-  // Expand token OAuth wire scopes via access.ts and intersect with consent.granted_scopes.
+  // Expand token OAuth wire scopes via access.ts and intersect with grant.scopes.
   const wireTokens = Arr.filter(toStringArray(row.token_scopes), isOAuthScopeToken);
   const parsed = accessFromOAuthScopes(wireTokens);
   if (parsed === undefined) {
     return yield* Unauthorized.make({ reason: "invalid" });
   }
   const scopes = normalizeScopes(
-    Arr.filter(parsed.access.scopes, (scope) => consentScopes.has(scope)),
+    Arr.filter(parsed.access.scopes, (scope) => grantScopes.has(scope)),
   );
   if (scopes.length === 0) {
     return yield* Unauthorized.make({ reason: "invalid" });
@@ -307,7 +362,7 @@ const fromMcpBearer = Effect.fn("fromMcpBearer")(function* (
 
   // Best-effort last_used_at update on the grant.
   yield* sql`
-      update auth.oauth_consent set last_used_at = ${DateTime.toDateUtc(DateTime.makeUnsafe(nowMs))} where id = ${row.consent_id}`.pipe(
+      update mcp_workspace_grants set last_used_at = ${DateTime.toDateUtc(DateTime.makeUnsafe(nowMs))} where id = ${row.grant_id}`.pipe(
     Effect.ignore,
   );
 
@@ -318,13 +373,47 @@ const fromMcpBearer = Effect.fn("fromMcpBearer")(function* (
     locale: resolveLocale(row.locale, acceptLanguage),
     credential: {
       _tag: "McpGrant",
-      grantId: row.consent_id,
+      grantId: row.grant_id,
       clientId: row.client_id,
       clientName: row.client_name ?? row.client_id,
       workspaceId: WorkspaceId.make(row.workspace_id),
       scopes,
     },
   } satisfies Principal;
+});
+
+const fromMcpGrant = Effect.fn("fromMcpGrant")(function* (
+  sql: SqlClient.SqlClient,
+  input: {
+    readonly grantId: string;
+    readonly workspaceId: WorkspaceId;
+    readonly userId: UserId;
+  },
+): Effect.fn.Return<Option.Option<McpGrantIdentity>, Unavailable> {
+  const [grant] = yield* sql<{
+    readonly email: string;
+    readonly client_id: string;
+    readonly client_name: string | null;
+    readonly scopes: unknown;
+  }>`
+    select u.email, client.client_id, client.name as client_name, g.scopes
+      from mcp_workspace_grants g
+      join auth."user" u on u.id = g.user_id and u.deleted_at is null
+      join auth.oauth_client client on client.client_id = g.client_id
+     where g.id = ${input.grantId}
+       and g.workspace_id = ${input.workspaceId}
+       and g.user_id = ${input.userId}
+       and client.disabled is not true
+  `.pipe(Effect.mapError(() => Unavailable.make({ dependency: "database" })));
+  if (grant === undefined) return Option.none();
+  const scopes = decodeGrantScopes(grant.scopes);
+  if (Option.isNone(scopes)) return Option.none();
+  return Option.some<McpGrantIdentity>({
+    email: grant.email,
+    scopes: normalizeScopes(scopes.value),
+    clientId: grant.client_id,
+    clientName: grant.client_name ?? grant.client_id,
+  });
 });
 
 export const PrincipalResolverLive = Layer.effect(
@@ -338,6 +427,9 @@ export const PrincipalResolverLive = Layer.effect(
     return PrincipalResolver.of({
       fromApiRequest: fromApiRequest.bind(undefined, auth, sql),
       fromMcpBearer: fromMcpBearer.bind(undefined, sql, mcpAudience),
+      fromApiKey: resolveApiKey.bind(undefined, sql),
+      fromSessionCookie: fromSessionCookie.bind(undefined, auth, sql),
+      fromMcpGrant: fromMcpGrant.bind(undefined, sql),
     });
   }),
 );

@@ -9,14 +9,9 @@ import { type I18n, useI18n } from "../../i18n/i18n-provider";
 import { useApi } from "../../runtime/api-runtime";
 import { Banner, Button, Text, useOverlay } from "../../ui";
 import { KeyboardScrollContext } from "../../ui/keyboard";
-import {
-  type Choices,
-  candidate,
-  type Fields,
-  requestedReview,
-  type useEditReview,
-} from "./edit-model";
-import { DiscardReminder } from "./edit-reminders";
+import { DiscardReminder } from "./discard-reminder";
+import { type Choices, candidate, type Fields, type useEditReview } from "./edit-model";
+import { useEditorHandoff } from "./editor-handoff-context";
 import { TargetsContext } from "./review-targets";
 import { forkFeatureEffect } from "./ui-effect";
 
@@ -149,7 +144,7 @@ function ConflictLinks({
 }
 
 function useGroupFocus(review: EditReview) {
-  const api = useApi();
+  const handoff = useEditorHandoff();
   const scroll = useContext(KeyboardScrollContext);
   const targets = useContext(TargetsContext);
   const anchors = useRef(new Map<string, import("react").ComponentRef<typeof View>>());
@@ -162,13 +157,11 @@ function useGroupFocus(review: EditReview) {
     [scroll, targets],
   );
   useEffect(() => {
-    if (requestedReview.get(api) !== review.requestKey) return;
     const first =
       Option.getOrUndefined(Arr.findFirst(review.groups, (g) => g.conflict)) ?? review.groups[0];
-    if (first === undefined) return;
-    requestedReview.delete(api);
+    if (first === undefined || !handoff.consumeReview(review.requestKey)) return;
     focusGroup(first.key);
-  }, [api, review, focusGroup]);
+  }, [handoff, review, focusGroup]);
   return { focusGroup, anchors };
 }
 

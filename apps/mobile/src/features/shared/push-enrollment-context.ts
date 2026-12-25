@@ -1,5 +1,5 @@
 import type { PushDeviceView } from "@kvitbit/api-contract";
-import { PushDeviceId } from "@kvitbit/domain/contract";
+import { PushDeviceId, type PushPlatform } from "@kvitbit/domain/contract";
 import type { UiError } from "@kvitbit/ui-port/api";
 import * as Arr from "effect/Array";
 import * as Duration from "effect/Duration";
@@ -8,7 +8,14 @@ import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useSyncExternalStore,
+} from "react";
 import { type KeyValueStorage, useKeyValueStorage } from "../../platform/key-value-storage";
 import type { ApiRunner } from "../../runtime/api-runtime";
 import { useApi } from "../../runtime/api-runtime";
@@ -36,6 +43,7 @@ export const usePushEnrollment = () => useContext(EnrollmentContext);
 interface EnrollmentState {
   readonly permission: PushPermission | null;
   readonly enrolling: boolean;
+  readonly enrolled: boolean;
   readonly registered: ReadonlyArray<PushDeviceView>;
   readonly removed: ReadonlySet<PushDeviceId>;
   readonly error: UiError | null;
@@ -45,6 +53,7 @@ function newEnrollment(supported: boolean): EnrollmentState {
   return {
     permission: supported ? null : "unsupported",
     enrolling: false,
+    enrolled: false,
     registered: [],
     removed: new Set(),
     error: null,
@@ -58,6 +67,9 @@ interface EnrollmentSession {
   readonly storage: KeyValueStorage;
   readonly lock: Semaphore.Semaphore;
   readonly fibers: Set<Fiber.Fiber<void>>;
+  readonly subscribe: (listener: () => void) => () => void;
+  readonly getSnapshot: () => EnrollmentState;
+  readonly update: (patch: Partial<EnrollmentState>) => void;
 }
 
 function enrollmentSession(
@@ -65,14 +77,27 @@ function enrollmentSession(
   slot: string,
   storage: KeyValueStorage,
 ): EnrollmentSession {
-  return {
+  const listeners = new Set<() => void>();
+  const session: EnrollmentSession = {
     state: newEnrollment(supported),
     current: null,
     slot,
     storage,
     fibers: new Set(),
     lock: Semaphore.makeUnsafe(1),
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    getSnapshot: () => session.state,
+    update: (patch) => {
+      session.state = { ...session.state, ...patch };
+      for (const listener of listeners) listener();
+    },
   };
+  return session;
 }
 
 function forkEnrollment(session: EnrollmentSession, effect: Effect.Effect<void>) {
@@ -107,22 +132,17 @@ export function useEnrollment({
     [push, accountId, slot, storage],
   );
   useEnrollmentLifetime(session);
-  const [, render] = useState(0);
-  const update = useCallback(
-    (patch: Partial<EnrollmentState>) => {
-      session.state = { ...session.state, ...patch };
-      render((revision) => revision + 1);
-    },
-    [session],
-  );
+  const state = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot);
+  const update = session.update;
   const clearError = useCallback(() => update({ error: null }), [update]);
   const nativeError = useCallback(() => {
     update({ error: { _tag: "Unexpected", status: null, requestId: null } });
   }, [update]);
 
   const register = useCallback(
-    (token: string, intent?: "user") => registerToken({ token, intent, api, session, update }),
-    [api, session, update],
+    (token: string, intent?: "user") =>
+      registerToken({ token, intent, api, push, session, update }),
+    [api, push, session, update],
   );
 
   const enroll = useCallback(
@@ -135,7 +155,7 @@ export function useEnrollment({
     [api, session, update],
   );
   useRestoreEnrollment({ api, push, session, confirm, register, update });
-  useTokenRotation({ push, session, register, confirm, nativeError });
+  useTokenRotation({ enrolled: state.enrolled, push, session, register, confirm, nativeError });
 
   const forget = useCallback(
     (id: PushDeviceId) => forgetDevice({ id, session, update }),
@@ -154,7 +174,11 @@ export function useEnrollment({
   }, [push, nativeError]);
 
   return {
-    ...session.state,
+    permission: state.permission,
+    enrolling: state.enrolling,
+    registered: state.registered,
+    removed: state.removed,
+    error: state.error,
     enroll,
     forget,
     revokeCurrent,
@@ -167,12 +191,14 @@ export function useEnrollment({
 
 const registerToken = Effect.fn("MobilePush.register")(function* ({
   api,
+  push,
   session,
   token,
   intent,
   update,
 }: {
   readonly api: ApiRunner;
+  readonly push: Pick<NativePush, "platform" | "deviceLabel">;
   readonly session: EnrollmentSession;
   readonly token: string;
   readonly intent: "user" | undefined;
@@ -182,7 +208,7 @@ const registerToken = Effect.fn("MobilePush.register")(function* ({
     api.run((client) =>
       client.notifications.registerPushDevice({
         headers: intent === "user" ? { "x-kvitbit-push-intent": "user" } : {},
-        payload: { platform: "android_fcm", token, deviceLabel: "Android" },
+        payload: { platform: push.platform, token, deviceLabel: push.deviceLabel },
       }),
     ),
   );
@@ -194,6 +220,7 @@ const registerToken = Effect.fn("MobilePush.register")(function* ({
   const removed = new Set(session.state.removed);
   removed.delete(device.id);
   update({
+    enrolled: true,
     removed,
     registered: [device, ...Arr.filter(session.state.registered, (row) => row.id !== device.id)],
   });
@@ -203,19 +230,20 @@ const registerToken = Effect.fn("MobilePush.register")(function* ({
 });
 
 function useTokenRotation({
+  enrolled,
   push,
   session,
   register,
   confirm,
   nativeError,
 }: {
+  readonly enrolled: boolean;
   readonly push: NativePush;
   readonly session: EnrollmentSession;
   readonly register: (token: string) => Effect.Effect<void>;
   readonly confirm: (id: PushDeviceId) => Effect.Effect<boolean>;
   readonly nativeError: () => void;
 }) {
-  const enrolled = session.current !== null;
   useEffect(() => {
     if (!enrolled) return;
     let active = true;
@@ -265,6 +293,7 @@ const forgetDevice = Effect.fn("MobilePush.forget")(function* ({
     yield* session.storage.remove(session.slot).pipe(Effect.ignore);
   }
   update({
+    enrolled: session.current !== null,
     registered: Arr.filter(session.state.registered, (device) => device.id !== id),
     removed: new Set([...session.state.removed, id]),
   });
@@ -337,7 +366,7 @@ function startEnrollment({
   if (session.state.permission === "unsupported" || session.state.enrolling) return;
   update({ enrolling: true, error: null });
   const request = Effect.gen(function* () {
-    if (!(yield* isFcmAvailable(api))) return;
+    if (!(yield* isTransportAvailable(api, push.platform))) return;
     const permission = yield* push.requestPermission;
     update({ permission });
     if (permission !== "granted") return;
@@ -353,11 +382,15 @@ function startEnrollment({
   );
 }
 
-const isFcmAvailable = Effect.fn("MobilePush.isFcmAvailable")(function* (api: ApiRunner) {
+const isTransportAvailable = Effect.fn("MobilePush.isTransportAvailable")(function* (
+  api: ApiRunner,
+  platform: PushPlatform,
+) {
   const result = yield* Effect.promise(() =>
     api.run((client) => client.notifications.vapidPublicKey()),
   );
-  return result._tag === "Ok" && result.value.transports.fcm;
+  if (result._tag !== "Ok") return false;
+  return platform === "web_push" ? result.value.transports.webPush : result.value.transports.fcm;
 });
 
 /** Clears this device's stored enrollment slot without calling the server (e.g. after deleteAccount). */
@@ -373,6 +406,7 @@ const clearLocalEnrollment = Effect.fn("MobilePush.clearLocal")(function* ({
   yield* session.storage.remove(session.slot).pipe(Effect.ignore);
   if (previous !== undefined) {
     update({
+      enrolled: false,
       registered: Arr.filter(session.state.registered, (device) => device.id !== previous),
       removed: new Set([...session.state.removed, previous]),
     });
@@ -435,10 +469,10 @@ function useRestoreEnrollment({
       const stored = Option.getOrNull(rawStored);
       const id = Schema.decodeUnknownOption(PushDeviceId)(stored);
       if (Option.isNone(id) || !(yield* push.hasPermission)) return;
-      if (!(yield* isFcmAvailable(api))) return;
+      if (!(yield* isTransportAvailable(api, push.platform))) return;
       if (!(yield* confirm(id.value))) return;
       session.current = { id: id.value, token: null };
-      update({ permission: "granted" });
+      update({ enrolled: true, permission: "granted" });
       const token = yield* push.getToken;
       yield* register(token);
     });

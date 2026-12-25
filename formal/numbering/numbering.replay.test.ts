@@ -172,7 +172,7 @@ const bump = (m: ModelState, doc: string) => {
   m.rev.set(doc, [...history, (history.at(-1) ?? 0) + 1]);
 };
 
-/** Serial transitions of Numbering.tla (the foreign-key check passes: IInsert runs first). */
+/** Serial transitions of Numbering.tla (deferred FK checked at commit). */
 const modelStep = (m: ModelState, step: Step): Outcome => {
   if (step.op === "issue") {
     let seq = m.counter[step.period];
@@ -184,7 +184,7 @@ const modelStep = (m: ModelState, step: Step): Outcome => {
     m.counter[step.period] = seq + 1;
     m.docNum.set(step.doc, n);
     if (step.from === "draft") bump(m, step.doc);
-    else m.rev.set(step.doc, [2]); // IInsert stores the draft at revision 1, IWrite updates it
+    else m.rev.set(step.doc, [1]); // Direct single-insert numbering commits at revision 1
     return { kind: "committed", number: n };
   }
   const current = m.docNum.get(step.doc);
@@ -528,7 +528,7 @@ describe("Numbering.tla traces on Documents.issue / Documents.edit (serial proje
     expect(r.numbers).toEqual({ d0: "2027-0001", i1: "2027-0003" });
   });
 
-  test("an issue from input commits: its draft row exists before the reservation (IInsert)", async () => {
+  test("an issue from input commits directly at revision 1 with deferred FK check", async () => {
     const r = await runReplay([
       D0,
       { op: "issue", doc: "i3", from: "input", period: "2026" },
@@ -591,4 +591,33 @@ describe("sampled serial traces (property test, not exhaustive)", () => {
     );
     expect(results).toHaveLength(seeds.length);
   }, 60_000);
+});
+
+// Additional serial trace beyond the TLC model, which schedules overrides separately.
+test("an import rolls back allocation on collision and retains both numbers on success", async () => {
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const fixtures = yield* DocumentFixtures;
+      yield* fixtures.putIssuer(issuer);
+      yield* fixtures.putContact(WS, buyer);
+      const numbering = yield* NumberingSeries;
+      yield* numbering.ensureDefaults(WS, ["invoice"]);
+      const documents = yield* Documents;
+      const from = { input: input("2026"), importNumber: "2026-0003" };
+      const denied = yield* Effect.flip(documents.issue({ ...OWNER, role: "member" }, from));
+      expect(denied).toMatchObject({ _tag: "Forbidden", action: "document.overrideNumber" });
+      const issued = yield* documents.issue(OWNER, from);
+      expect(issued.number).toBe("2026-0003");
+      expect(issued.revision).toBe(2);
+      for (const importNumber of ["2026-0001", "2026-0003"]) {
+        const conflict = yield* Effect.flip(documents.issue(OWNER, { ...from, importNumber }));
+        expect(conflict).toMatchObject({ _tag: "Conflict", reason: "duplicate" });
+      }
+      const next = yield* documents.issue(OWNER, { ...from, importNumber: "2026-0002" });
+      expect(next.number).toBe("2026-0002");
+      expect(next.revision).toBe(1);
+      const skipped = yield* documents.issue(OWNER, { input: input("2026") });
+      expect(skipped.number).toBe("2026-0004");
+    }).pipe(Effect.provide(World)),
+  );
 });

@@ -225,7 +225,7 @@ describe("PersonalWebhooks (ADR-0016 §4)", () => {
         const deliveries = yield* repo.deliveriesOfEvent(s.workspaceId, AlertEventId.make(eventId));
         const hookRow = EffectArray.findFirst(
           deliveries,
-          (d) => d.channel === "webhook" && d.targetAddress === webhook.id,
+          (d) => d.target._tag === "PersonalWebhook" && d.target.webhookId === webhook.id,
         );
         if (hookRow._tag !== "Some") return yield* Effect.die("expected personal webhook delivery");
         expect(hookRow.value.status).toBe("deferred");
@@ -296,7 +296,7 @@ describe("PersonalWebhooks (ADR-0016 §4)", () => {
         const ev1 = yield* lastFanout;
         yield* steps.fanout(ev1.workspaceId, ev1.id);
         const deliveries1 = yield* repo.deliveriesOfEvent(s.workspaceId, ev1.id);
-        const d1 = EffectArray.findFirst(deliveries1, (d) => d.channel === "webhook");
+        const d1 = EffectArray.findFirst(deliveries1, (d) => d.target._tag === "PersonalWebhook");
         if (d1._tag !== "Some") return yield* Effect.die("expected webhook row");
         yield* hooks.update(s.admin, webhook.id, { enabled: false });
         const claim1 = yield* steps.claim(s.workspaceId, d1.value.id);
@@ -313,7 +313,10 @@ describe("PersonalWebhooks (ADR-0016 §4)", () => {
         const evTopic = yield* lastFanout;
         yield* steps.fanout(evTopic.workspaceId, evTopic.id);
         const deliveriesTopic = yield* repo.deliveriesOfEvent(s.workspaceId, evTopic.id);
-        const dTopic = EffectArray.findFirst(deliveriesTopic, (d) => d.channel === "webhook");
+        const dTopic = EffectArray.findFirst(
+          deliveriesTopic,
+          (d) => d.target._tag === "PersonalWebhook",
+        );
         if (dTopic._tag !== "Some") return yield* Effect.die("expected webhook row");
         yield* hooks.update(s.admin, webhook.id, { topics: ["document.paid"] });
         const claimTopic = yield* steps.claim(s.workspaceId, dTopic.value.id);
@@ -329,7 +332,7 @@ describe("PersonalWebhooks (ADR-0016 §4)", () => {
         const ev2 = yield* lastFanout;
         yield* steps.fanout(ev2.workspaceId, ev2.id);
         const deliveries2 = yield* repo.deliveriesOfEvent(s.workspaceId, ev2.id);
-        const d2 = EffectArray.findFirst(deliveries2, (d) => d.channel === "webhook");
+        const d2 = EffectArray.findFirst(deliveries2, (d) => d.target._tag === "PersonalWebhook");
         if (d2._tag !== "Some") return yield* Effect.die("expected webhook row 2");
         yield* ws.leave(s.admin);
         const claim2 = yield* steps.claim(s.workspaceId, d2.value.id);
@@ -415,8 +418,7 @@ describe("PersonalWebhooks (ADR-0016 §4)", () => {
         expect(deliveries).toHaveLength(1);
         const delivery = deliveries[0];
         if (delivery === undefined) return yield* Effect.die("expected delivery");
-        expect(delivery.channel).toBe("webhook");
-        expect(delivery.targetAddress).toBe(webhook.id);
+        expect(delivery.target).toEqual({ _tag: "PersonalWebhook", webhookId: webhook.id });
 
         // Retry on 503, then succeed.
         yield* failNext("not_accepted");

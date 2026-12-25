@@ -11,7 +11,7 @@ import * as Str from "effect/String";
 import { failureOf } from "../../src/app/api";
 import { type PageCommand, RunApi } from "../../src/app/commands";
 import * as Remote from "../../src/app/remote";
-import * as BankMovements from "../../src/page/records/bank-movements.etsx";
+import * as BankMovements from "../../src/page/records/bank-movements";
 import {
   type BankMovementSummaryRec,
   type BankMovementViewRec,
@@ -48,6 +48,13 @@ const commandNamed = (
   Option.getOrUndefined(
     Arr.findFirst(commands ?? [], (c) => operationName(c) === `BankMovements.${name}`),
   );
+
+/** Applies the store's Cache notice: reloads the detail and lands the reply. */
+const reloaded = async (model: BankMovements.Model, ctx: ReturnType<typeof ctxFor>) => {
+  const reload = BankMovements.update(model, BankMovements.Message.CacheChanged(), ctx);
+  const loaded = await run(commandNamed(reload.commands, "Get"));
+  return BankMovements.update(reload.model, loaded, ctx).model.detail;
+};
 
 const MOVEMENT_ID = BankMovementId.make("0190a0a0-0000-7000-8000-000000000501");
 const ACCOUNT_ID = "0190a0a0-0000-7000-8000-000000000201";
@@ -349,7 +356,9 @@ describe("Bank Movements list & detail UI (ADR-0015)", () => {
       const settled = BankMovements.update(submit.model, reply, ctx);
       expect(settled.model.staged).toEqual([]);
       expect(settled.model.allocateKey).not.toBe(originalKey);
-      expect(Remote.dataOf(settled.model.detail)?.status).toBe("matched");
+      // Write-through confirmed the reply into the store; its Cache notice reloads the detail.
+      expect(settled.model.detail).toEqual(pendingSyncFailed.detail);
+      expect(Remote.dataOf(await reloaded(settled.model, ctx))?.status).toBe("matched");
     } finally {
       fetch.mockRestore();
     }
@@ -416,7 +425,9 @@ describe("Bank Movements list & detail UI (ADR-0015)", () => {
       const ignoreReply = await run(commandNamed(ignoreStep.commands, "IgnoreRemainder"));
       expect(ignoreReply._tag).toBe("UpdatedMovement");
       const ignoredModel = BankMovements.update(ignoreStep.model, ignoreReply, ctx).model;
-      expect(Remote.dataOf(ignoredModel.detail)?.status).toBe("matched");
+      expect(ignoredModel.mutating).toBe(false);
+      const refreshed = await reloaded(ignoredModel, ctx);
+      expect(Remote.dataOf(refreshed)?.status).toBe("matched");
 
       const reopenStep = BankMovements.update(
         ignoredModel,
@@ -426,7 +437,7 @@ describe("Bank Movements list & detail UI (ADR-0015)", () => {
       const reopenReply = await run(commandNamed(reopenStep.commands, "Reopen"));
       expect(reopenReply._tag).toBe("UpdatedMovement");
       expect(urls[0]).toContain("/ignore-remainder");
-      expect(urls[1]).toContain("/reopen");
+      expect(urls.at(-1)).toContain("/reopen");
     } finally {
       fetch.mockRestore();
     }

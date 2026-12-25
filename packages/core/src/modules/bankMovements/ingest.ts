@@ -35,9 +35,11 @@ import { systemCaller } from "../../internal/system";
 import { orUnavailable } from "../../shared/errors";
 import { newId } from "../../shared/ids";
 import { CoreStore } from "../../store/CoreStore";
+import { DocumentPayments } from "../documents/payments";
 import { DocumentsRepo } from "../documents/repo";
 import { ExpensesRepo } from "../expenses/repo";
 import { Alerts } from "../notifications/emit";
+import { ExpensePayables } from "../payments/ports";
 import { PaymentsRepo } from "../payments/repo";
 import { recordForBankMovement } from "../payments/service";
 import { WorkspacesRepo } from "../workspaces/repo";
@@ -326,61 +328,80 @@ const tryAutoRecordTarget = Effect.fn("tryAutoRecordTarget")(function* (
   return "matched" as const;
 });
 
+const loadDocumentMatchCandidates = Effect.fn("loadDocumentMatchCandidates")(function* (
+  row: BankMovementRow,
+  vs: string | null,
+) {
+  if (row.direction !== "in" || vs === null) return [];
+  const rawDocs = yield* (yield* DocumentsRepo).findByVariableSymbol(row.workspaceId, vs);
+  if (rawDocs.length === 0) return [];
+  const candidates = yield* (yield* DocumentPayments).matchCandidates(
+    row.workspaceId,
+    EffectArray.map(rawDocs, (d) => d.id),
+  );
+  return EffectArray.map(candidates, documentToMatchCandidate);
+});
+
+const loadExpenseMatchCandidates = Effect.fn("loadExpenseMatchCandidates")(function* (
+  row: BankMovementRow,
+  vs: string | null,
+) {
+  if (row.direction !== "out" || vs === null) return [];
+  const rawExpenses = yield* (yield* ExpensesRepo).findByVariableSymbol(row.workspaceId, vs);
+  if (rawExpenses.length === 0) return [];
+  const candidates = yield* (yield* ExpensePayables).matchCandidates(
+    row.workspaceId,
+    EffectArray.map(rawExpenses, (e) => e.id),
+  );
+  return EffectArray.map(candidates, expenseToMatchCandidate);
+});
+
 const autoMatchMovement = Effect.fn("autoMatchMovement")(function* (
   row: BankMovementRow,
   autoMatchBlockedReason: "ambiguous_vs_in_description" | null,
 ) {
   const vs = normalizeVs(row.variableSymbol);
-  const docsRepo = yield* DocumentsRepo;
-  const expensesRepo = yield* ExpensesRepo;
-  const rawDocs =
-    row.direction === "in" && vs !== null
-      ? yield* docsRepo.findByVariableSymbol(row.workspaceId, vs)
-      : [];
-  const rawExpenses =
-    row.direction === "out" && vs !== null
-      ? yield* expensesRepo.findByVariableSymbol(row.workspaceId, vs)
-      : [];
-  const docs = EffectArray.map(rawDocs, documentToMatchCandidate);
-  const expenses = EffectArray.map(rawExpenses, expenseToMatchCandidate);
+  const documents = yield* loadDocumentMatchCandidates(row, vs);
+  const expenses = yield* loadExpenseMatchCandidates(row, vs);
   const decision = decideAutoMatch({
     direction: row.direction,
     currency: row.currency,
     variableSymbol: row.variableSymbol,
     autoMatchBlockedReason,
-    documents: docs,
+    documents,
     expenses,
   });
-  if (decision._tag === "MatchDocument") {
-    return yield* tryAutoRecordTarget(
-      row,
-      { document: decision.target.id },
-      "document",
-      decision.target.id,
-      decision.target.label,
-    );
+  switch (decision._tag) {
+    case "MatchDocument":
+      return yield* tryAutoRecordTarget(
+        row,
+        { document: decision.target.id },
+        "document",
+        decision.target.id,
+        decision.target.label,
+      );
+    case "MatchExpense":
+      return yield* tryAutoRecordTarget(
+        row,
+        { expense: decision.target.id },
+        "expense",
+        decision.target.id,
+        decision.target.label,
+      );
+    case "Review":
+      yield* updateReviewReason(row, decision.reason);
+      yield* emitUnmatchedAlert({
+        workspaceId: row.workspaceId,
+        bankAccountId: row.bankAccountId,
+        movementId: row.id,
+        inboundLogId: row.inboundLogId,
+        reason: decision.reason,
+        amount: BigDecimal.format(row.amount),
+        currency: row.currency,
+        variableSymbol: row.variableSymbol,
+      });
+      return "unmatched" as const;
   }
-  if (decision._tag === "MatchExpense") {
-    return yield* tryAutoRecordTarget(
-      row,
-      { expense: decision.target.id },
-      "expense",
-      decision.target.id,
-      decision.target.label,
-    );
-  }
-  yield* updateReviewReason(row, decision.reason);
-  yield* emitUnmatchedAlert({
-    workspaceId: row.workspaceId,
-    bankAccountId: row.bankAccountId,
-    movementId: row.id,
-    inboundLogId: row.inboundLogId,
-    reason: decision.reason,
-    amount: BigDecimal.format(row.amount),
-    currency: row.currency,
-    variableSymbol: row.variableSymbol,
-  });
-  return "unmatched" as const;
 });
 
 const persistOneParsedMovement = Effect.fn("persistOneParsedMovement")(function* (
@@ -620,7 +641,7 @@ const ingestForFeed = Effect.fn("ingestForFeed")(function* (
   const account = yield* workspaces
     .getBankAccount(feed.workspaceId, feed.bankAccountId)
     .pipe(Effect.catchTag("NotFound", () => Effect.succeed(null)));
-  if (!feed.enabled || account === null || account.archived) {
+  if (!feed.enabled || account === null || account.archivedAt !== null) {
     return yield* recordDisabledFeed(feed, envelope);
   }
   const auth = evaluateInboundAuth({

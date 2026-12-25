@@ -38,11 +38,15 @@ export {
   UnlockInput,
 } from "./documents";
 export {
+  ImportExecuteInput,
   ImportExecuteResponse,
   ImportFilePayload,
   ImportIncludeSchema,
+  ImportInspectInput,
   ImportInspectResponse,
+  ImportPrepareInput,
   ImportProviderIdSchema,
+  ImportStatus,
 } from "./imports";
 export {
   ClockTime,
@@ -84,9 +88,9 @@ export {
   ExpensesGroup,
   ExportFormat,
   FromIcoInput,
-  LegacyTaxExportView,
   PaymentsGroup,
   PaymentTarget,
+  PreviewUseTemplateInput,
   PriceListGroup,
   RecordPaymentInput,
   RecordPaymentResult,
@@ -109,6 +113,7 @@ export { TaxProfileGroup } from "./taxProfile";
 export {
   ApiKeysGroup,
   BrandingGroup,
+  BrandingPreviewInput,
   ConnectedAppsGroup,
   SeriesInput,
   TeamGroup,

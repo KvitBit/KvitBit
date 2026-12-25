@@ -5,13 +5,7 @@ import { TestCaller } from "../../helpers/callerContext";
  * real module's do), plus scenario runners over real layers.
  */
 
-import type {
-  Caller,
-  CoreError,
-  ScheduleId,
-  TemplateInput,
-  TemplateView,
-} from "@kvitbit/domain/contract";
+import type { Caller, CoreError, TemplateInput, TemplateView } from "@kvitbit/domain/contract";
 import {
   Conflict,
   ContactId,
@@ -24,6 +18,7 @@ import {
   IsoDate,
   LineId,
   NotFound,
+  ScheduleId,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
@@ -74,6 +69,8 @@ const StubDocument = Schema.Struct({
   number: Schema.NullOr(Schema.String),
   issuedOn: Schema.NullOr(IsoDate),
   input: DocumentInput,
+  scheduleId: Schema.NullOr(ScheduleId),
+  occurrence: Schema.NullOr(IsoDate),
   /** Who issued it: "Member", or "System:<job tag>". */
   actor: Schema.String,
 });
@@ -213,7 +210,12 @@ export const DocumentsStubLayer = Layer.effectContext(
     const billingEmails = yield* Ref.make<ReadonlyArray<string>>(["billing@example.test"]);
     const takeOnce = <A>(ref: Ref.Ref<A>, empty: A) => Ref.getAndSet(ref, empty);
 
-    const create = (input: DocumentInput, status: "draft" | "issued", caller: WorkspaceCaller) =>
+    const create = (
+      input: DocumentInput,
+      status: "draft" | "issued",
+      caller: WorkspaceCaller,
+      origin?: { readonly scheduleId: ScheduleId; readonly occurrence: IsoDate },
+    ) =>
       Effect.gen(function* () {
         const { workspaceId } = caller;
         if (input.contact === MISSING_CONTACT) {
@@ -236,6 +238,8 @@ export const DocumentsStubLayer = Layer.effectContext(
                   : null,
               issuedOn: input.issuedOn ?? null,
               input,
+              scheduleId: origin?.scheduleId ?? null,
+              occurrence: origin?.occurrence ?? null,
               actor: actorOf(caller),
             });
             return viewOf(row);
@@ -250,6 +254,7 @@ export const DocumentsStubLayer = Layer.effectContext(
 
     const documents = Documents.of({
       preview: unsupported,
+      importHistorical: unsupported,
       edit: unsupported,
       lock: unsupported,
       unlock: unsupported,
@@ -285,13 +290,14 @@ export const DocumentsStubLayer = Layer.effectContext(
       issue: Effect.fn("DocumentsStub.issue")(function* (
         testCaller: Caller,
         from: Parameters<Documents["Service"]["issue"]>[1],
+        opts?: Parameters<Documents["Service"]["issue"]>[2],
       ) {
         const { caller } = yield* authorizeInWorkspace(testCaller, "document.issue");
         yield* Ref.update(attempts, (a) => ({ ...a, issue: a.issue + 1 }));
         const failure = yield* takeOnce(failNextIssue, null);
         if (failure !== null) return yield* failure;
         if (!("input" in from)) return yield* Effect.die("stub: issue from draft");
-        return yield* create(from.input, "issued", caller);
+        return yield* create(from.input, "issued", caller, opts?.origin);
       }),
       send: Effect.fn("DocumentsStub.send")(function* (testCaller: Caller, id: DocumentId) {
         const { workspaceId } = yield* authorizeInWorkspace(testCaller, "document.send");

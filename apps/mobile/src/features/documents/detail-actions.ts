@@ -27,11 +27,9 @@ import {
   requestErrorText,
   type usePaymentMutation,
   type useRequestMutation,
-  type useRequestOwner,
 } from "../shared/request-mutation";
 import { runFeatureEffect } from "../shared/ui-effect";
 import type { CreditNoteFormValues, RecordPaymentFormValues, SendEmailFormValues } from "./modals";
-import { recordImportedDraftWrite } from "./template-import";
 
 export type DetailDialog = DocumentDialog | "unlock" | null;
 
@@ -40,12 +38,12 @@ export interface RemovingPayment {
   readonly hasTaxDocument: boolean;
 }
 
+// Confirmed replies land in LocalStore (ADR-0018 `confirms`); the mounted read reloads itself.
 interface DetailActionContext {
   readonly workspace: WorkspaceSummary;
   readonly i18n: I18n;
   readonly run: ApiRunner["run"];
   readonly store: ApiRunner["store"];
-  readonly requestOwner: ReturnType<typeof useRequestOwner>;
   readonly runMutation: ReturnType<typeof useRequestMutation>;
   readonly runPayment: ReturnType<typeof usePaymentMutation>;
   readonly transfer: Transfer;
@@ -55,31 +53,16 @@ interface DetailActionContext {
   readonly setBusyAction: (action: string | null) => void;
   readonly setActionError: (error: string | null) => void;
   readonly reportError: (message: string) => void;
-  readonly setDocument: (document: DocumentView) => void;
   readonly reloadDocument: () => void;
   readonly reloadPayments: () => void;
   readonly pdfTemplate: PdfTemplate;
   readonly pdfLanguage: Locale;
 }
 
-const handleIssue = Effect.fn("handleIssue")(function* (
-  context: DetailActionContext,
-  doc: DocumentView,
-) {
-  const {
-    workspace,
-    i18n,
-    requestOwner,
-    runMutation,
-    overlay,
-    setBusyAction,
-    setActionError,
-    reportError,
-    setDocument,
-  } = context;
-  const { t } = i18n;
-  const confirmed = yield* fromMobilePromise(() =>
-    overlay.confirm({
+const confirmIssueDraft = (context: DetailActionContext, doc: DocumentView) => {
+  const { t } = context.i18n;
+  return fromMobilePromise(() =>
+    context.overlay.confirm({
       title: t("documents.issue.title", {
         kind: t(enumKey({ name: "documentKind", value: doc.kind })),
       }),
@@ -88,41 +71,35 @@ const handleIssue = Effect.fn("handleIssue")(function* (
       cancelLabel: t("common.action.cancel"),
     }),
   );
-  if (!confirmed) return;
-  setBusyAction("issue");
-  setActionError(null);
-  const result = yield* fromMobilePromise(() =>
-    runMutation(`documents.issueDraft:${doc.id}`, { revision: doc.revision }, (api, key) =>
+};
+
+const issueDraftDocument = (context: DetailActionContext, doc: DocumentView) =>
+  fromMobilePromise(() =>
+    context.runMutation(`documents.issueDraft:${doc.id}`, { revision: doc.revision }, (api, key) =>
       api.documents.issueDraft({
-        params: { workspaceId: workspace.id, documentId: doc.id },
+        params: { workspaceId: context.workspace.id, documentId: doc.id },
         headers: { ...ifMatchHeaders(doc.revision), ...idempotencyHeaders(key) },
         payload: {},
       }),
     ),
   );
-  setBusyAction(null);
+
+const handleIssue = Effect.fn("handleIssue")(function* (
+  context: DetailActionContext,
+  doc: DocumentView,
+) {
+  if (!(yield* confirmIssueDraft(context, doc))) return;
+  context.setBusyAction("issue");
+  context.setActionError(null);
+  const result = yield* issueDraftDocument(context, doc);
+  context.setBusyAction(null);
   if (result._tag === "Err") {
-    reportError(requestErrorText(result.error, i18n));
+    context.reportError(requestErrorText(result.error, context.i18n));
     return;
   }
-  setDocument(result.value);
-  if (requestOwner !== null) {
-    const checkpointSaved = yield* recordImportedDraftWrite(
-      requestOwner,
-      doc.id,
-      null,
-      doc.revision,
-      result.value.revision,
-    ).pipe(
-      Effect.as(true),
-      Effect.orElseSucceed(() => false),
-    );
-    if (!checkpointSaved) {
-      reportError(t("mobile.documents.theDocumentWasIssuedBut"));
-      return;
-    }
-  }
-  overlay.toast(t("documents.issue.done", { number: result.value.number ?? "" }));
+  context.overlay.toast(
+    context.i18n.t("documents.issue.done", { number: result.value.number ?? "" }),
+  );
 }, runFeatureEffect);
 
 function discardDraftDocument(
@@ -177,8 +154,7 @@ const handleLock = Effect.fn("handleLock")(function* (
   context: DetailActionContext,
   doc: DocumentView,
 ) {
-  const { workspace, i18n, run, overlay, setBusyAction, setActionError, reportError, setDocument } =
-    context;
+  const { workspace, i18n, run, overlay, setBusyAction, setActionError, reportError } = context;
   const { t } = i18n;
   const confirmed = yield* fromMobilePromise(() =>
     overlay.confirm({
@@ -203,7 +179,6 @@ const handleLock = Effect.fn("handleLock")(function* (
     reportError(requestErrorText(result.error, i18n));
     return;
   }
-  setDocument(result.value);
   overlay.toast(t("documents.detail.locked"));
 }, runFeatureEffect);
 
@@ -221,7 +196,6 @@ const handleUnlock = Effect.fn("handleUnlock")(function* (
     setBusyAction,
     setActionError,
     reportError,
-    setDocument,
   } = context;
   const { t } = i18n;
   setBusyAction("unlock");
@@ -240,7 +214,6 @@ const handleUnlock = Effect.fn("handleUnlock")(function* (
     return;
   }
   setActiveDialog(null);
-  setDocument(result.value);
   overlay.toast(t("documents.detail.unlock"));
 }, runFeatureEffect);
 
@@ -258,7 +231,6 @@ const handleCancel = Effect.fn("handleCancel")(function* (
     setBusyAction,
     setActionError,
     reportError,
-    setDocument,
   } = context;
   const { t } = i18n;
   setBusyAction("cancel");
@@ -280,7 +252,6 @@ const handleCancel = Effect.fn("handleCancel")(function* (
     return;
   }
   setActiveDialog(null);
-  setDocument(result.value.document);
   overlay.toast(t("documents.cancel.done"));
   if (result.value.creditNote !== null) {
     navigate({

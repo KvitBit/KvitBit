@@ -7,8 +7,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
+import type * as Statement from "effect/sql/Statement";
 import { decodeWorkspaceId, foldText, formatDecimal, parseDecimal } from "../codec";
 import { col, decodeEach, makeTable, type TableSpec } from "../table";
 
@@ -77,6 +77,7 @@ const spec: TableSpec<PriceListItemRow> = {
     unit_price: formatDecimal(row.unitPrice),
     currency: row.currency,
     vat: row.vat,
+    search_text: foldText(`${row.name}\n${row.description ?? ""}`),
     archived_at: row.archivedAt,
     created_at: row.createdAt,
     updated_at: row.updatedAt,
@@ -97,26 +98,21 @@ export const PriceListRepoSql: Layer.Layer<PriceListRepo, never, SqlClient.SqlCl
         lock: Effect.fn("PriceListRepo.lock")((workspaceId, id) => table.lock(workspaceId, id)),
         insert: table.insert,
         update: table.update,
-        list: Effect.fn("PriceListRepo.list")((workspaceId, filter) =>
-          Effect.map(
-            table.select(
-              workspaceId,
-              filter.includeArchived ? undefined : sql`archived_at is null`,
-              sql`order by name collate "C" asc, id asc`,
-            ),
-            (rows) => {
-              const folded = filter.text === undefined ? "" : foldText(filter.text);
-              return folded === ""
-                ? rows
-                : Arr.filter(rows, (row) =>
-                    Arr.some(
-                      [row.name, row.description],
-                      (value) => value !== null && Str.includes(folded)(foldText(value)),
-                    ),
-                  );
-            },
-          ),
-        ),
+        list: Effect.fn("PriceListRepo.list")((workspaceId, filter) => {
+          const folded = filter.text === undefined ? "" : foldText(filter.text);
+          const filters: Statement.Fragment[] = [];
+          if (!filter.includeArchived) filters.push(sql`archived_at is null`);
+          if (folded !== "") {
+            filters.push(
+              sql`strpos(coalesce(search_text, lower(name || E'\n' || coalesce(description, ''))), ${folded}) > 0`,
+            );
+          }
+          return table.select(
+            workspaceId,
+            filters.length > 0 ? sql.and(filters) : undefined,
+            sql`order by name collate "C" asc, id asc`,
+          );
+        }),
       });
     }),
   );

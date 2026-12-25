@@ -322,11 +322,10 @@ function deliveryOps(
   return {
     listDeliveriesForWebhook: Effect.fn("PersonalWebhooksRepo.listDeliveriesForWebhook")(
       function* (userId, id, page) {
-        const raw = yield* deliveries.listGlobal({
-          where: { channel: "webhook", targetAddress: id },
-        });
+        const raw = yield* deliveries.listGlobal({});
         const joined: Array<PersonalWebhookDeliveryRow> = [];
         for (const d of raw) {
+          if (d.target._tag !== "PersonalWebhook" || d.target.webhookId !== id) continue;
           if (d.status !== "sent" && d.status !== "failed") continue;
           if (!isAfterDeliveryCursor({ row: d, after: page.after })) continue;
           const found = yield* inbox.listGlobal({ where: { id: d.notificationId, userId } });
@@ -342,10 +341,11 @@ function deliveryOps(
     findDeliveryForWebhook: Effect.fn("PersonalWebhooksRepo.findDeliveryForWebhook")(
       function* (userId, id, deliveryId) {
         const raw = yield* deliveries.listGlobal({
-          where: { id: deliveryId, channel: "webhook", targetAddress: id },
+          where: { id: deliveryId },
         });
         const d = raw[0];
-        if (d === undefined) return Option.none();
+        if (d === undefined || d.target._tag !== "PersonalWebhook" || d.target.webhookId !== id)
+          return Option.none();
         const found = yield* inbox.listGlobal({ where: { id: d.notificationId, userId } });
         const notification = found[0];
         return notification === undefined

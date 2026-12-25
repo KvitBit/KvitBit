@@ -2,7 +2,7 @@
  * Small serialization helpers shared by the SQL repositories: BigDecimal <-> text, JSONB parsing,
  * `VatBreakdown` JSON encoding/decoding, and diacritics-insensitive text folding matching core.
  */
-import { type IsoDate, VatBreakdown, VatBucket, WorkspaceId } from "@kvitbit/domain/contract";
+import { VatBreakdown, VatBucket, WorkspaceId } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Fn from "effect/Function";
@@ -39,10 +39,6 @@ export const encodeStored = <S extends Schema.ConstraintEncoder<unknown>>(schema
 
 export const encodeVatBreakdown = encodeStored(VatBreakdownJson);
 export const encodeVatBucket = encodeStored(VatBucketJson);
-
-/** PostgreSQL calls ISO year zero `0001 BC`. The full export range starts in ISO year zero. */
-export const toPgDate = (value: IsoDate): string =>
-  Str.startsWith("0000-")(value) ? `0001-${Str.slice(5)(value)} BC` : value;
 
 /** Parses a `jsonb` column whether the driver returned a parsed value or a JSON string. */
 export const parseJson = <S extends Schema.ConstraintDecoder<unknown>>(schema: S) => {
@@ -107,3 +103,17 @@ export const foldText = (text: string): string =>
     Str.toLowerCase,
     Str.trim,
   );
+
+const NON_DIGITS_RE = /[^0-9]/g;
+const LEADING_ZEROS_RE = /^0+/;
+
+/** Strips non-digits and leading zeroes for indexed variable-symbol matching (matches SQL backfill). */
+export const normalizeVariableSymbol = (value: string | null | undefined): string | null => {
+  if (value === null || value === undefined) return null;
+  const normalized = Fn.pipe(
+    value,
+    Str.replace(NON_DIGITS_RE, ""),
+    Str.replace(LEADING_ZEROS_RE, ""),
+  );
+  return normalized.length === 0 ? null : normalized;
+};

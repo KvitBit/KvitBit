@@ -11,6 +11,7 @@ import * as Order from "effect/Order";
 import type * as PlatformError from "effect/PlatformError";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
@@ -144,6 +145,8 @@ const failureDetail = (code: number, stdout: Drained, stderr: Drained) =>
 
 export interface CommandOptions {
   readonly cwd?: string;
+  readonly unsetEnv?: ReadonlySet<string>;
+  readonly envOverrides?: Readonly<Record<string, string>>;
   readonly label?: string;
   readonly allowExitCode?: number;
   readonly diagnosticStdout?: boolean;
@@ -160,6 +163,25 @@ export type CommandRunner = (
  * the failure. `diagnosticStdout` treats stdout the same way, for callers whose stdout is logs
  * (Alchemy and Effect's logger write there) rather than data such as tokens or JSON.
  */
+const buildChildEnv = (
+  unsetEnv: ReadonlySet<string> | undefined,
+  envOverrides: Readonly<Record<string, string>> | undefined,
+): Record<string, string | undefined> | undefined => {
+  if (unsetEnv === undefined && envOverrides === undefined) return undefined;
+  const next: Record<string, string | undefined> = {};
+  for (const [key, value] of Record.toEntries(Bun.env)) {
+    if (!(unsetEnv?.has(key) === true) && value !== undefined) {
+      next[key] = value;
+    }
+  }
+  if (envOverrides !== undefined) {
+    for (const [key, value] of Record.toEntries(envOverrides)) {
+      next[key] = value;
+    }
+  }
+  return next;
+};
+
 export const command = Effect.fn(function* (
   args: readonly [string, ...string[]],
   options?: CommandOptions,
@@ -167,9 +189,11 @@ export const command = Effect.fn(function* (
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const label = options?.label ?? args[0];
   const redact = yield* makeRedactor(args);
+  const env = buildChildEnv(options?.unsetEnv, options?.envOverrides);
   const [executable, ...rest] = args;
   const spec = ChildProcess.make(executable, rest, {
     cwd: options?.cwd ?? process.cwd(),
+    ...(env !== undefined && { env, extendEnv: false }),
     stdout: "pipe",
     stderr: "pipe",
   });

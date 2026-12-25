@@ -20,7 +20,6 @@ export { GETS, LISTS } from "./reads";
 export { replyOf } from "./reply";
 export { SENDERS } from "./send";
 export { makeSite, SiteOrigin } from "./site";
-export { IfNoneMatch, withIfNoneMatch } from "./wire";
 
 export interface LocalRemoteOptions {
   /** Custom streaming `fetch` (e.g., Expo's streaming fetch on native mobile). */
@@ -56,7 +55,7 @@ export const LocalRemoteLive = (
                 subscribe(workspaceId, cursor).pipe(
                   Stream.provideServiceEffect(FetchHttpClient.Fetch, streamFetch),
                 ),
-        online: (guard, read) => onlineClient(guard)(api, read),
+        online: (guard, intercept) => onlineClient(guard)(api, intercept),
         site: makeSite({ http, origin }),
       });
     }),

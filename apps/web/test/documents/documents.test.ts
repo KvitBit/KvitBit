@@ -9,13 +9,12 @@ import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as EffectRecord from "effect/Record";
 import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 
 import type { PageContext, PageReturn } from "../../src/app/page";
 import * as Remote from "../../src/app/remote";
-import * as Documents from "../../src/page/documents/documents.etsx";
-import { DocumentSummaryData } from "../../src/page/documents/shared.etsx";
+import * as Documents from "../../src/page/documents/documents";
+import { DocumentSummaryData } from "../../src/page/documents/shared";
 import { mockWire, run } from "../public/wire";
 import { ctxFor, renderPath, WS } from "../support";
 import { queuedIntent, runCommand } from "./fixtures";
@@ -293,7 +292,7 @@ describe("Documents list page (Screen 09)", () => {
     expect(navigated.commands ?? []).toEqual([]);
   });
 
-  test("a text-only URL change keeps the page mounted", async () => {
+  test("a text-only URL change keeps the page mounted", () => {
     const at = (query: Documents.Route["query"]) =>
       Documents.instanceKey(ctxFor({ route: { ...route, query } }));
     expect(at({ text: "Alza" })).toBe(at({}));
@@ -301,14 +300,11 @@ describe("Documents list page (Screen 09)", () => {
     expect(at({ status: "issued" })).not.toBe(at({}));
     expect(at({ kind: "invoice" })).not.toBe(at({}));
 
-    const [subscription] = Documents.subscriptions(
-      ctxFor({ route: { ...route, query: { text: "Alza" } } }),
-    );
-    const [unfiltered] = Documents.subscriptions(ctxFor({ route }));
-    expect(subscription?.key).not.toBe(unfiltered?.key);
-    if (subscription === undefined) throw new Error("Expected a URL text subscription");
-    const emitted = await subscription.stream.pipe(Stream.runCollect, Effect.runPromise);
-    expect(Arr.fromIterable(emitted)).toEqual([Documents.Message.ChangedUrlText({ text: "Alza" })]);
+    const filtered = Documents.onRouteChange({ ...route, query: { text: "Alza" } });
+    const unfiltered = Documents.onRouteChange(route);
+    expect(filtered.key).not.toBe(unfiltered.key);
+    expect(filtered.message).toEqual(Documents.Message.ChangedUrlText({ text: "Alza" }));
+    expect(unfiltered.message).toEqual(Documents.Message.ChangedUrlText({ text: "" }));
   });
 
   test("a URL that drops or changes the text re-applies it in place", async () => {

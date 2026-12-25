@@ -12,6 +12,7 @@ import type {
   TemplateId,
   WorkspaceSlug,
 } from "@kvitbit/domain/contract";
+import { canPerformDocumentAction, type LifecycleAction } from "@kvitbit/domain/engines";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 
@@ -20,7 +21,6 @@ import type {
   CommandGroup,
   CommandId,
   CommandSpec,
-  DocumentFacts,
   Execution,
   ParamSpec,
   Reach,
@@ -113,26 +113,11 @@ const param = (name: string, kind: ParamSpec["kind"], required = true): ParamSpe
 
 // --- Subject conditions --------------------------------------------------------------------------
 
-const onFacts =
-  (test: (facts: DocumentFacts) => boolean) =>
+const whenAction =
+  (action: LifecycleAction) =>
   (subject: Subject): boolean =>
-    subject.kind === "document" && test(subject.facts);
+    subject.kind === "document" && canPerformDocumentAction(subject.facts, action);
 
-const isDraft = onFacts((f) => f.status === "draft");
-const isIssued = onFacts((f) => f.status === "issued");
-const isEditable = onFacts((f) => f.status === "draft" || (f.status === "issued" && !f.locked));
-const isUnlockedIssued = onFacts((f) => f.status === "issued" && !f.locked);
-const isLocked = onFacts((f) => f.status === "issued" && f.locked);
-const isPayable = onFacts(
-  (f) => f.status === "issued" && !f.settled && (f.kind === "invoice" || f.kind === "proforma"),
-);
-const isCorrectable = onFacts(
-  (f) =>
-    f.status === "issued" &&
-    !f.locked &&
-    (f.kind === "invoice" || f.kind === "payment_tax_document"),
-);
-const isIssuedProforma = onFacts((f) => f.status === "issued" && f.kind === "proforma");
 const notArchived = (subject: Subject): boolean =>
   (subject.kind === "contact" || subject.kind === "priceListItem") && !subject.archived;
 
@@ -282,7 +267,7 @@ const accountCommands: ReadonlyArray<CommandSpec> = [
   }),
   command("workspace.create", "workspace", "signedIn", editor(fixed({ _tag: "Onboarding" })), {
     online: true,
-    core: ["Workspaces.create"],
+    core: ["Workspaces.create", "Workspaces.provision"],
   }),
   command("workspace.switch", "workspace", "signedIn", run("none", [param("workspace", "text")]), {
     core: ["Workspaces.listMine"],
@@ -552,7 +537,7 @@ const createCommands: ReadonlyArray<CommandSpec> = [
   scoped(
     "contact.new",
     "create",
-    editor(inWorkspace((slug) => ({ _tag: "Contact", ws: slug, id: "new", mode: "edit" }))),
+    editor(inWorkspace((slug) => ({ _tag: "ContactNew", ws: slug }))),
     {
       requires: "contact.write",
       mutates: true,
@@ -571,7 +556,7 @@ const createCommands: ReadonlyArray<CommandSpec> = [
   scoped(
     "expense.new",
     "create",
-    editor(inWorkspace((slug) => ({ _tag: "Expense", ws: slug, id: "new", mode: "edit" }))),
+    editor(inWorkspace((slug) => ({ _tag: "ExpenseNew", ws: slug }))),
     {
       requires: "expense.write",
       online: true,
@@ -594,7 +579,7 @@ const createCommands: ReadonlyArray<CommandSpec> = [
   scoped(
     "template.new",
     "create",
-    editor(inWorkspace((slug) => ({ _tag: "Template", ws: slug, id: "new", tab: "template" }))),
+    editor(inWorkspace((slug) => ({ _tag: "TemplateNew", ws: slug, tab: "template" }))),
     {
       requires: "template.write",
       online: true,
@@ -648,7 +633,7 @@ const createCommands: ReadonlyArray<CommandSpec> = [
     requires: "workspace.settings",
     online: true,
     mutates: true,
-    http: ["imports.inspect", "imports.execute"],
+    http: ["imports.inspect", "imports.prepare", "imports.status", "imports.execute"],
   }),
   scoped("report.dataExport", "report", run("default"), {
     requires: "report.export",
@@ -707,7 +692,7 @@ const documentCommands: ReadonlyArray<CommandSpec> = [
     {
       requires: "document.edit",
       mutates: true,
-      when: isEditable,
+      when: whenAction("edit"),
       core: ["Documents.edit"],
     },
   ),
@@ -715,20 +700,20 @@ const documentCommands: ReadonlyArray<CommandSpec> = [
     requires: "document.issue",
     online: true,
     mutates: true,
-    when: isDraft,
+    when: whenAction("issue"),
     core: ["Documents.issue"],
   }),
   onDoc("document.discardDraft", run("destructive"), {
     requires: "document.draft",
     mutates: true,
-    when: isDraft,
+    when: whenAction("discard"),
     core: ["Documents.discardDraft"],
   }),
   onDoc("document.send", run("default", [param("recipient", "email", false)]), {
     requires: "document.send",
     online: true,
     mutates: true,
-    when: isIssued,
+    when: whenAction("send"),
     core: ["Documents.send", "Documents.previewSend"],
   }),
   onDoc("document.downloadPdf", run(), {
@@ -743,7 +728,7 @@ const documentCommands: ReadonlyArray<CommandSpec> = [
       requires: "payment.write",
       online: true,
       mutates: true,
-      when: isPayable,
+      when: whenAction("recordPayment"),
       core: ["Payments.record"],
     },
   ),
@@ -759,35 +744,35 @@ const documentCommands: ReadonlyArray<CommandSpec> = [
     requires: "document.lock",
     online: true,
     mutates: true,
-    when: isUnlockedIssued,
+    when: whenAction("lock"),
     core: ["Documents.lock"],
   }),
   onDoc("document.unlock", run("default", [param("reason", "text")]), {
     requires: "document.unlock",
     online: true,
     mutates: true,
-    when: isLocked,
+    when: whenAction("unlock"),
     core: ["Documents.unlock"],
   }),
   onDoc("document.cancel", run("destructive", [param("reason", "text")]), {
     requires: "document.cancel",
     online: true,
     mutates: true,
-    when: isUnlockedIssued,
+    when: whenAction("cancel"),
     core: ["Documents.cancel"],
   }),
   onDoc("document.correct", editor(documentDialog("correct")), {
     requires: "document.correct",
     online: true,
     mutates: true,
-    when: isCorrectable,
+    when: whenAction("correct"),
     core: ["Documents.correct", "Documents.previewCorrection"],
   }),
   onDoc("document.finalInvoice", run("default"), {
     requires: "document.finalInvoice",
     online: true,
     mutates: true,
-    when: isIssuedProforma,
+    when: whenAction("finalInvoice"),
     core: ["Documents.issueFinalInvoice", "Documents.previewFinalInvoice"],
   }),
   onDoc(
@@ -806,9 +791,8 @@ const documentCommands: ReadonlyArray<CommandSpec> = [
     "document.saveAsTemplate",
     editor(
       onDocument((slug, id) => ({
-        _tag: "Template",
+        _tag: "TemplateNew",
         ws: slug,
-        id: "new",
         tab: "template",
         from: id,
       })),
@@ -819,19 +803,19 @@ const documentCommands: ReadonlyArray<CommandSpec> = [
     requires: "share.write",
     online: true,
     mutates: true,
-    when: isIssued,
+    when: whenAction("share"),
     core: ["PublicShareLinks.create"],
   }),
   onDoc("document.revokeShare", run("destructive"), {
     requires: "share.write",
     online: true,
     mutates: true,
-    when: isIssued,
+    when: whenAction("share"),
     core: ["PublicShareLinks.revoke"],
   }),
   onDoc("document.shareViews", navigate(documentTab("share")), {
     requires: "share.read",
-    when: isIssued,
+    when: whenAction("share"),
     core: ["PublicShareLinks.views"],
   }),
 ];
@@ -966,7 +950,7 @@ const templateCommands: ReadonlyArray<CommandSpec> = [
     requires: "document.draft",
     online: true,
     mutates: true,
-    core: ["Templates.use"],
+    core: ["Templates.use", "Templates.previewUse"],
   }),
   onTpl("template.runs", navigate(templateTab("runs")), {
     requires: "template.read",

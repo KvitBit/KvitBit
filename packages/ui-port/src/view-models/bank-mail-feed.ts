@@ -108,17 +108,21 @@ export const rebaseUntouchedDraft = ({
   sendersText: dirty.senders ? draft.sendersText : formatAllowedSenders(server.allowedSenders),
 });
 
+/**
+ * Overlays the local flags on a provisioned feed. An unprovisioned feed (`id: null`) is always
+ * `enabled: false` (`UnprovisionedBankMailFeedView`), so it stays as the server sent it until the
+ * PATCH that provisions it replies.
+ */
 export const mergeFeedWithDraft = ({
   server,
   draft,
 }: {
   readonly server: BankMailFeedView;
   readonly draft: Pick<BankMailFeedDraft, "enabled" | "allowForwarded">;
-}): BankMailFeedView => ({
-  ...server,
-  enabled: draft.enabled,
-  allowForwarded: draft.allowForwarded,
-});
+}): BankMailFeedView =>
+  server.id === null
+    ? { ...server }
+    : { ...server, enabled: draft.enabled, allowForwarded: draft.allowForwarded };
 
 /** Allows toggle PATCHes even while allowedSenders is half-typed; blocks only invalid sender-only saves. */
 export const canAutosaveFeedDraft = ({

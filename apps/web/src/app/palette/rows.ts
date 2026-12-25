@@ -7,7 +7,6 @@
 
 import {
   commandCopy,
-  copyLocale,
   type EmptySection,
   type Hit,
   type PaletteContext,
@@ -112,7 +111,7 @@ export const subjectTitle = ({
   if (focus?.key === key) return focus.title;
   const snapshot = merged(model);
   if (snapshot === null) return null;
-  const copy = copyLocale(model.prefs.locale);
+  const copy = model.prefs.locale;
   return Arr.findFirst(recordEntries(snapshot, { copy, focus: null }), (e) => e.key === key).pipe(
     Option.map((e) => e.title),
     Option.getOrNull,
@@ -132,7 +131,7 @@ export const clampSelected = ({
 const pageSubject = (model: Model, snapshot: PaletteSnapshot | null): Subject | null => {
   const key = routeRecordKey(model.route);
   if (key !== null && snapshot !== null) {
-    const copy = copyLocale(model.prefs.locale);
+    const copy = model.prefs.locale;
     const found = Arr.findFirst(
       recordEntries(snapshot, { copy, focus: null }),
       (e) => e.key === key,
@@ -217,7 +216,7 @@ const numbered = (
 
 const sectionHeading = (model: Model, section: Section | EmptySection): string => {
   const key: PaletteTextKey = `palette.section.${section}` as const;
-  return paletteText(copyLocale(model.prefs.locale))(key);
+  return paletteText(model.prefs.locale)(key);
 };
 
 const searchGroups = (model: Model, index: SearchIndex<PaletteItem>): ReadonlyArray<RowGroup> =>
@@ -247,7 +246,7 @@ const actionGroups = (
 ): ReadonlyArray<RowGroup> => {
   if (focus.record._tag === "Pending") return [];
   const subject = focus.record.subject;
-  const copy = copyLocale(model.prefs.locale);
+  const copy = model.prefs.locale;
   const fits = includes(model.palette.query);
   const actions = Arr.filter(recordActions(focus.record, context), (action) =>
     fits(commandCopy(action.spec.id, copy).title),

@@ -1,5 +1,5 @@
 import { DocumentView } from "@kvitbit/domain";
-import { LocalRemoteLive, SiteOrigin, withIfNoneMatch } from "@kvitbit/local-adapters/remote";
+import { LocalRemoteLive, SiteOrigin } from "@kvitbit/local-adapters/remote";
 import { layer as apiLayer, sessionCookie } from "@kvitbit/ui-port/api/transport";
 import { type Intent, type IntentKind, LocalRemote } from "@kvitbit/ui-port/local";
 import * as BigDecimal from "effect/BigDecimal";
@@ -67,7 +67,6 @@ const transport = apiLayer({
   baseUrl: BASE,
   credentials: sessionCookie,
   acceptLanguage: () => "cs",
-  transformClient: withIfNoneMatch,
 }).pipe(Layer.provideMerge(FetchHttpClient.layer));
 
 /** Runs `f` against LocalRemoteLive over the real typed client and a scripted fetch. */

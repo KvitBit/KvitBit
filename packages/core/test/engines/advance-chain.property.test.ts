@@ -40,15 +40,16 @@ import { DocumentPayments } from "../../src/modules/documents";
 import { DeliveriesRepoMemory } from "../../src/modules/documents/deliveries/repo";
 import { LineViewData } from "../../src/modules/documents/view";
 import { ExpenseRecordsLive } from "../../src/modules/expenses";
+import { ExpensesRepoMemory } from "../../src/modules/expenses/repo";
 import { NumberingSeries } from "../../src/modules/numbering";
+import { PaymentsRepoMemory } from "../../src/modules/payments/repo";
 import { ReportCompute } from "../../src/modules/reports";
 import { ReportsSource } from "../../src/modules/reports/source";
 import { ShareLinksRepoMemory } from "../../src/modules/sharelinks/repo";
 import { TaxProfilesRepoMemory } from "../../src/modules/taxProfile/repo";
 import { WorkspacesRepoMemory } from "../../src/modules/workspaces/repo";
 import { CoreStore } from "../../src/store/CoreStore";
-import { ExpensesRepoMemory, PaymentsRepoMemory } from "../../src/testing";
-import { WORKSPACE_A } from "../helpers";
+import { WORKSPACE_A } from "../helpers/callers";
 import { CZK, EUR, fixing, invoiceInput, scenario } from "../modules/documents/fixtures";
 import { rng } from "./random";
 

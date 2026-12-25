@@ -14,11 +14,11 @@ import {
   Locale,
   Money,
   PdfTemplate,
+  ShareLinkId,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
 import * as Schema from "effect/Schema";
 import { defineCollection } from "../../../store/tables";
-import { ShareLinkId } from "../../sharelinks/record";
 import { DocumentViewCodec } from "../view";
 
 export const DeliveryStatus = Schema.Literals(["queued", "sending", "sent", "failed", "skipped"]);
@@ -76,6 +76,10 @@ export const DeliveryLinkSnapshot = Schema.Struct({
 });
 export type DeliveryLinkSnapshot = typeof DeliveryLinkSnapshot.Type;
 
+/** Explicit email format version: 1 = plain copy layout, 2 = structured template layout. */
+export const DeliveryFormatVersion = Schema.Literals([1, 2]);
+export type DeliveryFormatVersion = typeof DeliveryFormatVersion.Type;
+
 export const DeliveryRecord = Schema.Struct({
   id: DeliveryId,
   workspaceId: WorkspaceId,
@@ -91,7 +95,9 @@ export const DeliveryRecord = Schema.Struct({
   replyTo: Schema.NullOr(Schema.String),
   language: Locale,
   subject: Schema.String,
-  /** The frozen email summary amount. Older sends use the plain copy layout. */
+  /** Explicit email layout format version (1 = plain copy, 2 = structured template). */
+  formatVersion: Schema.optional(DeliveryFormatVersion),
+  /** The frozen email summary amount. */
   emailAmount: Schema.optional(Money),
   body: Schema.String.pipe(Schema.NullOr, Schema.optional),
   linkSnapshot: DeliveryLinkSnapshot.pipe(Schema.NullOr, Schema.optional),
@@ -118,6 +124,8 @@ export const DeliveryRecord = Schema.Struct({
   lastOutcome: Schema.NullOr(Schema.Literals(["not_accepted", "outcome_unknown"])),
   /** Why the delivery failed or was skipped. */
   failure: Schema.NullOr(Schema.String),
+  /** Provider attempted on a retryable/unknown dispatch so retries stay pinned (L-12). */
+  attemptedProvider: Schema.NullOr(Schema.String).pipe(Schema.optional),
   provider: Schema.NullOr(Schema.String),
   providerMessageId: Schema.NullOr(Schema.String),
   createdAt: Schema.String,
@@ -131,8 +139,7 @@ export const DOCUMENT_SEQUENCE = "deliveries_document_sequence";
 
 export const DeliveriesTable = defineCollection<DeliveryRecord>({
   name: "deliveries",
-  // EntityKind has no Delivery; a delivery is part of its Document.
-  entity: "Document",
+  entity: "Delivery",
   schema: DeliveryRecord,
   view: true,
   unique: [

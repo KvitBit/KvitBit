@@ -4,7 +4,7 @@ import { Api, RequestCaller } from "@kvitbit/api-contract";
 import { BankMovements, Sync } from "@kvitbit/domain/contract";
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
-import { conditionalList, requestOptions, withRevision } from "../conventions";
+import { conditionalList, requestOptions, withRevision, withRevisionTag } from "../conventions";
 
 export const BankMovementsGroupLive = HttpApiBuilder.group(
   Api,
@@ -44,7 +44,9 @@ export const BankMovementsGroupLive = HttpApiBuilder.group(
         ),
       )
       .handle("get", ({ params }) =>
-        Effect.flatMap(RequestCaller, (caller) => bankMovements.get(caller, params.movementId)),
+        Effect.flatMap(RequestCaller, (caller) =>
+          Effect.flatMap(bankMovements.get(caller, params.movementId), withRevisionTag),
+        ),
       )
       .handle("allocate", ({ params, headers, payload }) =>
         Effect.flatMap(RequestCaller, (caller) =>
@@ -55,7 +57,7 @@ export const BankMovementsGroupLive = HttpApiBuilder.group(
               { allocations: payload.allocations, expectedRevision },
               requestOptions(headers),
             ),
-          ),
+          ).pipe(Effect.flatMap(withRevisionTag)),
         ),
       )
       .handle("ignore", ({ params, headers, payload }) =>
@@ -68,7 +70,7 @@ export const BankMovementsGroupLive = HttpApiBuilder.group(
                 ? { expectedRevision }
                 : { reason: payload.reason, expectedRevision },
             ),
-          ),
+          ).pipe(Effect.flatMap(withRevisionTag)),
         ),
       )
       .handle("ignoreRemainder", ({ params, headers, payload }) =>
@@ -81,14 +83,14 @@ export const BankMovementsGroupLive = HttpApiBuilder.group(
                 ? { expectedRevision }
                 : { reason: payload.reason, expectedRevision },
             ),
-          ),
+          ).pipe(Effect.flatMap(withRevisionTag)),
         ),
       )
       .handle("reopen", ({ params, headers }) =>
         Effect.flatMap(RequestCaller, (caller) =>
           withRevision(headers["if-match"], (expectedRevision) =>
             bankMovements.reopen(caller, params.movementId, { expectedRevision }),
-          ),
+          ).pipe(Effect.flatMap(withRevisionTag)),
         ),
       );
   }),

@@ -243,8 +243,15 @@ export const mobile = {
   "mobile.sync.backfillInterrupted":
     "Tải dữ liệu ngoại tuyến đã bị gián đoạn. Có thể không mở được các bản ghi cũ.",
   "mobile.sync.backfillQuota": "Dữ liệu ngoại tuyến chưa đầy đủ vì thiết bị đã hết dung lượng.",
+  "mobile.sync.empty": "Mọi thay đổi đã được đồng bộ.",
+  "mobile.sync.needsAttention": "Một thay đổi cần bạn xử lý.",
   "mobile.sync.reconciliationWarning":
     "Thay đổi này có thể đã được lưu. Hãy kiểm tra kết quả ban đầu trước khi thực hiện lại.",
+  "mobile.sync.review": "Xem lại",
+  "mobile.sync.signOutUnsynced": {
+    other: "{count} thay đổi chưa được đồng bộ. Đăng xuất sẽ xóa chúng khỏi thiết bị này.",
+  },
+  "mobile.sync.title": "Đồng bộ",
   "mobile.templates.applyChanges": "Áp dụng thay đổi",
   "mobile.templates.createDraft": "Tạo bản nháp",
   "mobile.templates.documentIssued": "Đã phát hành chứng từ",

@@ -92,6 +92,10 @@ export const notifications = {
     "Przychodzący e-mail bankowy nie mógł zostać przetworzony. Sprawdź dziennik w Rachunkach bankowych.",
   "notifications.topic.unknown.body": "Zaktualizuj aplikację, aby zobaczyć szczegóły.",
 
+  "notifications.topic.bank_mail_feed.failed.title": "Błąd importu e-maila bankowego",
+  "notifications.topic.bank_mail_feed.failed.body":
+    "Nie udało się przetworzyć przychodzącego e-maila bankowego.",
+
   "notifications.systemNotice.dismiss": "Zamknij",
   "notifications.systemNotice.label": "Komunikat serwisowy",
 
@@ -109,6 +113,7 @@ export const notifications = {
   "account.notifications.topic.carddav.server_damaged": "Książki adresowe, które przestały działać",
   "account.notifications.topic.bank_payment.matched": "Dopasowane płatności bankowe",
   "account.notifications.topic.bank_payment.unmatched": "Operacje bankowe do weryfikacji",
+  "account.notifications.topic.bank_mail_feed.failed": "Błędy importu e-maili bankowych",
   "account.notifications.topic.document.issued": "Wystawione dokumenty",
   "account.notifications.topic.document.cancelled": "Anulowane dokumenty",
   "account.notifications.topic.document.paid": "Opłacone dokumenty",

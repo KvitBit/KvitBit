@@ -7,7 +7,7 @@ import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type { Markup } from "../../src/ui/html";
-import { Dialog, InfoTip, NativeDialog, Select } from "../../src/ui/kit.etsx";
+import { Dialog, InfoTip, NativeDialog, Select } from "../../src/ui/kit";
 import { ui } from "../../src/ui/styles";
 
 const CSS_PATH = new URL("../../src/styles/index.css", import.meta.url);

@@ -130,12 +130,18 @@ const sampleWorkspace: WorkspaceView = {
 
 test("only team and notification settings watch the active workspace cache", () => {
   for (const section of ["team", "notifications"] as const) {
-    const ctx = ctxFor({ route: { _tag: "Settings", ws: WS, section } });
-    expect(Settings.subscriptions(ctx)).toHaveLength(2);
-    expect(Settings.subscriptions({ ...ctx, workspace: null })).toHaveLength(1);
+    const route: Settings.Route = { _tag: "Settings", ws: WS, section };
+    const ctx = ctxFor({ route });
+    expect(Settings.subscriptions(ctx)).toHaveLength(1);
+    expect(Settings.subscriptions({ ...ctx, workspace: null })).toHaveLength(0);
+    expect(Settings.onRouteChange(route)).toEqual({
+      key: section,
+      message: Settings.Message.OpenedSection({ section }),
+    });
   }
   const branding = ctxFor({ route: { _tag: "Settings", ws: WS, section: "branding" } });
-  expect(Settings.subscriptions(branding)).toHaveLength(1);
+  expect(Settings.subscriptions(branding)).toHaveLength(0);
+  expect(Settings.onRouteChange({ _tag: "More", ws: WS })).toBeNull();
 });
 
 describe("Settings page (Screens 18-21 & More hub)", () => {
@@ -916,7 +922,7 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
             selected: "branding",
           }),
         )
-        .fireElement(UiSelect, language, "valuechange", { value: "vi" })
+        .fireElement(UiSelect.binding, language, "valuechange", { value: "vi" })
         .expect(language)
         .toHaveAttribute("value", "vi");
     }).pipe(Effect.scoped, Effect.runPromise);

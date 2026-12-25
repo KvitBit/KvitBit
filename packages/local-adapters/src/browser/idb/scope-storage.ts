@@ -7,7 +7,13 @@
  * checkpoint is what makes the engine rehydrate.
  */
 
-import { type CachePlan, CachePlanner, type ScopeStorage } from "@kvitbit/ui-port/local";
+import {
+  type CachePlan,
+  CachePlanner,
+  type OutboxUpdate,
+  type ScopeStorage,
+  type StorageError,
+} from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
@@ -19,8 +25,38 @@ import {
   OUTBOX_WRITE,
   RETENTION_READ,
   RETENTION_WRITE,
+  SETTLE_WRITE,
 } from "./bodies";
 import type { Connection } from "./connection";
+
+const settleWithQuotaFallback = <A>(
+  connection: Connection,
+  wipeCache: Effect.Effect<void, StorageError>,
+  f: OutboxUpdate<A>,
+  cachePlan?: (result: A) => CachePlan | null,
+): Effect.Effect<A, StorageError> =>
+  cachePlan === undefined
+    ? connection.run(OUTBOX_WRITE, Bodies.updateOutbox(f))
+    : connection.run(SETTLE_WRITE, Bodies.settle(f, cachePlan)).pipe(
+        // Preserve outbox durability under quota without leaving pre-mutation cache visible:
+        // wipe cache first, retry settle without checkpoint, then fall back to outbox-only.
+        Effect.catchTag("StorageQuota", () =>
+          wipeCache.pipe(
+            Effect.andThen(
+              connection.run(
+                SETTLE_WRITE,
+                Bodies.settle(f, (result) => {
+                  const plan = cachePlan(result);
+                  return plan === null ? null : { ...plan, checkpoint: Option.none() };
+                }),
+              ),
+            ),
+            Effect.catchTag("StorageQuota", () =>
+              connection.run(OUTBOX_WRITE, Bodies.updateOutbox(f)),
+            ),
+          ),
+        ),
+      );
 
 export const scopeStorage = (connection: Connection): ScopeStorage => {
   const wipeCache = connection.run(CACHE_WRITE, Bodies.wipeCache);
@@ -28,7 +64,10 @@ export const scopeStorage = (connection: Connection): ScopeStorage => {
   return {
     readRecord: (collection, id) => connection.run(CACHE_READ, Bodies.readRecord(collection, id)),
     readList: (collection, key) => connection.run(CACHE_READ, Bodies.readList(collection, key)),
-    readCoverage: (key) => connection.run(CACHE_READ, Bodies.readCoverage(key)),
+    readLookup: (id) => connection.run(CACHE_READ, Bodies.readLookup(id)),
+    readProgress: (collection) => connection.run(CACHE_READ, Bodies.readProgress(collection)),
+    readView: (key) => connection.run(CACHE_READ, Bodies.readView(key)),
+    readCoverage: connection.run(CACHE_READ, Bodies.readCoverage),
     readCheckpoint: connection.run(CACHE_READ, Bodies.readCheckpoint),
     commitCache: (plan) =>
       CachePlanner.preserveOnQuota(plan)
@@ -39,8 +78,8 @@ export const scopeStorage = (connection: Connection): ScopeStorage => {
             ),
           ),
     readOutbox: connection.run(OUTBOX_READ, Bodies.readOutbox),
-    readConfirmations: connection.run(RETENTION_READ, Bodies.readConfirmations),
     updateOutbox: (f) => connection.run(OUTBOX_WRITE, Bodies.updateOutbox(f)),
+    settle: (f, cachePlan) => settleWithQuotaFallback(connection, wipeCache, f, cachePlan),
     wipeCache,
     readLostAt: connection.run(RETENTION_READ, Bodies.readLostAt),
     updateLostAt: (f) => connection.run(RETENTION_WRITE, Bodies.updateLostAt(f)),

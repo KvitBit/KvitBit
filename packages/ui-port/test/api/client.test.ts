@@ -14,13 +14,15 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import {
   attempt,
+  deliveryObservationOf,
   describeError,
   fromExit,
   idempotencyHeaders,
   ifMatchHeaders,
   inWorkspace,
+  observedResponseOf,
   pageQuery,
-  ResponseObserver,
+  responseMetaOf,
   toUiError,
 } from "../../src/api";
 import {
@@ -85,6 +87,7 @@ const search = Effect.gen(function* () {
   const api = yield* KvitbitApi;
   return yield* api.contacts.search({
     params: inWorkspace(ws),
+    headers: {},
     query: pageQuery({ text: "acme", role: "customer" as const }, "cur-1"),
   });
 });
@@ -165,17 +168,38 @@ describe("KvitbitApi round trips over a mock transport", () => {
     expect(parseJson(req?.body ?? "{}")).toEqual({ name: "Acme s.r.o." });
   });
 
-  test("ApiResult meta carries ETag revision and Idempotent-Replayed", async () => {
+  test("decoded-and-response mode exposes ETag revision and Idempotent-Replayed natively", async () => {
+    const createWithResponse = (key: string) =>
+      Effect.gen(function* () {
+        const api = yield* KvitbitApi;
+        return yield* api.contacts.create({
+          params: inWorkspace(ws),
+          headers: idempotencyHeaders(key),
+          payload: { name: "Acme s.r.o." },
+          responseMode: "decoded-and-response",
+        });
+      });
     const replay = mockFetch(() =>
       json({ status: 201, body: contact, headers: { etag: '"3"', "idempotent-replayed": "true" } }),
     );
-    const result = await run(attempt(create("key-00000001")), replay.fetch);
-    expect(result._tag === "Ok" && result.meta).toEqual({ etag: 3, replayed: true });
-    const fresh = await run(
-      attempt(create("key-00000002")),
+    const [replayedValue, replayedResponse] = await run(
+      createWithResponse("key-00000001"),
+      replay.fetch,
+    );
+    expect(replayedValue.revision).toBe(3);
+    expect(responseMetaOf(replayedResponse)).toEqual({ etag: 3, replayed: true });
+    expect(observedResponseOf(replayedResponse)).toEqual({
+      status: 201,
+      requestId: null,
+      etag: 3,
+      tag: '"3"',
+      replayed: true,
+    });
+    const [, freshResponse] = await run(
+      createWithResponse("key-00000002"),
       mockFetch(() => json({ status: 201, body: contact })).fetch,
     );
-    expect(fresh._tag === "Ok" && fresh.meta).toEqual({ etag: null, replayed: false });
+    expect(responseMetaOf(freshResponse)).toEqual({ etag: null, replayed: false });
   });
 
   test("PUT sends If-Match with the strong entity tag", async () => {
@@ -284,6 +308,18 @@ describe("typed error decoding into UiError", () => {
   test("2xx body that does not decode -> Unexpected keeping status and X-Request-Id", async () => {
     const error = await failWith(201, { nope: true }, { "x-request-id": "req-2" });
     expect(error).toEqual({ _tag: "Unexpected", status: 201, requestId: "req-2" });
+    expect(deliveryObservationOf(error)).toBe("response_undecodable");
+  });
+
+  test("503 Unavailable keeps response X-Request-Id and response_received observation", async () => {
+    const error = await failWith(
+      503,
+      { _tag: "Unavailable", dependency: "database", retryAfterSeconds: 10 },
+      { "x-request-id": "req-503" },
+    );
+    expect(error._tag).toBe("Unavailable");
+    expect(describeError(error).requestId).toBe("req-503");
+    expect(deliveryObservationOf(error)).toBe("response_received");
   });
 
   test("transport failure -> Offline", async () => {
@@ -316,9 +352,8 @@ describe("typed error decoding into UiError", () => {
 });
 
 describe("client configuration", () => {
-  test("keeps the existing API and observer service keys", () => {
+  test("keeps the existing API service key", () => {
     expect(KvitbitApi.key).toBe("@kvitbit/ui-port/api/transport/client/KvitbitApi");
-    expect(ResponseObserver.key).toBe("@kvitbit/ui-port/api/observer/ResponseObserver");
   });
   test("Accept-Language follows a locale switch between requests", async () => {
     let locale = "cs";
@@ -630,6 +665,7 @@ describe("review round 4 regressions", () => {
       const api = yield* KvitbitApi;
       return yield* api.contacts.search({
         params: inWorkspace(ws),
+        headers: {},
         query: pageQuery({}),
         responseMode: "response-only",
       });
@@ -640,7 +676,10 @@ describe("review round 4 regressions", () => {
         json({ status: 200, body: {}, headers: { etag: '"7"', "idempotent-replayed": "true" } }),
       ).fetch,
     );
-    expect(result._tag === "Ok" && result.meta).toEqual({ etag: 7, replayed: true });
+    expect(result._tag === "Ok" && responseMetaOf(result.value)).toEqual({
+      etag: 7,
+      replayed: true,
+    });
   });
 });
 

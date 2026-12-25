@@ -1,7 +1,6 @@
 import {
   Intent,
   type OutboxUpdate,
-  RecordConfirmations,
   StorageAborted,
   type StorageScope,
 } from "@kvitbit/ui-port/local";
@@ -15,8 +14,6 @@ import { statement } from "./sqlite-store";
 export const invalid = () => StorageAborted.make({ reason: "Unreadable SQLite outbox" });
 const strict = { onExcessProperty: "error" } as const;
 const codec = Schema.fromJsonString(Intent);
-export const confirmationCodec = Schema.fromJsonString(RecordConfirmations);
-const encodeConfirmations = Schema.encodeEffect(confirmationCodec, strict);
 const decode = Schema.decodeUnknownEffect(codec, strict);
 const encode = Schema.encodeEffect(codec, strict);
 
@@ -75,17 +72,10 @@ export const reduce = Effect.fn("SQLite.reduce")(function* <A>(
   sql: SqlClient.SqlClient,
   lifetime: number,
   scope: StorageScope,
-  current: RecordConfirmations,
   f: OutboxUpdate<A>,
 ) {
   const rows = yield* readRows(sql, lifetime, scope);
-  const [next, result, confirmed] = f(rows, current);
+  const [next, result] = f(rows);
   yield* diff(sql, lifetime, scope, rows, next);
-  if (confirmed !== undefined && !Equal.equals(confirmed, current)) {
-    const body = yield* encodeConfirmations(confirmed).pipe(Effect.mapError(invalid));
-    yield* statement(
-      sql`UPDATE local_session SET confirmations=${body} WHERE lifetime=${lifetime}`,
-    );
-  }
   return result;
 });

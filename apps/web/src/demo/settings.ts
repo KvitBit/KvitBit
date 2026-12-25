@@ -1,6 +1,6 @@
 /**
  * Demo API handlers for the `settings` page group (Screens 18–22).
- * Stateful in-memory fixtures so every Settings & Account tab works end-to-end in demo mode.
+ * Backed by the shared `DemoStore` so every Settings & Account tab stays in sync across screens.
  */
 
 import {
@@ -14,7 +14,6 @@ import {
   BrandingView,
   ConnectedAppView,
   expandAccess,
-  READ_SCOPES,
   SeriesInput,
 } from "@kvitbit/api-contract";
 import {
@@ -26,15 +25,11 @@ import {
   InvitationId,
   InvitationRole,
   InvitationView,
-  IsoDate,
   MemberView,
   NumberingSeriesId,
   NumberingSeriesView,
-  RegistryResult,
   UserId,
-  WorkspaceId,
   WorkspaceSlug,
-  type WorkspaceView,
 } from "@kvitbit/domain";
 import { EmailTexts, mergeEmailTexts } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
@@ -55,16 +50,14 @@ import {
   TaxRegimePeriod,
   WorkspaceDefaults,
 } from "../page/settings/models";
-import { addressBookRoutes } from "./address-books";
+import { createAddressBookRoutes } from "./address-books";
 import { demoTemplates } from "./documents";
 import { type DemoRoute, status } from "./router";
-import { DEMO_USER, DEMO_WORKSPACE, demoId } from "./shell";
-import { demoTaxDefaults, demoTaxProfile, taxProfileRoutes } from "./tax-profile";
+import { DEMO_USER, demoId } from "./shell";
+import { DEMO_CURRENT_SESSION_ID, type DemoStore } from "./store";
+import { createTaxProfileRoutes, demoTaxDefaults, demoTaxProfile } from "./tax-profile";
 
-const wsId = WorkspaceId.make(DEMO_WORKSPACE.id);
 const ownerId = UserId.make(DEMO_USER.id);
-const adminId = UserId.make(demoId(2));
-const accountantId = UserId.make(demoId(3));
 
 const IssuingEntityPatch = Schema.Struct({
   name: Schema.optionalKey(IssuingEntity.fields.name),
@@ -121,16 +114,6 @@ const DemoApiKeyCreate = ApiKeyCreate.mapMembers(([preset, custom]) => [
     }),
   ),
 ]);
-const applyBrandingPatch = (patch: BrandingPatch | null | undefined) => {
-  const current = workspaceState.branding;
-  return {
-    ...current,
-    pdfTemplate: patch?.pdfTemplate ?? current.pdfTemplate,
-    accentColor: patch?.accentColor ?? current.accentColor,
-    footerText: patch?.footerText === undefined ? current.footerText : patch.footerText,
-    theme: patch?.theme === undefined ? current.theme : patch.theme,
-  };
-};
 const PasskeyRegistration = Schema.Struct({
   name: Schema.optionalKey(PasskeyItem.fields.name),
   response: Schema.Unknown,
@@ -139,246 +122,21 @@ const PasskeyUpdate = Schema.Struct({ id: PasskeyItem.fields.id, name: PasskeyIt
 const PasskeyDelete = Schema.Struct({ id: PasskeyItem.fields.id });
 const SessionRevoke = Schema.Struct({ token: SessionItem.fields.token });
 
-let workspaceState: WorkspaceView = {
-  id: wsId,
-  slug: WorkspaceSlug.make(DEMO_WORKSPACE.slug),
-  name: DEMO_WORKSPACE.name,
-  closed: false,
-  revision: 4,
-  issuingEntity: {
-    name: "Novák Design s.r.o.",
-    ico: "27082440",
-    dic: "CZ27082440",
-    address: {
-      street: "Korunní 810/104",
-      city: "Praha 10",
-      postalCode: "101 00",
-      country: "CZ",
-    },
-    legalForm: "Společnost s ručením omezeným",
-    registerEntry: "Spisová značka C 123456 vedená u Městského soudu v Praze",
-    email: "fakturace@novakdesign.cz",
-    phone: "+420 222 333 444",
-    web: "https://novakdesign.cz",
-  },
-  taxRegime: "vat_payer",
-  taxRegimeHistory: [
-    { regime: "non_vat_payer", effectiveFrom: IsoDate.make("2024-01-01") },
-    { regime: "vat_payer", effectiveFrom: IsoDate.make("2025-01-01") },
-  ],
-  defaults: {
-    currency: CurrencyCode.make("CZK"),
-    language: "cs",
-    dueDays: 14,
-    paymentMethod: "bank_transfer",
-    defaultNote: "Děkujeme za spolupráci.",
-    paymentRounding: "whole_unit",
-    paymentTaxDocumentAutoSend: true,
-    preferredSeriesByKind: {},
-  },
-  reminderPolicy: {
-    enabled: true,
-    proformas: false,
-    offsetsDays: [3, 10, 30],
-  },
-  bankAccounts: [
-    {
-      id: BankAccountId.make(demoId(201)),
-      name: "Fio CZK hlavní",
-      iban: "CZ6508000000192000145399",
-      bic: "GIBACZPX",
-      currency: CurrencyCode.make("CZK"),
-      isDefault: true,
-      revision: 1,
-    },
-    {
-      id: BankAccountId.make(demoId(202)),
-      name: "Fio EUR",
-      iban: "CZ4220100000002400123456",
-      bic: "FIOBCZPPXXX",
-      currency: CurrencyCode.make("EUR"),
-      isDefault: true,
-      revision: 1,
-    },
-  ],
-  branding: {
-    pdfTemplate: "classic",
-    accentColor: "#111111",
-    footerText: "Novák Design s.r.o. · IČO 27082440 · DIČ CZ27082440",
-    theme: { _tag: "Preset", id: "graphite_atelier" },
-    logo: null,
-    stamp: null,
-  },
+const applyBrandingPatch = (store: DemoStore, patch: BrandingPatch | null | undefined) => {
+  const current = store.workspace.branding;
+  return {
+    ...current,
+    pdfTemplate: patch?.pdfTemplate ?? current.pdfTemplate,
+    accentColor: patch?.accentColor ?? current.accentColor,
+    footerText: patch?.footerText === undefined ? current.footerText : patch.footerText,
+    theme: patch?.theme === undefined ? current.theme : patch.theme,
+  };
 };
 
-let seriesState: Array<NumberingSeriesView> = [
-  {
-    id: NumberingSeriesId.make(demoId(301)),
-    kind: "invoice",
-    name: "Faktury 2026",
-    pattern: "YYYY-NNNN",
-    isDefault: true,
-    periodKey: "2026",
-    nextCounter: 42,
-    nextNumber: "2026-0042",
-  },
-  {
-    id: NumberingSeriesId.make(demoId(302)),
-    kind: "proforma",
-    name: "Zálohové faktury",
-    pattern: "ZF-YYYY-NNNN",
-    isDefault: true,
-    periodKey: "2026",
-    nextCounter: 11,
-    nextNumber: "ZF-2026-0011",
-  },
-  {
-    id: NumberingSeriesId.make(demoId(303)),
-    kind: "payment_tax_document",
-    name: "Daňové doklady k platbě",
-    pattern: "DD-YYYY-NNNN",
-    isDefault: true,
-    periodKey: "2026",
-    nextCounter: 8,
-    nextNumber: "DD-2026-0008",
-  },
-  {
-    id: NumberingSeriesId.make(demoId(304)),
-    kind: "credit_note",
-    name: "Opravné daňové doklady",
-    pattern: "OD-YYYY-NNNN",
-    isDefault: true,
-    periodKey: "2026",
-    nextCounter: 3,
-    nextNumber: "OD-2026-0003",
-  },
-];
-
-let membersState: Array<MemberView> = [
-  {
-    userId: ownerId,
-    name: DEMO_USER.name,
-    email: DEMO_USER.email,
-    role: "owner",
-    joinedAt: "2024-01-10T09:00:00.000Z",
-  },
-  {
-    userId: adminId,
-    name: "Petr Dvořák",
-    email: "petr.dvorak@example.cz",
-    role: "member",
-    joinedAt: "2025-02-14T11:30:00.000Z",
-  },
-  {
-    userId: accountantId,
-    name: "Ing. Marie Svobodová",
-    email: "marie@ucetni-kancelar.cz",
-    role: "accountant",
-    joinedAt: "2025-03-01T08:15:00.000Z",
-  },
-];
-
-let invitationsState: Array<InvitationView> = [
-  {
-    id: InvitationId.make(demoId(401)),
-    email: "tomas.kral@example.cz",
-    role: "member",
-    status: "pending",
-    invitedBy: { userId: ownerId, name: DEMO_USER.name },
-    createdAt: "2026-11-20T10:00:00.000Z",
-    expiresAt: "2026-11-27T10:00:00.000Z",
-  },
-];
-
-let apiKeysState: Array<ApiKeyView> = [
-  {
-    id: ApiKeyId.make("k9x4m2p8q1r7"),
-    name: "Pohoda export script",
-    prefix: "kvb_k9x4m2p8q1r7",
-    access: "read",
-    scopes: [...READ_SCOPES],
-    createdBy: { userId: ownerId, name: DEMO_USER.name },
-    createdAt: "2026-09-12T10:00:00.000Z",
-    lastUsedAt: "2026-11-23T18:45:00.000Z",
-    expiresAt: null,
-  },
-  {
-    id: ApiKeyId.make("b3v7n5w2z8c4"),
-    name: "E-shop webhook",
-    prefix: "kvb_b3v7n5w2z8c4",
-    access: "custom",
-    scopes: ["contacts:read", "contacts:write", "documents:read", "documents:write"],
-    createdBy: { userId: ownerId, name: DEMO_USER.name },
-    createdAt: "2026-10-05T14:20:00.000Z",
-    lastUsedAt: "2026-11-24T09:12:00.000Z",
-    expiresAt: "2027-10-05T00:00:00.000Z",
-  },
-];
-
-let connectedAppsState: Array<ConnectedAppView> = [
-  {
-    grantId: "grant-claude-desktop-1",
-    client: {
-      id: "claude-desktop",
-      name: "Claude Desktop (MCP)",
-      redirectHost: "claude.ai",
-    },
-    member: { userId: ownerId, name: DEMO_USER.name },
-    access: "custom",
-    scopes: ["contacts:read", "documents:read", "reports:read"],
-    createdAt: "2026-11-01T12:00:00.000Z",
-    lastUsedAt: "2026-11-24T11:20:00.000Z",
-  },
-];
-
-let preferencesState: AccountPreferences = {
-  locale: "cs",
-  theme: {
-    mode: "system",
-    style: "elegant",
-    contrast: "standard",
-    dynamicColor: false,
-    source: { _tag: "Preset", id: "graphite_atelier" },
-  },
+const brandingView = (store: DemoStore): BrandingView => ({
+  ...store.workspace.branding,
   resolvedTheme: null,
-  revision: 2,
-};
-
-let passkeysState: Array<PasskeyItem> = [
-  {
-    id: "pk-macbook-1",
-    name: "MacBook Pro Touch ID",
-    createdAt: "2026-05-14T09:30:00.000Z",
-    deviceType: "singleDevice",
-  },
-];
-
-// Matches the active session ID returned by the demo shell's get-session route.
-const demoCurrentSessionId = "demo";
-let sessionsState: Array<Omit<SessionItem, "current">> = [
-  {
-    id: demoCurrentSessionId,
-    token: "tok-sess-current",
-    userAgent: "Chrome 131 · Linux",
-    ipAddress: "185.42.110.24",
-    updatedAt: "2026-11-24T13:30:00.000Z",
-  },
-  {
-    id: "sess-pixel",
-    token: "tok-sess-pixel",
-    userAgent: "Kvitbit Android · Pixel 8",
-    ipAddress: "185.42.110.24",
-    updatedAt: "2026-11-23T20:15:00.000Z",
-  },
-];
-
-let seqCounter = 500;
-const nextId = () => demoId(++seqCounter);
-
-const brandingView = (): BrandingView => ({
-  ...workspaceState.branding,
-  resolvedTheme: null,
-  revision: workspaceState.revision,
+  revision: store.workspace.revision,
 });
 
 const invalidBody = () => status(400, { message: "Invalid request body" });
@@ -394,7 +152,6 @@ const wire = <S extends Schema.ConstraintEncoder<object>>(
 };
 
 const stripWhitespace = Str.replace(/\s+/g, "");
-const icoPattern = /^\d{8}$/;
 const normalizeIban = (iban: string) => Str.toUpperCase(stripWhitespace(iban));
 const nowIso = () => DateTime.formatIso(DateTime.nowUnsafe());
 
@@ -435,30 +192,33 @@ const demoLookup = <A>(previous: string | null, value: A) => {
   return previous === tag ? { _tag: "Current" } : { _tag: "Fresh", tag, value };
 };
 
-const lookupRoute: DemoRoute = {
+const lookupRoute = (store: DemoStore): DemoRoute => ({
   method: "GET",
   path: "/api/v1/workspaces/:workspaceId/lookups",
   respond: ({ params, query }) => {
     const workspaceId = params["workspaceId"] ?? "";
     return {
-      workspace: demoLookup(query.get("workspace"), workspaceState),
-      series: demoLookup(query.get("series"), wire(Schema.Array(NumberingSeriesView), seriesState)),
-      bankAccounts: demoLookup(query.get("bankAccounts"), workspaceState.bankAccounts),
-      templates: demoLookup(query.get("templates"), demoTemplates()),
-      branding: demoLookup(query.get("branding"), wire(BrandingView, brandingView())),
-      taxDefaults: demoLookup(query.get("taxDefaults"), demoTaxDefaults(workspaceId)),
+      workspace: demoLookup(query.get("workspace"), store.workspace),
+      series: demoLookup(
+        query.get("series"),
+        wire(Schema.Array(NumberingSeriesView), store.series),
+      ),
+      bankAccounts: demoLookup(query.get("bankAccounts"), store.workspace.bankAccounts),
+      templates: demoLookup(query.get("templates"), demoTemplates(store)),
+      branding: demoLookup(query.get("branding"), wire(BrandingView, brandingView(store))),
+      taxDefaults: demoLookup(query.get("taxDefaults"), demoTaxDefaults({ store, workspaceId })),
       taxProfile: query.has("taxProfile")
-        ? demoLookup(query.get("taxProfile"), demoTaxProfile(workspaceId))
+        ? demoLookup(query.get("taxProfile"), demoTaxProfile({ store, workspaceId }))
         : undefined,
     };
   },
-};
+});
 
-const workspaceSettingsRoutes: ReadonlyArray<DemoRoute> = [
+const workspaceSettingsRoutes = (store: DemoStore): ReadonlyArray<DemoRoute> => [
   {
     method: "GET",
     path: "/api/v1/workspaces/:workspaceId",
-    respond: () => workspaceState,
+    respond: () => store.workspace,
   },
   {
     method: "PATCH",
@@ -467,8 +227,8 @@ const workspaceSettingsRoutes: ReadonlyArray<DemoRoute> = [
       const decoded = Schema.decodeOption(IssuingEntityPatch)(body ?? {});
       if (Option.isNone(decoded)) return invalidBody();
       const { taxRegime, ...entityPatch } = decoded.value;
-      const nextEntity = { ...workspaceState.issuingEntity, ...entityPatch };
-      let taxRegimeHistory = workspaceState.taxRegimeHistory;
+      const nextEntity = { ...store.workspace.issuingEntity, ...entityPatch };
+      let taxRegimeHistory = store.workspace.taxRegimeHistory;
       if (taxRegime !== undefined) {
         const otherPeriods = Arr.filter(
           taxRegimeHistory,
@@ -480,15 +240,15 @@ const workspaceSettingsRoutes: ReadonlyArray<DemoRoute> = [
           Order.String,
         );
       }
-      workspaceState = {
-        ...workspaceState,
+      store.workspace = {
+        ...store.workspace,
         name: nextEntity.name,
         issuingEntity: nextEntity,
-        taxRegime: taxRegime?.regime ?? workspaceState.taxRegime,
+        taxRegime: taxRegime?.regime ?? store.workspace.taxRegime,
         taxRegimeHistory,
-        revision: workspaceState.revision + 1,
+        revision: store.workspace.revision + 1,
       };
-      return workspaceState;
+      return store.workspace;
     },
   },
   {
@@ -498,83 +258,57 @@ const workspaceSettingsRoutes: ReadonlyArray<DemoRoute> = [
       const decoded = Schema.decodeOption(SettingsPatch)(body ?? {});
       if (Option.isNone(decoded)) return invalidBody();
       const patch = decoded.value;
-      workspaceState = {
-        ...workspaceState,
-        slug: patch.slug ?? workspaceState.slug,
-        defaults: { ...workspaceState.defaults, ...patch.defaults },
-        emailTexts: mergeEmailTexts(patch.emailTexts)(workspaceState.emailTexts),
-        reminderPolicy: { ...workspaceState.reminderPolicy, ...patch.reminderPolicy },
-        branding: applyBrandingPatch(patch.branding),
-        revision: workspaceState.revision + 1,
+      store.workspace = {
+        ...store.workspace,
+        slug: patch.slug ?? store.workspace.slug,
+        defaults: { ...store.workspace.defaults, ...patch.defaults },
+        emailTexts: mergeEmailTexts(patch.emailTexts)(store.workspace.emailTexts),
+        reminderPolicy: { ...store.workspace.reminderPolicy, ...patch.reminderPolicy },
+        branding: applyBrandingPatch(store, patch.branding),
+        revision: store.workspace.revision + 1,
       };
-      return workspaceState;
-    },
-  },
-  {
-    method: "GET",
-    path: "/api/v1/registry/companies/:ico",
-    respond: ({ params }) => {
-      const ico = stripWhitespace(params["ico"] ?? "");
-      if (!icoPattern.test(ico)) {
-        return status(422, {
-          _tag: "Invalid",
-          issues: [{ path: ["ico"], code: "ico.checksum" }],
-        });
-      }
-      const result: RegistryResult = {
-        ico,
-        name: ico === "27082440" ? "Alza.cz a.s." : `Ukázková firma ${ico} s.r.o.`,
-        address: {
-          street: "Jankovcova 1522/53",
-          city: "Praha 7",
-          postalCode: "170 00",
-          country: "CZ",
-        },
-        dic: `CZ${ico}`,
-        legalForm: "Akciová společnost",
-        registerEntry: "Spisová značka B 8573 vedená u Městského soudu v Praze",
-        terminatedOn: null,
-      };
-      return wire(RegistryResult, result);
+      return store.workspace;
     },
   },
 ];
 
-const updateBankAccount: DemoRoute["respond"] = ({ params, body }) => {
-  const id = params["bankAccountId"] ?? "";
-  const found = Arr.findFirst(workspaceState.bankAccounts, (b) => b.id === id);
-  if (Option.isNone(found)) return status(404, { _tag: "NotFound", entity: "BankAccount", id });
-  const decoded = Schema.decodeOption(BankAccountPatch)(body ?? {});
-  if (Option.isNone(decoded)) return invalidBody();
-  const existing = found.value;
-  const input = decoded.value;
-  const currency = input.currency ?? existing.currency;
-  const makeDefault = input.isDefault ?? existing.isDefault;
-  const updated: BankAccount = {
-    ...existing,
-    name: input.name !== undefined ? input.name : existing.name,
-    iban: input.iban === undefined ? existing.iban : normalizeIban(input.iban),
-    bic: input.bic !== undefined ? input.bic : existing.bic,
-    currency,
-    isDefault: makeDefault,
-    revision: existing.revision + 1,
+const updateBankAccount =
+  (store: DemoStore): DemoRoute["respond"] =>
+  ({ params, body }) => {
+    const id = params["bankAccountId"] ?? "";
+    const found = Arr.findFirst(store.workspace.bankAccounts, (b) => b.id === id);
+    if (Option.isNone(found)) return status(404, { _tag: "NotFound", entity: "BankAccount", id });
+    const decoded = Schema.decodeOption(BankAccountPatch)(body ?? {});
+    if (Option.isNone(decoded)) return invalidBody();
+    const existing = found.value;
+    const input = decoded.value;
+    const currency = input.currency ?? existing.currency;
+    const makeDefault = input.isDefault ?? existing.isDefault;
+    const updated: BankAccount = {
+      ...existing,
+      name: input.name !== undefined ? input.name : existing.name,
+      iban: input.iban === undefined ? existing.iban : normalizeIban(input.iban),
+      bic: input.bic !== undefined ? input.bic : existing.bic,
+      currency,
+      isDefault: makeDefault,
+      revision: existing.revision + 1,
+    };
+    store.workspace = {
+      ...store.workspace,
+      bankAccounts: Arr.map(store.workspace.bankAccounts, (b) => {
+        if (b.id === id) return updated;
+        if (makeDefault && b.currency === currency) return { ...b, isDefault: false };
+        return b;
+      }),
+    };
+    return updated;
   };
-  workspaceState = {
-    ...workspaceState,
-    bankAccounts: Arr.map(workspaceState.bankAccounts, (b) => {
-      if (b.id === id) return updated;
-      if (makeDefault && b.currency === currency) return { ...b, isDefault: false };
-      return b;
-    }),
-  };
-  return updated;
-};
 
-const bankAccountRoutes: ReadonlyArray<DemoRoute> = [
+const bankAccountRoutes = (store: DemoStore): ReadonlyArray<DemoRoute> => [
   {
     method: "GET",
     path: "/api/v1/workspaces/:workspaceId/bank-accounts",
-    respond: () => workspaceState.bankAccounts,
+    respond: () => store.workspace.bankAccounts,
   },
   {
     method: "POST",
@@ -586,9 +320,9 @@ const bankAccountRoutes: ReadonlyArray<DemoRoute> = [
       const currency = input.currency ?? CurrencyCode.make("CZK");
       const makeDefault =
         input.isDefault === true ||
-        !Arr.some(workspaceState.bankAccounts, (b) => b.currency === currency);
+        !Arr.some(store.workspace.bankAccounts, (b) => b.currency === currency);
       const created: BankAccount = {
-        id: BankAccountId.make(nextId()),
+        id: BankAccountId.make(store.nextId()),
         name: input.name ?? null,
         iban: normalizeIban(input.iban ?? ""),
         bic: input.bic ?? null,
@@ -597,27 +331,27 @@ const bankAccountRoutes: ReadonlyArray<DemoRoute> = [
         revision: 1,
       };
       const others = makeDefault
-        ? Arr.map(workspaceState.bankAccounts, (b) =>
+        ? Arr.map(store.workspace.bankAccounts, (b) =>
             b.currency === currency ? { ...b, isDefault: false } : b,
           )
-        : workspaceState.bankAccounts;
-      workspaceState = { ...workspaceState, bankAccounts: [...others, created] };
+        : store.workspace.bankAccounts;
+      store.workspace = { ...store.workspace, bankAccounts: [...others, created] };
       return status(201, created);
     },
   },
   {
     method: "PUT",
     path: "/api/v1/workspaces/:workspaceId/bank-accounts/:bankAccountId",
-    respond: updateBankAccount,
+    respond: updateBankAccount(store),
   },
   {
     method: "DELETE",
     path: "/api/v1/workspaces/:workspaceId/bank-accounts/:bankAccountId",
     respond: ({ params }) => {
-      workspaceState = {
-        ...workspaceState,
+      store.workspace = {
+        ...store.workspace,
         bankAccounts: Arr.filter(
-          workspaceState.bankAccounts,
+          store.workspace.bankAccounts,
           (b) => b.id !== params["bankAccountId"],
         ),
       };
@@ -625,11 +359,11 @@ const bankAccountRoutes: ReadonlyArray<DemoRoute> = [
   },
 ];
 
-const brandingRoutes: ReadonlyArray<DemoRoute> = [
+const brandingRoutes = (store: DemoStore): ReadonlyArray<DemoRoute> => [
   {
     method: "GET",
     path: "/api/v1/workspaces/:workspaceId/branding",
-    respond: () => wire(BrandingView, brandingView()),
+    respond: () => wire(BrandingView, brandingView(store)),
   },
   {
     method: "PATCH",
@@ -637,12 +371,12 @@ const brandingRoutes: ReadonlyArray<DemoRoute> = [
     respond: ({ body }) => {
       const decoded = Schema.decodeOption(BrandingPatch)(body ?? {});
       if (Option.isNone(decoded)) return invalidBody();
-      workspaceState = {
-        ...workspaceState,
-        branding: applyBrandingPatch(decoded.value),
-        revision: workspaceState.revision + 1,
+      store.workspace = {
+        ...store.workspace,
+        branding: applyBrandingPatch(store, decoded.value),
+        revision: store.workspace.revision + 1,
       };
-      return wire(BrandingView, brandingView());
+      return wire(BrandingView, brandingView(store));
     },
   },
   {
@@ -655,10 +389,10 @@ const brandingRoutes: ReadonlyArray<DemoRoute> = [
         sizeBytes: 4096,
         updatedAt: nowIso(),
       };
-      workspaceState = {
-        ...workspaceState,
-        branding: { ...workspaceState.branding, [kind]: ref },
-        revision: workspaceState.revision + 1,
+      store.workspace = {
+        ...store.workspace,
+        branding: { ...store.workspace.branding, [kind]: ref },
+        revision: store.workspace.revision + 1,
       };
       return ref;
     },
@@ -668,10 +402,10 @@ const brandingRoutes: ReadonlyArray<DemoRoute> = [
     path: "/api/v1/workspaces/:workspaceId/branding/:image",
     respond: ({ params }) => {
       const kind = params["image"] === "stamp" ? "stamp" : "logo";
-      workspaceState = {
-        ...workspaceState,
-        branding: { ...workspaceState.branding, [kind]: null },
-        revision: workspaceState.revision + 1,
+      store.workspace = {
+        ...store.workspace,
+        branding: { ...store.workspace.branding, [kind]: null },
+        revision: store.workspace.revision + 1,
       };
     },
   },
@@ -682,38 +416,40 @@ const brandingRoutes: ReadonlyArray<DemoRoute> = [
   },
 ];
 
-const updateNumberingSeries: DemoRoute["respond"] = ({ params, body }) => {
-  const found = Arr.findFirst(seriesState, (s) => s.id === params["seriesId"]);
-  if (Option.isNone(found)) {
-    return status(404, { _tag: "NotFound", entity: "NumberingSeries", id: params["seriesId"] });
-  }
-  const decoded = Schema.decodeUnknownOption(SeriesInput)(body);
-  if (Option.isNone(decoded)) return invalidBody();
-  const existing = found.value;
-  const input = decoded.value;
-  const counter = input.nextNumber ?? existing.nextCounter;
-  const isDefault = input.isDefault ?? existing.isDefault;
-  const updated: NumberingSeriesView = {
-    ...existing,
-    name: input.name,
-    pattern: input.pattern,
-    isDefault,
-    nextCounter: counter,
-    nextNumber: demoSeriesNumber(input.pattern, counter),
+const updateNumberingSeries =
+  (store: DemoStore): DemoRoute["respond"] =>
+  ({ params, body }) => {
+    const found = Arr.findFirst(store.series, (s) => s.id === params["seriesId"]);
+    if (Option.isNone(found)) {
+      return status(404, { _tag: "NotFound", entity: "NumberingSeries", id: params["seriesId"] });
+    }
+    const decoded = Schema.decodeUnknownOption(SeriesInput)(body);
+    if (Option.isNone(decoded)) return invalidBody();
+    const existing = found.value;
+    const input = decoded.value;
+    const counter = input.nextNumber ?? existing.nextCounter;
+    const isDefault = input.isDefault ?? existing.isDefault;
+    const updated: NumberingSeriesView = {
+      ...existing,
+      name: input.name,
+      pattern: input.pattern,
+      isDefault,
+      nextCounter: counter,
+      nextNumber: demoSeriesNumber(input.pattern, counter),
+    };
+    store.series = Arr.map(store.series, (s) => {
+      if (s.id === existing.id) return updated;
+      if (isDefault && s.kind === existing.kind) return { ...s, isDefault: false };
+      return s;
+    });
+    return wire(NumberingSeriesView, updated);
   };
-  seriesState = Arr.map(seriesState, (s) => {
-    if (s.id === existing.id) return updated;
-    if (isDefault && s.kind === existing.kind) return { ...s, isDefault: false };
-    return s;
-  });
-  return wire(NumberingSeriesView, updated);
-};
 
-const numberingSeriesRoutes: ReadonlyArray<DemoRoute> = [
+const numberingSeriesRoutes = (store: DemoStore): ReadonlyArray<DemoRoute> => [
   {
     method: "GET",
     path: "/api/v1/workspaces/:workspaceId/numbering-series",
-    respond: () => wire(Schema.Array(NumberingSeriesView), seriesState),
+    respond: () => wire(Schema.Array(NumberingSeriesView), store.series),
   },
   {
     method: "POST",
@@ -724,9 +460,9 @@ const numberingSeriesRoutes: ReadonlyArray<DemoRoute> = [
       const input = decoded.value;
       const counter = input.nextNumber ?? 1;
       const isDefault =
-        input.isDefault === true || !Arr.some(seriesState, (s) => s.kind === input.kind);
+        input.isDefault === true || !Arr.some(store.series, (s) => s.kind === input.kind);
       const created: NumberingSeriesView = {
-        id: NumberingSeriesId.make(nextId()),
+        id: NumberingSeriesId.make(store.nextId()),
         kind: input.kind,
         name: input.name,
         pattern: input.pattern,
@@ -736,26 +472,26 @@ const numberingSeriesRoutes: ReadonlyArray<DemoRoute> = [
         nextNumber: demoSeriesNumber(input.pattern, counter),
       };
       if (isDefault) {
-        seriesState = Arr.map(seriesState, (s) =>
+        store.series = Arr.map(store.series, (s) =>
           s.kind === input.kind ? { ...s, isDefault: false } : s,
         );
       }
-      seriesState = [...seriesState, created];
+      store.series = [...store.series, created];
       return wire(NumberingSeriesView, created, 201);
     },
   },
   {
     method: "PUT",
     path: "/api/v1/workspaces/:workspaceId/numbering-series/:seriesId",
-    respond: updateNumberingSeries,
+    respond: updateNumberingSeries(store),
   },
 ];
 
-const membershipRoutes: ReadonlyArray<DemoRoute> = [
+const membershipRoutes = (store: DemoStore): ReadonlyArray<DemoRoute> => [
   {
     method: "GET",
     path: "/api/v1/workspaces/:workspaceId/members",
-    respond: () => wire(Schema.Array(MemberView), membersState),
+    respond: () => wire(Schema.Array(MemberView), store.members),
   },
   {
     method: "PUT",
@@ -764,7 +500,7 @@ const membershipRoutes: ReadonlyArray<DemoRoute> = [
       const decoded = Schema.decodeUnknownOption(MemberRoleInput)(body);
       if (Option.isNone(decoded)) return invalidBody();
       const { role } = decoded.value;
-      membersState = Arr.map(membersState, (m) =>
+      store.members = Arr.map(store.members, (m) =>
         m.userId === params["userId"] ? { ...m, role } : m,
       );
     },
@@ -773,7 +509,7 @@ const membershipRoutes: ReadonlyArray<DemoRoute> = [
     method: "DELETE",
     path: "/api/v1/workspaces/:workspaceId/members/:userId",
     respond: ({ params }) => {
-      membersState = Arr.filter(membersState, (m) => m.userId !== params["userId"]);
+      store.members = Arr.filter(store.members, (m) => m.userId !== params["userId"]);
     },
   },
   {
@@ -783,11 +519,11 @@ const membershipRoutes: ReadonlyArray<DemoRoute> = [
   },
 ];
 
-const workspaceInvitationRoutes: ReadonlyArray<DemoRoute> = [
+const workspaceInvitationRoutes = (store: DemoStore): ReadonlyArray<DemoRoute> => [
   {
     method: "GET",
     path: "/api/v1/workspaces/:workspaceId/invitations",
-    respond: () => wire(Schema.Array(InvitationView), invitationsState),
+    respond: () => wire(Schema.Array(InvitationView), store.invitations),
   },
   {
     method: "POST",
@@ -798,7 +534,7 @@ const workspaceInvitationRoutes: ReadonlyArray<DemoRoute> = [
       const input = decoded.value;
       const now = DateTime.nowUnsafe();
       const created: InvitationView = {
-        id: InvitationId.make(nextId()),
+        id: InvitationId.make(store.nextId()),
         email: input.email,
         role: input.role,
         status: "pending",
@@ -806,7 +542,7 @@ const workspaceInvitationRoutes: ReadonlyArray<DemoRoute> = [
         createdAt: DateTime.formatIso(now),
         expiresAt: now.pipe(DateTime.add({ days: 7 }), DateTime.formatIso),
       };
-      invitationsState = [created, ...invitationsState];
+      store.invitations = [created, ...store.invitations];
       return wire(InvitationView, created, 201);
     },
   },
@@ -814,7 +550,7 @@ const workspaceInvitationRoutes: ReadonlyArray<DemoRoute> = [
     method: "DELETE",
     path: "/api/v1/workspaces/:workspaceId/invitations/:invitationId",
     respond: ({ params }) => {
-      invitationsState = Arr.filter(invitationsState, (i) => i.id !== params["invitationId"]);
+      store.invitations = Arr.filter(store.invitations, (i) => i.id !== params["invitationId"]);
     },
   },
   {
@@ -824,7 +560,7 @@ const workspaceInvitationRoutes: ReadonlyArray<DemoRoute> = [
   },
 ];
 
-const workspaceAdministrationRoutes: ReadonlyArray<DemoRoute> = [
+const workspaceAdministrationRoutes = (store: DemoStore): ReadonlyArray<DemoRoute> => [
   {
     method: "POST",
     path: "/api/v1/workspaces/:workspaceId/ownership-transfer",
@@ -832,7 +568,7 @@ const workspaceAdministrationRoutes: ReadonlyArray<DemoRoute> = [
       const decoded = Schema.decodeUnknownOption(OwnershipInput)(body);
       if (Option.isNone(decoded)) return invalidBody();
       const { to } = decoded.value;
-      membersState = Arr.map(membersState, (m) => {
+      store.members = Arr.map(store.members, (m) => {
         if (m.userId === to) return { ...m, role: "owner" };
         if (m.role === "owner") return { ...m, role: "admin" };
         return m;
@@ -843,7 +579,11 @@ const workspaceAdministrationRoutes: ReadonlyArray<DemoRoute> = [
     method: "POST",
     path: "/api/v1/workspaces/:workspaceId/close",
     respond: () => {
-      workspaceState = { ...workspaceState, closed: true, revision: workspaceState.revision + 1 };
+      store.workspace = {
+        ...store.workspace,
+        closed: true,
+        revision: store.workspace.revision + 1,
+      };
     },
   },
   {
@@ -869,11 +609,11 @@ const workspaceAdministrationRoutes: ReadonlyArray<DemoRoute> = [
   },
 ];
 
-const workspaceAccessRoutes: ReadonlyArray<DemoRoute> = [
+const workspaceAccessRoutes = (store: DemoStore): ReadonlyArray<DemoRoute> => [
   {
     method: "GET",
     path: "/api/v1/workspaces/:workspaceId/api-keys",
-    respond: () => wire(Schema.Array(ApiKeyView), apiKeysState),
+    respond: () => wire(Schema.Array(ApiKeyView), store.apiKeys),
   },
   {
     method: "POST",
@@ -883,7 +623,7 @@ const workspaceAccessRoutes: ReadonlyArray<DemoRoute> = [
       if (Option.isNone(decoded)) return invalidBody();
       const input = decoded.value;
       const expanded = expandAccess(input);
-      const keyId = ApiKeyId.make(`demo${++seqCounter}abcd`);
+      const keyId = ApiKeyId.make(`demo${store.nextSeq()}abcd`);
       const secret = ApiKeyToken.make(`kvb_${keyId}_9fK2mP7xQ4vL8nR1wT6yB3cH5jD0sA2eF4g`);
       const key: ApiKeyView = {
         id: keyId,
@@ -896,7 +636,7 @@ const workspaceAccessRoutes: ReadonlyArray<DemoRoute> = [
         lastUsedAt: null,
         expiresAt: input.expiresOn === undefined ? null : `${input.expiresOn}T00:00:00.000Z`,
       };
-      apiKeysState = [key, ...apiKeysState];
+      store.apiKeys = [key, ...store.apiKeys];
       return wire(ApiKeyCreated, { key, secret }, 201);
     },
   },
@@ -904,28 +644,28 @@ const workspaceAccessRoutes: ReadonlyArray<DemoRoute> = [
     method: "DELETE",
     path: "/api/v1/workspaces/:workspaceId/api-keys/:keyId",
     respond: ({ params }) => {
-      apiKeysState = Arr.filter(apiKeysState, (k) => k.id !== params["keyId"]);
+      store.apiKeys = Arr.filter(store.apiKeys, (k) => k.id !== params["keyId"]);
     },
   },
   {
     method: "GET",
     path: "/api/v1/workspaces/:workspaceId/connected-apps",
-    respond: () => wire(Schema.Array(ConnectedAppView), connectedAppsState),
+    respond: () => wire(Schema.Array(ConnectedAppView), store.connectedApps),
   },
   {
     method: "DELETE",
     path: "/api/v1/workspaces/:workspaceId/connected-apps/:grantId",
     respond: ({ params }) => {
-      connectedAppsState = Arr.filter(connectedAppsState, (g) => g.grantId !== params["grantId"]);
+      store.connectedApps = Arr.filter(store.connectedApps, (g) => g.grantId !== params["grantId"]);
     },
   },
 ];
 
-const preferenceRoutes: ReadonlyArray<DemoRoute> = [
+const preferenceRoutes = (store: DemoStore): ReadonlyArray<DemoRoute> => [
   {
     method: "GET",
     path: "/api/v1/me/preferences",
-    respond: () => wire(AccountPreferences, preferencesState),
+    respond: () => wire(AccountPreferences, store.preferences),
   },
   {
     method: "PATCH",
@@ -934,13 +674,13 @@ const preferenceRoutes: ReadonlyArray<DemoRoute> = [
       const decoded = Schema.decodeOption(AccountPreferencesPatch)(body ?? {});
       if (Option.isNone(decoded)) return invalidBody();
       const patch = decoded.value;
-      preferencesState = {
-        ...preferencesState,
-        locale: patch.locale === undefined ? preferencesState.locale : patch.locale,
-        theme: patch.theme ?? preferencesState.theme,
-        revision: preferencesState.revision + 1,
+      store.preferences = {
+        ...store.preferences,
+        locale: patch.locale === undefined ? store.preferences.locale : patch.locale,
+        theme: patch.theme ?? store.preferences.theme,
+        revision: store.preferences.revision + 1,
       };
-      return wire(AccountPreferences, preferencesState);
+      return wire(AccountPreferences, store.preferences);
     },
   },
 ];
@@ -956,11 +696,11 @@ const accountRoutes: ReadonlyArray<DemoRoute> = [
   },
 ];
 
-const passkeyRoutes: ReadonlyArray<DemoRoute> = [
+const passkeyRoutes = (store: DemoStore): ReadonlyArray<DemoRoute> => [
   {
     method: "GET",
     path: "/api/auth/passkey/list-user-passkeys",
-    respond: () => passkeysState,
+    respond: () => store.passkeys,
   },
   {
     method: "GET",
@@ -980,12 +720,12 @@ const passkeyRoutes: ReadonlyArray<DemoRoute> = [
       if (input?.response === undefined)
         return status(400, { message: "Registration response is required" });
       const created: PasskeyItem = {
-        id: `pk-${++seqCounter}`,
+        id: `pk-${store.nextSeq()}`,
         name: input.name ?? "Passkey",
         createdAt: nowIso(),
         deviceType: "singleDevice",
       };
-      passkeysState = [...passkeysState, created];
+      store.passkeys = [...store.passkeys, created];
       return created;
     },
   },
@@ -996,7 +736,7 @@ const passkeyRoutes: ReadonlyArray<DemoRoute> = [
       const input = Option.getOrUndefined(Schema.decodeUnknownOption(PasskeyUpdate)(body));
       if (input !== undefined) {
         const { id, name } = input;
-        passkeysState = Arr.map(passkeysState, (p) => (p.id === id ? { ...p, name } : p));
+        store.passkeys = Arr.map(store.passkeys, (p) => (p.id === id ? { ...p, name } : p));
       }
       return { status: true };
     },
@@ -1006,21 +746,21 @@ const passkeyRoutes: ReadonlyArray<DemoRoute> = [
     path: "/api/auth/passkey/delete-passkey",
     respond: ({ body }) => {
       const id = Option.getOrUndefined(Schema.decodeUnknownOption(PasskeyDelete)(body))?.id;
-      if (id !== undefined) passkeysState = Arr.filter(passkeysState, (p) => p.id !== id);
+      if (id !== undefined) store.passkeys = Arr.filter(store.passkeys, (p) => p.id !== id);
       return { status: true };
     },
   },
 ];
 
-const sessionRoutes: ReadonlyArray<DemoRoute> = [
-  { method: "GET", path: "/api/auth/list-sessions", respond: () => sessionsState },
+const sessionRoutes = (store: DemoStore): ReadonlyArray<DemoRoute> => [
+  { method: "GET", path: "/api/auth/list-sessions", respond: () => store.sessions },
   {
     method: "POST",
     path: "/api/auth/revoke-session",
     respond: ({ body }) => {
       const token = Option.getOrUndefined(Schema.decodeUnknownOption(SessionRevoke)(body))?.token;
       if (token === undefined) return status(400, { message: "Session token is required" });
-      sessionsState = Arr.filter(sessionsState, (s) => s.token !== token);
+      store.sessions = Arr.filter(store.sessions, (s) => s.token !== token);
       return { status: true };
     },
   },
@@ -1028,27 +768,27 @@ const sessionRoutes: ReadonlyArray<DemoRoute> = [
     method: "POST",
     path: "/api/auth/revoke-other-sessions",
     respond: () => {
-      sessionsState = Arr.filter(sessionsState, (s) => s.id === demoCurrentSessionId);
+      store.sessions = Arr.filter(store.sessions, (s) => s.id === DEMO_CURRENT_SESSION_ID);
       return { status: true };
     },
   },
   { method: "POST", path: "/api/auth/delete-user", respond: () => ({ status: true }) },
 ];
 
-export const routes: ReadonlyArray<DemoRoute> = [
-  ...addressBookRoutes,
-  ...taxProfileRoutes,
-  lookupRoute,
-  ...workspaceSettingsRoutes,
-  ...bankAccountRoutes,
-  ...brandingRoutes,
-  ...numberingSeriesRoutes,
-  ...membershipRoutes,
-  ...workspaceInvitationRoutes,
-  ...workspaceAdministrationRoutes,
-  ...workspaceAccessRoutes,
-  ...preferenceRoutes,
+export const createSettingsRoutes = (store: DemoStore): ReadonlyArray<DemoRoute> => [
+  ...createAddressBookRoutes(store),
+  ...createTaxProfileRoutes(store),
+  lookupRoute(store),
+  ...workspaceSettingsRoutes(store),
+  ...bankAccountRoutes(store),
+  ...brandingRoutes(store),
+  ...numberingSeriesRoutes(store),
+  ...membershipRoutes(store),
+  ...workspaceInvitationRoutes(store),
+  ...workspaceAdministrationRoutes(store),
+  ...workspaceAccessRoutes(store),
+  ...preferenceRoutes(store),
   ...accountRoutes,
-  ...passkeyRoutes,
-  ...sessionRoutes,
+  ...passkeyRoutes(store),
+  ...sessionRoutes(store),
 ];

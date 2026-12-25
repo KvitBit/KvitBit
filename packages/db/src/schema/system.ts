@@ -4,6 +4,7 @@ import {
   boolean,
   check,
   date,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -14,6 +15,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { oauthConsent, user } from "./auth";
 import { createdAt, id, instant, revision, workspaceIdColumn } from "./columns";
+import { mcpWorkspaceGrants } from "./credentials";
 import { botScope, channel, clientKind, entityKind, exportStatus, systemJob } from "./enums";
 import { workspaces } from "./workspaces";
 
@@ -71,6 +73,10 @@ export const requestLog = pgTable(
     workspaceId: uuid("workspace_id").references(() => workspaces.id, { onDelete: "cascade" }),
     userId: text("user_id").references(() => user.id, { onDelete: "cascade" }),
     requestKey: text("request_key").notNull(),
+    /** Explicit claim lifecycle state (`'pending' | 'completed'`); replaces empty-method sentinels. */
+    status: text("status").notNull().default("completed"),
+    /** Top-level Postgres transaction id owning a `'pending'` claim (`txid_current()`). */
+    claimTxid: bigint("claim_txid", { mode: "number" }),
     method: text("method").notNull(),
     payloadHash: text("payload_hash").notNull(),
     result: jsonb("result").notNull(),
@@ -85,6 +91,7 @@ export const requestLog = pgTable(
       .where(sql`${t.workspaceId} is null`),
     index("request_log_created_at_idx").on(t.createdAt),
     check("request_log_one_scope", sql`num_nonnulls(${t.workspaceId}, ${t.userId}) >= 1`),
+    check("request_log_status_values", sql`${t.status} in ('pending', 'completed')`),
   ],
 );
 
@@ -108,7 +115,14 @@ export const mcpConfirmations = pgTable(
     expiresAt: instant("expires_at").notNull(),
     consumedAt: instant("consumed_at"),
   },
-  (t) => [index("mcp_confirmations_expires_at_idx").on(t.expiresAt)],
+  (t) => [
+    index("mcp_confirmations_expires_at_idx").on(t.expiresAt),
+    foreignKey({
+      name: "mcp_confirmations_grant_fk",
+      columns: [t.workspaceId, t.grantId],
+      foreignColumns: [mcpWorkspaceGrants.workspaceId, mcpWorkspaceGrants.id],
+    }).onDelete("cascade"),
+  ],
 );
 
 /**

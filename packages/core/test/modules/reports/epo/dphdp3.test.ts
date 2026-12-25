@@ -1,10 +1,10 @@
 import { describe, expect, it as test } from "bun:test";
 import * as EffectArray from "effect/Array";
 import { bucket, docId, document, expense } from "../fixtures";
-import { single, summaryOf, vatExport } from "./vatExport";
+import { single, summaryOf, type VatExportOptions, vatExport } from "./vatExport";
 import { vety } from "./xsd";
 
-const dp3 = (options: Omit<Parameters<typeof vatExport>[0], "form">) =>
+const dp3 = (options: Omit<VatExportOptions<"DPHDP3">, "form">) =>
   vatExport({ form: "DPHDP3", ...options });
 
 /** The record's attributes, or an empty map when the record is absent. */

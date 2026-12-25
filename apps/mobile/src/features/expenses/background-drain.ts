@@ -28,6 +28,7 @@ export interface BackgroundDrainDeps {
   readonly createApi?: (
     origin: string,
     token: string | null,
+    userId: string,
   ) => ApiRunner & { readonly dispose: () => Promise<void> };
   readonly createTransfer?: (origin: string, token: string | null) => Pick<Transfer, "upload">;
   readonly isOnline?: () => Promise<boolean>;
@@ -249,10 +250,11 @@ const drainInBackground = Effect.fn("BackgroundCapture.drain")(function* (
 
   const { user, token, authorization } = session;
   if (deps.createApi === undefined) return noWork("error");
-  const api = deps.createApi(origin, token);
+  const api = deps.createApi(origin, token, user.id);
   const transfer = yield* createTransfer(deps, origin, token);
   const network = makeNetwork(api, transfer, authorization, isOnline);
-  return yield* drainWritableWorkspaces(user.id, api, queue, network, authorization).pipe(
+  return yield* fromMobilePromise(() => api.session((s) => s.activate(user.id))).pipe(
+    Effect.andThen(drainWritableWorkspaces(user.id, api, queue, network, authorization)),
     Effect.ensuring(disposeApi(api)),
   );
 });

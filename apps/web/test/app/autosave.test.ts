@@ -5,7 +5,7 @@ import { Autosave, type AutosaveStatus as Status } from "@kvitbit/ui-port/view-m
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import type { Failure } from "../../src/app/api";
+import type { Failure, FailureTag } from "../../src/app/api";
 import {
   AutosaveModel,
   AutosaveOutcome,
@@ -16,12 +16,12 @@ import {
   autosavePending,
   pendingHoldReason,
 } from "../../src/app/autosave";
-import { AutosaveStatus } from "../../src/app/autosave-view.etsx";
+import { AutosaveStatus } from "../../src/app/autosave-view";
 import type { PageCommand } from "../../src/app/commands";
 import type { PendingEdit } from "../../src/app/pending";
 import type { Markup } from "../../src/ui/html";
 
-const failure = (tag: string, staleRevision = false): Failure => ({
+const failure = (tag: FailureTag, staleRevision = false): Failure => ({
   tag,
   surface: "banner",
   text: { key: "error.unexpected" },

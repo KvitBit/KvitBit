@@ -14,6 +14,7 @@
     "./api/transport": "./src/api/transport/index.ts",
     "./local": "./src/local/index.ts",
     "./testing": "./src/testing/index.ts",
+    "./routes": "./src/view-models/routes.ts",
     "./view-models": "./src/view-models/index.ts"
   },
   "scripts": {
@@ -34,6 +35,7 @@
     "@kvitbit/api-contract": "workspace:*",
     "@kvitbit/core": "workspace:*",
     "@kvitbit/domain": "workspace:*",
+    "@kvitbit/theme": "workspace:*",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
     "effect": "4.2.1",

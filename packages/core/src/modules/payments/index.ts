@@ -3,7 +3,7 @@
  */
 
 export { PaymentDocuments, PaymentDocumentsLive } from "./documentReads";
-export type { ExpensePayable, ExpenseSettlement } from "./ports";
+export type { ExpensePayable, ExpensePayableCandidate, ExpenseSettlement } from "./ports";
 export { BankMovementPayments, ExpensePayables, PaymentSettings } from "./ports";
 export type { RecordResult, ReportPayment } from "./record";
 export {

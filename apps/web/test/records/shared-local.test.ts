@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import type { LocalStoreService, SiteRequest } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
-import { downloadUrl, uploadAttachment } from "../../src/page/records/shared.etsx";
+import { downloadUrl, uploadAttachment } from "../../src/page/records/shared";
 import { testLocalStore } from "../support/local-store";
 
 const PATH = "/api/v1/workspaces/acme/exports/job-1/file";

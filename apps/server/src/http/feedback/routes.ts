@@ -16,14 +16,15 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
-import { AuthServer } from "../../auth/AuthServer";
-import { bindAuthLogging } from "../../auth/logging";
+import { PrincipalResolver } from "../../auth/PrincipalResolver";
 import { Analytics } from "../../runtime/analytics";
 import { feedbackRoute } from "../apiPaths";
 import { HttpConfig } from "../config";
+import { registerMethodNotAllowed } from "../edge/apiErrors";
 import { RateLimiter } from "../edge/RateLimiter";
 import { isRequestBodyTooLarge } from "../edge/request";
 import { canSubmitFeedback, feedbackSessionCookie } from "./access";
@@ -92,7 +93,7 @@ const parseFeedbackRequest = Effect.fnUntraced(function* (
 export const FeedbackRoutesLive = HttpRouter.use(
   Effect.fnUntraced(function* (router) {
     const config = yield* HttpConfig;
-    const auth = yield* AuthServer;
+    const resolver = yield* PrincipalResolver;
     const analytics = yield* Analytics;
     const sql = yield* SqlClient.SqlClient;
     const client = yield* HttpClient.HttpClient;
@@ -113,29 +114,22 @@ export const FeedbackRoutesLive = HttpRouter.use(
           return forbidden;
         }
 
-        const runAuth = yield* bindAuthLogging;
-        const session = yield* Effect.tryPromise({
-          try: () =>
-            runAuth(() =>
-              auth.api.getSession({
-                headers: new Headers({ cookie }),
-                query: { disableCookieCache: true, disableRefresh: true },
-              }),
-            ),
-          catch: () => forbidden,
-        }).pipe(Effect.orElseSucceed(() => null));
-        if (
-          session === null ||
-          session === undefined ||
-          !(yield* canSubmitFeedback(sql, config.feedback, session.user))
-        )
-          return forbidden;
+        const identity = yield* resolver
+          .fromSessionCookie(cookie, { disableCookieCache: true, disableRefresh: true })
+          .pipe(Effect.orElseSucceed(() => Option.none()));
+        if (Option.isNone(identity)) return forbidden;
+        const user = {
+          id: identity.value.userId,
+          email: identity.value.email,
+          emailVerified: identity.value.emailVerified,
+        };
+        if (!(yield* canSubmitFeedback(sql, config.feedback, user))) return forbidden;
 
         const parsed = yield* parseFeedbackRequest(request, origin);
         if (parsed._tag === "Error") return parsed.response;
 
         const decision = yield* limiter
-          .consume(`feedback:${session.user.id}`, RATE_LIMITS.feedback)
+          .consume(`feedback:${user.id}`, RATE_LIMITS.feedback)
           .pipe(Effect.provideService(Clock.Clock, clock));
         if (!decision.allowed) {
           return HttpServerResponse.empty({
@@ -154,7 +148,7 @@ export const FeedbackRoutesLive = HttpRouter.use(
         if (issue === undefined) return HttpServerResponse.empty({ status: 502 });
         yield* analytics.capture({
           event: "feedback_submitted",
-          userId: session.user.id,
+          userId: user.id,
           hasPin: Arr.some(parsed.submission.attachments, ({ element }) => element !== undefined),
           hasScreenshot: Arr.some(
             parsed.submission.attachments,
@@ -167,5 +161,6 @@ export const FeedbackRoutesLive = HttpRouter.use(
         });
       }),
     );
+    yield* registerMethodNotAllowed(router, [feedbackRoute]);
   }),
 ).pipe(Layer.provide(FetchHttpClient.layer));

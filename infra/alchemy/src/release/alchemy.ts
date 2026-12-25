@@ -9,19 +9,28 @@ import type { ReleaseError, ReleaseManifest } from "./ledger";
 import type { AlchemyPort } from "./orchestrator";
 import { type CommandRunner, config, failure, makeCommand } from "./support";
 
-const expandedInputs = [
+const RELEASE_INPUT_KEYS: ReadonlyArray<string> = [
   "CLOUDFLARE_ACCOUNT_ID",
   "KVITBIT_ALERT_EMAIL",
   "KVITBIT_ANDROID_ASSETLINKS_SHA256",
+  "KVITBIT_APP_ORIGIN",
   "KVITBIT_BANK_MAIL_DOMAIN",
   "KVITBIT_BLOB_DRIVER",
   "KVITBIT_BOT_PROTECTION_MODE",
+  "KVITBIT_DNS_ZONES",
+  "KVITBIT_EDGE_DOMAINS",
+  "KVITBIT_EDGE_PROVIDER",
   "KVITBIT_EDGE_RESTRICT_DIRECT_INGRESS",
   "KVITBIT_EDGE_STATIC_CDN",
   "KVITBIT_EDGE_WAF_PREVIEW",
+  "KVITBIT_EMAIL_FROM",
+  "KVITBIT_EMAIL_MODE",
   "KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET",
   "KVITBIT_ENABLE_BANK_MAIL_WEBHOOK_SECRET",
+  "KVITBIT_ENABLE_CHATGPT_OAUTH_SECRETS",
   "KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET",
+  "KVITBIT_ENABLE_GITHUB_OAUTH_SECRETS",
+  "KVITBIT_ENABLE_GITLAB_OAUTH_SECRETS",
   "KVITBIT_ENABLE_MOBILE_SIGNING_KEY_SECRET",
   "KVITBIT_ENABLE_RESEND_SECRET",
   "KVITBIT_ENABLE_SECRETS_KEYS_SECRET",
@@ -29,52 +38,44 @@ const expandedInputs = [
   "KVITBIT_ENABLE_TURBO_CACHE",
   "KVITBIT_FEEDBACK_GITHUB_REPO",
   "KVITBIT_FEEDBACK_OWNER_EMAILS",
+  "KVITBIT_MAIL_ALIASES",
+  "KVITBIT_MAIL_APEX_SPF_TXT",
+  "KVITBIT_MAIL_ARCHIVE_BUCKET",
+  "KVITBIT_MAIL_CIDR",
+  "KVITBIT_MAIL_DMARC_TXT",
+  "KVITBIT_MAIL_DOMAIN",
+  "KVITBIT_MAIL_FORWARD_FROM",
+  "KVITBIT_MAIL_FORWARD_TO",
+  "KVITBIT_MAIL_MX_HOST",
+  "KVITBIT_MAIL_REGION",
+  "KVITBIT_MAIL_RELAY_MODE",
+  "KVITBIT_MAIL_RESEND_DKIM_TXT",
+  "KVITBIT_MAIL_RESEND_SEND_MX",
+  "KVITBIT_MAIL_RESEND_SEND_SPF_TXT",
+  "KVITBIT_MAIL_ZONE",
+  "KVITBIT_MANAGE_RESEND_DOMAIN",
   "KVITBIT_POSTHOG_HOST",
   "KVITBIT_POSTHOG_KEY",
+  "KVITBIT_PUSH_MODE",
+  "KVITBIT_RUNNER_COUNT",
+  "KVITBIT_RUNNER_MACHINE_TYPE",
   "KVITBIT_SECRETS_ACTIVE_KID",
+  "KVITBIT_SERVER_MAX_INSTANCES",
+  "KVITBIT_SERVER_MIN_INSTANCES",
   "KVITBIT_SHARE_KEY_VERSION",
   "KVITBIT_TRUSTED_PROXY_HOPS",
   "KVITBIT_TURBO_CACHE_IMAGE",
   "KVITBIT_TURBO_CACHE_MAX_INSTANCES",
   "KVITBIT_TURBO_CACHE_TTL_DAYS",
-] as const;
+];
 
-const originalInputs = [
-  "KVITBIT_APP_ORIGIN",
-  "KVITBIT_MAIL_ARCHIVE_BUCKET",
-  "KVITBIT_MANAGE_RESEND_DOMAIN",
-  "KVITBIT_ENABLE_GITHUB_OAUTH_SECRETS",
-  "KVITBIT_ENABLE_GITLAB_OAUTH_SECRETS",
-  "KVITBIT_ENABLE_CHATGPT_OAUTH_SECRETS",
-  "KVITBIT_EDGE_DOMAINS",
-  "KVITBIT_EDGE_PROVIDER",
-  "KVITBIT_DNS_ZONES",
-  "KVITBIT_RUNNER_COUNT",
-  "KVITBIT_MAIL_DOMAIN",
-  "KVITBIT_MAIL_ZONE",
-  "KVITBIT_MAIL_REGION",
-  "KVITBIT_MAIL_CIDR",
-  "KVITBIT_MAIL_MX_HOST",
-  "KVITBIT_MAIL_FORWARD_TO",
-  "KVITBIT_MAIL_FORWARD_FROM",
-  "KVITBIT_MAIL_ALIASES",
-  "KVITBIT_MAIL_RELAY_MODE",
-  "KVITBIT_MAIL_RESEND_DKIM_TXT",
-  "KVITBIT_MAIL_RESEND_SEND_MX",
-  "KVITBIT_MAIL_RESEND_SEND_SPF_TXT",
-  "KVITBIT_MAIL_APEX_SPF_TXT",
-  "KVITBIT_MAIL_DMARC_TXT",
-  "KVITBIT_RUNNER_MACHINE_TYPE",
-  "KVITBIT_SERVER_MIN_INSTANCES",
-  "KVITBIT_SERVER_MAX_INSTANCES",
-  "KVITBIT_EMAIL_FROM",
-  "KVITBIT_EMAIL_MODE",
-] as const;
-
-const releaseInputs = new Set<string>([...originalInputs, ...expandedInputs]);
-const replayVersionKey = "replayInputsVersion";
-const replayVersion = "2";
+const releaseInputs = new Set<string>(RELEASE_INPUT_KEYS);
 const sealKey = "configSha256";
+// Only releases sealed before the stack split record this key; current code cannot replay them.
+// Delete it with `restorable` once no lkgManifest, candidateManifest or history entry in
+// release/prod.json records it, or each such entry is below minRollbackSourceSha. History is
+// never pruned, so in practice a later contraction raising the floor ends it.
+const preSplitKey = "replayInputsVersion";
 const digestPattern = /^sha256:[a-f0-9]{64}$/;
 const revisionPattern = /^[a-z][a-z0-9-]{0,62}$/;
 const releaseIdPattern = /^[a-zA-Z0-9_-]{1,60}$/;
@@ -89,36 +90,30 @@ export const validateManifest = Effect.fn(function* (release: ReleaseManifest) {
   ) {
     return yield* failure("Invalid release ID, image digest, or Cloud Run revision");
   }
-  if (
-    Arr.some(
-      Record.keys(release.inputs),
-      (key) => key !== sealKey && key !== replayVersionKey && !releaseInputs.has(key),
-    )
-  ) {
+  if (Arr.some(Record.keys(release.inputs), (key) => key !== sealKey && !releaseInputs.has(key))) {
     return yield* failure("Release manifest contains an unsupported input");
   }
-  const version = release.inputs[replayVersionKey];
-  if (version !== undefined && version !== "1" && version !== replayVersion) {
-    return yield* failure("Release manifest contains an unsupported replay input version");
+});
+
+const restorable = Effect.fn(function* (release: ReleaseManifest) {
+  if (release.inputs[preSplitKey] !== undefined) {
+    return yield* failure(
+      `Release ${release.releaseId} was sealed before the Alchemy stack split, so a rollback could restore only its web server, not its runners, mail ingress or Alchemy state. Roll forward with a revert commit instead.`,
+    );
   }
+  yield* validateManifest(release);
 });
 
 const replayInputs = (release: ReleaseManifest) =>
   Record.filter(release.inputs, (_, key) => releaseInputs.has(key));
 
-// Older manifests sealed the newly pinned settings from the ambient deployment configuration.
 const replayKeys = (release: ReleaseManifest) =>
-  release.inputs[replayVersionKey] !== undefined
-    ? new Set(
-        Arr.filter(
-          [...releaseInputs],
-          (key) => key !== "CLOUDFLARE_ACCOUNT_ID" || release.inputs[key] !== undefined,
-        ),
-      )
-    : new Set<string>([
-        ...originalInputs,
-        ...Arr.filter(expandedInputs, (key) => release.inputs[key] !== undefined),
-      ]);
+  new Set(
+    Arr.filter(
+      RELEASE_INPUT_KEYS,
+      (key) => key !== "CLOUDFLARE_ACCOUNT_ID" || release.inputs[key] !== undefined,
+    ),
+  );
 
 export const releaseReplayConfig = Effect.fn(function* (release: ReleaseManifest) {
   const ambient = yield* ConfigProvider.ConfigProvider;
@@ -140,12 +135,12 @@ export const makeAlchemyRelease = Effect.fn(function* (stage: string) {
     }
     const ambient = yield* Config.all(
       Record.fromEntries(
-        Arr.map([...releaseInputs], (key) => [key, Config.option(Config.String(key))]),
+        Arr.map(RELEASE_INPUT_KEYS, (key) => [key, Config.option(Config.String(key))] as const),
       ),
     ).pipe(Effect.mapError(() => failure("Could not read release settings")));
     const recorded = {
       ...release,
-      inputs: { ...Record.getSomes(ambient), ...release.inputs, [replayVersionKey]: replayVersion },
+      inputs: { ...Record.getSomes(ambient), ...release.inputs },
     };
     const fingerprint = yield* runRelease(shell, stage, "seal", recorded, recorded, false);
     if (!digestPattern.test(fingerprint)) {
@@ -164,6 +159,7 @@ export const makeAlchemyRelease = Effect.fn(function* (stage: string) {
   } = {
     seal,
     verify,
+    restorable,
     preflight: Effect.fn(function* (candidate, active) {
       const current = releaseEdgeProvider(active);
       const next = releaseEdgeProvider(candidate);
@@ -212,35 +208,35 @@ const runRelease = Effect.fn(function* (
   }
   const cutover = yield* edgeCutoverEnabled;
   const edgeActivation = cutover && !staged && action === "apply";
-  const overrides = Arr.map(
-    Record.toEntries({
-      ...replayInputs(release),
-      ...servingCloudflareAccount(release, active, staged),
-      CI: "true",
-      NO_COLOR: "1",
-      KVITBIT_STAGE: stage,
-      KVITBIT_IMAGE_DIGEST: release.imageDigest,
-      KVITBIT_SERVER_REVISION: release.revision,
-      KVITBIT_SERVER_ACTIVE_REVISION: active.revision,
-      KVITBIT_SERVER_STAGED_REVISION: staged ? release.revision : "",
-      KVITBIT_STAGED_SERVING_EDGE_PROVIDER: staged ? releaseEdgeProvider(active) : "",
-      KVITBIT_STAGED_RESTRICT_DIRECT_INGRESS: staged
-        ? presentOr(
-            Option.getOrUndefined(
-              Record.get(active.inputs, "KVITBIT_EDGE_RESTRICT_DIRECT_INGRESS"),
-            ),
-            "true",
-          )
-        : "",
-    }),
-    ([key, value]) => `${key}=${value}`,
-  );
+  const refreshedToken = cutover
+    ? {
+        GOOGLE_ACCESS_TOKEN: yield* shell(["gcloud", "auth", "print-access-token"], {
+          cwd: new URL("../../", import.meta.url).pathname,
+          label: "Refresh GCP access token",
+        }),
+      }
+    : {};
+  const envOverrides = {
+    ...replayInputs(release),
+    ...servingCloudflareAccount(release, active, staged),
+    ...refreshedToken,
+    CI: "true",
+    NO_COLOR: "1",
+    KVITBIT_STAGE: stage,
+    KVITBIT_IMAGE_DIGEST: release.imageDigest,
+    KVITBIT_SERVER_REVISION: release.revision,
+    KVITBIT_SERVER_ACTIVE_REVISION: active.revision,
+    KVITBIT_SERVER_STAGED_REVISION: staged ? release.revision : "",
+    KVITBIT_STAGED_SERVING_EDGE_PROVIDER: staged ? releaseEdgeProvider(active) : "",
+    KVITBIT_STAGED_RESTRICT_DIRECT_INGRESS: staged
+      ? presentOr(
+          Option.getOrUndefined(Record.get(active.inputs, "KVITBIT_EDGE_RESTRICT_DIRECT_INGRESS")),
+          "true",
+        )
+      : "",
+  } satisfies Record<string, string>;
   return yield* shell(
     [
-      "env",
-      ...Arr.flatMap([...replayKeys(release)], (key) => ["-u", key]),
-      ...overrides,
-      ...(cutover ? refreshGoogleToken : []),
       "bun",
       "--no-env-file",
       "src/release/native-release.ts",
@@ -248,11 +244,12 @@ const runRelease = Effect.fn(function* (
       stage,
       seal ?? "",
       edgeActivation ? releaseEdgeProvider(release) : "",
-      release.inputs[replayVersionKey] === replayVersion ? "shared" : "runner-only",
       "--env-file=/dev/null",
     ],
     {
       cwd: new URL("../../", import.meta.url).pathname,
+      unsetEnv: replayKeys(release),
+      envOverrides,
       label: releaseLabel(action, staged),
       // Alchemy logs to stdout. Echoed lines go to stderr, as the CLI's stdout carries manifests.
       diagnosticStdout: true,
@@ -271,14 +268,6 @@ const presentOr = (value: string | undefined, fallback: string) => {
 
 export const releaseEdgeProvider = (release: ReleaseManifest) =>
   presentOr(Option.getOrUndefined(Record.get(release.inputs, "KVITBIT_EDGE_PROVIDER")), "gcp");
-
-// The cutover smoke can outlive the access token minted at job startup.
-const refreshGoogleToken = [
-  "bash",
-  "-ec",
-  'GOOGLE_ACCESS_TOKEN="$(gcloud auth print-access-token)"; export GOOGLE_ACCESS_TOKEN; exec "$@"',
-  "kvitbit-alchemy",
-];
 
 const servingCloudflareAccount = (
   release: ReleaseManifest,

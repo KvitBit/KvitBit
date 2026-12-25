@@ -51,10 +51,12 @@ cliAuth poll POST /api/v1/cli-auth/poll 200 -
 cliAuth getSession GET /api/v1/cli-auth/sessions/:token 200 -
 cliAuth decide POST /api/v1/cli-auth/sessions/:token 200 -
 cliAuth whoami GET /api/v1/cli-auth/whoami 200 -
+cliAuth revoke POST /api/v1/cli-auth/revoke 204 -
 me getPreferences GET /api/v1/me/preferences 200 E
 me updatePreferences PATCH /api/v1/me/preferences 200 ME
 myWorkspaces listMine GET /api/v1/workspaces 200 -
 myWorkspaces create POST /api/v1/workspaces 201 IE
+myWorkspaces provision POST /api/v1/workspaces/provision 201 IE
 oauthConsent getConsent GET /api/v1/oauth/consents/:consentId 200 -
 oauthConsent decide POST /api/v1/oauth/consents/:consentId 200 -
 registry lookupCompany GET /api/v1/registry/companies/:ico 200 -
@@ -110,7 +112,7 @@ team listInvitations GET {ws}/invitations 200 -
 team invite POST {ws}/invitations 201 I
 team revokeInvitation DELETE {ws}/invitations/:invitationId 204 -
 team resendInvitation POST {ws}/invitations/:invitationId/resend 202 -
-team transferOwnership POST {ws}/ownership-transfer 204 -
+team transferOwnership POST {ws}/ownership-transfer 204 I
 branding getBranding GET {ws}/branding 200 E
 branding updateBranding PATCH {ws}/branding 200 ME
 branding putImage PUT {ws}/branding/:image 200 -
@@ -202,6 +204,7 @@ templates setSchedule PUT {ws}/templates/:templateId/schedule 200 ME
 templates removeSchedule DELETE {ws}/templates/:templateId/schedule 200 ME
 templates resume POST {ws}/templates/:templateId/resume 200 E
 templates runs GET {ws}/templates/:templateId/runs 200 -
+templates previewUse POST {ws}/templates/:templateId/preview-use 200 -
 templates use POST {ws}/templates/:templateId/documents 201 IE
 reports run GET {ws}/reports/:report 200 -
 reports export GET {ws}/reports/:report/export bin -
@@ -212,9 +215,9 @@ reports getExport GET {ws}/exports/:exportId 200 -
 reports exportFile GET {ws}/exports/:exportId/file bin -
 reports taxExportPreview POST {ws}/tax-exports/:form/preview 200 -
 reports taxExport POST {ws}/tax-exports/:form bin -
-reports legacyTaxExportPreview GET {ws}/tax-exports/:form/preview 200 -
-reports legacyTaxExport GET {ws}/tax-exports/:form bin -
 imports inspect POST {ws}/imports/inspect 200 -
+imports prepare POST {ws}/imports/prepare 200 -
+imports status POST {ws}/imports/status 200 -
 imports execute POST {ws}/imports/execute 200 -
 `;
 
@@ -319,10 +322,10 @@ const hasError = (r: Reflected, status: number, sample: ErrorSample): boolean =>
   Arr.some(r.errors.get(status) ?? [], (schema) => Schema.is(schema)(sample));
 
 describe("Api definition integrity", () => {
-  test("has exactly the spec's 31 groups and 177 endpoints", () => {
+  test("has exactly the spec's 31 groups and 180 endpoints", () => {
     expect(new Set(Arr.map(reflected, (r) => r.group)).size).toBe(31);
-    expect(reflected.length).toBe(177);
-    expect(spec.length).toBe(177);
+    expect(reflected.length).toBe(180);
+    expect(spec.length).toBe(180);
   });
 
   test.each(Arr.map(spec, (row) => [`${row.group}.${row.name}`, row] as const))(
@@ -418,7 +421,7 @@ describe("Api definition integrity", () => {
       }
       if (r.group === "cliAuth") {
         if (r.name === "getSession" || r.name === "decide") return [schema, auth, guard, session];
-        if (r.name === "whoami") return [schema, auth, guard];
+        if (r.name === "whoami" || r.name === "revoke") return [schema, auth, guard];
         return [schema];
       }
       if (
@@ -532,10 +535,12 @@ cliAuth.poll -
 cliAuth.getSession Workspaces.listMine NotFound,Unavailable,Forbidden
 cliAuth.decide Workspaces.enter NotFound,Invalid,Unavailable,Forbidden
 cliAuth.whoami -
+cliAuth.revoke Credentials.revokeCurrentApiKey NotFound,Unavailable,Forbidden
 me.getPreferences -
 me.updatePreferences -
 myWorkspaces.listMine Workspaces.listMine Unavailable,Forbidden
 myWorkspaces.create Workspaces.create Invalid,Conflict,Unavailable,Forbidden
+myWorkspaces.provision Workspaces.provision Invalid,Conflict,Unavailable,Forbidden
 oauthConsent.getConsent Workspaces.listMine Unavailable,Forbidden
 oauthConsent.decide Workspaces.enter NotFound,Unavailable,Forbidden
 registry.lookupCompany Workspaces.lookupCompany Invalid,NotFound,Unavailable,Forbidden
@@ -683,6 +688,7 @@ templates.setSchedule Templates.schedule Invalid,NotFound,Conflict,Unavailable,F
 templates.removeSchedule Templates.schedule Invalid,NotFound,Conflict,Unavailable,Forbidden
 templates.resume Templates.resume NotFound,Conflict,Unavailable,Forbidden
 templates.runs Templates.runs Invalid,NotFound,Unavailable,Forbidden
+templates.previewUse Templates.previewUse Invalid,NotFound,Conflict,Unavailable,Forbidden
 templates.use Templates.use NotFound,Forbidden,Invalid,Conflict,Unavailable
 reports.dashboard Reports.dashboard Invalid,Unavailable,Forbidden
 reports.run Reports.run Invalid,Unavailable,Forbidden
@@ -693,9 +699,9 @@ reports.getExport Reports.getExport NotFound,Unavailable,Forbidden
 reports.exportFile Reports.exportFile NotFound,Conflict,Unavailable,Forbidden
 reports.taxExportPreview Reports.taxExportPreview Invalid,Unavailable,Forbidden
 reports.taxExport Reports.taxExportFile Invalid,Unavailable,Forbidden
-reports.legacyTaxExportPreview Reports.taxExportPreview Invalid,Unavailable,Forbidden
-reports.legacyTaxExport Reports.taxExportFile Invalid,Unavailable,Forbidden
 imports.inspect Imports.inspect Invalid,NotFound,Conflict,Unavailable,Forbidden
+imports.prepare Imports.prepare Invalid,NotFound,Conflict,Unavailable,Forbidden
+imports.status Imports.status Invalid,NotFound,Conflict,Unavailable,Forbidden
 imports.execute Imports.execute Invalid,NotFound,Conflict,Unavailable,Forbidden
 `;
 
@@ -780,12 +786,14 @@ describe("conditional GET declarations", () => {
     ["priceList", "list"],
     ["expenses", "list"],
     ["documents", "list"],
+    ["bankMovements", "list"],
     ["sync", "changes"],
-  ] as const)("%s.%s declares NotModified as its 304", (group, name) => {
+  ] as const)("%s.%s declares NotModified and optional if-none-match header", (group, name) => {
     const r = find(group, name);
     const notModified = NotModified.make();
     expect(Arr.some(r.errors.get(304) ?? [], (schema) => Schema.is(schema)(notModified))).toBe(
       true,
     );
+    expect(r.headers).toContain("if-none-match");
   });
 });

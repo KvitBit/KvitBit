@@ -16,7 +16,7 @@ export const bytesOf = (text: string) => new TextEncoder().encode(text);
 export const sha256 = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
 export const meta = (maxBytes = 1024) => ({ contentType: "application/pdf", maxBytes });
 
-export const readAll = (stream: Stream.Stream<Uint8Array>) =>
+export const readAll = <E>(stream: Stream.Stream<Uint8Array, E>) =>
   Stream.runCollect(stream).pipe(Effect.map((chunks) => Buffer.concat(chunks)));
 
 /** Chunks of `body` one at a time, so limits are crossed mid-stream. */

@@ -1,16 +1,17 @@
-import { Head, type Subscription } from "@effect/ui";
+import { Head, Subscription } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { UserId, WorkspaceSummary } from "@kvitbit/domain";
 import {
-  assertActionOwner,
   createSend,
   renderActions,
   type Send,
+  unwrapActionFor,
 } from "@kvitbit/effect-ui-jsx/runtime";
 import { ViewModels } from "@kvitbit/ui-port";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import type { Markup } from "../ui/html";
 import type { PageServices } from "./api";
@@ -72,12 +73,23 @@ export type MessageHandlers<Message extends { readonly _tag: string }, Result> =
   readonly [Tag in Message["_tag"]]: (message: Extract<Message, { readonly _tag: Tag }>) => Result;
 };
 
+export interface RouteChange<Message> {
+  readonly key: Subscription.Deps;
+  readonly message: Message;
+}
+
 interface PageDefinition<Model, Message, PageRoute extends Route> {
   readonly Route: Schema.Codec<PageRoute, unknown, never, never>;
   readonly Model: Schema.Codec<Model, unknown, never, never>;
   readonly Message: Schema.Codec<Message, unknown, never, never>;
   readonly init: (route: PageRoute, ctx: PageContext) => PageReturn<Model, Message>;
   readonly update: (model: Model, message: Message, ctx: PageContext) => PageReturn<Model, Message>;
+  /**
+   * Optional hook for pages whose `instanceKey` keeps them mounted across route changes.
+   * `definePage` manages a keyed `page-route-change` Subscription that emits `message`
+   * whenever `key` changes while the page stays mounted.
+   */
+  readonly onRouteChange?: (route: PageRoute, ctx: PageContext) => RouteChange<Message> | null;
   readonly view: (model: Model, ctx: PageContext, send: Send<Message>) => Markup;
   readonly title: (model: Model, ctx: PageContext) => string;
   /** Gets the model so a page subscribes only while it needs to (e.g. while edits are queued). */
@@ -93,6 +105,18 @@ const definePageImpl = <const Name extends string, Model, Message, PageRoute ext
 ) => {
   const owner = Symbol(name);
   const send = createSend<Message>(owner);
+  const decodeRoute = Schema.decodeUnknownOption(Schema.toType(page.Route));
+  const routeChangeSubscriptions = (
+    ctx: PageContext,
+  ): ReadonlyArray<Subscription.Subscription<Message, PageServices>> => {
+    if (page.onRouteChange === undefined) return [];
+    const decoded = decodeRoute(ctx.route);
+    if (Option.isNone(decoded)) return [];
+    const change = page.onRouteChange(decoded.value, ctx);
+    return change === null
+      ? []
+      : [Subscription.make("page-route-change", change.key, () => Stream.make(change.message))];
+  };
   return Html.component({
     name,
     props: PageContext,
@@ -106,7 +130,7 @@ const definePageImpl = <const Name extends string, Model, Message, PageRoute ext
       // The route-to-component switch is exhaustive and selects the matching PageRoute.
       const result = page.init(
         Option.getOrThrowWith(
-          Schema.decodeUnknownOption(Schema.toType(page.Route))($.props.route),
+          decodeRoute($.props.route),
           () => new Error(`Invalid route for ${name}`),
         ),
         $.props,
@@ -115,12 +139,14 @@ const definePageImpl = <const Name extends string, Model, Message, PageRoute ext
       return result.outMessage === undefined ? step : step.emit(result.outMessage);
     },
     update: ($, message) => {
-      assertActionOwner(owner, message);
-      const result = page.update($.model, message, $.props);
+      const result = page.update($.model, unwrapActionFor(owner, message), $.props);
       const step = $.set(result.model).run(...(result.commands ?? []));
       return result.outMessage === undefined ? step : step.emit(result.outMessage);
     },
-    subscriptions: ({ props, model }) => page.subscriptions?.(props, model) ?? [],
+    subscriptions: ({ props, model }) => [
+      ...routeChangeSubscriptions(props),
+      ...(page.subscriptions?.(props, model) ?? []),
+    ],
     view: (h, model) => renderActions(h, page.view(model, h.props, send)),
     head: ({ model, props }) => {
       const title = page.title(model, props);

@@ -37,7 +37,7 @@ const TEMPLATE = `<!doctype html>
 </html>`;
 
 const emptyDeps: SsrSessionDeps = {
-  auth: Option.none(),
+  principalResolver: Option.none(),
   workspaces: Option.none(),
   sql: Option.none(),
   feedback: undefined,

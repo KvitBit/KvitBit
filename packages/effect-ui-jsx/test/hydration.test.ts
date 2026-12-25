@@ -6,7 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
 import { Window } from "happy-dom";
-import { Analytics, Page, TrackLike } from "./app.etsx";
+import { Analytics, Page, TrackLike } from "./app";
 
 test("hydrates reflected custom-element state with both ARIA values", async () => {
   const window = new Window();
@@ -56,7 +56,7 @@ test("hydrates reflected custom-element state with both ARIA values", async () =
         const mounts = Arr.flatMap(hydrated.root.log(), (entry) =>
           entry._tag === "MountStarted" ? [entry.name] : [],
         );
-        expect(mounts).toEqual(["MountFilter", "MountLike"]);
+        expect(mounts).toEqual(["MountAnalytics", "MountLike"]);
       }).pipe(Effect.scoped, Effect.provide([services, TestHost.layer(), TestClock.layer()])),
     );
   } finally {

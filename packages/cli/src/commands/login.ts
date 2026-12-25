@@ -1,5 +1,6 @@
 /** `kvitbit login` (secret-URL browser approval or non-interactive API key) and `kvitbit logout`. */
 import { CLI_COMMANDS, CLI_DEFAULT_BASE_URL, CLI_EXIT_CODE } from "@kvitbit/api-contract";
+import type { WorkspaceId } from "@kvitbit/domain/contract";
 import * as Console from "effect/Console";
 import * as Command from "effect/cli/Command";
 import * as Flag from "effect/cli/Flag";
@@ -16,7 +17,14 @@ import { CliHost } from "../host";
 import { readStdinKey } from "../input";
 import { printJson } from "../output";
 import { root } from "../root";
-import { configPath, isLoopback, type KeyStorage, saveStoredConfig, signOut } from "../settings";
+import {
+  configPath,
+  isLoopback,
+  type KeyStorage,
+  type RevokeOutcome,
+  saveStoredConfig,
+  signOut,
+} from "../settings";
 import { switchFlag, textFlag } from "../spec";
 
 const authFailure = (code: string, message: string) =>
@@ -71,18 +79,16 @@ const openBrowserBestEffort = Effect.fn("cli.login.openBrowser")(function* (url:
 const saveCredentials = Effect.fn("cli.login.saveCredentials")(function* (params: {
   readonly path: string;
   readonly apiKey: string;
-  readonly workspaceId: string;
+  readonly workspaceId: WorkspaceId;
   readonly baseUrl: string;
 }) {
   const { storage } = yield* saveStoredConfig({
     file: params.path,
-    apiKey: Option.some(params.apiKey),
+    credential: Option.some({ apiKey: params.apiKey, workspaceId: params.workspaceId }),
     baseUrl: Option.some(params.baseUrl),
     // The base URL is always rewritten, so a login to the default never keeps an older custom one.
     build: ({ baseUrl: _baseUrl, ...current }) =>
-      params.baseUrl !== CLI_DEFAULT_BASE_URL
-        ? { ...current, workspaceId: params.workspaceId, baseUrl: params.baseUrl }
-        : { ...current, workspaceId: params.workspaceId },
+      params.baseUrl !== CLI_DEFAULT_BASE_URL ? { ...current, baseUrl: params.baseUrl } : current,
   });
   return Option.getOrElse(storage, (): KeyStorage => "config");
 });
@@ -281,18 +287,29 @@ export const login = Command.make(
   }),
 ).pipe(Command.withDescription(loginSpec.description));
 
+const logoutMessage = (path: string, removed: boolean, revocation: RevokeOutcome): string => {
+  if (!removed) return `Already signed out (no credentials found at ${path}).`;
+  if (revocation === "revoked") return "Signed out and revoked the API key.";
+  if (revocation === "failed") {
+    return "Signed out locally, but could not revoke the key on the server. Revoke it in Workspace Settings → API keys.";
+  }
+  return "Signed out. Revoke the key in Workspace Settings → API keys if you no longer need it.";
+};
+
 export const logout = Command.make(
   logoutSpec.name,
   {},
   Effect.fn("cli.logout")(function* () {
-    const { json } = yield* root;
+    const { json, baseUrl } = yield* root;
     const path = yield* configPath();
-    const removed = yield* signOut(path);
-    if (json) return yield* printJson({ path, removed });
-    yield* Console.log(
-      removed
-        ? "Signed out. Revoke the key in Workspace Settings → API keys if you no longer need it."
-        : `Already signed out (no credentials found at ${path}).`,
-    );
+    const { removed, revocation } = yield* signOut(path, baseUrl);
+    if (json) {
+      return yield* printJson(
+        revocation === "skipped"
+          ? { path, removed }
+          : { path, removed, revoked: revocation === "revoked" },
+      );
+    }
+    yield* Console.log(logoutMessage(path, removed, revocation));
   }),
 ).pipe(Command.withDescription(logoutSpec.description));

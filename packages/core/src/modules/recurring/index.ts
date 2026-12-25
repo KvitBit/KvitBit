@@ -9,16 +9,17 @@ export type { DeliveryStatus } from "./deliveries";
 export { DeliveryStatusLookup } from "./deliveries";
 export type { IssueOutcome, OccurrenceResult, SendOutcome, SkipReason } from "./issuance";
 export { occurrenceKey, RecurringIssuanceLive } from "./issuance";
-export type { OccurrenceLink } from "./links";
-export { RecurringDocumentLink } from "./links";
 export type { RunOutcome, RunSend, RunsQuery } from "./repo";
 export {
   CadenceUnit,
+  decodeLegacyPauseColumns,
   dieOnUnique,
+  legacyPauseColumns,
   ONE_ATTACHED_PER_TEMPLATE,
   RecurringRepo,
   RUN_PER_OCCURRENCE,
   RunRow,
+  SchedulePauseReason,
   ScheduleRow,
   ScheduleRunsTable,
   SchedulesTable,

@@ -13,6 +13,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type { DeliveryStatus } from "./deliveries";
 import type { RunRow, ScheduleRow, TemplateRow } from "./repo";
+import { legacyPauseColumns } from "./repo";
 import { ruleOf } from "./sweep";
 
 export { ScheduleViewSchema, TemplateViewSchema };
@@ -20,6 +21,7 @@ export type TemplateViewValue = TemplateViewSchema;
 
 export const scheduleView = (row: ScheduleRow): ScheduleViewSchema => {
   const rule = ruleOf(row);
+  const { pausedReason, pausedError } = legacyPauseColumns(row.pause);
   return {
     id: row.id,
     every: rule.every,
@@ -29,8 +31,8 @@ export const scheduleView = (row: ScheduleRow): ScheduleViewSchema => {
     autoSend: row.autoSend,
     nextOccurrence: row.nextOccurrence,
     paused: row.pausedAt !== null,
-    pausedReason: row.pausedReason,
-    pausedError: row.pausedError,
+    pausedReason,
+    pausedError,
   };
 };
 

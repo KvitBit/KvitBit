@@ -9,7 +9,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
-import { applyDrizzleMigrations, runMigrations } from "../../src/migrate";
+import { applyDrizzleMigrations, checkPendingMigrations, runMigrations } from "../../src/migrate";
 
 describe("migrate: Drizzle + Effect Cluster SQL migrations", () => {
   test("applies both Drizzle domain tables and Effect Cluster tables and is idempotent", async () => {
@@ -54,6 +54,15 @@ describe("migrate: Drizzle + Effect Cluster SQL migrations", () => {
       const second = await Effect.runPromise(runMigrations().pipe(Effect.provide(sqlLayer)));
       expect(second.applied).toBe(0);
       expect(second.total).toBe(first.res.total);
+
+      // Pending check matches zero pending migrations once applied
+      const status = await Effect.runPromise(
+        checkPendingMigrations().pipe(Effect.provide(sqlLayer)),
+      );
+      expect(status.pending).toBe(0);
+      expect(status.drizzlePendingCount).toBe(0);
+      expect(status.clusterPending).toBe(false);
+      expect(status.appliedDrizzleHashes.length).toBe(first.res.total);
     } finally {
       await pglite.close();
     }

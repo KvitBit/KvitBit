@@ -1,4 +1,4 @@
-/** `ContactsRepo` over `contacts` and `contact_preferred_series`. */
+/** `ContactsRepo` over `contacts`, `contact_sync_state`, and `contact_preferred_series`. */
 
 import { ContactsRepo } from "@kvitbit/core";
 import {
@@ -18,7 +18,6 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as EffectRecord from "effect/Record";
 import * as Schema from "effect/Schema";
-import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Types from "effect/Types";
 import {
@@ -34,11 +33,12 @@ import { col, type DbRow, makeTable, type TableSpec } from "../table";
 
 type ContactRow = Effect.Success<ReturnType<ContactsRepo["Service"]["get"]>>;
 
-const matchesText = (row: ContactRow, folded: string): boolean =>
-  Arr.some(
-    [row.name, row.ico, row.dic, ...row.billingEmails],
-    (value) => value !== null && Str.includes(folded)(foldText(value)),
-  );
+const contactSearchText = (
+  name: string,
+  ico: string | null,
+  dic: string | null,
+  billingEmails: ReadonlyArray<string>,
+): string => foldText(Arr.join([name, ico ?? "", dic ?? "", ...billingEmails], "\n"));
 
 const OptionalText = Schema.String.pipe(Schema.NullOr, Schema.optional);
 const StoredContactRow = Schema.Struct({
@@ -80,6 +80,22 @@ const StoredContactRow = Schema.Struct({
 const decodeRow = Schema.decodeUnknownOption(StoredContactRow);
 type StoredContact = typeof StoredContactRow.Type;
 
+interface SyncStateDbRow {
+  readonly contact_id: string;
+  readonly remote_href: string;
+  readonly remote_etag: string | null;
+  readonly particulars_at: string | null;
+  readonly remote_missing_at: string | null;
+  readonly cached_name: string | null;
+  readonly cached_street: string | null;
+  readonly cached_city: string | null;
+  readonly cached_postal_code: string | null;
+  readonly cached_country: string | null;
+  readonly cached_phone: string | null;
+  readonly cached_note: string | null;
+  readonly updated_at: string;
+}
+
 const decodeDefaults = (
   row: StoredContact,
   preferred: Readonly<Partial<Record<DocumentKind, NumberingSeriesId>>>,
@@ -108,7 +124,7 @@ const decodeDefaults = (
   return defaults;
 };
 
-const writeContactPreferredSeries: NonNullable<TableSpec<ContactRow>["writeChildren"]> = Effect.fn(
+const writeContactChildren: NonNullable<TableSpec<ContactRow>["writeChildren"]> = Effect.fn(
   "ContactsRepo.writeChildren",
 )(function* (row, mode) {
   const sql = yield* SqlClient.SqlClient;
@@ -117,6 +133,38 @@ const writeContactPreferredSeries: NonNullable<TableSpec<ContactRow>["writeChild
           delete from contact_preferred_series
           where workspace_id = ${row.workspaceId} and contact_id = ${row.id}
         `;
+    if (row.remote !== undefined) {
+      const [sync] = yield* sql<{ cached_name: string | null }>`
+        select cached_name from contact_sync_state
+        where workspace_id = ${row.workspaceId} and contact_id = ${row.id}::uuid
+      `;
+      if (sync !== undefined && sync.cached_name !== null) {
+        const cachedSearch = contactSearchText(
+          sync.cached_name,
+          row.ico,
+          row.dic,
+          row.billingEmails,
+        );
+        yield* sql`
+          update contact_sync_state
+          set cached_search_text = ${cachedSearch}
+          where workspace_id = ${row.workspaceId} and contact_id = ${row.id}::uuid
+        `;
+      }
+    }
+  } else if (row.remote !== undefined) {
+    yield* sql`
+      insert into contact_sync_state (
+        workspace_id, contact_id, remote_href, remote_etag,
+        particulars_at, remote_missing_at, updated_at
+      )
+      values (
+        ${row.workspaceId}, ${row.id}::uuid, ${row.remote.href}, ${row.remote.etag},
+        ${row.remote.particularsAt}::timestamptz, ${row.remote.missingAt}::timestamptz,
+        ${row.updatedAt}::timestamptz
+      )
+      on conflict (workspace_id, contact_id) do nothing
+    `;
   }
   const preferred = row.defaults.preferredSeriesByKind;
   if (preferred === undefined) return;
@@ -147,7 +195,10 @@ const encodeRemote = (remote: ContactRemote | undefined): DbRow => ({
 });
 
 /** `remote` is absent when `remote_uid` is null (the check constraint ties the link columns). */
-const decodeRemote = (row: StoredContact): { remote?: ContactRemote } =>
+const decodeRemote = (
+  row: StoredContact,
+  sync: SyncStateDbRow | undefined,
+): { remote?: ContactRemote } =>
   Predicate.isNullish(row.remote_uid)
     ? {}
     : {
@@ -155,10 +206,10 @@ const decodeRemote = (row: StoredContact): { remote?: ContactRemote } =>
           bookId: row.book_id ?? "",
           uid: row.remote_uid,
           uidSynthetic: row.uid_synthetic ?? false,
-          href: row.remote_href ?? "",
-          etag: row.remote_etag ?? null,
-          particularsAt: row.particulars_at ?? null,
-          missingAt: row.remote_missing_at ?? null,
+          href: sync?.remote_href ?? row.remote_href ?? "",
+          etag: sync !== undefined ? sync.remote_etag : (row.remote_etag ?? null),
+          particularsAt: sync !== undefined ? sync.particulars_at : (row.particulars_at ?? null),
+          missingAt: sync !== undefined ? sync.remote_missing_at : (row.remote_missing_at ?? null),
         },
       };
 
@@ -181,6 +232,7 @@ const encodeContact: TableSpec<ContactRow>["encode"] = (row) => {
     billing_emails: [...row.billingEmails],
     phone: row.phone,
     note: row.note,
+    search_text: contactSearchText(row.name, row.ico, row.dic, row.billingEmails),
     registry_fetched_at: row.registryFetchedAt,
     default_currency: row.defaults.currency ?? null,
     default_language: row.defaults.language ?? null,
@@ -198,34 +250,50 @@ const encodeContact: TableSpec<ContactRow>["encode"] = (row) => {
   };
 };
 
+const overlaySyncParticulars = (row: StoredContact, sync: SyncStateDbRow | undefined) => {
+  const hasCached = sync !== undefined && sync.cached_name !== null;
+  return {
+    name: hasCached ? (sync.cached_name ?? row.name) : row.name,
+    address: {
+      street: hasCached ? sync.cached_street : (row.street ?? null),
+      city: hasCached ? sync.cached_city : (row.city ?? null),
+      postalCode: hasCached ? sync.cached_postal_code : (row.postal_code ?? null),
+      country: hasCached ? (sync.cached_country ?? row.country) : row.country,
+    },
+    phone: hasCached ? sync.cached_phone : (row.phone ?? null),
+    note: hasCached ? sync.cached_note : (row.note ?? null),
+    updatedAt:
+      sync !== undefined && sync.updated_at > row.updated_at ? sync.updated_at : row.updated_at,
+  };
+};
+
 const decodeContact = (
   row: typeof StoredContactRow.Type,
   preferredSeries: Partial<Record<DocumentKind, NumberingSeriesId>>,
-): ContactRow => ({
-  id: ContactId.make(row.id),
-  workspaceId: decodeWorkspaceId(row.workspace_id),
-  revision: Number(row.revision),
-  roles: row.roles,
-  name: row.name,
-  ico: row.ico ?? null,
-  dic: row.dic ?? null,
-  legalForm: row.legal_form ?? null,
-  address: {
-    street: row.street ?? null,
-    city: row.city ?? null,
-    postalCode: row.postal_code ?? null,
-    country: row.country,
-  },
-  billingEmails: asStringArray(row.billing_emails),
-  phone: row.phone ?? null,
-  note: row.note ?? null,
-  defaults: decodeDefaults(row, preferredSeries),
-  registryFetchedAt: row.registry_fetched_at ?? null,
-  ...decodeRemote(row),
-  archivedAt: row.archived_at ?? null,
-  createdAt: row.created_at,
-  updatedAt: row.updated_at,
-});
+  sync: SyncStateDbRow | undefined,
+): ContactRow => {
+  const overlay = overlaySyncParticulars(row, sync);
+  return {
+    id: ContactId.make(row.id),
+    workspaceId: decodeWorkspaceId(row.workspace_id),
+    revision: Number(row.revision),
+    roles: row.roles,
+    name: overlay.name,
+    ico: row.ico ?? null,
+    dic: row.dic ?? null,
+    legalForm: row.legal_form ?? null,
+    address: overlay.address,
+    billingEmails: asStringArray(row.billing_emails),
+    phone: overlay.phone,
+    note: overlay.note,
+    defaults: decodeDefaults(row, preferredSeries),
+    registryFetchedAt: row.registry_fetched_at ?? null,
+    ...decodeRemote(row, sync),
+    archivedAt: row.archived_at ?? null,
+    createdAt: row.created_at,
+    updatedAt: overlay.updatedAt,
+  };
+};
 
 const decodeContacts: TableSpec<ContactRow>["decode"] = Effect.fn("ContactsRepo.decode")(function* (
   rows: ReadonlyArray<DbRow>,
@@ -237,15 +305,34 @@ const decodeContacts: TableSpec<ContactRow>["decode"] = Effect.fn("ContactsRepo.
   const sql = yield* SqlClient.SqlClient;
   const ids = Arr.map(stored, (row) => row.id);
   const workspaceId = stored[0].workspace_id;
-  const prefRows = yield* sql<{
-    contact_id: string;
-    kind: DocumentKind;
-    series_id: string;
-  }>`
+  const [prefRows, syncRows] = yield* Effect.all(
+    [
+      sql<{ contact_id: string; kind: DocumentKind; series_id: string }>`
         select contact_id, kind, series_id
         from contact_preferred_series
         where workspace_id = ${workspaceId} and contact_id in ${sql.in(ids)}
-      `;
+      `,
+      sql<SyncStateDbRow>`
+        select
+          contact_id::text as contact_id,
+          remote_href,
+          remote_etag,
+          to_char(particulars_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as particulars_at,
+          to_char(remote_missing_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as remote_missing_at,
+          cached_name,
+          cached_street,
+          cached_city,
+          cached_postal_code,
+          cached_country,
+          cached_phone,
+          cached_note,
+          to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as updated_at
+        from contact_sync_state
+        where workspace_id = ${workspaceId} and contact_id in ${sql.in(ids)}
+      `,
+    ],
+    { concurrency: 1 },
+  );
   const byContact = new Map<string, Partial<Record<DocumentKind, NumberingSeriesId>>>();
   for (const p of prefRows) {
     let map = byContact.get(p.contact_id);
@@ -255,55 +342,98 @@ const decodeContacts: TableSpec<ContactRow>["decode"] = Effect.fn("ContactsRepo.
     }
     map[p.kind] = NumberingSeriesId.make(p.series_id);
   }
-  return Arr.map(stored, (row) => decodeContact(row, byContact.get(row.id) ?? {}));
+  const syncByContact = new Map<string, SyncStateDbRow>();
+  for (const s of syncRows) syncByContact.set(s.contact_id, s);
+  return Arr.map(stored, (row) =>
+    decodeContact(row, byContact.get(row.id) ?? {}, syncByContact.get(row.id)),
+  );
 });
+
+const CONTACT_COLUMNS = [
+  "id",
+  "workspace_id",
+  "revision",
+  "roles::text[] as roles",
+  "name",
+  "ico",
+  "dic",
+  "legal_form",
+  "street",
+  "city",
+  "postal_code",
+  "country",
+  "billing_emails",
+  "phone",
+  "note",
+  col.instant("registry_fetched_at"),
+  "default_currency",
+  "default_language",
+  "default_due_days",
+  "default_payment_method",
+  "default_note",
+  "default_email_texts",
+  "reminder_policy_mode",
+  "reminder_offsets_days",
+  col.instant("archived_at"),
+  "book_id::text as book_id",
+  "remote_uid",
+  "remote_href",
+  "remote_etag",
+  col.instant("particulars_at"),
+  col.instant("remote_missing_at"),
+  "uid_synthetic",
+  col.instant("created_at"),
+  col.instant("updated_at"),
+];
+
+const CONTACT_SELECT_PREFIXED = Arr.join(
+  [
+    "c.id",
+    "c.workspace_id",
+    "c.revision",
+    "c.roles::text[] as roles",
+    "c.name",
+    "c.ico",
+    "c.dic",
+    "c.legal_form",
+    "c.street",
+    "c.city",
+    "c.postal_code",
+    "c.country",
+    "c.billing_emails",
+    "c.phone",
+    "c.note",
+    col.instant("c.registry_fetched_at", "registry_fetched_at"),
+    "c.default_currency",
+    "c.default_language",
+    "c.default_due_days",
+    "c.default_payment_method",
+    "c.default_note",
+    "c.default_email_texts",
+    "c.reminder_policy_mode",
+    "c.reminder_offsets_days",
+    col.instant("c.archived_at", "archived_at"),
+    "c.book_id::text as book_id",
+    "c.remote_uid",
+    "c.remote_href",
+    "c.remote_etag",
+    col.instant("c.particulars_at", "particulars_at"),
+    col.instant("c.remote_missing_at", "remote_missing_at"),
+    "c.uid_synthetic",
+    col.instant("c.created_at", "created_at"),
+    col.instant("c.updated_at", "updated_at"),
+  ],
+  ", ",
+);
 
 const spec: TableSpec<ContactRow> = {
   table: "contacts",
   collection: "contacts",
   entity: "Contact",
-  select: Arr.join(
-    [
-      "id",
-      "workspace_id",
-      "revision",
-      "roles::text[] as roles",
-      "name",
-      "ico",
-      "dic",
-      "legal_form",
-      "street",
-      "city",
-      "postal_code",
-      "country",
-      "billing_emails",
-      "phone",
-      "note",
-      col.instant("registry_fetched_at"),
-      "default_currency",
-      "default_language",
-      "default_due_days",
-      "default_payment_method",
-      "default_note",
-      "default_email_texts",
-      "reminder_policy_mode",
-      "reminder_offsets_days",
-      col.instant("archived_at"),
-      "book_id::text as book_id",
-      "remote_uid",
-      "remote_href",
-      "remote_etag",
-      col.instant("particulars_at"),
-      col.instant("remote_missing_at"),
-      "uid_synthetic",
-      col.instant("created_at"),
-      col.instant("updated_at"),
-    ],
-    ", ",
-  ),
+  select: Arr.join(CONTACT_COLUMNS, ", "),
   decode: decodeContacts,
   encode: encodeContact,
-  writeChildren: writeContactPreferredSeries,
+  writeChildren: writeContactChildren,
 };
 
 export const ContactsRepoSql: Layer.Layer<ContactsRepo, never, SqlClient.SqlClient> = Layer.effect(
@@ -322,38 +452,222 @@ export const ContactsRepoSql: Layer.Layer<ContactsRepo, never, SqlClient.SqlClie
       ),
       insert: table.insert,
       update: table.update,
-      overwrite: table.overwrite,
+      applyRemoteRefresh: applyRemoteRefreshSql(sql, table),
+      markRemoteMissing: markRemoteMissingSql(sql, table),
       findByRemoteUid: Effect.fn("ContactsRepo.findByRemoteUid")((workspaceId, bookId, uid) =>
         table.first(workspaceId, sql`book_id = ${bookId}::uuid and remote_uid = ${uid}`),
       ),
       anchorsOf: anchorsOf(sql),
       anchorsOnBook: anchorsOnBook(sql),
       hasAnchors: hasAnchors(sql),
-      search: Effect.fn("ContactsRepo.search")((workspaceId, query) =>
-        Effect.map(
-          table.select(
-            workspaceId,
-            query.after === undefined
-              ? sql`archived_at is null`
-              : sql`archived_at is null and (name collate "C" > ${query.after[0]} collate "C" or (name collate "C" = ${query.after[0]} collate "C" and id > ${query.after[1]}::uuid))`,
-            sql`order by name collate "C" asc, id asc`,
-          ),
-          (rows) => {
-            const folded = query.text === undefined ? "" : foldText(query.text);
-            return Arr.filter(
-              rows,
-              (row) =>
-                (query.role === undefined || row.roles.includes(query.role)) &&
-                (folded === "" || matchesText(row, folded)),
-            ).slice(0, query.limit);
-          },
-        ),
-      ),
+      search: searchContactsSql(sql),
     });
   }),
 );
 
 type Repo = ContactsRepo["Service"];
+
+function upsertContactSyncWithParticulars(
+  sql: SqlClient.SqlClient,
+  current: ContactRow,
+  patch: Parameters<Repo["applyRemoteRefresh"]>[2],
+) {
+  const p = patch.particulars;
+  if (p === undefined) {
+    return unavailable(
+      sql`
+        insert into contact_sync_state (
+          workspace_id, contact_id, remote_href, remote_etag,
+          particulars_at, remote_missing_at, updated_at
+        )
+        values (
+          ${current.workspaceId}, ${current.id}::uuid, ${patch.href}, ${patch.etag},
+          ${patch.particularsAt}::timestamptz, ${patch.missingAt}::timestamptz,
+          ${patch.updatedAt}::timestamptz
+        )
+        on conflict (workspace_id, contact_id) do update set
+          remote_href = excluded.remote_href,
+          remote_etag = excluded.remote_etag,
+          particulars_at = excluded.particulars_at,
+          remote_missing_at = excluded.remote_missing_at,
+          updated_at = excluded.updated_at
+      `,
+    );
+  }
+  const cachedSearch = contactSearchText(p.name, current.ico, current.dic, current.billingEmails);
+  return unavailable(
+    sql`
+      insert into contact_sync_state (
+        workspace_id, contact_id, remote_href, remote_etag,
+        particulars_at, remote_missing_at,
+        cached_name, cached_street, cached_city, cached_postal_code,
+        cached_country, cached_phone, cached_note, cached_search_text, updated_at
+      )
+      values (
+        ${current.workspaceId}, ${current.id}::uuid, ${patch.href}, ${patch.etag},
+        ${patch.particularsAt}::timestamptz, ${patch.missingAt}::timestamptz,
+        ${p.name}, ${p.address.street}, ${p.address.city}, ${p.address.postalCode},
+        ${p.address.country}, ${p.phone}, ${p.note}, ${cachedSearch},
+        ${patch.updatedAt}::timestamptz
+      )
+      on conflict (workspace_id, contact_id) do update set
+        remote_href = excluded.remote_href,
+        remote_etag = excluded.remote_etag,
+        particulars_at = excluded.particulars_at,
+        remote_missing_at = excluded.remote_missing_at,
+        cached_name = excluded.cached_name,
+        cached_street = excluded.cached_street,
+        cached_city = excluded.cached_city,
+        cached_postal_code = excluded.cached_postal_code,
+        cached_country = excluded.cached_country,
+        cached_phone = excluded.cached_phone,
+        cached_note = excluded.cached_note,
+        cached_search_text = excluded.cached_search_text,
+        updated_at = excluded.updated_at
+    `,
+  );
+}
+
+function mirrorRemoteRefreshToContacts(
+  sql: SqlClient.SqlClient,
+  current: ContactRow,
+  patch: Parameters<Repo["applyRemoteRefresh"]>[2],
+) {
+  const p = patch.particulars;
+  // ADR-0013 expand dual-write: keep legacy `contacts` columns aligned for rollbacks, exports,
+  // and DavStore without bumping `contacts.revision`.
+  if (p === undefined) {
+    return unavailable(
+      sql`
+        update contacts
+        set remote_href = ${patch.href},
+            remote_etag = ${patch.etag},
+            particulars_at = ${patch.particularsAt}::timestamptz,
+            remote_missing_at = ${patch.missingAt}::timestamptz,
+            updated_at = ${patch.updatedAt}::timestamptz
+        where workspace_id = ${current.workspaceId} and id = ${current.id}::uuid
+      `,
+    );
+  }
+  const cachedSearch = contactSearchText(p.name, current.ico, current.dic, current.billingEmails);
+  return unavailable(
+    sql`
+      update contacts
+      set remote_href = ${patch.href},
+          remote_etag = ${patch.etag},
+          particulars_at = ${patch.particularsAt}::timestamptz,
+          remote_missing_at = ${patch.missingAt}::timestamptz,
+          name = ${p.name},
+          street = ${p.address.street},
+          city = ${p.address.city},
+          postal_code = ${p.address.postalCode},
+          country = ${p.address.country},
+          phone = ${p.phone},
+          note = ${p.note},
+          search_text = ${cachedSearch},
+          updated_at = ${patch.updatedAt}::timestamptz
+      where workspace_id = ${current.workspaceId} and id = ${current.id}::uuid
+    `,
+  );
+}
+
+function applyRemoteRefreshSql(
+  sql: SqlClient.SqlClient,
+  table: ReturnType<typeof makeTable<ContactRow>>,
+): Repo["applyRemoteRefresh"] {
+  return Effect.fn("ContactsRepo.applyRemoteRefresh")(function* (workspaceId, id, patch) {
+    const current = yield* table.lock(workspaceId, id);
+    if (current.remote === undefined) return current;
+    yield* upsertContactSyncWithParticulars(sql, current, patch);
+    yield* mirrorRemoteRefreshToContacts(sql, current, patch);
+    return yield* table.get(workspaceId, id);
+  });
+}
+
+function markRemoteMissingSql(
+  sql: SqlClient.SqlClient,
+  table: ReturnType<typeof makeTable<ContactRow>>,
+): Repo["markRemoteMissing"] {
+  return Effect.fn("ContactsRepo.markRemoteMissing")(function* (workspaceId, id, at) {
+    const current = yield* table.lock(workspaceId, id);
+    if (current.remote === undefined) return;
+    const missingAt = current.remote.missingAt ?? at;
+    yield* unavailable(
+      sql`
+        insert into contact_sync_state (
+          workspace_id, contact_id, remote_href, remote_etag,
+          particulars_at, remote_missing_at, updated_at
+        )
+        values (
+          ${workspaceId}, ${id}::uuid, ${current.remote.href}, ${current.remote.etag},
+          ${current.remote.particularsAt}::timestamptz, ${missingAt}::timestamptz,
+          ${current.updatedAt}::timestamptz
+        )
+        on conflict (workspace_id, contact_id) do update set
+          remote_missing_at = coalesce(contact_sync_state.remote_missing_at, excluded.remote_missing_at)
+      `,
+    );
+    // ADR-0013 expand dual-write: mirror remote_missing_at without bumping contacts.revision.
+    yield* unavailable(
+      sql`
+        update contacts
+        set remote_missing_at = coalesce(remote_missing_at, ${missingAt}::timestamptz)
+        where workspace_id = ${workspaceId} and id = ${id}::uuid
+      `,
+    );
+  });
+}
+
+function searchContactsSql(sql: SqlClient.SqlClient): Repo["search"] {
+  return Effect.fn("ContactsRepo.search")(function* (workspaceId, query) {
+    const rows = yield* unavailable(
+      sql<DbRow>`
+        select ${sql.unsafe(CONTACT_SELECT_PREFIXED)}
+        from contacts c
+        left join contact_sync_state s
+          on s.workspace_id = c.workspace_id and s.contact_id = c.id
+        where ${contactSearchWhere(sql, workspaceId, query)}
+        order by coalesce(s.cached_name, c.name) collate "C" asc, c.id asc
+        limit ${query.limit}
+      `,
+    );
+    return yield* unavailable(
+      decodeContacts(rows).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+    );
+  });
+}
+
+function contactSearchWhere(
+  sql: SqlClient.SqlClient,
+  workspaceId: Parameters<Repo["search"]>[0],
+  query: Parameters<Repo["search"]>[1],
+) {
+  const folded = query.text === undefined ? "" : foldText(query.text);
+  const conditions = Arr.filter(
+    [
+      sql`c.workspace_id = ${workspaceId}`,
+      sql`c.archived_at is null`,
+      query.role !== undefined ? sql`${query.role}::contact_role = any(c.roles)` : undefined,
+      query.ico !== undefined ? sql`c.ico = ${query.ico}` : undefined,
+      folded !== ""
+        ? sql`strpos(
+            coalesce(
+              s.cached_search_text,
+              c.search_text,
+              lower(c.name || E'\n' || coalesce(c.ico, '') || E'\n' || coalesce(c.dic, '') || E'\n' || coalesce(c.billing_emails::text, ''))
+            ),
+            ${folded}
+          ) > 0`
+        : undefined,
+      query.after !== undefined
+        ? sql`(coalesce(s.cached_name, c.name) collate "C" > ${query.after[0]} collate "C"
+            or (coalesce(s.cached_name, c.name) collate "C" = ${query.after[0]} collate "C" and c.id > ${query.after[1]}::uuid))`
+        : undefined,
+    ],
+    Predicate.isNotUndefined,
+  );
+  return sql.and(conditions);
+}
 
 /** One query for the anchors of `uids`; an empty list skips the database. */
 const anchorsOf = (sql: SqlClient.SqlClient): Repo["anchorsOf"] =>

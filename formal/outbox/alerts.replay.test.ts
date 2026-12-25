@@ -406,7 +406,7 @@ describe("AlertFanout replay", () => {
         yield* devices.revoke(DEVICE, "2026-11-23T09:30:00.000Z");
         const statuses = yield* claimStarted;
         const { rows } = yield* rowsOf(job.workspaceId, job.id);
-        const push = EffectArray.filter(rows, (r) => r.channel === "push");
+        const push = EffectArray.filter(rows, (r) => r.target._tag === "PushDevice");
         expect(EffectArray.map(push, (r) => [r.status, r.lastError])).toEqual([
           ["skipped", "device_revoked"],
         ]);
@@ -430,7 +430,7 @@ describe("AlertFanout replay", () => {
         yield* CapturePush.failNext("invalid");
         yield* drain;
         const { rows } = yield* rowsOf(job.workspaceId, job.id);
-        const push = EffectArray.filter(rows, (r) => r.channel === "push");
+        const push = EffectArray.filter(rows, (r) => r.target._tag === "PushDevice");
         const row = push[0];
         if (row === undefined) return yield* Effect.die("no push row");
         expect([row.status, row.lastError]).toEqual(["failed", "token_invalid"]);

@@ -117,6 +117,16 @@ describe("decodeAlertParams", () => {
         },
       },
       {
+        topic: "bank_mail_feed.failed",
+        params: {
+          topic: "bank_mail_feed.failed",
+          version: 1,
+          bankAccountId: "acct_1",
+          inboundLogId: "log_1",
+          reason: "auth_rejected",
+        },
+      },
+      {
         topic: "document.issued",
         params: {
           topic: "document.issued",
@@ -246,6 +256,7 @@ describe("decodeAlertParams", () => {
       "carddav.server_damaged",
       "bank_payment.matched",
       "bank_payment.unmatched",
+      "bank_mail_feed.failed",
     ]);
     expect(disabled).toEqual([
       "document.issued",
@@ -301,6 +312,7 @@ describe("WEBHOOK_TOPIC_EVENTS", () => {
       "carddav.server_damaged": "CarddavServerDamaged",
       "bank_payment.matched": "BankPaymentMatched",
       "bank_payment.unmatched": "BankPaymentUnmatched",
+      "bank_mail_feed.failed": "BankMailFeedFailed",
       "document.issued": "DocumentIssued",
       "document.cancelled": "DocumentCancelled",
       "document.paid": "DocumentPaid",

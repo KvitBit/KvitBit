@@ -1,4 +1,5 @@
 import type { WorkspaceSlug } from "@kvitbit/domain/contract";
+import type { SyncStatus } from "@kvitbit/ui-port/local";
 import { type NavSection, navLabelKey } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Str from "effect/String";
@@ -9,6 +10,7 @@ import FileSpreadsheet from "lucide-react-native/icons/file-spreadsheet";
 import FileText from "lucide-react-native/icons/file-text";
 import House from "lucide-react-native/icons/house";
 import Receipt from "lucide-react-native/icons/receipt";
+import RefreshCw from "lucide-react-native/icons/refresh-cw";
 import Settings from "lucide-react-native/icons/settings";
 import Tag from "lucide-react-native/icons/tag";
 import User from "lucide-react-native/icons/user";
@@ -16,17 +18,23 @@ import Users from "lucide-react-native/icons/users";
 import { useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { useCaptureQueueSummary } from "../features/expenses/use-expense-capture";
-import { useI18n } from "../i18n/i18n-provider";
-import { navigate, openWorkspaceAccount, openWorkspaceSettings } from "../navigation/routes";
+import { type SyncBadge, syncBadge } from "../features/sync/sync-model";
+import { type I18n, useI18n } from "../i18n/i18n-provider";
+import {
+  navigate,
+  openWorkspaceAccount,
+  openWorkspaceSettings,
+  openWorkspaceSync,
+} from "../navigation/routes";
 import { useTheme } from "../theme/theme-provider";
-import { Badge, type IconComponent, SafeAreaView, Text } from "../ui";
+import { Badge, type BadgeTone, type IconComponent, SafeAreaView, Text } from "../ui";
 import { useOverlayObstruction } from "../ui/overlay-obstruction";
 import { cn } from "../ui/styles";
 import { useWorkspace } from "../workspace/workspace-provider";
 
 interface NavEntry {
   readonly id: string;
-  readonly section: NavSection | "account";
+  readonly section: NavSection | "account" | "sync";
   readonly icon: IconComponent;
   readonly pathSegment: string;
   readonly onPress: (ws: WorkspaceSlug) => void;
@@ -110,6 +118,25 @@ const ACCOUNT_ENTRY: NavEntry = {
   onPress: (ws) => openWorkspaceAccount({ ws }),
 };
 
+const SYNC_ENTRY: NavEntry = {
+  id: "sync",
+  section: "sync",
+  icon: RefreshCw,
+  pathSegment: "sync",
+  onPress: (ws) => openWorkspaceSync({ ws }),
+};
+
+const entryLabel = (section: NavEntry["section"], t: I18n["t"]): string => {
+  if (section === "account") return t("account.title");
+  return section === "sync" ? t("mobile.sync.title") : t(navLabelKey(section));
+};
+
+/** A count in a reserved, absolutely placed slot: showing it never moves the nav items. */
+interface NavBadge {
+  readonly count: number;
+  readonly tone: BadgeTone;
+}
+
 const isActiveEntry = (pathname: string, ws: WorkspaceSlug, segment: string): boolean => {
   const base = `/w/${ws}`;
   if (segment === "") return pathname === base || pathname === `${base}/`;
@@ -119,20 +146,18 @@ const isActiveEntry = (pathname: string, ws: WorkspaceSlug, segment: string): bo
 function RailItem({
   entry,
   active,
-  badgeCount,
-  hasBlocked,
+  badge,
   onPress,
 }: {
   readonly entry: NavEntry;
   readonly active: boolean;
-  readonly badgeCount?: number;
-  readonly hasBlocked?: boolean;
+  readonly badge?: NavBadge | undefined;
   readonly onPress: () => void;
 }) {
   const { t } = useI18n();
   const theme = useTheme();
   const Glyph = entry.icon;
-  const label = t(entry.section === "account" ? "account.title" : navLabelKey(entry.section));
+  const label = entryLabel(entry.section, t);
   return (
     <Pressable
       accessibilityRole="button"
@@ -149,9 +174,9 @@ function RailItem({
           size={18}
           color={active ? theme.colors.onPrimaryContainer : theme.colors.onSurfaceVariant}
         />
-        {badgeCount !== undefined && badgeCount > 0 && (
-          <View className="absolute -top-1.5 -right-2.5">
-            <Badge tone={hasBlocked === true ? "warning" : "info"} label={String(badgeCount)} />
+        {badge !== undefined && badge.count > 0 && (
+          <View className="absolute -top-1.5 -right-2.5" testID={`nav-badge-${entry.id}`}>
+            <Badge tone={badge.tone} label={String(badge.count)} />
           </View>
         )}
       </View>
@@ -169,20 +194,18 @@ function RailItem({
 function DrawerItem({
   entry,
   active,
-  badgeCount,
-  hasBlocked,
+  badge,
   onPress,
 }: {
   readonly entry: NavEntry;
   readonly active: boolean;
-  readonly badgeCount?: number;
-  readonly hasBlocked?: boolean;
+  readonly badge?: NavBadge | undefined;
   readonly onPress: () => void;
 }) {
   const { t } = useI18n();
   const theme = useTheme();
   const Glyph = entry.icon;
-  const label = t(entry.section === "account" ? "account.title" : navLabelKey(entry.section));
+  const label = entryLabel(entry.section, t);
   return (
     <Pressable
       accessibilityRole="button"
@@ -206,9 +229,12 @@ function DrawerItem({
       >
         {label}
       </Text>
-      {badgeCount !== undefined && badgeCount > 0 && (
-        <Badge tone={hasBlocked === true ? "warning" : "info"} label={String(badgeCount)} />
-      )}
+      {/* The trailing slot is always laid out, so a count never shifts the label. */}
+      <View className="min-w-6 items-end" testID={`nav-badge-slot-${entry.id}`}>
+        {badge !== undefined && badge.count > 0 && (
+          <Badge tone={badge.tone} label={String(badge.count)} />
+        )}
+      </View>
     </Pressable>
   );
 }
@@ -219,12 +245,18 @@ interface NavPaneProps {
   readonly pathname: string;
   readonly pendingCount: number;
   readonly hasBlocked: boolean;
+  readonly sync: SyncBadge | undefined;
 }
 
 const expensesBadge = (id: string, pendingCount: number, hasBlocked: boolean) =>
-  id === "expenses" && pendingCount > 0 ? { badgeCount: pendingCount, hasBlocked } : {};
+  id === "expenses" && pendingCount > 0
+    ? { badge: { count: pendingCount, tone: hasBlocked ? "warning" : "info" } as const }
+    : {};
 
-function NavigationRail({ ws, pathname, pendingCount, hasBlocked }: NavPaneProps) {
+const syncNavBadge = (sync: SyncBadge | undefined): NavBadge | undefined =>
+  sync === undefined ? undefined : { count: sync.count, tone: sync.blocked ? "danger" : "info" };
+
+function NavigationRail({ ws, pathname, pendingCount, hasBlocked, sync }: NavPaneProps) {
   return (
     <View className="w-20 flex-1 px-1.5 py-3">
       <ScrollView className="flex-1" contentContainerClassName="gap-1">
@@ -239,6 +271,12 @@ function NavigationRail({ ws, pathname, pendingCount, hasBlocked }: NavPaneProps
         ))}
       </ScrollView>
       <RailItem
+        entry={SYNC_ENTRY}
+        active={isActiveEntry(pathname, ws, SYNC_ENTRY.pathSegment)}
+        onPress={() => SYNC_ENTRY.onPress(ws)}
+        badge={syncNavBadge(sync)}
+      />
+      <RailItem
         entry={SETTINGS_ENTRY}
         active={isActiveEntry(pathname, ws, SETTINGS_ENTRY.pathSegment)}
         onPress={() => SETTINGS_ENTRY.onPress(ws)}
@@ -252,7 +290,14 @@ function NavigationRail({ ws, pathname, pendingCount, hasBlocked }: NavPaneProps
   );
 }
 
-function NavigationDrawer({ ws, workspaceName, pathname, pendingCount, hasBlocked }: NavPaneProps) {
+function NavigationDrawer({
+  ws,
+  workspaceName,
+  pathname,
+  pendingCount,
+  hasBlocked,
+  sync,
+}: NavPaneProps) {
   return (
     <View className="w-55 flex-1 px-3 py-3">
       <Pressable
@@ -286,6 +331,12 @@ function NavigationDrawer({ ws, workspaceName, pathname, pendingCount, hasBlocke
       </ScrollView>
       <View className="gap-0.5 border-t border-outline-variant pt-2">
         <DrawerItem
+          entry={SYNC_ENTRY}
+          active={isActiveEntry(pathname, ws, SYNC_ENTRY.pathSegment)}
+          onPress={() => SYNC_ENTRY.onPress(ws)}
+          badge={syncNavBadge(sync)}
+        />
+        <DrawerItem
           entry={SETTINGS_ENTRY}
           active={isActiveEntry(pathname, ws, SETTINGS_ENTRY.pathSegment)}
           onPress={() => SETTINGS_ENTRY.onPress(ws)}
@@ -300,7 +351,13 @@ function NavigationDrawer({ ws, workspaceName, pathname, pendingCount, hasBlocke
   );
 }
 
-export function AdaptiveWorkspaceNav({ mode }: { readonly mode: "rail" | "drawer" }) {
+export function AdaptiveWorkspaceNav({
+  mode,
+  syncStatus = null,
+}: {
+  readonly mode: "rail" | "drawer";
+  readonly syncStatus?: SyncStatus | null;
+}) {
   const { workspace } = useWorkspace();
   const pathname = usePathname();
   const captureSummary = useCaptureQueueSummary();
@@ -310,6 +367,7 @@ export function AdaptiveWorkspaceNav({ mode }: { readonly mode: "rail" | "drawer
     pathname,
     pendingCount: captureSummary.pendingCount,
     hasBlocked: captureSummary.hasBlocked,
+    sync: syncBadge(syncStatus),
   };
   const [width, setWidth] = useState(0);
   useOverlayObstruction({ bottom: 0, left: width });

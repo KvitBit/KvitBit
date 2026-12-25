@@ -1,18 +1,12 @@
-import {
-  LocalPersistence,
-  type LocalPersistenceService,
-  type ScopeStorage,
-} from "@kvitbit/ui-port/local";
+import type { LocalPersistenceService, ScopeStorage } from "@kvitbit/ui-port/local";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { createElement } from "react";
 // biome-ignore lint/style/noRestrictedImports: Standalone storage benchmark mounts without ThemeProvider.
 import { AppRegistry, NativeModules, Text } from "react-native";
-import { defaultLayer } from "../src/local/persistence";
 import { openNativeDatabase } from "../src/local/sqlite.native";
+import type { CaptureBinding } from "../src/platform/capture/capture-binding";
 import { forkMobileEffect, fromMobilePromise } from "../src/runtime/request-intent";
 import {
   initialProgress,
@@ -27,7 +21,6 @@ import { seedReceipt, verifyReceipt } from "./receipt";
 
 const version = Number(readAndroidAppInfo().versionCode);
 const records = Math.floor(version / 10);
-const legacy = version % 10 === 1;
 const report = (label: string) =>
   NativeModules["KvitbitAppInfo"].sampleStorage(`${version} ${label}`);
 const progressKey = "benchmark-progress";
@@ -62,13 +55,13 @@ const samples = Effect.fnUntraced(function* (
   yield* measure("readback", fixture.verify(storage, state));
 });
 
-const openStore = legacy
-  ? Layer.build(defaultLayer).pipe(Effect.map(Context.get(LocalPersistence)))
-  : measure("open", openNativeDatabase()).pipe(Effect.map(({ persistence }) => persistence));
-
-const seed = Effect.fnUntraced(function* (fixture: Workload, persistence: LocalPersistenceService) {
+const seed = Effect.fnUntraced(function* (
+  fixture: Workload,
+  persistence: LocalPersistenceService,
+  capture: CaptureBinding,
+) {
   yield* measure("seed", fixture.seed(persistence));
-  yield* measure("receipt", seedReceipt);
+  yield* measure("receipt", seedReceipt(capture));
   yield* save(initialProgress);
   report("seeded");
 });
@@ -76,12 +69,13 @@ const seed = Effect.fnUntraced(function* (fixture: Workload, persistence: LocalP
 const resume = Effect.fnUntraced(function* (
   fixture: Workload,
   persistence: LocalPersistenceService,
+  capture: CaptureBinding,
   raw: string,
 ) {
   const state = yield* Schema.decodeEffect(progress)(raw);
   const storage = yield* persistence.open(fixture.config.scope);
   yield* measure("cold", fixture.pointRead(storage, 0));
-  if (!legacy) yield* measure("receipt", verifyReceipt);
+  yield* measure("receipt", verifyReceipt(capture));
   yield* measure("verify", fixture.verify(storage, state));
   yield* samples(fixture, storage, state);
 });
@@ -90,9 +84,9 @@ const benchmark = Effect.gen(function* () {
   report("boot");
   const fixture = yield* make({ records, batchSize: records });
   const raw = yield* fromMobilePromise(() => AsyncStorage.getItem(progressKey));
-  const persistence = yield* openStore;
-  if (raw === null) return yield* seed(fixture, persistence);
-  yield* resume(fixture, persistence, raw);
+  const { persistence, capture } = yield* measure("open", openNativeDatabase());
+  if (raw === null) return yield* seed(fixture, persistence, capture);
+  yield* resume(fixture, persistence, capture, raw);
 });
 const root = () => createElement(Text, null, "Storage benchmark");
 AppRegistry.registerComponent("main", () => root);
@@ -100,23 +94,19 @@ forkMobileEffect(
   benchmark.pipe(
     Effect.scoped,
     Effect.andThen(
-      legacy
-        ? Effect.void
-        : measure("probe", probe).pipe(
-            Effect.tap(({ version: sqlite, plan }) =>
-              Effect.sync(() => report(`sqlite=${sqlite} plan=${plan}`)),
-            ),
-          ),
+      measure("probe", probe).pipe(
+        Effect.tap(({ version: sqlite, plan }) =>
+          Effect.sync(() => report(`sqlite=${sqlite} plan=${plan}`)),
+        ),
+      ),
     ),
     Effect.andThen(
-      legacy
-        ? Effect.void
-        : measure("pressure", pressure).pipe(
-            Effect.flatMap((tag) => {
-              report(`quota=${tag}`);
-              return tag === "StorageQuota" ? Effect.void : Effect.fail("quota");
-            }),
-          ),
+      measure("pressure", pressure).pipe(
+        Effect.flatMap((tag) => {
+          report(`quota=${tag}`);
+          return tag === "StorageQuota" ? Effect.void : Effect.fail("quota");
+        }),
+      ),
     ),
     Effect.matchCause({
       onFailure: () => report(`failed stage=${stage}`),

@@ -5,5 +5,5 @@
     "rootDir": ".",
     "noEmit": true
   },
-  "include": ["alchemy.run.ts", "src/**/*.ts", "test/**/*.ts"]
+  "include": ["alchemy.run.ts", "foundation.run.ts", "src/**/*.ts", "test/**/*.ts"]
 }

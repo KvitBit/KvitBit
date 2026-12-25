@@ -7,10 +7,10 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
-const parseError = /^broken\.etsx: Unexpected token \(1:\d+\)\n$/;
+const parseError = /^broken\.tsx: Unexpected token \(1:\d+\)\n$/;
 const checker = resolve(import.meta.dirname, "../../../scripts/check-import-cycles.mjs");
-test("checks runtime import cycles involving .etsx and TypeScript", async () => {
-  const scratch = mkdtempSync(join(tmpdir(), "etsx-import-cycles-"));
+test("checks runtime import cycles involving .tsx and TypeScript", async () => {
+  const scratch = mkdtempSync(join(tmpdir(), "tsx-import-cycles-"));
 
   async function verify(name, files, expectedStatus, expectedStderr = "", paths = ["."]) {
     const cwd = join(scratch, name);
@@ -41,59 +41,59 @@ test("checks runtime import cycles involving .etsx and TypeScript", async () => 
 
   try {
     await verify(
-      "Biome mirror's explicit .etsx cycle",
+      "explicit .tsx cycle",
       {
-        "a.etsx": 'import { b } from "./b.etsx";\n\nexport const a = () => b();\n',
-        "b.etsx": 'import { a } from "./a.etsx";\n\nexport const b = () => a();\n',
+        "a.tsx": 'import { b } from "./b.tsx";\n\nexport const a = () => b();\n',
+        "b.tsx": 'import { a } from "./a.tsx";\n\nexport const b = () => a();\n',
       },
       1,
-      "Import cycle: a.etsx -> b.etsx -> a.etsx",
+      "Import cycle: a.tsx -> b.tsx -> a.tsx",
     );
     await verify(
-      "mixed .ts and .etsx cycle from a single file",
+      "mixed .ts and .tsx cycle from a single file",
       {
-        "a.ts": 'import "./b.etsx";',
-        "b.etsx": 'import "./a.ts"; export const view = <div />;',
+        "a.ts": 'import "./b.tsx";',
+        "b.tsx": 'import "./a.ts"; export const view = <div />;',
       },
       1,
-      "Import cycle: a.ts -> b.etsx -> a.ts",
-      ["b.etsx"],
+      "Import cycle: a.ts -> b.tsx -> a.ts",
+      ["b.tsx"],
     );
     await verify(
       "star and named re-exports",
       {
-        "a.etsx": 'export * from "./b.etsx"; export const a = 1;',
-        "b.etsx": 'export { a } from "./a.etsx";',
+        "a.tsx": 'export * from "./b.tsx"; export const a = 1;',
+        "b.tsx": 'export { a } from "./a.tsx";',
       },
       1,
-      "Import cycle: a.etsx -> b.etsx -> a.etsx",
+      "Import cycle: a.tsx -> b.tsx -> a.tsx",
     );
     await verify(
       "nested string-literal dynamic import",
       {
-        "a.ts": 'export const load = () => import("./b.etsx");',
-        "b.etsx": 'import "./a.ts";',
+        "a.ts": 'export const load = () => import("./b.tsx");',
+        "b.tsx": 'import "./a.ts";',
       },
       1,
-      "Import cycle: a.ts -> b.etsx -> a.ts",
+      "Import cycle: a.ts -> b.tsx -> a.ts",
     );
     await verify(
       "dynamic import with a template literal and no substitutions",
       {
-        "a.etsx": "export const load = () => import(`./b.ts`);",
-        "b.ts": 'import "./a.etsx";',
+        "a.tsx": "export const load = () => import(`./b.ts`);",
+        "b.ts": 'import "./a.tsx";',
       },
       1,
-      "Import cycle: a.etsx -> b.ts -> a.etsx",
+      "Import cycle: a.tsx -> b.ts -> a.tsx",
     );
     await verify(
       "Bun resolves a .jsx import to a .tsx file",
       {
-        "a.etsx": 'import "./b.jsx";',
-        "b.tsx": 'import "./a.etsx";',
+        "a.tsx": 'import "./b.jsx";',
+        "b.tsx": 'import "./a.tsx";',
       },
       1,
-      "Import cycle: a.etsx -> b.tsx -> a.etsx",
+      "Import cycle: a.tsx -> b.tsx -> a.tsx",
     );
     for (const [explicit, fallback] of [
       [".js", ".ts"],
@@ -104,9 +104,9 @@ test("checks runtime import cycles involving .etsx and TypeScript", async () => 
       await verify(
         `an explicit ${explicit} file takes precedence over its ${fallback} sibling`,
         {
-          "a.etsx": `import "./b${explicit}";`,
+          "a.tsx": `import "./b${explicit}";`,
           [`b${explicit}`]: "export const valid = 1;",
-          [`b${fallback}`]: 'import "./a.etsx";',
+          [`b${fallback}`]: 'import "./a.tsx";',
         },
         0,
       );
@@ -132,40 +132,40 @@ test("checks runtime import cycles involving .etsx and TypeScript", async () => 
 
     // A value edge back to a makes each type-only form individually observable.
     for (const [name, declaration] of [
-      ["import type", 'import type { T } from "./b.etsx";'],
-      ["inline type import", 'import { type T } from "./b.etsx";'],
-      ["export type", 'export type { T } from "./b.etsx";'],
-      ["inline type re-export", 'export { type T } from "./b.etsx";'],
-      ["export type star", 'export type * from "./b.etsx";'],
-      ["type query", 'type T = typeof import("./b.etsx");'],
+      ["import type", 'import type { T } from "./b.tsx";'],
+      ["inline type import", 'import { type T } from "./b.tsx";'],
+      ["export type", 'export type { T } from "./b.tsx";'],
+      ["inline type re-export", 'export { type T } from "./b.tsx";'],
+      ["export type star", 'export type * from "./b.tsx";'],
+      ["type query", 'type T = typeof import("./b.tsx");'],
       [
         "nonliteral dynamic import",
-        'const path = "./b.etsx"; export const load = () => import(path);',
+        'const path = "./b.tsx"; export const load = () => import(path);',
       ],
       [
         "dynamic import with a template substitution",
-        `const name = "b"; export const load = () => import(\`./\${name}.etsx\`);`,
+        `const name = "b"; export const load = () => import(\`./\${name}.tsx\`);`,
       ],
     ]) {
       await verify(
         name,
-        { "a.ts": declaration, "b.etsx": 'import "./a.ts"; export type T = number;' },
+        { "a.ts": declaration, "b.tsx": 'import "./a.ts"; export type T = number;' },
         0,
       );
     }
     for (const [name, declaration] of [
-      ["mixed type and value import", 'import { type T, b } from "./b.etsx";'],
-      ["mixed type and value re-export", 'export { type T, b } from "./b.etsx";'],
-      ["empty runtime import", 'import {} from "./b.etsx";'],
+      ["mixed type and value import", 'import { type T, b } from "./b.tsx";'],
+      ["mixed type and value re-export", 'export { type T, b } from "./b.tsx";'],
+      ["empty runtime import", 'import {} from "./b.tsx";'],
     ]) {
       await verify(
         name,
         {
           "a.ts": declaration,
-          "b.etsx": 'import "./a.ts"; export type T = number; export const b = 1;',
+          "b.tsx": 'import "./a.ts"; export type T = number; export const b = 1;',
         },
         1,
-        "Import cycle: a.ts -> b.etsx -> a.ts",
+        "Import cycle: a.ts -> b.tsx -> a.ts",
       );
     }
 
@@ -173,14 +173,14 @@ test("checks runtime import cycles involving .etsx and TypeScript", async () => 
       "extensionless, index, and JavaScript substitutions",
       {
         "a.ts": 'import "./dir";',
-        "dir/index.etsx": 'import "../b.js";',
+        "dir/index.tsx": 'import "../b.js";',
         "b.tsx": 'import "./c.mjs";',
         "c.mts": 'import "./d.cjs";',
         "d.cts": 'import "./view.js";',
-        "view.etsx": 'import "./a";',
+        "view.tsx": 'import "./a";',
       },
       1,
-      "Import cycle: a.ts -> dir/index.etsx -> b.tsx -> c.mts -> d.cts -> view.etsx -> a.ts",
+      "Import cycle: a.ts -> dir/index.tsx -> b.tsx -> c.mts -> d.cts -> view.tsx -> a.ts",
     );
     await verify(
       "JavaScript suffix with a directory index fallback",
@@ -196,21 +196,21 @@ test("checks runtime import cycles involving .etsx and TypeScript", async () => 
       {
         "a.ts": 'import "./dir/";',
         "dir.ts": "export const file = 1;",
-        "dir/index.etsx": 'import "../a.ts";',
+        "dir/index.tsx": 'import "../a.ts";',
       },
       1,
-      "Import cycle: a.ts -> dir/index.etsx -> a.ts",
+      "Import cycle: a.ts -> dir/index.tsx -> a.ts",
     );
     await verify(
       "self import and deterministic order across input paths",
       {
         "a.ts": 'import "./a";',
-        "b.etsx": 'import "./c.etsx";',
-        "c.etsx": 'import "./b.etsx";',
+        "b.tsx": 'import "./c.tsx";',
+        "c.tsx": 'import "./b.tsx";',
       },
       1,
-      "Import cycle: a.ts -> a.ts\nImport cycle: b.etsx -> c.etsx -> b.etsx",
-      ["c.etsx", "a.ts", "b.etsx"],
+      "Import cycle: a.ts -> a.ts\nImport cycle: b.tsx -> c.tsx -> b.tsx",
+      ["c.tsx", "a.ts", "b.tsx"],
     );
     for (const seed of ["a.ts", "view.ts"]) {
       await verify(
@@ -228,10 +228,10 @@ test("checks runtime import cycles involving .etsx and TypeScript", async () => 
     await verify(
       "excluded directories and non-source files",
       {
-        "a.ts": 'import "./styles.css"; import "./dist/invalid.etsx"; import "./linked.etsx";',
+        "a.ts": 'import "./styles.css"; import "./dist/invalid.tsx"; import "./linked.tsx";',
         "styles.css": "body {}",
-        "dist/invalid.etsx": "export const = ;",
-        "linked.etsx": { target: "dist/invalid.etsx" },
+        "dist/invalid.tsx": "export const = ;",
+        "linked.tsx": { target: "dist/invalid.tsx" },
         "nested/node_modules/invalid.ts": "export const = ;",
         ".git/invalid.mts": "export const = ;",
       },
@@ -240,12 +240,12 @@ test("checks runtime import cycles involving .etsx and TypeScript", async () => 
     await verify(
       "TypeScript assertions, ambient declarations, and JSX",
       {
-        "a.ts": 'import "./b.etsx"; export const a = <number>1;',
+        "a.ts": 'import "./b.tsx"; export const a = <number>1;',
         "ambient.d.ts": "export const ambient: string;",
-        "b.etsx": 'import "./a.ts"; export const view = <div />;',
+        "b.tsx": 'import "./a.ts"; export const view = <div />;',
       },
       1,
-      "Import cycle: a.ts -> b.etsx -> a.ts",
+      "Import cycle: a.ts -> b.tsx -> a.ts",
     );
     for (const extension of ["mts", "cts"]) {
       const file = `broken.${extension}`;
@@ -258,7 +258,7 @@ test("checks runtime import cycles involving .etsx and TypeScript", async () => 
     }
     await verify(
       "syntax error in an otherwise unreachable source",
-      { "a.ts": "export const a = 1;", "broken.etsx": "export const = ;" },
+      { "a.ts": "export const a = 1;", "broken.tsx": "export const = ;" },
       2,
       parseError,
     );

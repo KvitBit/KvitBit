@@ -322,11 +322,7 @@ function ExistingContactContent({
   return (
     <>
       {contact.remote !== undefined && !contact.archived && (
-        <RefreshSourceContact
-          workspace={detail.workspace}
-          contactId={contact.id}
-          onRefreshed={data.contactRemote.reload}
-        />
+        <RefreshSourceContact workspace={detail.workspace} contactId={contact.id} />
       )}
       <ContactDetailView
         {...detail}

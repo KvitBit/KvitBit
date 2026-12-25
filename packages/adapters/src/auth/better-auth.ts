@@ -13,10 +13,13 @@
  *
  * Not wired yet: the `expo` plugin of section 2.7 (`@better-auth/expo` is not a dependency).
  */
-import { apiKey } from "@better-auth/api-key";
 import { cimd } from "@better-auth/cimd";
 import { fetchClientMetadataResource } from "@better-auth/cimd/node";
-import { type ClientMetadataResourceFetch, oauthProvider } from "@better-auth/oauth-provider";
+import {
+  type ClientMetadataResourceFetch,
+  type OAuthOptions,
+  oauthProvider,
+} from "@better-auth/oauth-provider";
 import { passkey } from "@better-auth/passkey";
 import {
   type BotScope,
@@ -31,7 +34,6 @@ import {
 } from "@kvitbit/api-contract";
 import {
   account,
-  apikey,
   oauthAccessToken,
   oauthClient,
   oauthClientAssertion,
@@ -69,19 +71,17 @@ import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type { BotProtection } from "../altcha";
-import { API_KEY_PREFIX } from "./api-key";
 import type { EmailRateLimiter } from "./email-rate-limit";
 import { googleEmailAllowed } from "./google-email";
 import { generateId } from "./ids";
 
 /** The Better Auth tables of `@kvitbit/db`, keyed by the model names the adapter looks up. */
-export const authTables = {
+const authTables = {
   user,
   session,
   account,
   verification,
   rateLimit,
-  apikey,
   passkey: passkeyTable,
   oauthClient,
   oauthConsent,
@@ -101,7 +101,7 @@ const BOT_PROTECTED_PATHS: Readonly<Record<string, BotScope>> = {
 };
 
 /** Header carrying the base64 ALTCHA payload. */
-const BOT_PROOF_HEADER = "x-altcha";
+export const BOT_PROOF_HEADER = "x-altcha";
 
 type Sender<Data> = (data: Data, request?: Request) => Promise<void>;
 interface LinkData {
@@ -110,7 +110,7 @@ interface LinkData {
 }
 
 /** A before hook in Better Auth's native plugin form: dispatch keeps its return value. */
-export type BeforeHook = NonNullable<NonNullable<BetterAuthPlugin["hooks"]>["before"]>[number];
+type BeforeHook = NonNullable<NonNullable<BetterAuthPlugin["hooks"]>["before"]>[number];
 
 type AfterHook = NonNullable<NonNullable<BetterAuthPlugin["hooks"]>["after"]>[number];
 
@@ -172,6 +172,8 @@ export interface AuthConfig {
   /** OAuth sign-in and consent pages of the web app (flow 10.8). */
   readonly oauthLoginPage: string;
   readonly oauthConsentPage: string;
+  /** Optional OAuth provider `postLogin` binding (workspace grant referenceId). */
+  readonly oauthPostLogin?: OAuthOptions<string[]>["postLogin"] | undefined;
   /** The MCP resource URL (`https://<host>/mcp`) every token is bound to (RFC 8707). */
   readonly mcpResource: string;
   /**
@@ -188,39 +190,16 @@ export interface AuthConfig {
 }
 
 /**
- * The `apiKey` plugin with the Kvitbit columns of `auth.apikey` (Workspace binding, creator,
- * access mode, scopes) added to its schema. The plugin never writes them, and its routes are
- * disabled, so declaring them only keeps Better Auth's schema check (`validateSchema`) on.
+ * Stock Better Auth OAuth consent management paths disabled so Kvitbit's Core `Credentials`
+ * module and `/api/v1/workspaces/:workspaceId/connected-apps` remain the sole authority over
+ * Workspace MCP grants (ADR-0017).
  */
-const apiKeyPlugin = () => {
-  const plugin = apiKey({ defaultPrefix: API_KEY_PREFIX, enableMetadata: true });
-  return {
-    ...plugin,
-    schema: {
-      ...plugin.schema,
-      apikey: {
-        ...plugin.schema.apikey,
-        fields: {
-          ...plugin.schema.apikey.fields,
-          workspaceId: { type: "string", required: true, input: false } as const,
-          createdBy: { type: "string", required: true, input: false } as const,
-          access: { type: "string", required: true, input: false } as const,
-          scopes: { type: "string[]", required: true, input: false } as const,
-        },
-      },
-    },
-  };
-};
-
-/**
- * Every route the `apiKey` plugin registers. Better Auth has no switch for them, so they are
- * all disabled: apps/server issues and checks keys itself (`./api-key`), and the plugin only
- * contributes its schema.
- */
-export const API_KEY_PLUGIN_PATHS: ReadonlyArray<string> = Arr.map(
-  Rec.values(apiKeyPlugin().endpoints),
-  (endpoint) => endpoint.path,
-);
+export const OAUTH_CONSENT_DISABLED_PATHS = [
+  "/oauth2/get-consent",
+  "/oauth2/get-consents",
+  "/oauth2/update-consent",
+  "/oauth2/delete-consent",
+] as const;
 
 const failureOf = <E>(exit: Exit.Exit<unknown, E>): E | undefined => {
   if (Exit.isSuccess(exit)) return undefined;
@@ -332,7 +311,10 @@ const oauthAuthorizeHook = (mcpResource: string): BeforeHook => ({
   handler: createAuthMiddleware((ctx) =>
     runAuthPromise(
       Effect.gen(function* () {
-        const raw = ctx.method === "POST" && isObject(ctx.body) ? ctx.body : ctx.query;
+        // Provider continuations carry authorization params in `query` even on POST.
+        const isContinuation = "authorizeSettings" in ctx;
+        const raw =
+          !isContinuation && ctx.method === "POST" && isObject(ctx.body) ? ctx.body : ctx.query;
         const params = decodeAuthorizeParams(raw).pipe(Option.getOrUndefined);
         if (!isNonEmptyString(params?.state)) {
           return yield* Effect.fail(invalidRequest("state is required"));
@@ -1220,7 +1202,7 @@ export const authOptions = (config: AuthConfig) => {
     account: {
       accountLinking: { allowUnlinkingAll: true },
     },
-    disabledPaths: [...API_KEY_PLUGIN_PATHS],
+    disabledPaths: [...OAUTH_CONSENT_DISABLED_PATHS],
     emailAndPassword: {
       enabled: true,
       // No session until the address is verified (rule A7).
@@ -1276,7 +1258,6 @@ export const authOptions = (config: AuthConfig) => {
         },
       }),
       sessionBearer,
-      apiKeyPlugin(),
       oauthProvider({
         scopes: [...OAUTH_SCOPES_SUPPORTED],
         clientRegistrationDefaultScopes: [OAUTH_DEFAULT_SCOPE],
@@ -1289,6 +1270,7 @@ export const authOptions = (config: AuthConfig) => {
         },
         loginPage: config.oauthLoginPage,
         consentPage: config.oauthConsentPage,
+        ...(config.oauthPostLogin === undefined ? undefined : { postLogin: config.oauthPostLogin }),
         // Opaque access tokens checked against their row on every MCP call (section 6.2).
         disableJwtPlugin: true,
         // MCP clients register themselves (RFC 7591); they are public clients with PKCE.

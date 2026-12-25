@@ -1,15 +1,5 @@
-import * as Fn from "effect/Function";
-import * as Predicate from "effect/Predicate";
-import * as Schema from "effect/Schema";
 /**
- * Live `EmailSender` port wiring under the typed-mode contract:
- * - `production`: real transport (`resend`, `smtp`, or `resend+smtp`) + explicit `EMAIL_FROM`
- *   required at boot, wrapped with structured delivery-failure logging. Non-prod modes (`capture`,
- *   `console`, `disabled`) and missing config fail fast at layer construction — there is no
- *   runtime reject-stub.
- * - `staging` / `preview`: real transport + explicit `EMAIL_FROM` required unless
- *   `KVITBIT_EMAIL_MODE=capture` or `KVITBIT_EMAIL_MODE=console` is explicitly declared.
- * - `development` / `test`: zero-config local DX (`console`/`capture`).
+ * Live `EmailSender` port wiring under the typed-mode contract (`@kvitbit/config-contract`).
  */
 
 import {
@@ -24,11 +14,14 @@ import {
 import { EmailRejected, EmailSender } from "@kvitbit/domain/ports";
 import type * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
+import * as Fn from "effect/Function";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import * as EffectRecord from "effect/Record";
 import * as Redacted from "effect/Redacted";
+import * as Schema from "effect/Schema";
 import {
   BootRuntimeConfig,
   type KvitbitEnv,
@@ -116,15 +109,12 @@ export const parseSmtpUrl = (
   };
 };
 
-const acquireSmtpSender = (rawUrl: Redacted.Redacted<string> | undefined, from: string) => {
-  const { transport, domain } = parseSmtpUrl(rawUrl === undefined ? "" : Redacted.value(rawUrl));
+const acquireSmtpSender = (smtpUrl: Redacted.Redacted<string>, from: string) => {
+  const { transport, domain } = smtpUrl.pipe(Redacted.value, parseSmtpUrl);
   return Layer.build(layerSmtp(transport, { from, messageIdDomain: domain })).pipe(
     Effect.flatMap((ctx) => Effect.provide(EmailSender, ctx)),
   );
 };
-
-const acquireResendSender = ({ resendApiKey, from }: ResolvedEmailConfig) =>
-  makeResendEmailSender({ apiKey: resendApiKey ?? Redacted.make(""), from });
 
 const acquireEmailSender = Effect.fnUntraced(function* (resolved: ResolvedEmailConfig) {
   switch (resolved.mode) {
@@ -133,11 +123,14 @@ const acquireEmailSender = Effect.fnUntraced(function* (resolved: ResolvedEmailC
     case "capture":
       return yield* makeCaptureEmailSender;
     case "resend":
-      return yield* acquireResendSender(resolved);
+      return yield* makeResendEmailSender({ apiKey: resolved.resendApiKey, from: resolved.from });
     case "smtp":
       return yield* acquireSmtpSender(resolved.smtpUrl, resolved.from);
     case "resend+smtp": {
-      const resend = yield* acquireResendSender(resolved);
+      const resend = yield* makeResendEmailSender({
+        apiKey: resolved.resendApiKey,
+        from: resolved.from,
+      });
       const smtp = yield* acquireSmtpSender(resolved.smtpUrl, resolved.from);
       return makeFallbackEmailSender({ primary: resend, secondary: smtp });
     }
@@ -185,8 +178,14 @@ export const EmailSenderLive: Layer.Layer<EmailSender, Config.ConfigError, BootR
         {
           mode: boot.email.mode,
           from: boot.email.from,
-          resendApiKey: Option.fromUndefinedOr(boot.email.resendApiKey),
-          smtpUrl: Option.fromUndefinedOr(boot.email.smtpUrl),
+          resendApiKey:
+            boot.email.mode === "resend" || boot.email.mode === "resend+smtp"
+              ? Option.some(boot.email.resendApiKey)
+              : Option.none(),
+          smtpUrl:
+            boot.email.mode === "smtp" || boot.email.mode === "resend+smtp"
+              ? Option.some(boot.email.smtpUrl)
+              : Option.none(),
         },
         boot.env,
       ),

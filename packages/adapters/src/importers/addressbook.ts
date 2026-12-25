@@ -2,14 +2,14 @@
  * Standard address book parsers: CSV contacts and vCard (.vcf).
  */
 
+import type { ContactRole } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
+import * as Result from "effect/Result";
 import * as EffectString from "effect/String";
+import { parseVCards, type VCardContact } from "../vcard";
 import type { ParsedFragment } from "./fakturoidXml";
 import { parseCountry, parseEmails } from "./normalize";
-import type { ImportedContact } from "./types";
-
-const VCARD_BEGIN_RE = /BEGIN:VCARD/i;
-const TRAILING_SEMI_RE = /;+$/;
+import type { ImportedContact, ImportWarning } from "./types";
 
 const splitCsvLine = (line: string, delimiter: string): ReadonlyArray<string> => {
   const out: Array<string> = [];
@@ -63,6 +63,7 @@ export const parseContactsCsv = (csv: string): ParsedFragment => {
   const delimiter = EffectString.includes(";")(headerLine) ? ";" : ",";
   const headers = EffectArray.map(splitCsvLine(headerLine, delimiter), EffectString.toLowerCase);
   const contacts: Array<ImportedContact> = [];
+  const warnings: Array<ImportWarning> = [];
 
   for (let i = 1; i < lines.length; i += 1) {
     const row = lines[i];
@@ -74,8 +75,9 @@ export const parseContactsCsv = (csv: string): ParsedFragment => {
     if (name === null) {
       continue;
     }
+    const externalId = `csv-contact-${i}`;
     contacts.push({
-      externalId: `csv-contact-${i}`,
+      externalId,
       name,
       roles: ["customer"],
       ico: pickColumn(headers, vals, ["ico", "ičo", "registration_no", "ic"]),
@@ -84,7 +86,12 @@ export const parseContactsCsv = (csv: string): ParsedFragment => {
         street: pickColumn(headers, vals, ["street", "ulice"]),
         city: pickColumn(headers, vals, ["city", "město", "mesto"]),
         postalCode: pickColumn(headers, vals, ["zip", "postal_code", "psč", "psc"]),
-        country: parseCountry(pickColumn(headers, vals, ["country", "země", "zeme"])),
+        country: parseCountry(pickColumn(headers, vals, ["country", "země", "zeme"]), {
+          entity: "contact",
+          externalId,
+          contactName: name,
+          warnings,
+        }),
       },
       billingEmails: parseEmails([pickColumn(headers, vals, ["email", "e-mail"])]),
       phone: pickColumn(headers, vals, ["phone", "telefon", "tel"]),
@@ -92,64 +99,67 @@ export const parseContactsCsv = (csv: string): ParsedFragment => {
     });
   }
 
-  return { contacts, documents: [], expenses: [], warnings: [] };
+  return { contacts, documents: [], expenses: [], warnings };
 };
 
-const getVcardProp = (block: string, prefix: string): string | null => {
-  const re = new RegExp(`^${prefix}(?:;[^:]*)?:(.*)$`, "im");
-  const raw = re.exec(block)?.[1];
-  if (raw === undefined) {
-    return null;
-  }
-  const val = EffectString.trim(raw);
-  return val.length > 0 ? val : null;
+const vcardRoles = (raw: ReadonlyArray<string>): readonly [ContactRole, ...Array<ContactRole>] => {
+  const valid = EffectArray.filter(
+    raw,
+    (role): role is ContactRole => role === "customer" || role === "supplier",
+  );
+  const [first, ...rest] = valid;
+  return first === undefined ? ["customer"] : [first, ...rest];
 };
 
-const trimOrNull = (raw: string | undefined): string | null => {
-  if (raw === undefined) {
-    return null;
-  }
-  const trimmed = EffectString.trim(raw);
-  return trimmed.length > 0 ? trimmed : null;
-};
-
-const parseVcardAddress = (adrRaw: string | null) => {
-  const adr = adrRaw !== null ? EffectString.split(";")(adrRaw) : [];
+const toImportedVCard = (
+  card: VCardContact,
+  index: number,
+  warnings: Array<ImportWarning>,
+): ImportedContact | null => {
+  const name = card.organization ?? (card.name.length > 0 ? card.name : null);
+  if (name === null) return null;
+  const externalId = card.uid ?? `vcard-${index}`;
   return {
-    street: trimOrNull(adr[2]),
-    city: trimOrNull(adr[3]),
-    postalCode: trimOrNull(adr[5]),
-    country: parseCountry(adr[6]),
+    externalId,
+    name,
+    roles: vcardRoles(card.roles),
+    ico: card.ico,
+    dic: card.dic,
+    address: {
+      street: card.street,
+      city: card.city,
+      postalCode: card.postalCode,
+      country: parseCountry(card.country, {
+        entity: "contact",
+        externalId,
+        contactName: name,
+        warnings,
+      }),
+    },
+    billingEmails: parseEmails(card.emails),
+    phone: card.phone,
+    note: card.note,
   };
 };
 
 export const parseVcard = (vcf: string): ParsedFragment => {
-  const blocks = EffectArray.drop(1)(EffectString.split(VCARD_BEGIN_RE)(vcf));
-  const contacts: Array<ImportedContact> = [];
-
-  for (let i = 0; i < blocks.length; i += 1) {
-    const block = blocks[i];
-    if (block === undefined) {
-      continue;
-    }
-    const org = getVcardProp(block, "ORG");
-    const name =
-      org !== null ? EffectString.replace(TRAILING_SEMI_RE, "")(org) : getVcardProp(block, "FN");
-    if (name === null || name.length === 0) {
-      continue;
-    }
-    contacts.push({
-      externalId: `vcard-${i}`,
-      name,
-      roles: ["customer"],
-      ico: null,
-      dic: null,
-      address: parseVcardAddress(getVcardProp(block, "ADR")),
-      billingEmails: parseEmails([getVcardProp(block, "EMAIL")]),
-      phone: getVcardProp(block, "TEL"),
-      note: getVcardProp(block, "NOTE"),
+  const warnings: Array<ImportWarning> = [];
+  const parsed = parseVCards(vcf);
+  if (Result.isFailure(parsed)) {
+    warnings.push({
+      entity: "file",
+      externalId: "vcard",
+      code: "vcard.parse_error",
+      message: `Failed to parse vCard (${parsed.failure.reason} at line ${parsed.failure.line}).`,
     });
+    return { contacts: [], documents: [], expenses: [], warnings };
   }
-
-  return { contacts, documents: [], expenses: [], warnings: [] };
+  const contacts: Array<ImportedContact> = [];
+  for (let i = 0; i < parsed.success.length; i += 1) {
+    const card = parsed.success[i];
+    if (card === undefined) continue;
+    const contact = toImportedVCard(card, i, warnings);
+    if (contact !== null) contacts.push(contact);
+  }
+  return { contacts, documents: [], expenses: [], warnings };
 };

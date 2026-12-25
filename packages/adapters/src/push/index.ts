@@ -8,7 +8,7 @@ export {
   layerPushTokenCipher,
   layerUnconfiguredPushTokenCipher,
 } from "./cipher";
-export { FcmServiceAccount, makeFcmPushSender, parseFcmServiceAccount } from "./fcm";
+export { makeFcmPushSender, parseFcmServiceAccount } from "./fcm";
 export {
   type CapturePushSender,
   disabledPushSender,

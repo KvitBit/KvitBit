@@ -1,12 +1,12 @@
+import { pragueDate } from "@kvitbit/domain/engines";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import { CachePlanner } from "../cache";
 import type { ScopeStorage } from "../ports";
-import { pendingDelta } from "../progress";
 import { LocalQuery } from "../query";
-import type { CachedList, CachedRecord } from "../schema";
+import type { CachedCollection, CachedList, CachedRecord, CollectionProgress } from "../schema";
 
 const identity = { id: Schema.String, revision: Schema.Int };
 const document = Schema.decodeUnknownOption(
@@ -27,7 +27,12 @@ const expense = Schema.decodeUnknownOption(
   Schema.Struct({
     ...identity,
     status: Schema.String,
-    supplier: Schema.NullOr(Schema.Struct({ name: Schema.String })),
+    supplier: Schema.NullOr(
+      Schema.Struct({
+        name: Schema.String,
+        contactId: Schema.String.pipe(Schema.NullOr, Schema.optional),
+      }),
+    ),
     supplierDocumentNumber: Schema.NullOr(Schema.String),
     variableSymbol: Schema.NullOr(Schema.String),
     issuedOn: Schema.NullOr(Schema.String),
@@ -97,6 +102,7 @@ const summary = (row: CachedRecord): Item | undefined => {
       const { supplier, attachments, payment, ...fields } = decoded.value;
       return {
         ...fields,
+        supplierContactId: supplier?.contactId ?? null,
         supplierName: supplier?.name ?? null,
         attachments: attachments.length,
         settlement: payment.settlement,
@@ -111,14 +117,20 @@ const summary = (row: CachedRecord): Item | undefined => {
   }
 };
 
+/** Projects a confirmed cached record to its list item shape (including unpaged price list items). */
+export const listSummaryOf = (row: CachedRecord): Item | undefined => {
+  if (row.collection === "priceListItems") return record(row.body) ? row.body : undefined;
+  return summary(row);
+};
+
 const replacements = Effect.fn("Backfill.replacements")(function* (
   storage: ScopeStorage,
-  marker: CachedList,
+  collection: CachedCollection,
   ids: readonly string[],
 ) {
   const rows = new Map<string, Item>();
   for (const id of ids) {
-    const saved = yield* storage.readRecord(marker.collection, id);
+    const saved = yield* storage.readRecord(collection, id);
     if (Option.isNone(saved) || saved.value.stale || saved.value.raced === true) return;
     const item = summary(saved.value);
     if (item?.["id"] !== id || item["revision"] !== saved.value.revision) return;
@@ -162,12 +174,12 @@ const replaceItems = (list: CachedList, rows: Map<string, Item>, seenIds: Set<st
 
 export const repairDelta = Effect.fn("Backfill.repairDelta")(function* (
   storage: ScopeStorage,
-  marker: CachedList,
+  marker: CollectionProgress,
   now: number,
 ) {
-  const delta = pendingDelta(marker.body);
-  if (Option.isNone(delta) || !CachePlanner.isListFresh({ ...marker, stale: false }, now)) return;
-  const rows = yield* replacements(storage, marker, delta.value.changed);
+  const delta = marker.delta;
+  if (delta === null || !CachePlanner.isProgressFresh({ ...marker, stale: false }, now)) return;
+  const rows = yield* replacements(storage, marker.collection, delta.changed);
   if (rows === undefined) return;
   const lists: CachedList[] = [];
   const seen = new Set<string>();
@@ -184,7 +196,13 @@ export const repairDelta = Effect.fn("Backfill.repairDelta")(function* (
     if (!CachePlanner.isListFresh(list, now)) return;
     const body = replaceItems(list, rows, seenIds);
     if (body === undefined) return;
-    lists.push({ ...list, body, derived: true, storedAt: Math.max(now, list.storedAt + 1) });
+    lists.push({
+      ...list,
+      body,
+      derived: true,
+      validForDate: marker.collection === "documents" ? pragueDate(now) : null,
+      storedAt: Math.max(now, list.storedAt + 1),
+    });
     cursor = body.nextCursor;
   } while (cursor !== null);
   return rows.size === 0 ? lists : undefined;

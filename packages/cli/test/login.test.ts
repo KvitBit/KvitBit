@@ -61,8 +61,7 @@ describe("kvitbit login & logout", () => {
     const file = files.configFile(out.configDir);
     expect(await files.mode(file)).toBe(0o600);
     expect(parseJson(await files.read(file))).toEqual({
-      apiKey: API_KEY,
-      workspaceId: WORKSPACE,
+      credential: { _tag: "Config", apiKey: API_KEY, workspaceId: WORKSPACE },
     });
   });
 
@@ -164,8 +163,7 @@ describe("kvitbit login & logout", () => {
     expect(out.requests[0]?.headers).toMatchObject({ authorization: `Bearer ${API_KEY}` });
     const file = files.configFile(out.configDir);
     expect(parseJson(await files.read(file))).toEqual({
-      apiKey: API_KEY,
-      workspaceId: WORKSPACE,
+      credential: { _tag: "Config", apiKey: API_KEY, workspaceId: WORKSPACE },
       baseUrl: "http://localhost:8080",
     });
 
@@ -238,8 +236,7 @@ describe("kvitbit login & logout", () => {
     // config.json names the keyring account, never the raw API key.
     const file = files.configFile(out.configDir);
     expect(parseJson(await files.read(file))).toEqual({
-      workspaceId: WORKSPACE,
-      keyringAccount: account,
+      credential: { _tag: "Keychain", account, workspaceId: WORKSPACE },
     });
 
     // config show reports source "keychain".
@@ -285,8 +282,7 @@ describe("kvitbit login & logout", () => {
     expect(keyring.size).toBe(0);
     const file = files.configFile(first.configDir);
     expect(parseJson(await files.read(file))).toEqual({
-      apiKey: unsafeKey,
-      workspaceId: WORKSPACE,
+      credential: { _tag: "Config", apiKey: unsafeKey, workspaceId: WORKSPACE },
     });
 
     const shown = await runCli(["config", "show", "--json"], {
@@ -310,11 +306,11 @@ describe("kvitbit login & logout", () => {
       configDir: first.configDir,
     });
     expect(second.json).toMatchObject({ storage: "keychain" });
-    const [secondAccount] = [...keyring.keys()];
+    const [secondAccount = ""] = [...keyring.keys()];
     expect(keyring.size).toBe(1);
     expect(secondAccount).not.toBe(firstAccount);
-    expect(parseJson(await files.read(files.configFile(first.configDir)))).toMatchObject({
-      keyringAccount: secondAccount,
+    expect(parseJson(await files.read(files.configFile(first.configDir)))).toEqual({
+      credential: { _tag: "Keychain", account: secondAccount, workspaceId: WORKSPACE },
     });
   });
 
@@ -362,7 +358,108 @@ describe("kvitbit login & logout", () => {
       },
     );
     expect(defaults.code).toBe(CLI_EXIT_CODE.ok);
-    expect(parseJson(await files.read(file))).toEqual({ apiKey: API_KEY, workspaceId: WORKSPACE });
+    expect(parseJson(await files.read(file))).toEqual({
+      credential: { _tag: "Config", apiKey: API_KEY, workspaceId: WORKSPACE },
+    });
+  });
+
+  test("logout invokes the optional CredentialRevoker seam and always cleans local credentials", async () => {
+    const keyring = new Map<string, string>();
+    const loggedIn = await runCli(["login", "--api-key-stdin", "--json"], {
+      keyring,
+      stdin: `${API_KEY}\n`,
+      replies: [{ status: 200, body: whoami() }],
+    });
+    expect(loggedIn.code).toBe(CLI_EXIT_CODE.ok);
+
+    const revokedTargets: Array<{ baseUrl: string; apiKey: string; workspaceId: string }> = [];
+    const out = await runCli(["logout", "--json"], {
+      configDir: loggedIn.configDir,
+      keyring,
+      revoker: {
+        revoke: (target) =>
+          Effect.sync(() => {
+            revokedTargets.push(target);
+            return "revoked" as const;
+          }),
+      },
+    });
+    expect(out.code).toBe(CLI_EXIT_CODE.ok);
+    expect(revokedTargets).toEqual([
+      { baseUrl: "https://kvitbit.com", apiKey: API_KEY, workspaceId: WORKSPACE },
+    ]);
+    expect(out.json).toEqual({
+      path: files.configFile(loggedIn.configDir),
+      removed: true,
+      revoked: true,
+    });
+    expect(keyring.size).toBe(0);
+    expect(await files.exists(files.configFile(loggedIn.configDir))).toBe(false);
+
+    // Best-effort revocation failure still removes local config and keyring entries.
+    const second = await runCli(["login", "--api-key-stdin", "--json"], {
+      keyring,
+      stdin: `${API_KEY}\n`,
+      replies: [{ status: 200, body: whoami() }],
+    });
+    const failedRevoke = await runCli(["logout"], {
+      configDir: second.configDir,
+      keyring,
+      revoker: { revoke: () => Effect.succeed("failed") },
+    });
+    expect(failedRevoke.code).toBe(CLI_EXIT_CODE.ok);
+    expect(failedRevoke.stdout).toContain("Signed out locally");
+    expect(keyring.size).toBe(0);
+    expect(await files.exists(files.configFile(second.configDir))).toBe(false);
+  });
+
+  test("logout with CredentialRevokerLive calls POST /api/v1/cli-auth/revoke with bearer API key", async () => {
+    const keyring = new Map<string, string>();
+    const loggedIn = await runCli(["login", "--api-key-stdin", "--json"], {
+      keyring,
+      stdin: `${API_KEY}\n`,
+      replies: [{ status: 200, body: whoami() }],
+    });
+    expect(loggedIn.code).toBe(CLI_EXIT_CODE.ok);
+
+    const out = await runCli(["logout", "--json"], {
+      configDir: loggedIn.configDir,
+      keyring,
+      revoker: "live",
+      replies: [{ status: 204 }],
+    });
+    expect(out.code).toBe(CLI_EXIT_CODE.ok);
+    expect(out.json).toEqual({
+      path: files.configFile(loggedIn.configDir),
+      removed: true,
+      revoked: true,
+    });
+    expect(out.requests).toHaveLength(1);
+    expect(out.requests[0]?.method).toBe("POST");
+    expect(out.requests[0]?.url.pathname).toBe("/api/v1/cli-auth/revoke");
+    expect(out.requests[0]?.headers["authorization"]).toBe(`Bearer ${API_KEY}`);
+    expect(keyring.size).toBe(0);
+    expect(await files.exists(files.configFile(loggedIn.configDir))).toBe(false);
+
+    // Transport error during live revoke falls back cleanly and still removes local credentials.
+    const second = await runCli(["login", "--api-key-stdin", "--json"], {
+      keyring,
+      stdin: `${API_KEY}\n`,
+      replies: [{ status: 200, body: whoami() }],
+    });
+    const offline = await runCli(["logout", "--json"], {
+      configDir: second.configDir,
+      keyring,
+      revoker: "live",
+      replies: [{ status: 0, transportError: true }],
+    });
+    expect(offline.code).toBe(CLI_EXIT_CODE.ok);
+    expect(offline.json).toEqual({
+      path: files.configFile(second.configDir),
+      removed: true,
+      revoked: false,
+    });
+    expect(keyring.size).toBe(0);
   });
 
   test("rejects an authorize URL that is not an https approval page", async () => {

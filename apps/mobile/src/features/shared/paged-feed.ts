@@ -7,20 +7,20 @@ import {
   UiError,
 } from "@kvitbit/ui-port/api";
 import type { LocalStoreService } from "@kvitbit/ui-port/local";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
 import { type Dispatch, type SetStateAction, useEffect, useState } from "react";
 import {
   type ApiRunner,
+  type ForkReloadEffect,
   type StoreChangeFilter,
   useApi,
   useReloadSignal,
   useStoreChanges,
 } from "../../runtime/api-runtime";
-import { runFeatureCallback } from "./ui-effect";
 
 // A scan may take longer than a single request. Time out each read independently.
-export const feedRequest = Effect.timeout(DEFAULT_TIMEOUT);
+const feedRequest = Effect.timeout(DEFAULT_TIMEOUT);
 
 export interface PagedFeedRequest<A, E> {
   readonly load: ((store: LocalStoreService) => Effect.Effect<A, E>) | null;
@@ -60,46 +60,35 @@ const readPagedFeed = <A, E>(
     return yield* load(localStore.value);
   });
 
-const publishPagedFeed = <A, E>(
-  setState: Dispatch<SetStateAction<Remote<A>>>,
-  exit: Exit.Exit<A, E | UiError>,
-) =>
-  setState((current) =>
-    Exit.isSuccess(exit)
-      ? RemoteOps.ready(exit.value)
-      : RemoteOps.fail(current, fromCause(exit.cause)),
-  );
-
 const connectPagedFeed = <A, E>({
   load,
   setState,
-  signal,
+  fork,
   store,
 }: {
   readonly load: StoreFeed<A, E>;
   readonly setState: Dispatch<SetStateAction<Remote<A>>>;
-  readonly signal: AbortSignal;
+  readonly fork: ForkReloadEffect;
   readonly store: ApiRunner["store"];
 }) => {
-  let live = true;
   setState((current) => RemoteOps.load(current));
-  const interrupt = runFeatureCallback({
-    effect: readPagedFeed(store, load),
-    onExit: (exit) => {
-      if (live && !signal.aborted) publishPagedFeed(setState, exit);
-    },
-  });
-  return () => {
-    live = false;
-    interrupt();
-  };
+  return fork(
+    readPagedFeed(store, load).pipe(
+      Effect.tap((value) => Effect.sync(() => setState(RemoteOps.ready(value)))),
+      Effect.catchCause((cause) =>
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.void
+          : Effect.sync(() => setState((current) => RemoteOps.fail(current, fromCause(cause)))),
+      ),
+    ),
+  );
 };
 
 export function usePagedFeed<A, E>(request: PagedFeedRequest<A, E>) {
   const { load } = request;
   const { store } = useApi();
   const [state, setState] = useState<Remote<A>>(RemoteOps.idle);
-  const [signal, reload] = useReloadSignal();
+  const [fork, reload] = useReloadSignal();
   const filter: StoreChangeFilter = {
     workspaceId: request.workspaceId,
     collections: request.collections,
@@ -107,9 +96,9 @@ export function usePagedFeed<A, E>(request: PagedFeedRequest<A, E>) {
   useStoreChanges({ enabled: load !== null, filter, onChange: reload });
 
   useEffect(() => {
-    if (load === null || signal.aborted) return;
-    return connectPagedFeed({ load, setState, signal, store });
-  }, [load, store, signal]);
+    if (load === null) return;
+    return connectPagedFeed({ load, setState, fork, store });
+  }, [load, store, fork]);
 
   return { state, reload };
 }

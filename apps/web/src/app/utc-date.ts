@@ -1,15 +1,19 @@
+import { addDays, pragueDate, pragueStartOfDay } from "@kvitbit/domain/engines";
 import * as Clock from "effect/Clock";
-import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import { documentVisible } from "./browser";
 
-export const utcDateAt = (now: number) => DateTime.formatIsoDateUtc(DateTime.makeUnsafe(now));
+/** Current business date in Europe/Prague (core-ports section 1). */
+export const pragueDateAt = (now: number) => pragueDate(now);
 
-const millisPerDay = 86_400_000;
+/** Milliseconds until the next Europe/Prague midnight (handles CET/CEST DST transitions). */
+export const millisUntilPragueMidnight = (now: number): number =>
+  Math.max(1, pragueStartOfDay(addDays(pragueDate(now), 1)) - now);
+
 const sleepUntilMidnight = Effect.flatMap(Clock.currentTimeMillis, (now) =>
-  Effect.sleep(Duration.millis((Math.floor(now / millisPerDay) + 1) * millisPerDay - now)),
+  Effect.sleep(Duration.millis(millisUntilPragueMidnight(now))),
 );
 
 // A background tab can miss its timer. Check its date as soon as it becomes visible again.
@@ -17,7 +21,7 @@ export const browserDates = Stream.suspend(() =>
   Stream.make(undefined).pipe(
     Stream.concat(Stream.fromEffectRepeat(sleepUntilMidnight)),
     Stream.merge(documentVisible),
-    Stream.mapEffect(() => Effect.map(Clock.currentTimeMillis, utcDateAt)),
+    Stream.mapEffect(() => Effect.map(Clock.currentTimeMillis, pragueDateAt)),
     Stream.changes,
   ),
 );

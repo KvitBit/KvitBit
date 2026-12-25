@@ -12,11 +12,10 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { act } from "react";
 import { ApiProvider } from "../../runtime/api-provider-view";
-import { SessionProvider } from "../../session/session-provider";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { eventually } from "../../testing/eventually";
 import { lookupResponse } from "../../testing/lookups";
-import { TestProviders } from "../../testing/providers";
+import { SignedInTestSession, TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
 import { installUiShim, restoreRealUi } from "../../testing/ui-stand-in";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
@@ -319,7 +318,7 @@ describe("Tax regime, Numbering series, and Bank accounts autosave", () => {
   ) =>
     root.render(
       <TestProviders locale="en" overlay={overlay}>
-        <SessionProvider origin={origin}>
+        <SignedInTestSession origin={origin} token={null}>
           <ApiProvider token={null} origin={origin}>
             <WorkspaceProvider
               workspace={makeWorkspaceSummary({ role })}
@@ -329,7 +328,7 @@ describe("Tax regime, Numbering series, and Bank accounts autosave", () => {
               {node}
             </WorkspaceProvider>
           </ApiProvider>
-        </SessionProvider>
+        </SignedInTestSession>
       </TestProviders>,
     );
 

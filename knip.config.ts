@@ -1,4 +1,3 @@
-import { transformEtsx } from "@kvitbit/effect-ui-jsx";
 import type { KnipConfig } from "knip";
 
 export default {
@@ -9,18 +8,14 @@ export default {
     "**/generated/**": ["exports", "types", "duplicates"],
     // ExpensePatch intentionally aliases ExpenseInput in the domain contract.
     "packages/domain/src/modules/expenses.ts": ["duplicates"],
-    // Loaded dynamically from Vite's built SSR output in tooling.test.mjs.
-    "packages/effect-ui-jsx/test/vite-entry.ts": ["exports"],
+    // Deployed byte-for-byte to the T3 workflow runtime; it exports more than the repo imports.
+    "scripts/alert-inbox/workflow/kvitbit-alert-inbox-lib/gcm.ts": ["exports", "types"],
+    // Its `./lib/` imports are the t3-workflows library on the T3 host, not vendored here.
+    "scripts/alert-inbox/workflow/kvitbit-alert-inbox.ts": ["unresolved"],
     // Intentional error fixture checked by tooling.test.mjs.
-    "packages/effect-ui-jsx/test/fixtures/errors.etsx": ["unresolved", "exports", "types"],
-  },
-  compilers: {
-    etsx: (source, fileName) => {
-      const result = transformEtsx(source, { fileName });
-      const diagnostic = result.diagnostics?.[0];
-      if (diagnostic !== undefined) throw new Error(`${fileName}: ${diagnostic.messageText}`);
-      return result.text;
-    },
+    "packages/effect-ui-jsx/test/fixtures/errors.tsx": ["unresolved", "exports", "types"],
+    // Implicit TypeScript/Vite jsxImportSource runtime hooks (`jsx`, `jsxs`, `jsxDEV`, `Fragment`, `JSX`).
+    "packages/effect-ui-jsx/src/jsx-{,dev-}runtime.ts": ["exports", "types"],
   },
   workspaces: {
     ".": {
@@ -58,15 +53,10 @@ export default {
     },
     "apps/web": {
       entry: ["public/push-sw.js", "src/entry-server.ts", "test/**/*.test.ts"],
-      project: ["**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx,etsx,css}", "!test/verify/fixtures/**"],
+      project: ["**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx,css}", "!test/verify/fixtures/**"],
     },
     "infra/alchemy": {
-      entry: [
-        "alchemy.run.ts",
-        "preview.run.ts",
-        "src/mail-forwarder/server.ts",
-        "test/**/*.test.ts",
-      ],
+      entry: ["alchemy.run.ts", "foundation.run.ts", "preview.run.ts", "test/**/*.test.ts"],
     },
     "packages/cli": {
       includeEntryExports: true,
@@ -82,9 +72,8 @@ export default {
     },
     "packages/effect-ui-jsx": {
       includeEntryExports: true,
-      vite: { config: ["test/vite.config.ts"] },
-      entry: ["test/**/*.test.{ts,mjs}", "test/vite-entry.ts", "test/fixtures/errors.etsx"],
-      project: ["**/*.{ts,mjs,etsx,css}", "!test/fixtures/**"],
+      entry: ["test/**/*.test.{ts,mjs}", "test/fixtures/errors.tsx"],
+      project: ["**/*.{ts,tsx,mjs}", "!test/fixtures/**"],
     },
     "packages/*": {
       includeEntryExports: true,

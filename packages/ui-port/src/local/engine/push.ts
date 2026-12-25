@@ -48,7 +48,7 @@ const hear = Effect.fn("LocalEngine.hearPush")(function* (
     return yield* EngineContext.report(engine, scope.workspaceId, "denied");
   }
   if (!(engine.remote.subscribeChanges !== undefined && engine.coordination.locksAvailable)) return;
-  if (!(yield* Ref.get(engine.push.foreground)) || (yield* Ref.get(engine.paused))) return;
+  if (!(yield* Ref.get(engine.push.foreground)) || (yield* Ref.get(engine.session)).paused) return;
   yield* health(engine, scope.workspaceId, notice.generation);
 });
 

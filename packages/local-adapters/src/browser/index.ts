@@ -16,5 +16,5 @@ export { type IdbEnvironment, parseScope, persistenceLayer } from "./idb/persist
 export type { TxBody, TxSpec } from "./idb/request";
 export { SCOPE_VERSION } from "./idb/schema";
 export { scopeStorage } from "./idb/scope-storage";
-export { type KeyValueEnvironment, keyValueLayer } from "./key-value";
+export { type KeyValueEnvironment, keyValueLayer, makeKeyValue } from "./key-value";
 export { databaseNameFor, PWA_NAMESPACE, WEB_NAMESPACE } from "./namespace";

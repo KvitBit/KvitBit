@@ -2,7 +2,7 @@
   "expo": {
     "name": "Kvitbit",
     "slug": "kvitbit",
-    "version": "0.1.11",
+    "version": "0.1.12",
     "scheme": "kvitbit",
     "orientation": "default",
     "userInterfaceStyle": "automatic",

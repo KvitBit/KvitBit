@@ -6,8 +6,8 @@
 import type {
   BrandingImage,
   BrandingPatch,
+  Caller,
   FileDownload,
-  ImageRef,
   Issue,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
@@ -22,7 +22,12 @@ import * as Stream from "effect/Stream";
 import * as EffectString from "effect/String";
 import { authorizeInWorkspace } from "../../policy/Policy";
 import { sha256Hex } from "../../shared/hash";
-import type { Branding, SettingsPatchFields as SettingsPatch } from "./model";
+import {
+  type Branding,
+  type SettingsPatchFields as SettingsPatch,
+  type StoredImageRef,
+  toPublicImageRef,
+} from "./model";
 import {
   BRANDING_IMAGE_MAX_BYTES,
   BRANDING_IMAGE_TYPES,
@@ -60,10 +65,14 @@ export const brandingKey: {
 /** Material Theme Builder JSON is at most 64 KB encoded (domain theme.ts). */
 const THEME_JSON_MAX_BYTES = 64 * 1024;
 
+interface RawBrandingPatch {
+  readonly accentColor?: string | undefined;
+  readonly footerText?: string | null | undefined;
+  readonly theme?: unknown;
+}
+
 /** The issue a theme source raises, or null when it is acceptable (contrast is apps/server's). */
-const themeIssueOf = (
-  theme: NonNullable<SettingsPatch["branding"]>["theme"],
-): Issue["code"] | null => {
+const themeIssueOf = (theme: RawBrandingPatch["theme"]): Issue["code"] | null => {
   if (theme === undefined || theme === null) return null;
   if (Predicate.hasProperty(theme, "_tag") && theme._tag === "Seed") {
     return Predicate.hasProperty(theme, "seed") && Schema.is(Hex)(theme.seed)
@@ -131,9 +140,9 @@ const copyBrandingBytes = (parts: ReadonlyArray<Uint8Array>, length: number) => 
   return out;
 };
 
-const readBrandingBytes = Effect.fnUntraced(function* (
+const readBrandingBytes = Effect.fnUntraced(function* <E = never>(
   contentType: (typeof BRANDING_IMAGE_TYPES)[number],
-  stream: Parameters<WorkspacesImpl["setBrandingImage"]>[2]["bytes"],
+  stream: Stream.Stream<Uint8Array, E>,
 ) {
   // Checked while streaming (W7): the size cap aborts early and the signature is checked
   // as soon as its signature's bytes have arrived (PNG 8, JPEG 3), before any further
@@ -167,9 +176,11 @@ const readBrandingBytes = Effect.fnUntraced(function* (
   return bytes;
 });
 
-export const setBrandingImage = Effect.fnUntraced(function* (
+export const setBrandingImage = Effect.fnUntraced(function* <E = never>(
   services: Pick<WorkspaceServices, "repo" | "blobs" | "store">,
-  ...[caller, image, file]: Parameters<WorkspacesImpl["setBrandingImage"]>
+  caller: Caller,
+  image: BrandingImage,
+  file: { readonly contentType: string; readonly bytes: Stream.Stream<Uint8Array, E> },
 ) {
   const { caller: workspaceCaller, workspaceId } = yield* authorizeInWorkspace(
     caller,
@@ -191,11 +202,12 @@ export const setBrandingImage = Effect.fnUntraced(function* (
     Schema.is(BlobTooLarge),
     () => Effect.fail(invalid(["file"], "branding.image_too_large")),
   );
-  const fresh: ImageRef = {
+  const fresh: StoredImageRef = {
     contentType,
     bytes: bytes.byteLength,
     sha256,
     updatedAt: yield* nowIso,
+    blobKey: key,
   };
   return yield* services.store.transaction(
     Effect.gen(function* () {
@@ -205,7 +217,7 @@ export const setBrandingImage = Effect.fnUntraced(function* (
       const previous = row.branding[image];
       // Idempotent by content hash (C6): the same image keeps its ref and the revision.
       if (previous !== null && previous.sha256 === sha256 && previous.contentType === contentType) {
-        return previous;
+        return toPublicImageRef(previous);
       }
       const next = yield* storeOnly(
         services.repo.updateWorkspace(
@@ -214,11 +226,15 @@ export const setBrandingImage = Effect.fnUntraced(function* (
         ),
       );
       yield* audit(caller, workspaceId, "workspace.branding.image.set", next.revision, [
-        { path: `branding.${image}`, before: previous, after: fresh },
+        {
+          path: `branding.${image}`,
+          before: previous === null ? null : toPublicImageRef(previous),
+          after: toPublicImageRef(fresh),
+        },
       ]);
       // Superseded blobs stay: keys are content-addressed, so deleting one here could
       // remove an image a concurrent request just stored again. Housekeeping collects them.
-      return fresh;
+      return toPublicImageRef(fresh);
     }),
   );
 });
@@ -232,13 +248,15 @@ export const brandingImage = Effect.fnUntraced(function* (
   const ref = row.branding[image];
   if (ref === null) return yield* NotFound.make({ entity: "BrandingImage", id: image });
   const bytes = yield* Effect.catchTag(
-    services.blobs.get(brandingKey(workspaceId, image, ref.sha256)),
+    services.blobs.get(ref.blobKey ?? brandingKey(workspaceId, image, ref.sha256)),
     "BlobMissing",
     () => Effect.fail(NotFound.make({ entity: "BrandingImage", id: image })),
   );
   const download: FileDownload = {
     filename: `${image}.${ref.contentType === "image/png" ? "png" : "jpg"}`,
     contentType: ref.contentType,
+    sha256: ref.sha256,
+    sizeBytes: ref.bytes,
     bytes,
   };
   return download;
@@ -266,7 +284,7 @@ export const removeBrandingImage = Effect.fnUntraced(function* (
         ),
       );
       yield* audit(caller, workspaceId, "workspace.branding.image.remove", next.revision, [
-        { path: `branding.${image}`, before: previous, after: null },
+        { path: `branding.${image}`, before: toPublicImageRef(previous), after: null },
       ]);
     }),
   );

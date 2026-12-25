@@ -1,3 +1,4 @@
+import { roleCan } from "@kvitbit/core/contract";
 import { ContactView, DocumentView, Forbidden, WorkspaceId } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -33,14 +34,12 @@ const authorize = Effect.fn("EditConflicts.authorize")(function* (
   const memberships = yield* store
     .online((client) => client.myWorkspaces.listMine())
     .pipe(Effect.mapError(toUiError));
+  const action = kind === "contacts.update" ? "contact.write" : "document.edit";
   const allowed = Arr.some(
     memberships,
-    (ws) => ws.id === workspaceId && !ws.closed && ws.role !== "accountant",
+    (ws) => ws.id === workspaceId && !ws.closed && roleCan(ws.role, action),
   );
-  if (!allowed)
-    return yield* Forbidden.make({
-      action: kind === "contacts.update" ? "contact.write" : "document.edit",
-    });
+  if (!allowed) return yield* Forbidden.make({ action });
 });
 
 export const UnavailableEdit = Schema.Struct({

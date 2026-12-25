@@ -28,6 +28,7 @@ import { RecurringIssuance } from "../../src/runtime";
 import {
   AddressBookProbeJobsMemory,
   AlertJobsMemory,
+  ApiKeyGeneratorFake,
   BankMailTokensFake,
   BrandingPreviewFake,
   CaptureEmailSender,
@@ -131,6 +132,7 @@ describe("CoreLive", () => {
       FakeRemoteBookLayer,
       SecretBoxTest,
       BankMailTokensFake(),
+      ApiKeyGeneratorFake,
       DisabledPushSender,
       PushTokenCipherTest,
       DisabledWebhookSender,

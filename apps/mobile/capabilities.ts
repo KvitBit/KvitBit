@@ -1,7 +1,5 @@
 type Capability =
-  | { readonly routes: readonly string[] }
-  | { readonly excluded: string }
-  | { readonly gap: string };
+  { readonly routes: readonly string[] } | { readonly excluded: string } | { readonly gap: string };
 
 /** Core operations reached by this app and follow-up work for operations without a UI path. */
 export const mobileCoreCapabilities: Readonly<Record<string, Capability>> = {
@@ -14,6 +12,7 @@ export const mobileCoreCapabilities: Readonly<Record<string, Capability>> = {
   "Workspaces.listSeries": { routes: ["workspace.listSeries"] },
   "Workspaces.close": { routes: ["workspace.close"] },
   "Workspaces.create": { routes: ["myWorkspaces.create"] },
+  "Workspaces.provision": { routes: ["myWorkspaces.provision"] },
   "Workspaces.listMine": { routes: ["myWorkspaces.listMine"] },
   "Workspaces.acceptInvitation": { routes: ["invitations.accept"] },
   "Workspaces.lookupCompany": { routes: ["registry.lookupCompany"] },
@@ -71,6 +70,7 @@ export const mobileCoreCapabilities: Readonly<Record<string, Capability>> = {
   "Templates.archive": { routes: ["templates.archive"] },
   "Templates.resume": { routes: ["templates.resume"] },
   "Templates.use": { routes: ["templates.use"] },
+  "Templates.previewUse": { routes: ["templates.previewUse"] },
   "Templates.get": { routes: ["templates.get"] },
   "Templates.list": { routes: ["templates.list"] },
   "Templates.runs": { routes: ["templates.runs"] },

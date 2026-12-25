@@ -5,12 +5,16 @@
  */
 
 import {
+  CANONICAL_THEME_PRESET_SEEDS,
   Hex,
   Locale,
+  normalizeThemePresetId,
   ThemeContrast,
   ThemePreference,
+  ThemePreferenceInput,
   type ThemePresetId,
   ThemeSource,
+  ThemeSourceInput,
 } from "@kvitbit/domain/contract";
 import * as Schema from "effect/Schema";
 
@@ -26,21 +30,26 @@ export {
   ThemeStyle,
 } from "@kvitbit/domain/contract";
 
+const presetSeedEntry = (
+  id: ThemePresetId,
+): { readonly seed: Hex; readonly contrast?: ThemeContrast } => ({
+  seed: CANONICAL_THEME_PRESET_SEEDS[normalizeThemePresetId(id)],
+});
+
 /**
- * Seed per built-in preset; ui-port shows swatches from `seed`. The spec fixes the ids, the seeds
- * are ui-port's tuned design values (packages/ui-port/src/theme/presets.ts; its preset test
- * keeps the two tables equal): graphite_atelier is the achromatic brand ink, forest is
- * DESIGN.md's Banknote Emerald and sand is its Prague Ledger blue.
+ * Seed per built-in preset, derived directly from `CANONICAL_THEME_PRESET_SEEDS` in
+ * `@kvitbit/domain` (`"sand"` aliases canonical `"cobalt"` / Prague Ledger `#1D4ED8` under
+ * ADR-0013 until Wave 4 contraction).
  */
 export const ThemePresets: Readonly<
   Record<ThemePresetId, { readonly seed: Hex; readonly contrast?: ThemeContrast }>
 > = {
-  graphite_atelier: { seed: "#111111" },
-  forest: { seed: "#0F5D42" },
-  ocean: { seed: "#0E6B8C" },
-  plum: { seed: "#6B2D5C" },
-  sand: { seed: "#1D4ED8" },
-  graphite: { seed: "#4B5563" },
+  graphite_atelier: presetSeedEntry("graphite_atelier"),
+  forest: presetSeedEntry("forest"),
+  ocean: presetSeedEntry("ocean"),
+  plum: presetSeedEntry("plum"),
+  sand: presetSeedEntry("sand"),
+  graphite: presetSeedEntry("graphite"),
 };
 
 /** The full Material 3 colour role set (material-color-utilities DynamicScheme roles). */
@@ -139,9 +148,9 @@ export const ResolvedTheme = Schema.Struct({
 });
 export type ResolvedTheme = typeof ResolvedTheme.Type;
 
-/** `POST /api/v1/themes/resolve` body. */
+/** `POST /api/v1/themes/resolve` body. Accepts both canonical `"cobalt"` and legacy `"sand"`. */
 export const ThemeResolveRequest = Schema.Struct({
-  source: ThemeSource,
+  source: ThemeSourceInput,
   contrast: Schema.optional(ThemeContrast),
 });
 export type ThemeResolveRequest = typeof ThemeResolveRequest.Type;
@@ -157,6 +166,6 @@ export type AccountPreferences = typeof AccountPreferences.Type;
 /** `PATCH /api/v1/me/preferences` body; `locale: null` falls back to Accept-Language. */
 export const AccountPreferencesPatch = Schema.Struct({
   locale: Locale.pipe(Schema.NullOr, Schema.optional),
-  theme: Schema.optional(ThemePreference),
+  theme: Schema.optional(ThemePreferenceInput),
 });
 export type AccountPreferencesPatch = typeof AccountPreferencesPatch.Type;

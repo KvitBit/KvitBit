@@ -63,7 +63,7 @@ import { DocumentContacts } from "../documents/ports";
 import { lacksBillingEmail } from "./contactEmail";
 import { DeliveryStatusLookup } from "./deliveries";
 import type { ScheduleRow, TemplateRow } from "./repo";
-import { dieOnUnique, RecurringRepo } from "./repo";
+import { dieOnUnique, legacyPauseColumns, RecurringRepo } from "./repo";
 import { startingOccurrence } from "./sweep";
 import { runView, scheduleView, TemplateViewSchema, templateView } from "./view";
 import { RecurringWakeups, requestWake } from "./wakeups";
@@ -80,8 +80,11 @@ type CoreFailure = Invalid | Conflict | Forbidden | Unavailable;
 export interface TemplatesImpl {
   readonly save: (
     caller: Caller,
-    input: TemplateInput & { readonly id?: TemplateId; readonly expectedRevision?: number },
-    opts?: RequestOptions,
+    input: TemplateInput & {
+      readonly id?: TemplateId | undefined;
+      readonly expectedRevision?: number | undefined;
+    },
+    opts?: RequestOptions & { readonly create?: boolean },
   ) => Effect.Effect<TemplateView, CoreFailure | NotFound>;
   readonly archive: (
     caller: Caller,
@@ -103,6 +106,11 @@ export interface TemplatesImpl {
     input?: { readonly as?: "draft" | "issued"; readonly patch?: DocumentPatch },
     opts?: RequestOptions,
   ) => Effect.Effect<DocumentView, CoreFailure | NotFound>;
+  readonly previewUse: (
+    caller: Caller,
+    template: TemplateId,
+    input?: { readonly patch?: DocumentPatch },
+  ) => Effect.Effect<DocumentInput, NotFound | Conflict | Forbidden | Unavailable>;
   readonly get: (
     caller: Caller,
     id: TemplateId,
@@ -133,13 +141,6 @@ type ScheduleSettings = Pick<
   ScheduleRow,
   "cadenceUnit" | "cadenceInterval" | "startOn" | "endOn" | "issueAs" | "autoSend"
 >;
-
-/**
- * Interim code for a blank Template name: no domain IssueCode names it yet and packages/domain is
- * read-only for core streams (board #430, same as numbering). Used for that case only.
- */
-const malformed = (path: ReadonlyArray<string>, reason: string) =>
-  Invalid.make({ issues: [{ path: [...path], code: "request.malformed", params: { reason } }] });
 
 const illegal = () => Conflict.make({ reason: "illegal_transition" });
 
@@ -212,7 +213,11 @@ const SavePayload = Schema.Struct({
   ...TemplateInputSchema.fields,
   id: Schema.optional(TemplateIdSchema),
   expectedRevision: Schema.optional(Schema.Int),
+  create: Schema.optional(Schema.Literal(true)),
 });
+
+const isTemplateId = Schema.is(TemplateIdSchema);
+const duplicateTemplate = Conflict.make({ reason: "duplicate" });
 
 const encodeInput = Schema.encodeEffect(Schema.toCodecJson(TemplateInputSchema));
 const decodeInputFields = Schema.decodeUnknownEffect(Schema.JsonObject);
@@ -249,7 +254,11 @@ const inputChanges = Effect.fn("Templates.inputChanges")(function* (
 
 /** Stateless input rules of `save`. */
 const validateInput = (input: TemplateInput): Result.Result<TemplateInput, Invalid> => {
-  if (EffectString.trim(input.name).length === 0) return Result.fail(malformed(["name"], "empty"));
+  if (EffectString.trim(input.name).length === 0) {
+    return Result.fail(
+      Invalid.make({ issues: [{ path: ["name"], code: "schedule.template_name_required" }] }),
+    );
+  }
   if (input.due !== undefined && input.due.inDays < 0) {
     return Result.fail(
       Invalid.make({ issues: [{ path: ["due", "inDays"], code: "document.due_before_issue" }] }),
@@ -258,7 +267,7 @@ const validateInput = (input: TemplateInput): Result.Result<TemplateInput, Inval
   return Result.succeed({ ...input, name: EffectString.trim(input.name) });
 };
 
-/** The rule and send options of a `schedule` argument, or `Invalid{schedule.cadence_invalid}`. */
+/** The rule and send options of a `schedule` argument, or typed `schedule.*` Invalid issues. */
 const validateSchedule = (input: TemplateSchedule): Result.Result<ScheduleSettings, Invalid> => {
   const cadence = (value: TemplateSchedule["every"]) => {
     if (!Predicate.isObject(value)) return null;
@@ -276,18 +285,22 @@ const validateSchedule = (input: TemplateSchedule): Result.Result<ScheduleSettin
     }
     return null;
   };
-  const invalid = (path: ReadonlyArray<string>, reason: string) =>
-    Result.fail(
-      Invalid.make({
-        issues: [{ path: [...path], code: "schedule.cadence_invalid", params: { reason } }],
-      }),
-    );
   const every = cadence(input.every);
-  if (every === null) return invalid(["every"], "unit");
-  if (input.issueAs !== "invoice" && input.issueAs !== "proforma") {
-    return invalid(["issueAs"], "kind");
+  if (every === null) {
+    return Result.fail(
+      Invalid.make({ issues: [{ path: ["every"], code: "schedule.cadence_invalid" }] }),
+    );
   }
-  if (!Predicate.isBoolean(input.autoSend)) return invalid(["autoSend"], "type");
+  if (input.issueAs !== "invoice" && input.issueAs !== "proforma") {
+    return Result.fail(
+      Invalid.make({ issues: [{ path: ["issueAs"], code: "schedule.issue_as_invalid" }] }),
+    );
+  }
+  if (!Predicate.isBoolean(input.autoSend)) {
+    return Result.fail(
+      Invalid.make({ issues: [{ path: ["autoSend"], code: "schedule.auto_send_invalid" }] }),
+    );
+  }
   const rule = {
     every: input.every,
     startOn: input.startOn,
@@ -367,13 +380,14 @@ const applyPatch = (
   const selected: Readonly<Record<string, DocumentPatch[(typeof PATCH_FIELDS)[number]]>> =
     Struct.pick(patch, PATCH_FIELDS);
   const definedFields = EffectRecord.filter(selected, (value) => value !== undefined);
-  const { fx: originalFx, ...original } = base;
+  const { fx: originalFx, emailTexts: originalEmailTexts, ...original } = base;
   const fx = patch.fx === undefined ? originalFx : patch.fx;
-  return Result.succeed({
-    ...original,
-    ...definedFields,
-    fx: fx ?? undefined,
-  });
+  const emailTexts = patch.emailTexts === undefined ? originalEmailTexts : patch.emailTexts;
+  const optional = EffectRecord.filter(
+    { fx: fx ?? undefined, emailTexts: emailTexts ?? undefined },
+    Predicate.isNotUndefined,
+  );
+  return Result.succeed({ ...original, ...definedFields, ...optional });
 };
 
 const CursorJson = Schema.fromJsonString(Schema.Tuple([Schema.String, IsoDate, Schema.String]));
@@ -405,6 +419,7 @@ export const makeTemplates = Effect.gen(function* () {
     schedule: schedule.bind(undefined, services),
     resume: resume.bind(undefined, services),
     use: use.bind(undefined, services),
+    previewUse: previewUse.bind(undefined, services),
     get: get.bind(undefined, services),
     list: list.bind(undefined, services),
     runs: runs.bind(undefined, services),
@@ -414,55 +429,100 @@ export const makeTemplates = Effect.gen(function* () {
 const provide = <A, E, R>(effect: Effect.Effect<A, E, R>, { store, ids }: TemplateServices) =>
   effect.pipe(Effect.provideService(CoreStore, store), Effect.provideService(IdGenerator, ids));
 
+const createTemplate = Effect.fnUntraced(function* (
+  repo: RecurringRepo["Service"],
+  caller: Caller,
+  workspaceId: WorkspaceId,
+  fields: TemplateInput,
+  at: string,
+  clientId?: TemplateId,
+) {
+  const valid = yield* Effect.fromResult(validateInput(fields));
+  const row = yield* repo
+    .insertTemplate({
+      id: clientId ?? (yield* newId(TemplateIdSchema.make)),
+      workspaceId,
+      revision: 1,
+      name: valid.name,
+      input: valid,
+      archivedAt: null,
+      createdAt: at,
+      updatedAt: at,
+    })
+    .pipe(
+      Effect.catchTag("UniqueViolation", (e) =>
+        clientId !== undefined && e.constraint === "primary"
+          ? Effect.fail(duplicateTemplate)
+          : Effect.die(e),
+      ),
+    );
+  const changes = yield* inputChanges(null, row.input);
+  yield* audit(caller, row, "template.create", changes);
+  return templateView(row, null);
+});
+
+const updateTemplate = Effect.fnUntraced(function* (
+  repo: RecurringRepo["Service"],
+  caller: Caller,
+  workspaceId: WorkspaceId,
+  id: TemplateId,
+  expectedRevision: number | undefined,
+  fields: TemplateInput,
+  at: string,
+) {
+  // An update without expectedRevision cannot be checked (C2): report the current
+  // revision as a revision conflict so the caller refetches and retries.
+  if (expectedRevision === undefined) {
+    const locked = yield* repo.lockTemplateState(workspaceId, id);
+    return yield* Conflict.make({
+      reason: "revision_changed",
+      currentRevision: locked.revision,
+    });
+  }
+  const current = yield* repo.lockTemplate(workspaceId, id, expectedRevision);
+  if (current.archivedAt !== null) return yield* illegal();
+  const valid = yield* Effect.fromResult(validateInput(fields));
+  const row = yield* repo.updateTemplate(
+    { ...current, name: valid.name, input: valid, updatedAt: at },
+    current.revision,
+  );
+  const changes = yield* inputChanges(current.input, row.input);
+  yield* audit(caller, row, "template.save", changes);
+  return yield* viewOf(repo, row);
+});
+
 const save = Effect.fn("save")(
-  function* ({ repo }: TemplateServices, caller: Caller, input: SaveInput, opts?: RequestOptions) {
+  function* (
+    { repo }: TemplateServices,
+    caller: Caller,
+    input: SaveInput,
+    opts?: RequestOptions & { readonly create?: boolean },
+  ) {
     const { workspaceId } = yield* authorizeInWorkspace(caller, "template.write");
     const { id, expectedRevision, ...fields } = input;
+    if (id !== undefined && !isTemplateId(id)) {
+      return yield* Invalid.make({ issues: [{ path: ["id"], code: "request.malformed" }] });
+    }
+    if ((opts?.create === true || id === undefined) && expectedRevision !== undefined) {
+      return yield* Invalid.make({
+        issues: [{ path: ["expectedRevision"], code: "request.malformed" }],
+      });
+    }
+    const payloadValue = opts?.create === true ? { ...input, create: true as const } : input;
     return yield* withIdempotency(
       {
         scope: { _tag: "Workspace", workspaceId },
         key: opts?.requestKey,
+        onClaim: opts?.onClaim,
         method: "Templates.save",
-        payload: { schema: SavePayload, value: input },
+        payload: { schema: SavePayload, value: payloadValue },
         result: TemplateViewSchema,
       },
       Effect.gen(function* () {
         const at = yield* nowIso;
-        if (id === undefined) {
-          const valid = yield* Effect.fromResult(validateInput(fields));
-          const row = yield* repo.insertTemplate({
-            id: yield* newId(TemplateIdSchema.make),
-            workspaceId,
-            revision: 1,
-            name: valid.name,
-            input: valid,
-            archivedAt: null,
-            createdAt: at,
-            updatedAt: at,
-          });
-          const changes = yield* inputChanges(null, row.input);
-          yield* audit(caller, row, "template.create", changes);
-          return templateView(row, null);
-        }
-        // An update without expectedRevision cannot be checked (C2): report the current
-        // revision as a revision conflict so the caller refetches and retries.
-        if (expectedRevision === undefined) {
-          const locked = yield* repo.lockTemplateState(workspaceId, id);
-          return yield* Conflict.make({
-            reason: "revision_changed",
-            currentRevision: locked.revision,
-          });
-        }
-        const current = yield* repo.lockTemplate(workspaceId, id, expectedRevision);
-        if (current.archivedAt !== null) return yield* illegal();
-        const valid = yield* Effect.fromResult(validateInput(fields));
-        const row = yield* repo.updateTemplate(
-          { ...current, name: valid.name, input: valid, updatedAt: at },
-          current.revision,
-        );
-        const changes = yield* inputChanges(current.input, row.input);
-        yield* audit(caller, row, "template.save", changes);
-        return yield* viewOf(repo, row);
+        return opts?.create === true || id === undefined
+          ? yield* createTemplate(repo, caller, workspaceId, fields, at, id)
+          : yield* updateTemplate(repo, caller, workspaceId, id, expectedRevision, fields, at);
       }),
     );
   },
@@ -557,8 +617,7 @@ const resume = Effect.fn("resume")(
           {
             ...before,
             pausedAt: null,
-            pausedReason: null,
-            pausedError: null,
+            pause: null,
             // The held occurrence and the missed ones up to today issue on their wakes.
             catchUpThrough: yield* today,
           },
@@ -567,7 +626,11 @@ const resume = Effect.fn("resume")(
         yield* requestWake(next, store, wakeups);
         const row = yield* touch(repo, current);
         yield* audit(caller, row, "template.resume", [
-          { path: "schedule.pausedReason", before: before.pausedReason, after: null },
+          {
+            path: "schedule.pausedReason",
+            before: legacyPauseColumns(before.pause).pausedReason,
+            after: null,
+          },
         ]);
         return templateView(row, next);
       }),
@@ -606,6 +669,7 @@ const use = Effect.fn("use")(
       {
         scope: { _tag: "Workspace", workspaceId },
         key: opts?.requestKey,
+        onClaim: opts?.onClaim,
         method: "Templates.use",
         payload: { schema: UsePayload, value: payload },
         result: ViewSnapshot,
@@ -638,6 +702,27 @@ const createFromTemplate = Effect.fnUntraced(function* (
   );
   return { json };
 });
+
+const previewUse = Effect.fn("previewUse")(
+  function* (
+    { store, repo }: TemplateServices,
+    caller: Caller,
+    templateId: TemplateId,
+    input?: { readonly patch?: DocumentPatch },
+  ) {
+    const { workspaceId } = yield* authorizeInWorkspace(caller, "template.read");
+    return yield* store.transaction(
+      Effect.gen(function* () {
+        const row = yield* repo.getTemplate(workspaceId, templateId);
+        if (row.archivedAt !== null) return yield* illegal();
+        return yield* Effect.fromResult(applyPatch(documentInputOf(row.input), input?.patch));
+      }),
+    );
+  },
+  provide,
+  dieOnUnique,
+  orUnavailable,
+);
 
 const get = Effect.fn("get")(
   function* ({ store, repo }: TemplateServices, caller: Caller, id: TemplateId) {
@@ -744,8 +829,7 @@ const setSchedule = Effect.fnUntraced(function* (
       ...settings,
       nextOccurrence: startingOccurrence(rule, day, lastIssued),
       pausedAt: null,
-      pausedReason: null,
-      pausedError: null,
+      pause: null,
       catchUpThrough: null,
       detachedAt: null,
       createdAt: yield* nowIso,

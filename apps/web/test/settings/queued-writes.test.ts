@@ -11,7 +11,7 @@ import * as Schema from "effect/Schema";
 import type { PageCommand } from "../../src/app/commands";
 import { demoRoutes } from "../../src/demo";
 import { match } from "../../src/demo/router";
-import * as Account from "../../src/page/settings/account.etsx";
+import * as Account from "../../src/page/settings/account";
 import { WorkspaceDetail } from "../../src/page/settings/models";
 import * as Settings from "../../src/page/settings/settings";
 import { runCommand } from "../documents/fixtures";
@@ -205,6 +205,7 @@ describe("Settings queued writes (workspace.updateSettings)", () => {
           intentId: "intent-1",
           kind: "workspace.updateSettings",
           targetId: null,
+          recordId: null,
           attention: false,
         },
       ]);
@@ -242,8 +243,20 @@ describe("Settings queued writes (workspace.updateSettings)", () => {
       Settings.Message.GotPending({
         seq: started.model.pendingSeq,
         pending: [
-          { intentId: "a", kind: "workspace.updateSettings", targetId: null, attention: false },
-          { intentId: "c", kind: "branding.updateBranding", targetId: null, attention: false },
+          {
+            intentId: "a",
+            kind: "workspace.updateSettings",
+            targetId: null,
+            recordId: null,
+            attention: false,
+          },
+          {
+            intentId: "c",
+            kind: "branding.updateBranding",
+            targetId: null,
+            recordId: null,
+            attention: false,
+          },
         ],
       }),
     );
@@ -311,6 +324,7 @@ describe("Settings queued writes (workspace.updateSettings)", () => {
             intentId: "intent-1",
             kind: "workspace.updateSettings",
             targetId: null,
+            recordId: null,
             attention: false,
           },
         ],
@@ -545,7 +559,13 @@ describe("Settings queued writes (branding.updateBranding)", () => {
     const blocked = Settings.update(saving.model, reply, ctx);
     expect(blocked.model.brandingForm).toEqual({ ...edited.brandingForm, saving: false });
     expect(blocked.model.pending).toEqual([
-      { intentId: "earlier", kind: "branding.updateBranding", targetId: null, attention: false },
+      {
+        intentId: "earlier",
+        kind: "branding.updateBranding",
+        targetId: null,
+        recordId: null,
+        attention: false,
+      },
     ]);
     expect(blocked.outMessage).toBeDefined();
     expect(await renderSettings(blocked.model, ctx)).toContain(
@@ -724,6 +744,7 @@ describe("Account queued writes (account.updatePreferences)", () => {
             intentId: "earlier",
             kind: "account.updatePreferences",
             targetId: null,
+            recordId: null,
             attention: false,
           },
         ],
@@ -792,7 +813,13 @@ describe("Account queued writes (account.updatePreferences)", () => {
       Account.Message.GotPendingPreferences({
         seq: 1,
         pending: [
-          { intentId: "p", kind: "account.updatePreferences", targetId: null, attention: false },
+          {
+            intentId: "p",
+            kind: "account.updatePreferences",
+            targetId: null,
+            recordId: null,
+            attention: false,
+          },
         ],
       }),
     );

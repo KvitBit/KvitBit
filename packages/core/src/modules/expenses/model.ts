@@ -20,7 +20,7 @@
  *   no expense codes (domain gap, same exception as core-identity, board #430).
  */
 
-import type { Issue, IssueCode, VatBucket } from "@kvitbit/domain/contract";
+import type { Issue, IssueCode } from "@kvitbit/domain/contract";
 import {
   AttachmentId,
   AttachmentView as AttachmentViewFields,
@@ -36,30 +36,27 @@ import {
   Invalid,
   IsoDate,
   MoneyMath,
-  ExpenseFxView as StoredFx,
   ExpenseVatLineView as StoredVatLine,
   ExpenseSupplierView as SupplierRecord,
   ExpenseSupplierRef as SupplierRef,
-  VatBreakdown as VatBreakdownSchema,
-  VatBucket as VatBucketSchema,
   type VatTreatment,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
+import { computeExpenseFigures, ExpenseFigures } from "@kvitbit/domain/engines";
 import type { CnbFixing } from "@kvitbit/domain/ports";
 import * as EffectArray from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
-import * as Order from "effect/Order";
 import * as Predicate from "effect/Predicate";
 import type * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SchemaIssue from "effect/SchemaIssue";
-import { divideRound, HUNDRED, roundAt, sumAll, ZERO } from "../../engines/decimal";
+import { sumAll } from "../../engines/decimal";
 import type { FxRate } from "../../engines/fx";
 import { Fx } from "../../engines/fx";
-import { TREATMENTS, VAT_RATE_TABLE, VatMath } from "../../engines/vat";
+import { VAT_RATE_TABLE, VatMath } from "../../engines/vat";
 
 const CZK = CurrencyCode.make("CZK");
 
@@ -75,8 +72,6 @@ export {
   SupplierRecord,
   SupplierRef,
 };
-
-type SelfAssessedTreatment = "standard" | "reduced";
 
 const formatIssues = SchemaIssue.makeFormatterStandardSchemaV1();
 
@@ -138,19 +133,7 @@ export const decodeFields = (
 
 // Rows ---------------------------------------------------------------------------------------
 
-/** Figures derived when a complete Expense is saved; null while incomplete. */
-export const ExpenseFigures = Schema.Struct({
-  taxPoint: IsoDate,
-  /** Supplier figures, one bucket per (treatment, ratePercent); vatCzk filled for non-CZK. */
-  totals: VatBreakdownSchema,
-  /** reverse_charge and exempt_intra_eu_goods buckets as the recipient self-assesses them. */
-  selfAssessed: Schema.Array(VatBucketSchema),
-  fx: Schema.NullOr(StoredFx),
-  totalCzk: Schema.BigDecimal,
-  deductibleVat: Schema.BigDecimal,
-  deductibleVatCzk: Schema.BigDecimal,
-});
-export type ExpenseFigures = typeof ExpenseFigures.Type;
+export { ExpenseFigures };
 
 export const ExpenseRow = Schema.Struct({
   id: ExpenseId,
@@ -284,11 +267,11 @@ const vatLineIssues = (
   ];
   const rated = BigDecimal.isPositive(VatMath.rateFor(line.treatment, taxPoint));
   if (!(rated || BigDecimal.isZero(line.vat))) {
-    issues.push(issue("request.malformed", ["vat", index, "vat"], { reason: "vat_not_allowed" }));
+    issues.push(issue("expense.vat_invalid", ["vat", index, "vat"], { reason: "vat_not_allowed" }));
   }
   if (line.selfAssessed !== null && !SELF_ASSESSED.has(line.treatment)) {
     issues.push(
-      issue("request.malformed", ["vat", index, "selfAssessed"], {
+      issue("expense.vat_invalid", ["vat", index, "selfAssessed"], {
         reason: "self_assessment_not_allowed",
       }),
     );
@@ -303,7 +286,7 @@ const vatTotalIssues = (
   const gross = sumAll(EffectArray.map(lines, (line) => BigDecimal.sum(line.base, line.vat)));
   if (BigDecimal.equals(gross, total)) return [];
   return [
-    issue("request.malformed", ["vat"], {
+    issue("expense.vat_invalid", ["vat"], {
       reason: "vat_total_mismatch",
       expected: total.pipe(BigDecimal.normalize, BigDecimal.format),
       actual: gross.pipe(BigDecimal.normalize, BigDecimal.format),
@@ -316,95 +299,6 @@ const SELF_ASSESSED: ReadonlySet<VatTreatment> = new Set([
   "reverse_charge",
   "exempt_intra_eu_goods",
 ]);
-
-const byTreatment = <A>(entries: ReadonlyArray<readonly [VatTreatment, A]>) =>
-  EffectArray.sort(
-    entries,
-    Order.mapInput(Order.Number, (entry: readonly [VatTreatment, A]) =>
-      TREATMENTS.indexOf(entry[0]),
-    ),
-  );
-
-const czkOf = (amount: BigDecimal.BigDecimal, fx: FxRate | null) =>
-  fx === null ? amount : Fx.toCzk(amount, fx);
-
-/** The buckets of the supplier's lines: one per treatment (one rate per tax point), summed as entered. */
-const supplierBuckets = (
-  lines: ReadonlyArray<StoredVatLine>,
-  total: BigDecimal.BigDecimal,
-  taxPoint: IsoDate,
-  fx: FxRate | null,
-): ReadonlyArray<VatBucket> => {
-  const foreign = fx !== null;
-  if (lines.length === 0) {
-    return [
-      {
-        treatment: "outside_scope",
-        ratePercent: ZERO,
-        base: total,
-        vat: ZERO,
-        gross: total,
-        vatCzk: foreign ? ZERO : null,
-      },
-    ];
-  }
-  const groups = new Map<
-    VatTreatment,
-    { base: BigDecimal.BigDecimal; vat: BigDecimal.BigDecimal }
-  >();
-  for (const line of lines) {
-    const g = groups.get(line.treatment) ?? { base: ZERO, vat: ZERO };
-    groups.set(line.treatment, {
-      base: BigDecimal.sum(g.base, line.base),
-      vat: BigDecimal.sum(g.vat, line.vat),
-    });
-  }
-  return EffectArray.map(byTreatment([...groups]), ([treatment, g]) => ({
-    treatment,
-    ratePercent: VatMath.rateFor(treatment, taxPoint),
-    base: BigDecimal.normalize(g.base),
-    vat: BigDecimal.normalize(g.vat),
-    gross: g.base.pipe(BigDecimal.sum(g.vat), BigDecimal.normalize),
-    vatCzk: foreign ? czkOf(g.vat, fx) : null,
-  }));
-};
-
-/** Self-assessment: VAT the recipient computes on the base, rounded once per bucket (#377). */
-const selfAssessedBuckets = (
-  lines: ReadonlyArray<StoredVatLine>,
-  taxPoint: IsoDate,
-  fx: FxRate | null,
-): ReadonlyArray<VatBucket> => {
-  const groups = new Map<
-    string,
-    { treatment: VatTreatment; as: SelfAssessedTreatment; base: BigDecimal.BigDecimal }
-  >();
-  for (const line of lines) {
-    if (!SELF_ASSESSED.has(line.treatment)) continue;
-    const as = line.selfAssessed ?? "standard";
-    const key = `${line.treatment}/${as}`;
-    const g = groups.get(key) ?? { treatment: line.treatment, as, base: ZERO };
-    groups.set(key, { ...g, base: BigDecimal.sum(g.base, line.base) });
-  }
-  const ordered = [...groups.values()].sort((a, b) => {
-    const treatmentDiff = TREATMENTS.indexOf(a.treatment) - TREATMENTS.indexOf(b.treatment);
-    if (treatmentDiff !== 0) return treatmentDiff;
-    if (a.as === b.as) return 0;
-    return a.as === "standard" ? -1 : 1;
-  });
-  return EffectArray.map(ordered, ({ treatment, as, base }) => {
-    const ratePercent = VatMath.rateFor(as, taxPoint);
-    const vat = base.pipe(BigDecimal.multiply(ratePercent), divideRound(HUNDRED, 2));
-    return {
-      treatment,
-      ratePercent,
-      base: BigDecimal.normalize(base),
-      vat,
-      gross: base.pipe(BigDecimal.sum(vat), BigDecimal.normalize),
-      vatCzk: fx === null ? null : czkOf(vat, fx),
-    };
-  });
-};
 
 /**
  * The Expense's rate: null for CZK, else the CNB fixing for the tax point (`fixing`, fetched with
@@ -428,39 +322,18 @@ export const resolveFx: {
 export const computeFigures: {
   (fx: FxRate | null): (row: ExpenseRow) => ExpenseFigures;
   (row: ExpenseRow, fx: FxRate | null): ExpenseFigures;
-} = Fn.dual(2, (row: ExpenseRow, fx: FxRate | null): ExpenseFigures => {
-  const currency = Option.getOrThrow(Option.fromNullOr(row.currency));
-  const total = Option.getOrThrow(Option.fromNullOr(row.total));
-  const taxPoint = Option.getOrThrow(Option.fromNullOr(taxPointOf(row)));
-  const lines = row.vatLines ?? [];
-  const totals = VatMath.fromBuckets(supplierBuckets(lines, total, taxPoint, fx), currency);
-  const selfAssessed = selfAssessedBuckets(lines, taxPoint, fx);
-  const claimable = BigDecimal.sum(
-    totals.vat.amount,
-    sumAll(EffectArray.map(selfAssessed, (b) => b.vat)),
-  );
-  const claimableCzk =
-    fx === null
-      ? claimable
-      : BigDecimal.sum(
-          sumAll(EffectArray.map(totals.buckets, (b) => b.vatCzk ?? ZERO)),
-          sumAll(EffectArray.map(selfAssessed, (b) => b.vatCzk ?? ZERO)),
-        );
-  const share = (amount: BigDecimal.BigDecimal) =>
-    amount.pipe(
-      BigDecimal.multiply(BigDecimal.fromBigInt(BigInt(row.deductiblePercent))),
-      divideRound(HUNDRED, 2),
-    );
-  return {
-    taxPoint,
-    totals,
-    selfAssessed,
-    fx,
-    totalCzk: roundAt(czkOf(total, fx), 2),
-    deductibleVat: share(claimable),
-    deductibleVatCzk: share(claimableCzk),
-  };
-});
+} = Fn.dual(
+  2,
+  (row: ExpenseRow, fx: FxRate | null): ExpenseFigures =>
+    computeExpenseFigures({
+      currency: Option.getOrThrow(Option.fromNullOr(row.currency)),
+      total: Option.getOrThrow(Option.fromNullOr(row.total)),
+      taxPoint: Option.getOrThrow(Option.fromNullOr(taxPointOf(row))),
+      vatLines: row.vatLines ?? [],
+      deductiblePercent: row.deductiblePercent,
+      fx,
+    }),
+);
 
 /** Whether `computeFigures` needs a CNB fixing. */
 export const needsFixing = (row: ExpenseRow) => row.currency !== null && row.currency !== CZK;
@@ -538,6 +411,7 @@ export const summaryFields: {
     id: row.id,
     revision: row.revision,
     status: row.status,
+    supplierContactId: row.supplier?.contactId ?? null,
     supplierName: row.supplier?.name ?? null,
     supplierDocumentNumber: row.supplierDocumentNumber,
     variableSymbol: row.variableSymbol,

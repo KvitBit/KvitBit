@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import {
+  AddressBookId,
   type Role,
   WorkspaceId,
   WorkspaceSlug,
@@ -27,7 +28,7 @@ import { allText, findAll, hostTree } from "../../testing/element-tree";
 import { eventually } from "../../testing/eventually";
 import { expoRouterStandIn, installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { lookupResponse } from "../../testing/lookups";
-import { TestProviders } from "../../testing/providers";
+import { SignedInTestSession, TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
 import { installUiShim, restoreRealUi } from "../../testing/ui-stand-in";
 import { ThemeProvider } from "../../theme/theme-provider";
@@ -76,7 +77,7 @@ const decodePreferences = Schema.decodeUnknownOption(
 const WORKSPACE_ID = WorkspaceId.make("0193a1a2-b3c4-7d5e-8f90-1234567890ab");
 
 const testBook = {
-  id: "team-book",
+  id: AddressBookId.make("0193a1a2-b3c4-7d5e-8f90-1234567890ac"),
   name: "Team address book",
   kind: "vcf_url",
   url: "https://example.test/team.vcf",
@@ -463,7 +464,7 @@ describe("Settings sections wired to KvitbitApi", () => {
     try {
       await root.render(
         <TestProviders locale="en" key="backend-switch">
-          <SessionProvider origin={origin}>
+          <SignedInTestSession origin={origin} token={null}>
             <ApiProvider token={null} origin={origin}>
               <WorkspaceProvider
                 workspace={makeWorkspace()}
@@ -473,7 +474,7 @@ describe("Settings sections wired to KvitbitApi", () => {
                 <SettingsScreen sectionParam="address-books" />
               </WorkspaceProvider>
             </ApiProvider>
-          </SessionProvider>
+          </SignedInTestSession>
         </TestProviders>,
       );
       await press(testBook.name);
@@ -492,39 +493,42 @@ describe("Settings sections wired to KvitbitApi", () => {
     }
   });
 
-  test.each(["book-one", "book-two"])("members can identify contact source %s", async (id) => {
-    const workspace = makeWorkspace({ role: "member" });
-    try {
-      backendBookId = id;
-      await root.render(
-        <TestProviders locale="en" key={id}>
-          <SessionProvider origin={origin}>
-            <ApiProvider token={null} origin={origin}>
-              <WorkspaceProvider
-                workspace={workspace}
-                workspaces={[workspace]}
-                reload={() => undefined}
-              >
-                <SettingsScreen sectionParam="address-books" />
-              </WorkspaceProvider>
-            </ApiProvider>
-          </SessionProvider>
-        </TestProviders>,
-      );
-      await Effect.runPromise(
-        eventually(
-          () =>
-            Str.includes(`Contact source: connected address book (${id})`)(
-              root.container().textContent ?? "",
-            ),
-          () => root.container().textContent ?? "",
-        ),
-      );
-      expect(root.container().textContent).not.toContain("Connect address book");
-    } finally {
-      backendBookId = null;
-    }
-  });
+  test.each(["01950000-0000-7000-8000-000000000011", "01950000-0000-7000-8000-000000000012"])(
+    "members can identify contact source %s",
+    async (id) => {
+      const workspace = makeWorkspace({ role: "member" });
+      try {
+        backendBookId = id;
+        await root.render(
+          <TestProviders locale="en" key={id}>
+            <SessionProvider origin={origin}>
+              <ApiProvider token={null} origin={origin}>
+                <WorkspaceProvider
+                  workspace={workspace}
+                  workspaces={[workspace]}
+                  reload={() => undefined}
+                >
+                  <SettingsScreen sectionParam="address-books" />
+                </WorkspaceProvider>
+              </ApiProvider>
+            </SessionProvider>
+          </TestProviders>,
+        );
+        await Effect.runPromise(
+          eventually(
+            () =>
+              Str.includes(`Contact source: connected address book (${id})`)(
+                root.container().textContent ?? "",
+              ),
+            () => root.container().textContent ?? "",
+          ),
+        );
+        expect(root.container().textContent).not.toContain("Connect address book");
+      } finally {
+        backendBookId = null;
+      }
+    },
+  );
 
   test("book details keep Back above the loading and edit views", async () => {
     const detail = Promise.withResolvers<Response>();
@@ -543,7 +547,7 @@ describe("Settings sections wired to KvitbitApi", () => {
     try {
       await root.render(
         <TestProviders locale="en" overlay={overlay}>
-          <SessionProvider origin={origin}>
+          <SignedInTestSession origin={origin} token={null}>
             <ApiProvider token={null} origin={origin}>
               <WorkspaceProvider
                 workspace={workspace}
@@ -553,7 +557,7 @@ describe("Settings sections wired to KvitbitApi", () => {
                 <SettingsScreen sectionParam="address-books" />
               </WorkspaceProvider>
             </ApiProvider>
-          </SessionProvider>
+          </SignedInTestSession>
         </TestProviders>,
       );
       await Effect.runPromise(
@@ -763,15 +767,17 @@ describe("Settings sections wired to KvitbitApi", () => {
           }}
         >
           <OverlayContextProvider value={overlay}>
-            <ApiProvider token={null} origin={origin}>
-              <WorkspaceProvider
-                workspace={makeWorkspace()}
-                workspaces={[makeWorkspace()]}
-                reload={() => undefined}
-              >
-                <BrandingSection />
-              </WorkspaceProvider>
-            </ApiProvider>
+            <SignedInTestSession origin={origin} token={null}>
+              <ApiProvider token={null} origin={origin}>
+                <WorkspaceProvider
+                  workspace={makeWorkspace()}
+                  workspaces={[makeWorkspace()]}
+                  reload={() => undefined}
+                >
+                  <BrandingSection />
+                </WorkspaceProvider>
+              </ApiProvider>
+            </SignedInTestSession>
           </OverlayContextProvider>
         </ThemeProvider>
       </I18nProvider>,
@@ -823,15 +829,17 @@ describe("Settings sections wired to KvitbitApi", () => {
 
     await root.render(
       <TestProviders locale="en" overlay={overlay}>
-        <ApiProvider token={null} origin={origin}>
-          <WorkspaceProvider
-            workspace={makeWorkspace()}
-            workspaces={[makeWorkspace()]}
-            reload={() => undefined}
-          >
-            <IssuingEntitySection />
-          </WorkspaceProvider>
-        </ApiProvider>
+        <SignedInTestSession origin={origin} token={null}>
+          <ApiProvider token={null} origin={origin}>
+            <WorkspaceProvider
+              workspace={makeWorkspace()}
+              workspaces={[makeWorkspace()]}
+              reload={() => undefined}
+            >
+              <IssuingEntitySection />
+            </WorkspaceProvider>
+          </ApiProvider>
+        </SignedInTestSession>
       </TestProviders>,
     );
 
@@ -864,15 +872,17 @@ describe("Settings sections wired to KvitbitApi", () => {
     try {
       await root.render(
         <TestProviders locale="en" overlay={overlay}>
-          <ApiProvider token={null} origin={origin}>
-            <WorkspaceProvider
-              workspace={makeWorkspace()}
-              workspaces={[makeWorkspace()]}
-              reload={() => undefined}
-            >
-              <IssuingEntitySection />
-            </WorkspaceProvider>
-          </ApiProvider>
+          <SignedInTestSession origin={origin} token={null}>
+            <ApiProvider token={null} origin={origin}>
+              <WorkspaceProvider
+                workspace={makeWorkspace()}
+                workspaces={[makeWorkspace()]}
+                reload={() => undefined}
+              >
+                <IssuingEntitySection />
+              </WorkspaceProvider>
+            </ApiProvider>
+          </SignedInTestSession>
         </TestProviders>,
       );
 

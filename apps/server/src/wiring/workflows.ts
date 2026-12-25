@@ -20,6 +20,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 import type * as Workflow from "effect/workflow/Workflow";
 import type * as WorkflowEngine from "effect/workflow/WorkflowEngine";
+import { makeWorkflowAttemptsRepo } from "../persistence/repos/workflowAttempts";
 import {
   AddressBookProbeWorkflow,
   AlertFanoutWorkflow,
@@ -100,25 +101,15 @@ export const DeliveryJobsLive: Layer.Layer<
   DeliveryJobs,
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
+    const attempts = makeWorkflowAttemptsRepo(sql);
     const ctx = yield* Effect.context<WorkflowEngine.WorkflowEngine>();
     return DeliveryJobs.of({
       start: Effect.fn("DeliveryJobs.start")(
         function* (workspaceId, deliveryId) {
           yield* startActiveAttempt(
             DocumentDeliveryWorkflow,
-
-            sql<{ readonly workflow_attempt: number }>`
-              SELECT workflow_attempt FROM deliveries
-              WHERE workspace_id = ${workspaceId} AND id = ${deliveryId}
-                AND status IN ('queued', 'sending')
-            `,
-
-            (attempt) => sql`
-              UPDATE deliveries SET workflow_attempt = workflow_attempt + 1
-              WHERE workspace_id = ${workspaceId} AND id = ${deliveryId}
-                AND status IN ('queued', 'sending') AND workflow_attempt = ${attempt}
-            `,
-
+            attempts.activeDeliveryAttempt(workspaceId, deliveryId),
+            (attempt) => attempts.claimNextDeliveryAttempt(workspaceId, deliveryId, attempt),
             (attempt) => ({ workspaceId, deliveryId, attempt }),
           );
         },
@@ -142,25 +133,15 @@ const AlertJobsLive: Layer.Layer<
   AlertJobs,
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
+    const attempts = makeWorkflowAttemptsRepo(sql);
     const ctx = yield* Effect.context<WorkflowEngine.WorkflowEngine>();
     return AlertJobs.of({
       startFanout: Effect.fn("AlertJobs.startFanout")(
         function* (workspaceId, alertEventId) {
           yield* startActiveAttempt(
             AlertFanoutWorkflow,
-
-            sql<{ readonly workflow_attempt: number }>`
-            SELECT workflow_attempt FROM alert_events
-            WHERE workspace_id = ${workspaceId} AND id = ${alertEventId}
-              AND status IN ('pending', 'fanning_out')
-          `,
-
-            (attempt) => sql`
-              UPDATE alert_events SET workflow_attempt = workflow_attempt + 1, updated_at = now()
-              WHERE workspace_id = ${workspaceId} AND id = ${alertEventId}
-                AND status IN ('pending', 'fanning_out') AND workflow_attempt = ${attempt}
-            `,
-
+            attempts.activeAlertEventAttempt(workspaceId, alertEventId),
+            (attempt) => attempts.claimNextAlertEventAttempt(workspaceId, alertEventId, attempt),
             (attempt) => ({ workspaceId, alertEventId, attempt }),
           );
         },
@@ -171,19 +152,9 @@ const AlertJobsLive: Layer.Layer<
         function* (workspaceId, deliveryId) {
           yield* startActiveAttempt(
             NotificationDispatchWorkflow,
-
-            sql<{ readonly workflow_attempt: number }>`
-            SELECT workflow_attempt FROM notification_deliveries
-            WHERE workspace_id = ${workspaceId} AND id = ${deliveryId}
-              AND status IN ('queued', 'sending')
-          `,
-
-            (attempt) => sql`
-              UPDATE notification_deliveries SET workflow_attempt = workflow_attempt + 1
-              WHERE workspace_id = ${workspaceId} AND id = ${deliveryId}
-                AND status IN ('queued', 'sending') AND workflow_attempt = ${attempt}
-            `,
-
+            attempts.activeNotificationDeliveryAttempt(workspaceId, deliveryId),
+            (attempt) =>
+              attempts.claimNextNotificationDeliveryAttempt(workspaceId, deliveryId, attempt),
             (attempt) => ({ workspaceId, deliveryId, attempt }),
           );
         },

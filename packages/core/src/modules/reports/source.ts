@@ -141,8 +141,10 @@ export interface ReportExpense {
 }
 
 export interface DateRange {
-  readonly from: IsoDate;
-  readonly to: IsoDate;
+  readonly from?: IsoDate | undefined;
+  readonly to?: IsoDate | undefined;
+  /** Optional ID restriction for paginated archive reads. */
+  readonly ids?: ReadonlyArray<string> | undefined;
 }
 
 type ActivityOrder = Pick<DashboardActivity, "at" | "id">;
@@ -242,8 +244,11 @@ const EMPTY: ReportsSourceData = {
   taxProfiles: [],
 };
 
-const inRange = (date: IsoDate | null, range: DateRange) =>
-  date !== null && range.from <= date && date <= range.to;
+const inRange = (id: string, date: IsoDate | null, range: DateRange) =>
+  date !== null &&
+  (range.from === undefined || range.from <= date) &&
+  (range.to === undefined || date <= range.to) &&
+  (range.ids === undefined || range.ids.includes(id));
 
 /** Test control of `ReportsSourceMemory`: the rows it serves (any order) and an outage flag. */
 export class ReportsSourceFake extends Context.Service<
@@ -294,7 +299,7 @@ export const ReportsSourceMemory: Layer.Layer<ReportsSource | ReportsSourceFake>
           read((d) =>
             EffectArray.filter(
               d.documents,
-              (row) => row.workspaceId === workspaceId && inRange(row[range.field], range),
+              (row) => row.workspaceId === workspaceId && inRange(row.id, row[range.field], range),
             ),
           ),
         openReceivables: (workspaceId) =>
@@ -311,14 +316,14 @@ export const ReportsSourceMemory: Layer.Layer<ReportsSource | ReportsSourceFake>
           read((d) =>
             EffectArray.filter(
               d.payments,
-              (row) => row.workspaceId === workspaceId && inRange(row.paidOn, range),
+              (row) => row.workspaceId === workspaceId && inRange(row.id, row.paidOn, range),
             ),
           ),
         expenses: (workspaceId, range) =>
           read((d) =>
             EffectArray.filter(
               d.expenses,
-              (row) => row.workspaceId === workspaceId && inRange(row[range.field], range),
+              (row) => row.workspaceId === workspaceId && inRange(row.id, row[range.field], range),
             ),
           ),
         incompleteExpenses: (workspaceId) =>

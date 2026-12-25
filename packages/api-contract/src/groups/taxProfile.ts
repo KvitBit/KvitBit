@@ -3,18 +3,12 @@
  * defaults). A singleton at revision 0 until the first save; `workspace.settings` for the full profile.
  */
 
-import {
-  Conflict,
-  Invalid,
-  TaxFilingDefaults,
-  TaxProfile,
-  TaxProfileView,
-  Unavailable,
-} from "@kvitbit/domain/contract";
+import { TaxFilingDefaults, TaxProfile, TaxProfileView } from "@kvitbit/domain/contract";
 import * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint";
 import * as HttpApiGroup from "effect/http-api/HttpApiGroup";
 import * as OpenApi from "effect/http-api/OpenApi";
 import { RevisionedEdgeErrors } from "../edge-errors";
+import { ConflictHttpError, InvalidHttpError, UnavailableHttpError } from "../error-envelope";
 import { IfMatchHeaders, Revisioned } from "../http";
 import { Authentication, EdgeGuard, WorkspaceMember } from "../security";
 import { WorkspaceParams } from "./shared";
@@ -24,14 +18,14 @@ export class TaxProfileGroup extends HttpApiGroup.make("taxProfile")
     HttpApiEndpoint.get("defaults", "/tax-profile/defaults", {
       params: WorkspaceParams,
       success: TaxFilingDefaults,
-      error: [Unavailable.schema],
+      error: [UnavailableHttpError],
     }).annotate(OpenApi.Summary, "Get workspace tax export defaults"),
   )
   .add(
     HttpApiEndpoint.get("get", "/tax-profile", {
       params: WorkspaceParams,
       success: TaxProfileView,
-      error: [Unavailable.schema],
+      error: [UnavailableHttpError],
     })
       .annotate(OpenApi.Summary, "Get the tax profile")
       .annotate(Revisioned, true),
@@ -43,7 +37,7 @@ export class TaxProfileGroup extends HttpApiGroup.make("taxProfile")
       headers: IfMatchHeaders,
       payload: TaxProfile,
       success: TaxProfileView,
-      error: [Invalid.schema, Conflict.schema, ...RevisionedEdgeErrors, Unavailable.schema],
+      error: [InvalidHttpError, ConflictHttpError, ...RevisionedEdgeErrors, UnavailableHttpError],
     })
       .annotate(OpenApi.Summary, "Save the tax profile")
       .annotate(Revisioned, true),

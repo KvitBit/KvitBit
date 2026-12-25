@@ -21,8 +21,10 @@ import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { DocumentPayments } from "../documents/payments";
 import { DocumentsRepo } from "../documents/repo";
 import { ExpensesRepo } from "../expenses/repo";
+import { ExpensePayables } from "../payments/ports";
 import type { PaymentRecord } from "../payments/record";
 import { PaymentsRepo } from "../payments/repo";
 import {
@@ -155,12 +157,13 @@ const loadIncomingCandidates = Effect.fn("loadIncomingCandidates")(function* (
     normalizedVs === null ? [] : yield* docsRepo.findByVariableSymbol(workspaceId, normalizedVs);
   const recent = (yield* docsRepo.search(workspaceId, { status: "issued" }, { limit: 200 })).rows;
   const seen = new Set<string>();
-  const merged = EffectArray.filter([...byVs, ...recent], (d) => {
-    if (seen.has(d.id)) return false;
+  const ids = EffectArray.flatMap([...byVs, ...recent], (d) => {
+    if (seen.has(d.id)) return [];
     seen.add(d.id);
-    return true;
+    return [d.id];
   });
-  return EffectArray.map(merged, documentToMatchCandidate);
+  const candidates = yield* (yield* DocumentPayments).matchCandidates(workspaceId, ids);
+  return EffectArray.map(candidates, documentToMatchCandidate);
 });
 
 const loadOutgoingCandidates = Effect.fn("loadOutgoingCandidates")(function* (
@@ -175,12 +178,13 @@ const loadOutgoingCandidates = Effect.fn("loadOutgoingCandidates")(function* (
   const page = yield* expensesRepo.page(workspaceId, { status: "complete", limit: 200 });
   const recent = EffectArray.map(page, (item) => item.row);
   const seen = new Set<string>();
-  const merged = EffectArray.filter([...byVs, ...recent], (e) => {
-    if (seen.has(e.id)) return false;
+  const ids = EffectArray.flatMap([...byVs, ...recent], (e) => {
+    if (seen.has(e.id)) return [];
     seen.add(e.id);
-    return true;
+    return [e.id];
   });
-  return EffectArray.map(merged, expenseToMatchCandidate);
+  const candidates = yield* (yield* ExpensePayables).matchCandidates(workspaceId, ids);
+  return EffectArray.map(candidates, expenseToMatchCandidate);
 });
 
 const detectPossibleDuplicateForView = Effect.fn("detectPossibleDuplicateForView")(function* (

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  AddressBookId,
   type ContactId,
   Invalid,
   IsoDate,
@@ -54,7 +55,7 @@ const defined = <A>(value: A | undefined | null): A => {
   return value;
 };
 
-const BOOK = "01900000-0000-7000-8000-0000000b0001";
+const BOOK = AddressBookId.make("01900000-0000-7000-8000-0000000b0001");
 const d = (s: string) => IsoDate.make(s);
 const at = (iso: string) => TestClock.setTime(Date.parse(iso));
 const H = 3_600_000;
@@ -210,12 +211,12 @@ describe("probeBook", () => {
           });
           const probe = yield* probeBook(WORKSPACE_A, BOOK, 0, null).pipe(outage, Effect.flip);
           const due = yield* dueProbes().pipe(outage, Effect.flip);
-          const mark = yield* markCardMissing(WORKSPACE_A, MISSING_CONTACT).pipe(
+          const mark = yield* markCardMissing(WORKSPACE_A, BOOK, MISSING_CONTACT).pipe(
             outage,
             Effect.flip,
           );
           const missing = NotFound.make({ entity: "Contact", id: MISSING_CONTACT });
-          const absent = yield* markCardMissing(WORKSPACE_A, MISSING_CONTACT).pipe(
+          const absent = yield* markCardMissing(WORKSPACE_A, BOOK, MISSING_CONTACT).pipe(
             Effect.provideService(AddressBookHealthRepo, {
               ...repo,
               markMissing: () => Effect.fail(missing),
@@ -393,7 +394,7 @@ describe("probeBook", () => {
         const missingId = yield* setup(MISSING_CONTACT);
         const { fakes, layer } = yield* makeFakes([contact, MISSING_CONTACT]);
         return yield* Effect.gen(function* () {
-          yield* markCardMissing(WORKSPACE_A, MISSING_CONTACT);
+          yield* markCardMissing(WORKSPACE_A, BOOK, MISSING_CONTACT);
           yield* probeBook(WORKSPACE_A, BOOK, 0, null);
           yield* probeUntil(fakes, Date.parse("2026-12-27T09:00:00Z"));
           const damaged = yield* Ref.get(fakes.row);
@@ -469,7 +470,7 @@ describe("probeBook", () => {
           yield* probeUntil(fakes, Date.parse("2026-12-08T09:00:00Z") + 24 * H);
           const damaged = yield* Ref.get(fakes.row);
           const pausedWhileDamaged = yield* view(templateId);
-          yield* markCardMissing(WORKSPACE_A, contact);
+          yield* markCardMissing(WORKSPACE_A, BOOK, contact);
           yield* Ref.set(fakes.reachable, true);
           yield* probeBook(WORKSPACE_A, BOOK, damaged.probeAttempt, damaged.nextProbeAt);
           return {

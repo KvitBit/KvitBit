@@ -9,6 +9,7 @@ import {
   requestOptions,
   setLocation,
   withRevision,
+  withRevisionTag,
 } from "../conventions";
 
 export const PriceListGroupLive = HttpApiBuilder.group(
@@ -28,22 +29,21 @@ export const PriceListGroupLive = HttpApiBuilder.group(
       )
       .handle("create", ({ params, headers, payload }) =>
         Effect.flatMap(RequestCaller, (caller) =>
-          priceList
-            .save(caller, payload, requestOptions(headers))
-            .pipe(
-              Effect.tap((view) =>
-                setLocation(
-                  `${API_PREFIX}/workspaces/${params.workspaceId}/price-list-items/${view.id}`,
-                ),
+          priceList.save(caller, payload, { ...requestOptions(headers), create: true }).pipe(
+            Effect.tap((view) =>
+              setLocation(
+                `${API_PREFIX}/workspaces/${params.workspaceId}/price-list-items/${view.id}`,
               ),
             ),
+            Effect.flatMap(withRevisionTag),
+          ),
         ),
       )
       .handle("update", ({ params, headers, payload }) =>
         Effect.flatMap(RequestCaller, (caller) =>
           withRevision(headers["if-match"], (expectedRevision) =>
             priceList.save(caller, { ...payload, id: params.itemId, expectedRevision }),
-          ),
+          ).pipe(Effect.flatMap(withRevisionTag)),
         ),
       )
       .handle("archive", ({ params }) =>

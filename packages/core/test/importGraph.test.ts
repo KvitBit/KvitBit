@@ -19,8 +19,12 @@ const ALLOWED_FILES = [
   // The System caller seal `can` checks: pure, imports only domain contract types.
   /^internal\/system\.ts$/,
 ];
-/** Package imports they may use: effect and the domain contract (never ports or Node). */
-const ALLOWED_PACKAGES = [/^effect(\/.*)?$/, /^@kvitbit\/domain\/contract$/];
+/** Package imports they may use: effect, domain contract and domain engines (never ports or Node). */
+const ALLOWED_PACKAGES = [
+  /^effect(\/.*)?$/,
+  /^@kvitbit\/domain\/contract$/,
+  /^@kvitbit\/domain\/engines$/,
+];
 
 /** Runtime imports only: `import type` / `export type` are erased and never reach a bundle. */
 const SPECIFIER =

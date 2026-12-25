@@ -15,13 +15,13 @@ import type {
   WorkspaceId,
 } from "@kvitbit/domain/contract";
 import { Conflict, Invalid, NotFound, NumberingSeriesId } from "@kvitbit/domain/contract";
+import { Numbering, type NumberPattern } from "@kvitbit/domain/engines";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as EffectString from "effect/String";
-import { Numbering, type NumberPattern } from "../../engines/numbering";
 import { IdGenerator } from "../../shared/ids";
 import {
   CoreStore,
@@ -29,7 +29,6 @@ import {
   type StoreUnavailable,
   type UniqueViolation,
 } from "../../store/CoreStore";
-import { reserveNumber } from "../../store/numbering";
 import { DEFAULT_PER_KIND, NumberingSeriesRepo, type SeriesRow } from "./repo";
 
 /** Default patterns per kind (user-flows step 5). */
@@ -128,6 +127,17 @@ export interface NumberingSeriesService {
     row: SeriesRow,
     today: IsoDate,
   ) => Effect.Effect<NumberingSeriesView, StoreUnavailable>;
+  /**
+   * Read-only preview of the next number for `issuedOn` (rule D15): resolves the series, peeks
+   * its period counter without locking or reserving, and validates with `Numbering.preview`.
+   * Fails with `Conflict{illegal_transition, numbering.pattern_invalid}` when exhausted.
+   */
+  readonly preview: (input: {
+    readonly workspaceId: WorkspaceId;
+    readonly kind: DocumentKind;
+    readonly seriesId?: NumberingSeriesId | undefined;
+    readonly issuedOn: IsoDate;
+  }) => Effect.Effect<string, NotFound | ConflictType | StoreUnavailable>;
 }
 
 export class NumberingSeries extends Context.Service<NumberingSeries, NumberingSeriesService>()(
@@ -453,15 +463,31 @@ const makeAllocate = (
 const makeOverride = (store: CoreStoreService): NumberingSeriesService["override"] =>
   Effect.fn("override")(function* (input) {
     const number = yield* Effect.fromResult(Numbering.checkManualNumber(input.number));
-    const reserved = yield* reserveNumber({
+    const reserved = yield* store.reservations.tryReserve({
       workspaceId: input.workspaceId,
       kind: input.kind,
       number,
       seriesId: null,
       documentId: input.documentId,
-    }).pipe(Effect.provideService(CoreStore, store));
+    });
     if (!reserved) return yield* Conflict.make({ reason: "duplicate" });
     return number;
+  });
+
+const makePreview = (
+  store: CoreStoreService,
+  resolve: NumberingSeriesService["resolve"],
+): NumberingSeriesService["preview"] =>
+  Effect.fn("preview")(function* (input) {
+    const row = yield* resolve(input.workspaceId, input.kind, input.seriesId);
+    const pattern = storedPattern(row);
+    const key = counterKey(row, pattern, input.issuedOn);
+    const nextCounter = yield* store.counters.peek(key);
+    const samples = Numbering.preview(row.pattern, nextCounter, input.issuedOn, 1);
+    if (Result.isFailure(samples) || samples.success[0] === undefined) {
+      return yield* exhausted();
+    }
+    return samples.success[0];
   });
 
 const make = Effect.gen(function* () {
@@ -479,6 +505,7 @@ const make = Effect.gen(function* () {
     ensureDefaults: makeEnsureDefaults(repo, store, ids),
     allocate: makeAllocate(store, resolve),
     override: makeOverride(store),
+    preview: makePreview(store, resolve),
   });
 });
 

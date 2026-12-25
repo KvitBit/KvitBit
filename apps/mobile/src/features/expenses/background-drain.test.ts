@@ -18,7 +18,7 @@ import {
 } from "../../platform/capture/background-drain";
 import * as webBackgroundDrain from "../../platform/capture/background-drain.web";
 import type { CaptureStorage } from "../../platform/capture/capture-storage-port";
-import { done } from "../../platform/transfer/http";
+import { done, fileUriRef, type SavedFileRef } from "../../platform/transfer/http";
 import { credentialsFor, makeApiRunner } from "../../runtime/api-client-runtime";
 import type { ApiRunner } from "../../runtime/api-runtime";
 import { runBackgroundCaptureDrain } from "./background-drain";
@@ -57,6 +57,9 @@ const expenseId = ExpenseId.make("01937c7a-0000-7000-8000-000000000101");
 const fields: CaptureFields = { supplierName: "Shop", total: "100", currency: "CZK", note: "" };
 const sampleBytes = Uint8Array.of(37, 80, 68, 70, 45, 49, 46, 52);
 
+const refKey = (ref: SavedFileRef) => (ref._tag === "FileUri" ? ref.uri : ref._tag);
+const srcRef = fileUriRef("src:1");
+
 function makeQueueFixture() {
   let nextKey = 0;
   const journal = new Map<string, string>();
@@ -90,7 +93,7 @@ function makeQueueFixture() {
     read: (file) =>
       readReceipt(file, (ref) =>
         Effect.sync(() => {
-          const found = bytes.get(ref);
+          const found = bytes.get(refKey(ref));
           if (found === undefined) throw new Error("Missing receipt bytes");
           return found.slice();
         }).pipe(Effect.runPromise),
@@ -99,11 +102,11 @@ function makeQueueFixture() {
       Effect.sync(() => {
         const ref = `saved:${key}`;
         bytes.set(ref, data.slice());
-        return ref;
+        return fileUriRef(ref);
       }).pipe(Effect.runPromise),
     removeBytes: (ref) =>
       Effect.sync(() => {
-        bytes.delete(ref);
+        bytes.delete(refKey(ref));
       }).pipe(Effect.runPromise),
   });
   return { queue, bytes };
@@ -182,12 +185,12 @@ describe("headless Android background capture drain", () => {
     };
 
     const stagedWritable = await queue.stage({ scope: writableScope, canWrite: () => true }, null, [
-      { ref: "src:1", name: "a.pdf", contentType: "application/pdf", size: sampleBytes.length },
+      { ref: srcRef, name: "a.pdf", contentType: "application/pdf", size: sampleBytes.length },
     ]);
     const stagedAccountant = await queue.stage(
       { scope: accountantScope, canWrite: () => true },
       null,
-      [{ ref: "src:1", name: "b.pdf", contentType: "application/pdf", size: sampleBytes.length }],
+      [{ ref: srcRef, name: "b.pdf", contentType: "application/pdf", size: sampleBytes.length }],
     );
     if (stagedWritable.job === undefined || stagedAccountant.job === undefined)
       throw new Error("Missing jobs");
@@ -274,7 +277,7 @@ describe("headless Android background capture drain", () => {
     };
     const staged = await queue.stage({ scope, canWrite: () => true }, null, [
       {
-        ref: "src:1",
+        ref: srcRef,
         name: "receipt.pdf",
         contentType: "application/pdf",
         size: sampleBytes.length,
@@ -341,7 +344,7 @@ describe("headless Android background capture drain", () => {
     };
     const staged = await queue.stage({ scope, canWrite: () => true }, null, [
       {
-        ref: "src:1",
+        ref: srcRef,
         name: "receipt.pdf",
         contentType: "application/pdf",
         size: sampleBytes.length,

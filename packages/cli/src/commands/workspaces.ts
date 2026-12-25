@@ -4,8 +4,7 @@ import { RegistryResult, WorkspaceView } from "@kvitbit/domain/contract";
 import * as Argument from "effect/cli/Argument";
 import * as Command from "effect/cli/Command";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
-import { connect, requireWorkspace, session } from "../api";
+import { connect, resolveWorkspace, session } from "../api";
 import { textArgument } from "../spec";
 
 const { workspaces: workspacesSpec, registry: registrySpec } = CLI_GROUPS;
@@ -15,10 +14,7 @@ const get = Command.make(
   { id: textArgument(workspacesSpec.commands.get.args.id).pipe(Argument.optional) },
   Effect.fn("cli.workspaces.get")(function* ({ id }) {
     const { print, settings } = yield* session();
-    const workspace = yield* id.pipe(
-      Option.orElse(() => settings.workspaceId.value),
-      requireWorkspace,
-    );
+    const workspace = yield* resolveWorkspace(settings, id);
     const client = yield* connect(settings);
     const view = yield* client.workspace.current({ params: { workspaceId: workspace } });
     yield* print.value(WorkspaceView)(view);

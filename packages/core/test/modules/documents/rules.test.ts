@@ -22,10 +22,12 @@ import {
 } from "@kvitbit/domain/contract";
 import { RatesUnavailable, RequestOutcome } from "@kvitbit/domain/ports";
 import * as EffectArray from "effect/Array";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import {
   DocumentIssuers,
@@ -41,7 +43,7 @@ import { applyPatch, specFromInput } from "../../../src/modules/documents/compos
 import { NumberingSeries } from "../../../src/modules/numbering";
 import { FxFixings } from "../../../src/shared/fx";
 import { makeRequestOutcome } from "../../../src/shared/requestOutcome";
-import { CoreStore, StoreUnavailable, UniqueViolation } from "../../../src/store/CoreStore";
+import { CoreStore, StoreUnavailable } from "../../../src/store/CoreStore";
 import {
   AlertsTestLayer,
   DocumentActivityNone,
@@ -504,31 +506,40 @@ describe("seams", () => {
     expect(Exit.isFailure(exit) && String(exit.cause)).toContain("not implemented (stage 2");
   });
 
-  test("linkSchedule sets the occurrence once per schedule (board #450)", async () => {
+  test("Documents.issue writes the recurring origin in one insert at revision 1 and enforces uniqueness", async () => {
     const schedule = ScheduleId.make("01900000-0000-7000-8000-00005c4ed001");
     const occurrence = IsoDate.make("2026-12-01");
-    const [row, dup] = ok(
+    const [row, dupDefect] = ok(
       await scenario(
         Effect.gen(function* () {
           const testCaller = yield* TestCaller;
           const docs = yield* Documents;
           const repo = yield* DocumentsRepo;
           const store = yield* CoreStore;
-          const a = yield* docs.createDraft(testCaller, invoiceInput());
-          const b = yield* docs.createDraft(testCaller, invoiceInput({ contact: CZ_BUYER }));
-          yield* store.transaction(
-            repo.linkSchedule(WS, a.id, { scheduleId: schedule, occurrence }),
+          const numbering = yield* NumberingSeries;
+          yield* store.transaction(numbering.ensureDefaults(WS, ["invoice"]));
+          const a = yield* docs.issue(
+            testCaller,
+            { input: invoiceInput() },
+            { origin: { scheduleId: schedule, occurrence } },
           );
-          const duplicate = yield* Effect.flip(
-            store.transaction(repo.linkSchedule(WS, b.id, { scheduleId: schedule, occurrence })),
+          const dupExit = yield* Effect.exit(
+            docs.issue(
+              testCaller,
+              { input: invoiceInput({ contact: CZ_BUYER }) },
+              { origin: { scheduleId: schedule, occurrence } },
+            ),
           );
-          return [yield* repo.get(WS, a.id), duplicate] as const;
+          const defect = Exit.isFailure(dupExit)
+            ? dupExit.cause.pipe(Cause.findDefect, Result.getOrUndefined)
+            : undefined;
+          return [yield* repo.get(WS, a.id), defect] as const;
         }),
+        { billingA: { seriesByKind: {} } },
       ),
     );
-    expect([row.scheduleId, row.occurrence, row.revision]).toEqual([schedule, occurrence, 2]);
-    expect(dup).toBeInstanceOf(UniqueViolation);
-    expect(dup).toHaveProperty("constraint", SCHEDULE_OCCURRENCE);
+    expect([row.scheduleId, row.occurrence, row.revision]).toEqual([schedule, occurrence, 1]);
+    expect(dupDefect).toHaveProperty("constraint", SCHEDULE_OCCURRENCE);
   });
 });
 
@@ -757,7 +768,7 @@ describe("document storage and rollback", () => {
         const failed = yield* docs.issue(owner, { input }).pipe(
           Effect.provideService(DocumentsRepo, {
             ...repo,
-            update: (row, revision) => repo.update({ ...row, number: first.number }, revision),
+            insert: (row) => repo.insert({ ...row, number: first.number }),
           }),
           Effect.flip,
         );
@@ -995,6 +1006,7 @@ describe("document storage and rollback", () => {
           const failAllocation = Effect.provideService(NumberingSeries, {
             ...numbering,
             allocate: () => Effect.fail(failure),
+            preview: () => Effect.fail(failure),
           });
           const expected =
             failure._tag === "NotFound" ? missing : Unavailable.make({ dependency: "database" });

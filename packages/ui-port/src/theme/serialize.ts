@@ -10,14 +10,13 @@ import {
   type ResolvedTheme,
   type ThemeStyle,
 } from "@kvitbit/api-contract";
+import type { ExtendedScheme, RoleMap, SchemeVariant } from "@kvitbit/theme";
 import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
 import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
 import * as Str from "effect/String";
 import type { EffectiveTheme } from "./engine";
-import type { ExtendedScheme } from "./extended";
-import type { RoleMap, SchemeVariant } from "./scheme";
 import {
   FONT_FALLBACKS,
   familyOf,

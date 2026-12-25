@@ -5,41 +5,61 @@
  * read, and `buildTaxExport` renders the form with its summary and warnings.
  */
 import type {
+  Dpfdp7TaxExportQuery,
+  Dphdp3TaxExportQuery,
+  Dphkh1TaxExportQuery,
+  DphshvTaxExportQuery,
   IsoDate,
   TaxExportQuery,
   TaxExportView,
   TaxExportWarning,
+  TaxExportWireQuery,
+  TaxFilingType,
   TaxForm,
   TaxProfile,
   TaxSubjectType,
 } from "@kvitbit/domain/contract";
-import { compatibleWorkplace, Invalid, TAX_FILING_TYPES } from "@kvitbit/domain/contract";
+import {
+  compatibleWorkplace,
+  Dpfdp7FilingType,
+  Dphdp3FilingType,
+  Dphkh1FilingType,
+  DphshvFilingType,
+  Invalid,
+  TAX_FILING_TYPES,
+} from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
-import * as Struct from "effect/Struct";
+import * as Schema from "effect/Schema";
 import { profit, regimeOn } from "../compute";
 import type { ReportDocument, ReportExpense, ReportTaxpayer, TaxRegimePeriod } from "../source";
-import { correctionIssues, correctionOf, isDeltaFiling, triggerWarnings } from "./correction";
+import {
+  correctionIssues,
+  dpfdp7CorrectionOf,
+  dphdp3CorrectionOf,
+  dphkh1CorrectionOf,
+  dphshvCorrectionOf,
+  isDeltaFiling,
+  triggerWarnings,
+} from "./correction";
 import { dpfdp7 } from "./dpfdp7";
 import { dphdp3 } from "./dphdp3";
 import { dphkh1 } from "./dphkh1";
 import { dphshv } from "./dphshv";
 import { purchasesOf, salesOf } from "./ledger";
-import type { EpoBuilder, EpoContext, EpoIncome, EpoQuery } from "./model";
+import type { EpoContext, EpoIncome, EpoQuery, EpoResult } from "./model";
 import { subjectTypeOf, taxpayerDic } from "./party";
-import { periodLabel, periodOf } from "./period";
+import { periodLabel, toVatViewPeriod, vatPeriodOf, yearlyPeriod } from "./period";
 import { epoDocument } from "./xml";
 
 export type { EpoContext, EpoQuery, EpoResult } from "./model";
 
-const BUILDERS: Readonly<Record<TaxForm, EpoBuilder>> = {
-  DPHDP3: dphdp3,
-  DPHKH1: dphkh1,
-  DPHSHV: dphshv,
-  DPFDP7: dpfdp7,
-};
+const isDphdp3FilingType = Schema.is(Dphdp3FilingType);
+const isDphkh1FilingType = Schema.is(Dphkh1FilingType);
+const isDphshvFilingType = Schema.is(DphshvFilingType);
+const isDpfdp7FilingType = Schema.is(Dpfdp7FilingType);
 
 const WORKPLACE = /^[0-9]{4}$/u;
 
@@ -51,7 +71,7 @@ interface QueryIssue {
 const between = (value: number | undefined, min: number, max: number) =>
   value === undefined || (Number.isInteger(value) && value >= min && value <= max);
 
-const periodIssues = (q: TaxExportQuery): ReadonlyArray<QueryIssue> => {
+const periodIssues = (q: TaxExportWireQuery): ReadonlyArray<QueryIssue> => {
   const issues: Array<QueryIssue> = [];
   if (!between(q.year, 2000, 2099)) issues.push({ path: "year", reason: "out_of_range" });
   if (!between(q.month, 1, 12)) issues.push({ path: "month", reason: "out_of_range" });
@@ -65,7 +85,7 @@ const periodIssues = (q: TaxExportQuery): ReadonlyArray<QueryIssue> => {
   return issues;
 };
 
-const optionIssues = (q: TaxExportQuery): ReadonlyArray<QueryIssue> => {
+const optionIssues = (q: TaxExportWireQuery): ReadonlyArray<QueryIssue> => {
   const issues: Array<QueryIssue> = [];
   if (
     q.workplace !== undefined &&
@@ -99,30 +119,157 @@ const quarterlyKhIssues = (
 
 const toIssue = (i: QueryIssue) => ({
   path: [i.path],
-  code: "request.malformed" as const,
+  code: "report.export_invalid" as const,
   params: { reason: i.reason },
 });
 
 const toInvalid = (first: QueryIssue, rest: ReadonlyArray<QueryIssue>) =>
   Invalid.make({ issues: [toIssue(first), ...EffectArray.map(rest, toIssue)] });
 
-/** Validates a request and applies the defaults; Invalid{request.malformed} per bad field. */
-export const resolveTaxQuery = Effect.fn("resolveTaxQuery")(function* (q: TaxExportQuery) {
-  const filingType = q.filingType ?? TAX_FILING_TYPES[q.form][0] ?? "B";
+const defaultFilingType = (form: TaxForm): TaxFilingType => TAX_FILING_TYPES[form][0] ?? "B";
+
+const validateWireQuery = (q: TaxExportWireQuery) => {
+  const filingType = q.filingType ?? defaultFilingType(q.form);
   const issues = [...periodIssues(q), ...optionIssues(q), ...correctionIssues(q, filingType)];
   const [first, ...rest] = issues;
-  if (first !== undefined) return yield* toInvalid(first, rest);
-  const query: EpoQuery = {
-    form: q.form,
-    period: periodOf(q),
-    office: q.office,
-    workplace: q.workplace === "" ? undefined : q.workplace,
-    subjectType: q.subjectType ?? "F",
-    filingType,
-    expenseMode: q.expenseMode ?? "flat_60",
-    correction: correctionOf(q),
-  };
-  return query;
+  return first === undefined ? null : toInvalid(first, rest);
+};
+
+const commonWireFields = (q: TaxExportWireQuery) => ({
+  year: q.year,
+  office: q.office,
+  ...(q.workplace !== undefined && { workplace: q.workplace }),
+});
+
+const vatWireFields = (q: TaxExportWireQuery) => ({
+  ...commonWireFields(q),
+  ...(q.month !== undefined && { month: q.month }),
+  ...(q.quarter !== undefined && { quarter: q.quarter }),
+  ...(q.subjectType !== undefined && { subjectType: q.subjectType }),
+});
+
+const toDphdp3Query = (q: TaxExportWireQuery): Dphdp3TaxExportQuery => ({
+  form: "DPHDP3",
+  ...vatWireFields(q),
+  ...(q.filingType !== undefined &&
+    isDphdp3FilingType(q.filingType) && { filingType: q.filingType }),
+  ...(q.discoveredOn !== undefined && { discoveredOn: q.discoveredOn }),
+  ...(q.reason !== undefined && { reason: q.reason }),
+  ...(q.previousFilings !== undefined && { previousFilings: q.previousFilings }),
+});
+
+const toDphkh1Query = (q: TaxExportWireQuery): Dphkh1TaxExportQuery => ({
+  form: "DPHKH1",
+  ...vatWireFields(q),
+  ...(q.filingType !== undefined &&
+    isDphkh1FilingType(q.filingType) && { filingType: q.filingType }),
+  ...(q.discoveredOn !== undefined && { discoveredOn: q.discoveredOn }),
+  ...(q.callReference !== undefined && { callReference: q.callReference }),
+});
+
+const toDphshvQuery = (q: TaxExportWireQuery): DphshvTaxExportQuery => ({
+  form: "DPHSHV",
+  ...vatWireFields(q),
+  ...(q.filingType !== undefined &&
+    isDphshvFilingType(q.filingType) && { filingType: q.filingType }),
+  ...(q.previousFilings !== undefined && { previousFilings: q.previousFilings }),
+});
+
+const toDpfdp7Query = (q: TaxExportWireQuery): Dpfdp7TaxExportQuery => ({
+  form: "DPFDP7",
+  ...commonWireFields(q),
+  ...(q.subjectType === "F" && { subjectType: "F" as const }),
+  ...(q.filingType !== undefined &&
+    isDpfdp7FilingType(q.filingType) && { filingType: q.filingType }),
+  ...(q.expenseMode !== undefined && { expenseMode: q.expenseMode }),
+  ...(q.discoveredOn !== undefined && { discoveredOn: q.discoveredOn }),
+  ...(q.reason !== undefined && { reason: q.reason }),
+  ...(q.lastKnownTax !== undefined && { lastKnownTax: q.lastKnownTax }),
+  ...(q.lastKnownLoss !== undefined && { lastKnownLoss: q.lastKnownLoss }),
+});
+
+const narrowWireQuery = (q: TaxExportWireQuery): TaxExportQuery => {
+  switch (q.form) {
+    case "DPHDP3":
+      return toDphdp3Query(q);
+    case "DPHKH1":
+      return toDphkh1Query(q);
+    case "DPHSHV":
+      return toDphshvQuery(q);
+    case "DPFDP7":
+      return toDpfdp7Query(q);
+  }
+};
+
+/** Validates a flat wire request and narrows it to a discriminated `TaxExportQuery`. */
+export const parseTaxExportQuery = Effect.fn("parseTaxExportQuery")(function* (
+  q: TaxExportWireQuery,
+): Effect.fn.Return<TaxExportQuery, Invalid> {
+  const invalid = validateWireQuery(q);
+  if (invalid !== null) return yield* invalid;
+  return narrowWireQuery(q);
+});
+
+const buildEpoQuery = (q: TaxExportWireQuery): EpoQuery => {
+  const office = q.office;
+  const workplace = q.workplace === "" ? undefined : q.workplace;
+  const subjectType = q.subjectType ?? "F";
+  switch (q.form) {
+    case "DPHDP3":
+      return {
+        form: "DPHDP3",
+        period: vatPeriodOf(q),
+        office,
+        workplace,
+        subjectType,
+        filingType:
+          q.filingType !== undefined && isDphdp3FilingType(q.filingType) ? q.filingType : "B",
+        correction: dphdp3CorrectionOf(q),
+      };
+    case "DPHKH1":
+      return {
+        form: "DPHKH1",
+        period: vatPeriodOf(q),
+        office,
+        workplace,
+        subjectType,
+        filingType:
+          q.filingType !== undefined && isDphkh1FilingType(q.filingType) ? q.filingType : "B",
+        correction: dphkh1CorrectionOf(q),
+      };
+    case "DPHSHV":
+      return {
+        form: "DPHSHV",
+        period: vatPeriodOf(q),
+        office,
+        workplace,
+        subjectType,
+        filingType:
+          q.filingType !== undefined && isDphshvFilingType(q.filingType) ? q.filingType : "R",
+        correction: dphshvCorrectionOf(q),
+      };
+    case "DPFDP7":
+      return {
+        form: "DPFDP7",
+        period: yearlyPeriod(q.year),
+        office,
+        workplace,
+        subjectType: "F",
+        filingType:
+          q.filingType !== undefined && isDpfdp7FilingType(q.filingType) ? q.filingType : "B",
+        expenseMode: q.expenseMode ?? "flat_60",
+        correction: dpfdp7CorrectionOf(q),
+      };
+  }
+};
+
+/** Validates a request and applies the defaults; Invalid{request.malformed} per bad field. */
+export const resolveTaxQuery = Effect.fn("resolveTaxQuery")(function* (
+  q: TaxExportQuery | TaxExportWireQuery,
+): Effect.fn.Return<EpoQuery, Invalid> {
+  const invalid = validateWireQuery(q);
+  if (invalid !== null) return yield* invalid;
+  return buildEpoQuery(q);
 });
 
 /**
@@ -134,23 +281,22 @@ export const withProfileDefaults = ({
   query,
   profile,
 }: {
-  readonly request: TaxExportQuery;
+  readonly request: TaxExportQuery | TaxExportWireQuery;
   readonly query: EpoQuery;
   readonly profile: TaxProfile | null;
-}): EpoQuery =>
-  query.form !== "DPFDP7" || profile === null
-    ? query
-    : {
-        ...query,
-        workplace:
-          request.workplace === ""
-            ? undefined
-            : (request.workplace ??
-              (profile.officeCode === undefined || profile.officeCode === request.office
-                ? compatibleWorkplace({ office: request.office, code: profile.workplaceCode })
-                : undefined)),
-        expenseMode: request.expenseMode ?? profile.defaultExpenseMode ?? query.expenseMode,
-      };
+}): EpoQuery => {
+  if (query.form !== "DPFDP7" || profile === null) return query;
+  const requestedExpenseMode = request.form === "DPFDP7" ? request.expenseMode : undefined;
+  const fallbackWorkplace =
+    profile.officeCode === undefined || profile.officeCode === request.office
+      ? compatibleWorkplace({ office: request.office, code: profile.workplaceCode })
+      : undefined;
+  return {
+    ...query,
+    workplace: request.workplace === "" ? undefined : (request.workplace ?? fallbackWorkplace),
+    expenseMode: requestedExpenseMode ?? profile.defaultExpenseMode ?? query.expenseMode,
+  };
+};
 
 /**
  * The person type once the taxpayer is read: the requested one, else what the Issuing Entity's
@@ -158,21 +304,20 @@ export const withProfileDefaults = ({
  * again on an inferred P.
  */
 export const settleSubjectType = Effect.fn("settleSubjectType")(function* (
-  request: TaxExportQuery,
+  request: TaxExportQuery | TaxExportWireQuery,
   query: EpoQuery,
   taxpayer: ReportTaxpayer | null,
-) {
+): Effect.fn.Return<EpoQuery, Invalid> {
   if (query.form === "DPFDP7") return query;
   const subjectType =
     request.subjectType ?? subjectTypeOf(taxpayer?.legalForm ?? null) ?? query.subjectType;
   const [first, ...rest] = quarterlyKhIssues(
     query.form,
     subjectType,
-    query.period.quarter ?? undefined,
+    query.period.kind === "quarter" ? query.period.quarter : undefined,
   );
   if (first !== undefined) return yield* toInvalid(first, rest);
-  const settled: EpoQuery = { ...query, subjectType };
-  return settled;
+  return { ...query, subjectType };
 });
 
 /** What the service reads for one export. */
@@ -218,9 +363,9 @@ const incomeOf = (query: EpoQuery, data: TaxExportData): EpoIncome => {
 };
 
 export const epoContext: {
-  (data: TaxExportData): (query: EpoQuery) => EpoContext;
-  (query: EpoQuery, data: TaxExportData): EpoContext;
-} = Fn.dual(2, (query: EpoQuery, data: TaxExportData): EpoContext => {
+  (data: TaxExportData): <Q extends EpoQuery>(query: Q) => EpoContext<Q>;
+  <Q extends EpoQuery>(query: Q, data: TaxExportData): EpoContext<Q>;
+} = Fn.dual(2, <Q extends EpoQuery>(query: Q, data: TaxExportData): EpoContext<Q> => {
   const yearly = query.form === "DPFDP7";
   return {
     query,
@@ -268,29 +413,84 @@ export const commonWarnings = (ctx: EpoContext): ReadonlyArray<TaxExportWarning>
 export const taxExportFilename = (query: EpoQuery): string =>
   `${query.form}-${periodLabel(query.period)}.xml`;
 
+const withQuery = <Q extends EpoQuery>(ctx: EpoContext, query: Q): EpoContext<Q> => ({
+  ...ctx,
+  query,
+});
+
+interface ViewBase {
+  readonly filename: string;
+  readonly summary: EpoResult["summary"];
+  readonly warnings: ReadonlyArray<TaxExportWarning>;
+  readonly blocked: boolean;
+}
+
+const finishExport = <R extends EpoResult>(
+  ctx: EpoContext,
+  result: R,
+  toView: (base: ViewBase) => TaxExportView,
+): { readonly view: TaxExportView; readonly xml: string } => {
+  const warnings = [...commonWarnings(ctx), ...triggerWarnings(ctx), ...result.warnings];
+  return {
+    view: toView({
+      filename: taxExportFilename(ctx.query),
+      summary: result.summary,
+      warnings,
+      blocked: EffectArray.some(warnings, (w) => w.severity === "error"),
+    }),
+    xml: epoDocument(ctx.query.form, result.vety),
+  };
+};
+
 export const buildTaxExport = (
   ctx: EpoContext,
 ): { readonly view: TaxExportView; readonly xml: string } => {
-  const result = BUILDERS[ctx.query.form](ctx);
-  const warnings = [...commonWarnings(ctx), ...triggerWarnings(ctx), ...result.warnings];
-  const { period } = ctx.query;
-  return {
-    view: {
-      form: ctx.query.form,
-      period: {
-        year: period.year,
-        month: period.month,
-        quarter: period.quarter,
-        from: period.from,
-        to: period.to,
-      },
-      filename: taxExportFilename(ctx.query),
-      summary: result.summary,
-      ...Struct.pick(result, ["dphdp3Rows", "dphdp3Purchases", "dphkh1A2"]),
-      warnings,
-      blocked: EffectArray.some(warnings, (w) => w.severity === "error"),
-      taxProfile: result.taxProfile,
-    },
-    xml: epoDocument(ctx.query.form, result.vety),
-  };
+  switch (ctx.query.form) {
+    case "DPHDP3": {
+      const result = dphdp3(withQuery(ctx, ctx.query));
+      const period = toVatViewPeriod(ctx.query.period);
+      return finishExport(ctx, result, (base) => ({
+        form: "DPHDP3",
+        period,
+        ...base,
+        dphdp3Rows: result.dphdp3Rows,
+        ...(result.dphdp3Purchases !== undefined && { dphdp3Purchases: result.dphdp3Purchases }),
+      }));
+    }
+    case "DPHKH1": {
+      const result = dphkh1(withQuery(ctx, ctx.query));
+      const period = toVatViewPeriod(ctx.query.period);
+      return finishExport(ctx, result, (base) => ({
+        form: "DPHKH1",
+        period,
+        ...base,
+        ...(result.dphkh1A2 !== undefined && { dphkh1A2: result.dphkh1A2 }),
+      }));
+    }
+    case "DPHSHV": {
+      const result = dphshv(withQuery(ctx, ctx.query));
+      const period = toVatViewPeriod(ctx.query.period);
+      return finishExport(ctx, result, (base) => ({
+        form: "DPHSHV",
+        period,
+        ...base,
+      }));
+    }
+    case "DPFDP7": {
+      const result = dpfdp7(withQuery(ctx, ctx.query));
+      const period = {
+        year: ctx.query.period.year,
+        month: null,
+        quarter: null,
+        from: ctx.query.period.from,
+        to: ctx.query.period.to,
+      } as const;
+      return finishExport(ctx, result, (base) => ({
+        form: "DPFDP7",
+        period,
+        ...base,
+        taxProfile: result.taxProfile,
+      }));
+    }
+  }
 };

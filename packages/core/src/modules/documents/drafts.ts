@@ -3,9 +3,22 @@
  * method shape of src/index.ts. Drafts audit only create and discard (issue is P2's).
  */
 
-import type { Caller, DocumentId, DocumentPatch, RequestOptions } from "@kvitbit/domain/contract";
-import { Conflict, DocumentId as DocumentIdSchema, DocumentInput } from "@kvitbit/domain/contract";
+import type {
+  Caller,
+  CreateDraftInput as CreateDraftInputType,
+  DocumentId,
+  DocumentInput,
+  DocumentPatch,
+  RequestOptions,
+} from "@kvitbit/domain/contract";
+import {
+  Conflict,
+  CreateDraftInput,
+  DocumentId as DocumentIdSchema,
+  Invalid,
+} from "@kvitbit/domain/contract";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import { authorizeInWorkspace } from "../../policy/Policy";
 import { appendAudit } from "../../shared/audit";
 import { orUnavailable } from "../../shared/errors";
@@ -43,15 +56,22 @@ export const preview = Effect.fn("preview")(
   (_) => orUnavailable(_),
 );
 
+const isDocumentId = Schema.is(DocumentIdSchema);
+const duplicateDraft = Conflict.make({ reason: "duplicate" });
+
 export const createDraft = Effect.fn("createDraft")(
-  function* (caller: Caller, input: DocumentInput, opts?: RequestOptions) {
+  function* (caller: Caller, input: CreateDraftInputType, opts?: RequestOptions) {
     const { workspaceId } = yield* authorizeInWorkspace(caller, "document.draft");
+    if (input.id !== undefined && !isDocumentId(input.id)) {
+      return yield* Invalid.make({ issues: [{ path: ["id"], code: "request.malformed" }] });
+    }
     return yield* withIdempotency(
       {
         scope: { _tag: "Workspace", workspaceId },
         key: opts?.requestKey,
+        onClaim: opts?.onClaim,
         method: "Documents.createDraft",
-        payload: { schema: DocumentInput, value: input },
+        payload: { schema: CreateDraftInput, value: input },
         result: DocumentViewCodec,
       },
       Effect.gen(function* () {
@@ -59,11 +79,16 @@ export const createDraft = Effect.fn("createDraft")(
         const { today, at } = yield* now;
         const spec = yield* specFromInput(workspaceId, input);
         const composed = yield* compose(caller, workspaceId, spec, { today });
-        const value_1 = yield* newId(DocumentIdSchema.make);
+        const id = input.id ?? (yield* newId(DocumentIdSchema.make));
         const row = yield* repo
-          .insert(newDraftRecord(value_1, workspaceId, composed, at))
-          // A draft has no number, so no unique index can break.
-          .pipe(Effect.catchTag("UniqueViolation", (e) => Effect.die(e)));
+          .insert(newDraftRecord(id, workspaceId, composed, at))
+          .pipe(
+            Effect.catchTag("UniqueViolation", (e) =>
+              input.id !== undefined && e.constraint === "primary"
+                ? Effect.fail(duplicateDraft)
+                : Effect.die(e),
+            ),
+          );
         yield* appendAudit(caller, {
           workspaceId,
           subject: { entity: "Document", id: row.id },

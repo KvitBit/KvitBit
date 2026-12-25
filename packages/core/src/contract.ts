@@ -11,5 +11,5 @@ export {
   ReceivablesView,
   VatSummaryView,
 } from "@kvitbit/domain/contract";
-export { actionScope, can } from "./policy/can";
+export { actionScope, can, roleCan, roleScopeCeiling } from "./policy/can";
 export { type CoreOperationId, userOperationPort } from "./policy/capabilities";

@@ -11,6 +11,7 @@ import type { CommandId } from "./types";
 
 export const CORE_OPERATION_COMMANDS = {
   "Workspaces.create": "workspace.create",
+  "Workspaces.provision": "workspace.create",
   "Workspaces.listMine": "workspace.switch",
   "Workspaces.acceptInvitation": "invitation.accept",
   "Workspaces.lookupCompany": "registry.lookup",
@@ -74,6 +75,7 @@ export const CORE_OPERATION_COMMANDS = {
   "Templates.schedule": "template.schedule",
   "Templates.resume": "template.resume",
   "Templates.use": "template.use",
+  "Templates.previewUse": "template.use",
   "Templates.get": "nav.templates",
   "Templates.list": "nav.templates",
   "Templates.runs": "template.runs",

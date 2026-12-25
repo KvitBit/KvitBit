@@ -17,6 +17,10 @@ export type AlertSeverity = typeof AlertSeverity.Type;
 export const AlertEventStatus = Schema.Literals(["pending", "fanning_out", "fanned_out", "failed"]);
 export type AlertEventStatus = typeof AlertEventStatus.Type;
 
+/** Personal recipient channels: in-app, email, push, and personal webhooks (ADR-0016). */
+export const PersonalChannel = Schema.Literals(["in_app", "email", "push", "webhook"]);
+export type PersonalChannel = typeof PersonalChannel.Type;
+
 export const NotificationChannel = Schema.Literals(["in_app", "email", "push", "webhook"]);
 export type NotificationChannel = typeof NotificationChannel.Type;
 
@@ -53,6 +57,7 @@ export const AlertTopic = Schema.Literals([
   "carddav.server_damaged",
   "bank_payment.matched",
   "bank_payment.unmatched",
+  "bank_mail_feed.failed",
   "document.issued",
   "document.cancelled",
   "document.paid",
@@ -79,6 +84,7 @@ export const TOPIC_DEFAULT_ENABLED: Readonly<Record<AlertTopic, boolean>> = {
   "carddav.server_damaged": true,
   "bank_payment.matched": true,
   "bank_payment.unmatched": true,
+  "bank_mail_feed.failed": true,
   "document.issued": false,
   "document.cancelled": false,
   "document.paid": false,
@@ -146,6 +152,11 @@ export const BankPaymentUnmatchedV1 = v1("bank_payment.unmatched", {
   amount: Schema.NullOr(Schema.String),
   currency: Schema.NullOr(Schema.String),
   variableSymbol: Schema.NullOr(Schema.String),
+});
+export const BankMailFeedFailedV1 = v1("bank_mail_feed.failed", {
+  bankAccountId: Schema.String,
+  inboundLogId: Schema.NullOr(Schema.String),
+  reason: Schema.Literals(["auth_rejected", "unparseable"]),
 });
 
 export const DocumentIssuedV1 = v1("document.issued", {
@@ -223,6 +234,7 @@ export const TOPIC_SCHEMAS = {
   "carddav.server_damaged": CarddavServerDamagedV1,
   "bank_payment.matched": BankPaymentMatchedV1,
   "bank_payment.unmatched": BankPaymentUnmatchedV1,
+  "bank_mail_feed.failed": BankMailFeedFailedV1,
   "document.issued": DocumentIssuedV1,
   "document.cancelled": DocumentCancelledV1,
   "document.paid": DocumentPaidV1,
@@ -245,6 +257,7 @@ export const AlertParams = Schema.Union([
   CarddavServerDamagedV1,
   BankPaymentMatchedV1,
   BankPaymentUnmatchedV1,
+  BankMailFeedFailedV1,
   DocumentIssuedV1,
   DocumentCancelledV1,
   DocumentPaidV1,

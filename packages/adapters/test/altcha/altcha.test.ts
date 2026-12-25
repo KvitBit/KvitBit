@@ -70,7 +70,7 @@ const solve = async (challenge: Challenge) => {
 
 const issueAndSolve = Effect.fn("issueAndSolve")(function* (scope: BotScope) {
   const bp = yield* BotProtection;
-  const challenge = yield* bp.issue(scope);
+  const challenge = (yield* bp.issue(scope)).pipe(Option.getOrThrow);
   const solution = yield* Effect.promise(() => solve(challenge));
   return { challenge, solution };
 });
@@ -223,7 +223,7 @@ describe("AltchaBotProtection", () => {
     const exit = await run(
       Effect.gen(function* () {
         const bp = yield* BotProtection;
-        const challenge = yield* bp.issue("magic_link");
+        const challenge = (yield* bp.issue("magic_link")).pipe(Option.getOrThrow);
         expect(challenge.parameters.algorithm).toBe("ARGON2ID");
         const solution = yield* Effect.promise(() => solveChallenge({ challenge, deriveKey }));
         const payload = yield* encode(challenge, solution);
@@ -291,6 +291,13 @@ describe("purgeExpiredChallenges", () => {
 });
 
 describe("NoopBotProtection", () => {
+  test("issues Option.none() instead of a synthetic challenge", async () => {
+    const challenge = await Effect.runPromise(
+      BotProtection.use((bp) => bp.issue("sign_up")).pipe(Effect.provide(NoopBotProtection)),
+    );
+    expect(Option.isNone(challenge)).toBe(true);
+  });
+
   test("accepts any payload", async () => {
     const exit = await Effect.runPromiseExit(
       verifyWith("sign_up", "").pipe(Effect.provide(NoopBotProtection)),

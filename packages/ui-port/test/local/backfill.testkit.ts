@@ -28,6 +28,7 @@ const expenseSummary = (id: string) => ({
   id,
   revision: 1,
   status: "complete",
+  supplierContactId: null,
   supplierName: null,
   supplierDocumentNumber: null,
   variableSymbol: null,
@@ -147,7 +148,7 @@ const lookupQuota = Effect.fn("Test.lookupQuota")(function* (engine: Engine) {
     userId: USER,
   });
   const entries = { templates: { tag: "saved", body: [] } };
-  yield* storage.commitCache(CachePlanner.planRecord("lookups", "v1", 1, entries, 1));
+  yield* storage.commitCache(CachePlanner.planLookup("v1", 1, entries, 1));
   let fail = true;
   const persistence: LocalPersistenceService = {
     ...engine.persistence,
@@ -156,7 +157,7 @@ const lookupQuota = Effect.fn("Test.lookupQuota")(function* (engine: Engine) {
         Effect.map((db) => ({
           ...db,
           commitCache: (plan) => {
-            if (fail && plan.putRecords[0]?.collection === "lookups") {
+            if (fail && plan.putLookup !== undefined) {
               fail = false;
               return Effect.fail(StorageQuota.make({}));
             }

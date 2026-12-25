@@ -2,8 +2,8 @@
  * Signed file-transfer links for binary HTTP operations (http-mcp-contracts 6.10).
  *
  * The MCP tool validates the call and mints a short-lived HMAC token bound to the workspace,
- * user, grant, scopes and the exact API request. Redemption reloads the live grant and replays
- * that request through the API router, so the endpoint's own policy, limits and errors apply.
+ * user, grant, scopes and the exact typed operation arguments. Redemption reloads the live grant
+ * and invokes `CoreOperations` directly in process without loopback HTTP dispatch.
  */
 
 import {
@@ -22,22 +22,22 @@ import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as Headers from "effect/http/Headers";
-import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import type * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import { CoreOperations } from "../operations";
 import type { AuthenticatedMcpCaller } from "./caller";
 import type { McpConfigValues } from "./config";
-import { routeInternal } from "./internalRoute";
 import { loadGrant, signaturesMatch, signEncodedPayload } from "./pdfDownload";
 
 const TransferPayload = Schema.Struct({
   o: Schema.NonEmptyString, // operationId
   m: Schema.Literals(["GET", "POST", "PUT"]),
-  p: Schema.NonEmptyString, // API path and query
-  b: Schema.optional(Schema.String), // JSON body of a download request
+  pa: Schema.Record(Schema.String, Schema.String), // path params
+  q: Schema.optional(Schema.Record(Schema.String, Schema.Json)), // query arguments
+  b: Schema.optional(Schema.Json), // JSON payload for download requests
   w: WorkspaceId,
   u: UserId,
   g: Schema.NonEmptyString,
@@ -69,8 +69,9 @@ export const mintTransfer = Effect.fnUntraced(function* (
   request: {
     readonly operationId: string;
     readonly method: string;
-    readonly url: URL;
-    readonly body: string | undefined;
+    readonly params: Readonly<Record<string, string>>;
+    readonly query?: Readonly<Record<string, Schema.Json>> | undefined;
+    readonly payload?: Schema.Json | undefined;
     readonly transfer: Transfer;
   },
 ) {
@@ -80,14 +81,15 @@ export const mintTransfer = Effect.fnUntraced(function* (
   const payload: TransferPayload = {
     o: request.operationId,
     m: method,
-    p: `${request.url.pathname}${request.url.search}`,
+    pa: request.params,
     w: auth.grant.workspaceId,
     u: auth.principal.userId,
     g: auth.grant.grantId,
     s: auth.grant.scopes,
     a: auth.caller.locale,
     e: expiresAtMs,
-    ...(request.body !== undefined && { b: request.body }),
+    ...(request.query !== undefined && { q: request.query }),
+    ...(request.payload !== undefined && { b: request.payload }),
   };
   const json = yield* encodePayload(payload).pipe(Effect.orDie);
   const encoded = Buffer.from(json, "utf8").toString("base64url");
@@ -124,15 +126,31 @@ export const handleTransfer = Effect.fn("handleTransfer")(function* (
 ) {
   const link = yield* checkLink(config, request);
   if (HttpServerResponse.isHttpServerResponse(link)) return link;
-  const principal = yield* authorizeTransfer(link.payload, link.operation);
-  if (HttpServerResponse.isHttpServerResponse(principal)) return principal;
-  const inner = yield* innerRequest(request, link.payload, link.operation.transfer).pipe(
-    Effect.catch(Effect.succeed),
-  );
-  if (HttpServerResponse.isHttpServerResponse(inner)) return inner;
-  return yield* routeInternal(inner, link.payload.o, principal).pipe(
+  const authorized = yield* authorizeTransfer(link.payload, link.operation);
+  if (HttpServerResponse.isHttpServerResponse(authorized)) return authorized;
+  const operations = yield* CoreOperations;
+  const { transfer } = link.operation;
+  const run =
+    transfer.direction === "upload"
+      ? operations.upload(link.payload.o, {
+          caller: authorized.caller,
+          principal: authorized.principal,
+          params: link.payload.pa,
+          request,
+          maxBytes: transfer.maxBytes,
+        })
+      : operations.download(link.payload.o, {
+          caller: authorized.caller,
+          principal: authorized.principal,
+          params: link.payload.pa,
+          query: link.payload.q ?? {},
+          payload: link.payload.b,
+        });
+  return yield* run.pipe(
     Effect.map(secureHeaders),
-    Effect.orElseSucceed(() => failure(500, "Invalid API response")),
+    Effect.catchTag("HttpToolFailure", ({ status, body }) =>
+      HttpServerResponse.jsonUnsafe(body, { status }).pipe(secureHeaders, Effect.succeed),
+    ),
   );
 });
 
@@ -154,7 +172,7 @@ const checkLink = Effect.fnUntraced(function* (
   return rejected ?? { payload, operation };
 });
 
-/** Reloads the live grant and membership; returns the principal the replayed request runs as. */
+/** Reloads the live grant and membership; returns the caller and principal for execution. */
 const authorizeTransfer = Effect.fnUntraced(function* (
   payload: TransferPayload,
   operation: TransferOperation,
@@ -189,7 +207,7 @@ const authorizeTransfer = Effect.fnUntraced(function* (
       scopes,
     },
   };
-  return principal;
+  return { caller: member.success, principal };
 });
 
 /** Verifies the token's signature, schema and expiry. */
@@ -245,36 +263,6 @@ const uploadRejection = (
   return declared > transfer.maxBytes + MULTIPART_ENVELOPE_BYTES
     ? failure(413, `The file exceeds ${transfer.maxBytes} bytes`)
     : undefined;
-};
-
-/** Builds the in-process API request the token names. Uploads keep the caller's body stream. */
-const innerRequest = (
-  request: HttpServerRequest.HttpServerRequest,
-  payload: TransferPayload,
-  transfer: Transfer,
-) => {
-  if (transfer.direction === "upload") {
-    const length = request.headers["content-length"];
-    const headers = {
-      "content-type": request.headers["content-type"] ?? "",
-      ...(length !== undefined && { "content-length": length }),
-    };
-    return Effect.succeed(request.modify({ url: payload.p, headers: Headers.fromInput(headers) }));
-  }
-  return Effect.try({
-    try: () =>
-      HttpServerRequest.fromWeb(
-        new Request(new URL(payload.p, "https://internal.kvitbit.invalid").href, {
-          method: payload.m,
-          headers:
-            payload.b === undefined
-              ? { accept: "*/*" }
-              : { accept: "*/*", "content-type": "application/json" },
-          body: payload.b ?? null,
-        }),
-      ),
-    catch: () => invalidLink,
-  });
 };
 
 const secureHeaders = (response: HttpServerResponse.HttpServerResponse) =>

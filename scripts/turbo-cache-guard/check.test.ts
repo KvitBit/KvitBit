@@ -15,11 +15,13 @@ import {
   checkRootScriptTests,
   checkScriptCachePolicy,
   checkTurboCacheGraph,
+  checkTurboInputsExist,
   checkWorkspaceTestCoverage,
   formatGuardReport,
   matchesTurboInputs,
   parseBunTestTargets,
 } from "./check";
+import { expandBraces } from "./match";
 
 const encodePrettyJsonValue = Schema.encodeResult(
   Schema.fromJsonString(Schema.Unknown, { space: 2 }),
@@ -176,6 +178,11 @@ const baseFixture = (): Record<string, string> => ({
   "packages/alpha/test/db.integration.ts": "export {};\n",
   "packages/alpha/test/lock.contention.ts": "export {};\n",
   "scripts/demo/demo.test.ts": "export {};\n",
+  "packages/alpha/src/core.ts": "export {};\n",
+  "formal/run-formal.ts": "export {};\n",
+  "formal/demo/Demo.tla": "---- MODULE Demo ----\n====\n",
+  "formal/demo/Demo.cfg": "\n",
+  "formal/demo/demo.replay.test.ts": "export {};\n",
 });
 
 afterEach(() =>
@@ -203,6 +210,7 @@ describe("repository turbo cache graph", () => {
     expect(report.stats.rootScriptTestFiles).toBeGreaterThan(0);
     expect(report.stats.formalChecksChecked).toBeGreaterThan(0);
     expect(report.stats.formalCoveredFilesChecked).toBeGreaterThan(0);
+    expect(report.stats.turboInputsChecked).toBeGreaterThan(0);
     expect(report.issues, formatGuardReport(report)).toEqual([]);
   });
 });
@@ -261,6 +269,62 @@ describe("helpers", () => {
         isRoot: false,
       }),
     ).toBe(false);
+  });
+});
+
+describe("turbo input existence", () => {
+  test("expandBraces splits each brace group into separate patterns", () => {
+    expect(expandBraces("src/{a.ts,b.tsx}")).toEqual(["src/a.ts", "src/b.tsx"]);
+    expect(expandBraces("{x,y}/*.{test,spec}.*")).toEqual([
+      "x/*.test.*",
+      "x/*.spec.*",
+      "y/*.test.*",
+      "y/*.spec.*",
+    ]);
+    expect(expandBraces("plain.ts")).toEqual(["plain.ts"]);
+  });
+
+  test("flags inputs left behind by a move and missing brace alternatives", async () => {
+    const files = baseFixture();
+    files["turbo.json"] = json({
+      tasks: {
+        test: { inputs: ["$TURBO_DEFAULT$", "src/**", "!**/*.md"], outputs: [] },
+        lint: { inputs: ["$TURBO_ROOT$/biome.jsonc", "nowhere/**"], outputs: [] },
+        "//#test:scripts": {
+          inputs: [
+            "scripts/demo/**",
+            "infra/old/moved.ts",
+            "packages/alpha/src/{core.ts,gone.ts}",
+            "packages/**/*.{test,spec}.*",
+            "packages/**/*.snap",
+            "vendor/**",
+            "!never/**",
+          ],
+          outputs: [],
+        },
+      },
+    });
+    files["biome.jsonc"] = "{}\n";
+    files["vendor/node_modules/dep/index.js"] = "\n";
+    files["packages/alpha/turbo.json"] = json({
+      tasks: { "test:a": { inputs: ["test/a.test.ts", "$TURBO_ROOT$/missing.json"], outputs: [] } },
+    });
+    const dir = await makeTempRepo(files);
+
+    const result = await checkTurboInputsExist(dir).pipe(
+      Effect.provide(BunServices.layer),
+      Effect.runPromise,
+    );
+
+    expect(Arr.map(result.issues, (issue) => issue.message)).toEqual([
+      'turbo.json lint: input "nowhere/**" matches no files',
+      'turbo.json //#test:scripts: input "infra/old/moved.ts" matches no files',
+      'turbo.json //#test:scripts: input "packages/alpha/src/{core.ts,gone.ts}" names missing file "packages/alpha/src/gone.ts"',
+      'turbo.json //#test:scripts: input "packages/**/*.snap" matches no files',
+      'turbo.json //#test:scripts: input "vendor/**" matches no files',
+      'packages/alpha/turbo.json test:a: input "$TURBO_ROOT$/missing.json" matches no files',
+    ]);
+    expect(result.turboInputsChecked).toBe(11);
   });
 });
 
@@ -442,6 +506,43 @@ describe("drift detection on synthetic fixtures", () => {
       '//#formal:digests: required input "packages/untracked/src/file.ts" is not matched by its turbo.json inputs',
     );
     expect(Arr.some(messages, (message) => Str.includes("blocked.model")(message))).toBe(false);
+  });
+
+  test("enforces generated formal task sync when manifest checks declare turboSlug", async () => {
+    const files = baseFixture();
+    files["formal/manifest.json"] = json({
+      schemaVersion: 1,
+      checks: [
+        {
+          id: "demo.model",
+          kind: "tlc",
+          turboSlug: "model",
+          spec: "formal/demo/Demo.tla",
+          config: "formal/demo/Demo.cfg",
+          wideConfig: "formal/demo/Demo_wide.cfg",
+          mutants: [{ name: "m1", config: "formal/demo/Demo_mutant.cfg" }],
+          coveredFiles: [{ path: "packages/alpha/src/core.ts" }],
+        },
+        {
+          id: "demo.replay",
+          kind: "replay",
+          turboSlug: "model",
+          replay: ["formal/demo/demo.replay.test.ts"],
+          coveredFiles: [{ path: "packages/alpha/src/core.ts" }],
+        },
+      ],
+    });
+    const dir = await makeTempRepo(files);
+
+    const result = await checkFormalManifestCoverage(dir).pipe(
+      Effect.provide(BunServices.layer),
+      Effect.runPromise,
+    );
+    const messages = Arr.map(result.issues, (issue) => issue.message);
+    expect(messages).toContain(
+      'turbo.json tasks: "//#formal:tlc:model" differs from formal/manifest.json',
+    );
+    expect(messages).toContain('package.json scripts: missing "formal:all"');
   });
 
   test("checks tools under arbitrary names and requires explicit cache bypasses", async () => {

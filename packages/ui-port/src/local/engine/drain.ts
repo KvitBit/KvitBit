@@ -11,13 +11,14 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 
 import { UiError } from "../../api/errors";
-import { CachePlanner } from "../cache";
+import { CachePlanner, emptyPlan } from "../cache";
 import { type IntentOutcome, OutboxReducer, type SettleEffect } from "../outbox";
-import type { LockOutcome, RecordConfirmations, ScopeStorage, SendResult } from "../ports";
-import { databaseName, type Intent, isCreateKind, type StorageScope } from "../schema";
+import type { CachePlan, LockOutcome, ScopeStorage, SendResult } from "../ports";
+import { type CachedCollection, databaseName, type Intent, type StorageScope } from "../schema";
 import { INTENT_SPECS } from "../specs";
 import { isGettable } from "./codecs";
 import { type Engine, EngineContext } from "./context";
+import { confirmedPlan } from "./landConfirmed";
 import { Lookups } from "./lookups";
 import { Revoke } from "./revoke";
 import { type Dispatch, Sync } from "./sync";
@@ -26,32 +27,6 @@ const { cursorBefore, guardCache, openStorage, publish, tagRead } = EngineContex
 
 /** Bounds one drain so a misbehaving server cannot pin the lock forever. */
 const MAX_STEPS = 200;
-
-// A peer may still be editing the row. Never persist the response body or broadcast identifiers.
-const confirmedRecords = (
-  current: RecordConfirmations,
-  intent: Intent,
-  outcome: IntentOutcome,
-): RecordConfirmations | undefined => {
-  const collection = INTENT_SPECS[intent.kind].collection;
-  if (
-    (collection !== "priceListItems" && collection !== "expenses") ||
-    outcome._tag !== "Confirmed" ||
-    outcome.reply.revision === null
-  )
-    return;
-  const { id, revision } = outcome.reply;
-  const acknowledgement: RecordConfirmations[number] = {
-    collection,
-    intentId: intent.id,
-    id,
-    revision,
-  };
-  const createIntentId = isCreateKind(intent.kind) ? intent.id : intent.createIntentId;
-  const entry =
-    createIntentId === undefined ? acknowledgement : { ...acknowledgement, createIntentId };
-  return [...current.slice(-199), entry];
-};
 
 export interface Drained {
   readonly intentId: string;
@@ -90,38 +65,48 @@ const fetchCurrent = Effect.fn("LocalEngine.fetchCurrent")(
   (effect) => Effect.ignore(effect),
 );
 
-/**
- * Applies one settle effect. A reply's CacheWrite is tagged with the cursor read before the send
- * (`sentAt`) and dropped once the tab paused, like a read (formal/local-outbox/LocalCache.tla).
- */
-const runEffect = Effect.fn("LocalEngine.runEffect")(
+const collectionsOf = (intent: Intent): ReadonlyArray<CachedCollection> => {
+  const collection = INTENT_SPECS[intent.kind].collection;
+  return collection === null ? [] : [collection];
+};
+
+/** Combines local cache effects from `OutboxReducer.settle` into one atomic `CachePlan`. */
+const localCachePlan = (
+  effects: ReadonlyArray<SettleEffect>,
+  now: number,
+  sentAt: Option.Option<string | null>,
+): CachePlan | null => {
+  const writes = Arr.filter(
+    effects,
+    (e): e is Extract<SettleEffect, { _tag: "CacheWrite" }> => e._tag === "CacheWrite",
+  );
+  const removes = Arr.filter(
+    effects,
+    (e): e is Extract<SettleEffect, { _tag: "CacheRemove" }> => e._tag === "CacheRemove",
+  );
+  if (writes.length === 0 && removes.length === 0) return null;
+  if (removes.length === 0) return confirmedPlan({ entries: writes, now, sentAt });
+  const base = writes.length > 0 ? confirmedPlan({ entries: writes, now, sentAt }) : emptyPlan;
+  const deleteRecords = Arr.map(removes, (r) => ({ collection: r.collection, id: r.id }));
+  const staleLists = Arr.dedupe([...base.staleLists, ...Arr.map(removes, (r) => r.collection)]);
+  return {
+    ...base,
+    deleteRecords: [...base.deleteRecords, ...deleteRecords],
+    dropListsWith: [...base.dropListsWith, ...deleteRecords],
+    staleLists,
+  };
+};
+
+const runOtherEffect = Effect.fn("LocalEngine.runEffect")(
   function* (
     engine: Engine,
     scope: StorageScope,
     storage: ScopeStorage,
     intent: Intent,
     effect: SettleEffect,
-    sentAt: Option.Option<string | null>,
     dispatch: Dispatch,
   ) {
     switch (effect._tag) {
-      case "CacheWrite": {
-        const now = yield* engine.clock.now;
-        const plan = CachePlanner.planRecord(
-          effect.collection,
-          effect.id,
-          effect.revision,
-          effect.body,
-          now,
-        );
-        yield* guardCache(engine, scope, storage).commitCache(
-          tagRead({ ...plan, staleLists: [effect.collection] }, sentAt),
-        );
-        return yield* publish(engine, { _tag: "Cache", scope, collections: [effect.collection] });
-      }
-      case "CacheRemove":
-        yield* storage.commitCache(CachePlanner.planRemove(effect.collection, effect.id));
-        return yield* publish(engine, { _tag: "Cache", scope, collections: [effect.collection] });
       case "WipeCache":
         return yield* Sync.deny(engine, dispatch, "AccessLost");
       case "FetchCurrent":
@@ -131,6 +116,8 @@ const runEffect = Effect.fn("LocalEngine.runEffect")(
       case "NeedsSignIn":
         // a 401 means the origin's cookie is gone: same as the shell reporting a lost session
         return yield* Sync.deny(engine, dispatch, "Unauthorized");
+      default:
+        return;
     }
   },
   (effect) => Effect.ignore(effect),
@@ -192,14 +179,14 @@ const prepareSend = Effect.fn("LocalEngine.prepareSend")(
       (yield* engine.coordination.online) &&
       (yield* Sync.stillCurrent(engine, dispatch)) &&
       (yield* EngineContext.mayCache(engine, scope)) &&
-      !(yield* Ref.get(engine.paused))
+      !(yield* Ref.get(engine.session)).paused
     )
       return dispatch;
     // Sign-out may already have dropped the database. Only undo a retained pick.
     yield* Revoke.withListed(engine, scope, (storage) =>
       storage.updateOutbox((rows) => [OutboxReducer.cancelBegin(rows, intent), undefined] as const),
     );
-    yield* publish(engine, { _tag: "Outbox", scope });
+    yield* publish(engine, { _tag: "Outbox", scope, collections: collectionsOf(intent) });
     return null;
   },
   (effect, engine) => engine.activation.withPermits(1)(effect),
@@ -211,7 +198,7 @@ const step = Effect.fn("LocalEngine.step")(function* (
   storage: ScopeStorage,
   intent: Intent,
 ) {
-  yield* publish(engine, { _tag: "Outbox", scope });
+  yield* publish(engine, { _tag: "Outbox", scope, collections: collectionsOf(intent) });
   const targetId = intent.target?._tag === "Server" ? intent.target.id : null;
   const sentAt = yield* cursorBefore(scope, storage);
   const dispatch = yield* prepareSend(engine, scope, intent);
@@ -232,42 +219,98 @@ const settleSend = Effect.fn("LocalEngine.settleSend")(function* (
   sent: SendResult,
 ) {
   const { scope } = dispatch;
-  const settle = Effect.gen(function* () {
+  const settled = yield* commitSettle(engine, storage, intent, sentAt, dispatch, sent);
+  if (settled === null) {
+    yield* publish(engine, { _tag: "Outbox", scope, collections: collectionsOf(intent) });
+    return requeued(intent);
+  }
+  yield* publishSettleEffects(engine, storage, intent, sentAt, dispatch, sent, settled.effects);
+  return {
+    drained: { intentId: intent.id, outcome: settled.outcome, error: sent.error } satisfies Drained,
+    halt:
+      sent.reply._tag === "Network" || Arr.some(settled.effects, (e) => e._tag === "NeedsSignIn"),
+  };
+});
+
+const commitSettle = Effect.fn("LocalEngine.commitSettle")(function* (
+  engine: Engine,
+  storage: ScopeStorage,
+  intent: Intent,
+  sentAt: Option.Option<string | null>,
+  dispatch: Dispatch,
+  sent: SendResult,
+) {
+  const { scope } = dispatch;
+  const guarded = guardCache(engine, scope, storage);
+  const run = Effect.gen(function* () {
     // A superseded denial must not block newer edits or miss an already completed sign-in.
     // Recover the sole in-flight row under the drain lock, retaining its original key.
     if (denied(sent) && !(yield* Sync.stillCurrent(engine, dispatch))) {
       return yield* storage.updateOutbox((rows) => [OutboxReducer.recover(rows), null] as const);
     }
     const now = yield* engine.clock.now;
-    return yield* storage.updateOutbox((rows, confirmations) => {
-      const result = OutboxReducer.settle(rows, intent.id, sent.reply, now);
-      return [
-        result.outbox,
-        result,
-        confirmedRecords(confirmations, intent, result.outcome),
-      ] as const;
-    });
+    return yield* guarded.settle(
+      (rows) => {
+        const result = OutboxReducer.settle(rows, intent.id, sent.reply, now);
+        return [result.outbox, result] as const;
+      },
+      (result) => localCachePlan(result.effects, now, sentAt),
+    );
   });
-  const settled = yield* denied(sent)
-    ? EngineContext.withAdmission(engine, [scope], settle)
-    : settle;
-  if (settled === null) {
-    yield* publish(engine, { _tag: "Outbox", scope });
-    return requeued(intent);
+  return yield* denied(sent) ? EngineContext.withAdmission(engine, [scope], run) : run;
+});
+
+const cacheWriteCollections = (effects: ReadonlyArray<SettleEffect>) =>
+  Arr.dedupe(
+    Arr.getSomes(
+      Arr.map(effects, (effect) =>
+        effect._tag === "CacheWrite" || effect._tag === "CacheRemove"
+          ? Option.some(effect.collection)
+          : Option.none(),
+      ),
+    ),
+  );
+
+const rememberConfirmedWrites = Effect.fn("LocalEngine.rememberConfirmedWrites")(function* (
+  engine: Engine,
+  scope: StorageScope,
+  intent: Intent,
+  effects: ReadonlyArray<SettleEffect>,
+) {
+  const isCreate = INTENT_SPECS[intent.kind].isCreate;
+  for (const effect of effects) {
+    if (effect._tag === "CacheWrite") {
+      yield* EngineContext.rememberWrite(engine, scope, effect.collection, effect.id, isCreate);
+    }
   }
-  yield* publish(engine, { _tag: "Outbox", scope });
+});
+
+const publishSettleEffects = Effect.fn("LocalEngine.publishSettleEffects")(function* (
+  engine: Engine,
+  storage: ScopeStorage,
+  intent: Intent,
+  sentAt: Option.Option<string | null>,
+  dispatch: Dispatch,
+  sent: SendResult,
+  effects: ReadonlyArray<SettleEffect>,
+) {
+  const { scope } = dispatch;
+  yield* rememberConfirmedWrites(engine, scope, intent, effects);
+  yield* Lookups.confirmed(engine, dispatch, intent, sent.reply, sentAt);
+  const cacheCollections = cacheWriteCollections(effects);
+  if (cacheCollections.length > 0) {
+    yield* publish(engine, { _tag: "Cache", scope, collections: cacheCollections });
+  }
+  yield* publish(engine, { _tag: "Outbox", scope, collections: collectionsOf(intent) });
+  const otherEffects = Arr.filter(
+    effects,
+    (effect) => effect._tag !== "CacheWrite" && effect._tag !== "CacheRemove",
+  );
   yield* Effect.forEach(
-    settled.effects,
-    (effect) => runEffect(engine, scope, storage, intent, effect, sentAt, dispatch),
+    otherEffects,
+    (effect) => runOtherEffect(engine, scope, storage, intent, effect, dispatch),
     { concurrency: 1, discard: true },
   );
-  yield* Lookups.confirmed(engine, dispatch, intent, sent.reply, sentAt);
-  const drained: Drained = { intentId: intent.id, outcome: settled.outcome, error: sent.error };
-  return {
-    drained,
-    halt:
-      sent.reply._tag === "Network" || Arr.some(settled.effects, (e) => e._tag === "NeedsSignIn"),
-  };
 });
 
 const mayDrain = EngineContext.mayCache;

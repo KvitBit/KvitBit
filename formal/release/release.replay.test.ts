@@ -26,11 +26,14 @@ const stable = manifest("stable");
 const candidate = manifest("candidate");
 const newer = manifest("newer");
 const contracted = manifest("contracted");
+// The model's Legacy: a history release the current graph cannot replay.
+const legacy = manifest("legacy");
 const requiredSchema = new Map([
   [stable, 0],
   [candidate, 1],
   [newer, 1],
   [contracted, 2],
+  [legacy, 0],
 ]);
 
 function idle(): ReleaseLedger {
@@ -117,6 +120,10 @@ function fixture(initial = idle(), staged = initial.lkgManifest) {
         }),
     },
     alchemy: {
+      restorable: (target) =>
+        target === legacy
+          ? Effect.fail(ReleaseError.make({ message: "legacy cannot be replayed" }))
+          : Effect.void,
       stage: (target, active) =>
         step("stage", () => {
           expect(state.traffic).toEqual(active);
@@ -265,6 +272,27 @@ test("idle ManualRollback selects the first eligible historical release", async 
   expect(result.history).toEqual([candidate, newer]);
   expect(events).toEqual(["rolling_back", "activate stable", "converge", "active smoke", "idle"]);
   expect(state.schema).toBe(1);
+});
+
+test("ManualRollback never selects Legacy: explicit is refused, default takes the next eligible", async () => {
+  const { ports, events, ledger } = fixture({
+    ...idle(),
+    lkgManifest: candidate,
+    history: [legacy, stable],
+  });
+  const orchestrator = makeReleaseOrchestrator(ports);
+  await expect(orchestrator.rollback(legacy.releaseId).pipe(Effect.runPromise)).rejects.toThrow(
+    "legacy cannot be replayed",
+  );
+  expect(events).toEqual([]);
+  expect(ledger()).toMatchObject({ phase: "idle", generation: "0", lkgManifest: candidate });
+
+  const result = await Effect.runPromise(orchestrator.rollback());
+  expect(result.lkgManifest).toEqual(stable);
+  expect(events).toEqual(["rolling_back", "activate stable", "converge", "active smoke", "idle"]);
+  await expect(orchestrator.rollback().pipe(Effect.runPromise)).rejects.toThrow(
+    "legacy cannot be replayed",
+  );
 });
 
 test("Observe → competing generation advances → stale Start is rejected", async () => {

@@ -4,7 +4,15 @@ import { useApi } from "../../runtime/api-runtime";
 import type { Transfer } from "./port";
 import { makeTransfer } from "./transfer";
 
-export type { LocalFile, SavedFile, TransferResult } from "./http";
+export {
+  fileUriRef,
+  type LocalFile,
+  objectUrlRef,
+  type SavedFile,
+  type SavedFileRef,
+  savedFileDisplayUri,
+  type TransferResult,
+} from "./http";
 export type { DownloadRequest, Transfer, UploadRequest } from "./port";
 
 export const useTransfer = (): Transfer => {

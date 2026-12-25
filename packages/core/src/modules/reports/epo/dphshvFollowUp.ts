@@ -13,7 +13,7 @@ import * as Fn from "effect/Function";
 import * as Order from "effect/Order";
 import * as EffectString from "effect/String";
 import { type PreviousFiling, previousSet } from "./correction";
-import type { EpoContext } from "./model";
+import type { DphshvQuery, EpoContext } from "./model";
 import { type FiledVeta, filedAmount, vetyNamed } from "./previous";
 import { type ListEntry, type ListedRow, rowKey, sortEntries } from "./shRows";
 
@@ -81,7 +81,7 @@ const entries = (
   return sortEntries([...corrections, ...EffectArray.map(gone, (row) => ({ row, storno: true }))]);
 };
 
-const changes = (ctx: EpoContext, current: ReadonlyArray<ListedRow>) => {
+const changes = (ctx: EpoContext<DphshvQuery>, current: ReadonlyArray<ListedRow>) => {
   const set = previousSet(ctx, {
     typeAttr: "shvies_forma",
     baselineTypes: ["R"],
@@ -103,6 +103,6 @@ const changes = (ctx: EpoContext, current: ReadonlyArray<ListedRow>) => {
 };
 
 export const changedRows: {
-  (current: ReadonlyArray<ListedRow>): (ctx: EpoContext) => ReturnType<typeof changes>;
-  (ctx: EpoContext, current: ReadonlyArray<ListedRow>): ReturnType<typeof changes>;
+  (current: ReadonlyArray<ListedRow>): (ctx: EpoContext<DphshvQuery>) => ReturnType<typeof changes>;
+  (ctx: EpoContext<DphshvQuery>, current: ReadonlyArray<ListedRow>): ReturnType<typeof changes>;
 } = Fn.dual(2, changes);

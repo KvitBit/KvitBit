@@ -94,13 +94,7 @@ export interface AuthInvalid {
 }
 
 export type UiError =
-  | WireError
-  | AuthInvalid
-  | Offline
-  | PendingSync
-  | Timeout
-  | Cancelled
-  | Unexpected;
+  WireError | AuthInvalid | Offline | PendingSync | Timeout | Cancelled | Unexpected;
 
 const offline: Offline = { _tag: "Offline" };
 const pendingSync: PendingSync = { _tag: "PendingSync" };
@@ -184,24 +178,50 @@ export const isUiError: Predicate.Refinement<unknown, UiError> = (u): u is UiErr
 export interface FailedResponse {
   readonly status: number;
   readonly requestId: string | null;
+  readonly undecodable?: boolean | undefined;
 }
+
+export const DeliveryObservationSchema = Schema.Literals([
+  "response_received",
+  "response_undecodable",
+  "transport_failure",
+  "local_cancellation",
+]);
+export type DeliveryObservation = typeof DeliveryObservationSchema.Type;
 
 const failedResponses = new WeakMap<object, FailedResponse>();
 
+const failedResponseOf = (error: UiError): FailedResponse | undefined => failedResponses.get(error);
+
 /**
- * Associates a failure value (a response body's `SchemaError`) with the response that produced it,
- * while that response is in hand. The error itself stays in the channel unchanged, so typed
- * recovery (`Effect.catchTag("SchemaError", ...)`) still sees it; `toUiError` reads the
- * association. Keyed by the error object, so each failure keeps its own exchange.
+ * Associates a failure value (a response body's `SchemaError` or a decoded wire error) with the
+ * response that produced it, while that response is in hand. The error itself stays in the channel
+ * unchanged, so typed recovery (`Effect.catchTag("SchemaError", ...)`) still sees it; `toUiError`
+ * and `describeError` read the association. Keyed by the error object, so each failure keeps its
+ * own exchange.
  */
 export const annotateFailedResponse: {
   (response: FailedResponse): <E>(error: E) => void;
   <E>(error: E, response: FailedResponse): void;
 } = Fn.dual(2, <E>(error: E, response: FailedResponse): void => {
   if (Predicate.isObjectOrArray(error) && !failedResponses.has(error)) {
-    failedResponses.set(error, { status: response.status, requestId: response.requestId });
+    const entry: FailedResponse =
+      response.undecodable === undefined
+        ? { status: response.status, requestId: response.requestId }
+        : {
+            status: response.status,
+            requestId: response.requestId,
+            undecodable: response.undecodable,
+          };
+    failedResponses.set(error, entry);
   }
 });
+
+const annotatedUnexpected = (response: FailedResponse): Unexpected => {
+  const error = unexpected(response.status, response.requestId);
+  annotateFailedResponse(error, response);
+  return error;
+};
 
 const fromHttpClientError = (error: HttpClientError.HttpClientError): UiError => {
   const reason = error.reason;
@@ -209,11 +229,40 @@ const fromHttpClientError = (error: HttpClientError.HttpClientError): UiError =>
     case "TransportError":
       return offline; // no response reached the client
     case "StatusCodeError":
+      return annotatedUnexpected({
+        status: reason.response.status,
+        requestId: reason.response.headers["x-request-id"] ?? null,
+        undecodable: false,
+      });
     case "DecodeError":
     case "EmptyBodyError":
-      return unexpected(reason.response.status, reason.response.headers["x-request-id"] ?? null);
+      return annotatedUnexpected({
+        status: reason.response.status,
+        requestId: reason.response.headers["x-request-id"] ?? null,
+        undecodable: true,
+      });
     default:
       return unexpected(); // EncodeError, InvalidUrlError: a client-side defect
+  }
+};
+
+/** Classifies what the client observed on the wire for a failed call (import-outcomes R2.5). */
+export const deliveryObservationOf = (error: UiError): DeliveryObservation => {
+  switch (error._tag) {
+    case "Cancelled":
+    case "PendingSync":
+      return "local_cancellation";
+    case "Offline":
+    case "Timeout":
+      return "transport_failure";
+    case "Unexpected": {
+      if (failedResponseOf(error)?.undecodable === true) return "response_undecodable";
+      if (error.status === null) return "transport_failure";
+      if (error.status >= 200 && error.status < 400) return "response_undecodable";
+      return "response_received";
+    }
+    default:
+      return "response_received";
   }
 };
 
@@ -221,10 +270,12 @@ const fromHttpClientError = (error: HttpClientError.HttpClientError): UiError =>
 export const toUiError = Match.type<unknown>().pipe(
   Match.when(isUiError, (error) => error),
   Match.when(HttpClientError.isHttpClientError, fromHttpClientError),
-  Match.when(Schema.is(InternalErrorEnvelope), (error) => unexpected(500, error.requestId)),
+  Match.when(Schema.is(InternalErrorEnvelope), (error) =>
+    annotatedUnexpected({ status: 500, requestId: error.requestId, undecodable: false }),
+  ),
   Match.orElse((error): UiError => {
     const failed = Predicate.isObjectOrArray(error) ? failedResponses.get(error) : undefined;
-    if (failed !== undefined) return unexpected(failed.status, failed.requestId);
+    if (failed !== undefined) return annotatedUnexpected(failed);
     return Cause.isTimeoutError(error) ? timeout : unexpected();
   }),
 );
@@ -350,7 +401,7 @@ const view = (
   issues: [],
   retryable: isRetryable(error),
   retryAfterSeconds: retryAfterSeconds(error),
-  requestId: null,
+  requestId: failedResponseOf(error)?.requestId ?? null,
   staleRevision: false,
   clearRequestKey: false,
   freshBotProof: false,

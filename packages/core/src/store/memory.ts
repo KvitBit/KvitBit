@@ -13,9 +13,10 @@
  *   its savepoints is open (a SQL statement there would be rolled back with the savepoint), and
  *   a transaction that ends while a savepoint it started is still open (that transaction then
  *   rolls back).
- * - The `number_reservations_document_fk` foreign key: `reservations.tryReserve` of a free
- *   number for a document with no row, and removing a document a reservation references, are
- *   defects, as Postgres aborts the transaction.
+ * - The `number_reservations_document_fk` foreign key (`DEFERRABLE INITIALLY DEFERRED`):
+ *   `reservations.tryReserve` of a free number is verified when the outermost transaction commits
+ *   (so a single-insert issue can reserve before inserting its document row), and removing a
+ *   document a reservation references is a defect, as Postgres aborts the transaction.
  * - The change log (rule S8): a write to a table with `CollectionDef.sync` touches its entity on
  *   the frame; touches move to the parent when a savepoint commits and are dropped on rollback,
  *   and the outermost commit appends one entry per touched entity (store/changeLog.ts).
@@ -93,6 +94,8 @@ interface Frame {
   readonly touched: TouchBuffer;
   /** Workspace projections changed in this frame, including writes outside the feed. */
   readonly viewTouched: Set<WorkspaceId>;
+  /** Reservations inserted in this frame whose deferred document FK is checked on commit. */
+  readonly deferredReservations: Array<Reservation>;
 }
 
 interface FrameResult<A> {
@@ -242,6 +245,7 @@ const openFrame = (parent: Frame | null): Frame => {
     lockedCounters: new Set(),
     touched: new Map(),
     viewTouched: new Set(),
+    deferredReservations: [],
   };
   if (parent !== null) parent.children += 1;
   return frame;
@@ -273,8 +277,31 @@ const closeFrame = <A, E>(
     transactions.state = snapshot;
     return Effect.failCause(exit.cause);
   }
+  if (parent === null) {
+    const missing = missingReservationTarget(transactions.state, frame.deferredReservations);
+    if (missing !== undefined) {
+      transactions.state = snapshot;
+      return memoryDefect(
+        `number_reservations_document_fk: ${missing.number} reserved for document ${missing.documentId}, which has no row`,
+      );
+    }
+  }
   commitFrame(transactions, frame, parent);
   return Effect.succeed({ value: exit.value, frame });
+};
+
+const missingReservationTarget = (
+  state: MemoryState,
+  reservations: ReadonlyArray<Reservation>,
+): Reservation | undefined => {
+  const docs = memoryTable(state, DOCUMENTS_TABLE);
+  for (const reservation of reservations) {
+    const document = docs.get(reservation.documentId);
+    if (document === undefined || document.workspaceId !== reservation.workspaceId) {
+      return reservation;
+    }
+  }
+  return undefined;
 };
 
 const commitFrame = (
@@ -287,6 +314,7 @@ const commitFrame = (
     for (const key of frame.lockedCounters) parent.lockedCounters.add(key);
     transactions.changeLog.promote(frame.touched, parent.touched);
     for (const workspaceId of frame.viewTouched) parent.viewTouched.add(workspaceId);
+    parent.deferredReservations.push(...frame.deferredReservations);
     return;
   }
   const { state } = transactions;
@@ -363,8 +391,6 @@ const makeMemoryCollection = <A extends Row>(
       write("insert", (state, frame) => insertRow(collection, rows(state), frame, row)),
     update: (next, revision) =>
       write("update", (state, frame) => updateRow(collection, rows(state), frame, next, revision)),
-    overwrite: (next) =>
-      write("overwrite", (state, frame) => overwriteRow(collection, rows(state), frame, next)),
     remove: (workspaceId, id, revision) =>
       write("remove", (state, frame) =>
         removeRow(collection, state, frame, { workspaceId, id }, revision),
@@ -474,17 +500,6 @@ const updateRow = <A extends Row>(
   const found = locate(collection, rows, next.workspaceId, next.id, expectedRevision);
   if (isLocateError(found)) return Effect.fail(found);
   return putRow(collection, rows, frame, { ...next, revision: expectedRevision + 1 }, found);
-};
-
-const overwriteRow = <A extends Row>(
-  collection: MemoryCollection<A>,
-  rows: Map<string, Row>,
-  frame: Frame,
-  next: A,
-): Effect.Effect<A, NotFoundError | UniqueViolation> => {
-  const found = lookup(collection, rows, next.workspaceId, next.id);
-  if (found === undefined) return Effect.fail(notFound(collection, next.id));
-  return putRow(collection, rows, frame, { ...next, revision: found.revision }, found);
 };
 
 const putRow = <A extends Row>(
@@ -613,12 +628,12 @@ const makeMemoryNumbering = ({
   },
   reservations: {
     tryReserve: (reservation) =>
-      write("reservations.tryReserve", (state) => tryReserve(state, reservation)),
+      write("reservations.tryReserve", (state, frame) => tryReserve(state, frame, reservation)),
   },
 });
 
-const makeMemoryRequestLog = ({ write }: MemoryAccess): CoreStoreService["requestLog"] => ({
-  claim: (scope, key, now) =>
+const makeMemoryRequestLog = ({ read, write }: MemoryAccess): CoreStoreService["requestLog"] => ({
+  claim: (scope, key, now, onClaim) =>
     write("requestLog.claim", (state, frame): Effect.Effect<Claim> => {
       if (frame.parent !== null) {
         return memoryDefect(
@@ -626,6 +641,18 @@ const makeMemoryRequestLog = ({ write }: MemoryAccess): CoreStoreService["reques
         );
       }
       return claimKey(state, logKey(scope, key), now);
+    }).pipe(
+      Effect.tap((outcome) =>
+        onClaim === undefined ? Effect.void : onClaim(outcome._tag === "Existing"),
+      ),
+    ),
+  lookup: (scope, key, now) =>
+    read((state) => {
+      const existing = state.requestLog.get(logKey(scope, key));
+      if (existing === undefined || isPending(existing) || existing.expiresAt <= now) {
+        return Effect.succeedNone;
+      }
+      return Effect.succeedSome(existing);
     }),
   complete: (entry) => write("requestLog.complete", (state) => completeClaim(state, entry)),
 });
@@ -672,17 +699,16 @@ const setCounter = (
   return Effect.void;
 };
 
-const tryReserve = (state: MemoryState, reservation: Reservation): Effect.Effect<boolean> => {
+const tryReserve = (
+  state: MemoryState,
+  frame: Frame,
+  reservation: Reservation,
+): Effect.Effect<boolean> => {
   const key = encodeTuple([reservation.workspaceId, reservation.kind, reservation.number]);
   if (state.reservations.has(key)) return Effect.succeed(false);
-  // A taken key inserts nothing. Only free reservations check number_reservations_document_fk.
-  const document = memoryTable(state, DOCUMENTS_TABLE).get(reservation.documentId);
-  if (document === undefined || document.workspaceId !== reservation.workspaceId) {
-    return memoryDefect(
-      `number_reservations_document_fk: ${reservation.number} reserved for document ${reservation.documentId}, which has no row`,
-    );
-  }
+  // A taken key inserts nothing; deferred FK checks run at outermost commit.
   state.reservations.set(key, reservation);
+  frame.deferredReservations.push(reservation);
   return Effect.succeed(true);
 };
 

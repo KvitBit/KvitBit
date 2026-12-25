@@ -5,10 +5,15 @@ import * as Provider from "alchemy/Provider";
 import { Resource } from "alchemy/Resource";
 import * as Stack from "alchemy/Stack";
 import * as State from "alchemy/State";
+import * as Arr from "effect/Array";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
+import type * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Schema from "effect/Schema";
+import * as Sink from "effect/Sink";
+import * as Stream from "effect/Stream";
 import { makeAlchemyRelease, releaseReplayConfig } from "../src/release/alchemy";
 import { ReleaseManifest } from "../src/release/ledger";
 import { executeReleasePlan } from "../src/release/native-release";
@@ -216,55 +221,16 @@ test("replays recorded inputs across processes and rejects changes to invariant 
   const versioned = await Schema.decodeEffect(Schema.fromJsonString(ReleaseManifest))(
     sealed.output,
   ).pipe(Effect.runPromise);
-  const {
-    KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET: _altcha,
-    KVITBIT_ALERT_EMAIL: _alert,
-    replayInputsVersion: _version,
-    ...legacyInputs
-  } = versioned.inputs;
-  expect(_version).toBe("2");
-  // Sealed by 830fc889f with the synthetic environment above, before SSE.
-  const configSha256 = "sha256:52e84fc6aecad9344795bff94af2e732be3b7770f94a65a54ae87223fc6365f1";
-  const historical = (replayInputsVersion: string) =>
-    Schema.encodeEffect(Schema.fromJsonString(ReleaseManifest))({
-      ...versioned,
-      inputs: { ...versioned.inputs, replayInputsVersion, configSha256 },
-    }).pipe(Effect.runPromise);
-  const [v1, v2, legacy] = await Promise.all([
-    historical("1"),
-    historical("2"),
-    Schema.encodeEffect(Schema.fromJsonString(ReleaseManifest))({
-      ...versioned,
-      inputs: { ...legacyInputs, configSha256 },
-    }).pipe(Effect.runPromise),
-  ]);
-
-  const [
-    verifyCandidate,
-    verifyRecorded,
-    verifyWrongProject,
-    verifyV1,
-    verifyV1WrongProject,
-    verifyV2,
-    verifyLegacy,
-    verifyUnsealed,
-  ] = await Promise.all([
+  expect(versioned.inputs["replayInputsVersion"]).toBeUndefined();
+  const [verifyCandidate, verifyRecorded, verifyWrongProject, verifyUnsealed] = await Promise.all([
     runProcess("verify", candidate.output, env),
     runProcess("verify", recorded, changed),
     runProcess("verify", recorded, { ...changed, KVITBIT_GCP_PROJECT_ID: "different-project" }),
-    runProcess("verify", v1, changed),
-    runProcess("verify", v1, { ...env, KVITBIT_GCP_PROJECT_ID: "different-project" }),
-    runProcess("verify", v2, env),
-    runProcess("verify", legacy, env),
     runProcess("verify", manifest, env),
   ]);
   expect(verifyCandidate).toMatchObject({ code: 0 });
   expect(verifyRecorded).toMatchObject({ code: 0 });
   expect(verifyWrongProject).toMatchObject({ code: 1 });
-  expect(verifyV1).toMatchObject({ code: 0 });
-  expect(verifyV1WrongProject).toMatchObject({ code: 1 });
-  expect(verifyV2).toMatchObject({ code: 1 });
-  expect(verifyLegacy).toMatchObject({ code: 0 });
   expect(verifyUnsealed).toMatchObject({ code: 1 });
 }, 20_000);
 
@@ -385,3 +351,159 @@ test("seals bank mail feed inputs and verifies the recorded configuration", asyn
   const altered = await alchemy.verify(alteredDomain).pipe(Effect.result, Effect.runPromise);
   expect(altered._tag).toBe("Failure");
 }, 20_000);
+
+const imageDigest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const fingerprint = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+const sealedRelease = (releaseId: string, inputs: Readonly<Record<string, string>> = {}) => ({
+  releaseId,
+  revision: `kvitbit-production-server-${releaseId}`,
+  imageDigest,
+  inputs: { KVITBIT_APP_ORIGIN: "https://example.test", configSha256: fingerprint, ...inputs },
+});
+// The shape of the production ledger's history: sealed by code before the stack split.
+const preSplit = sealedRelease("serving", { replayInputsVersion: "2" });
+const current = sealedRelease("candidate");
+const unsupportedInput = "Release manifest contains an unsupported input";
+
+interface Spawned {
+  readonly args: ReadonlyArray<string>;
+  readonly env: NonNullable<ChildProcess.CommandOptions["env"]>;
+}
+
+// Stands in for every subprocess: records the command and prints a sealed fingerprint.
+const recordingSpawner = (spawned: Array<Spawned>) => {
+  const code = ChildProcessSpawner.ExitCode(0);
+  const stdout = Stream.make(new TextEncoder().encode(`${fingerprint}\n`));
+  const reref: ChildProcessSpawner.Reref = Effect.void;
+  return ChildProcessSpawner.make((command) =>
+    Effect.sync(() => {
+      if (command._tag === "StandardCommand") {
+        spawned.push({
+          args: [command.command, ...Arr.map(command.args, String)],
+          env: command.options.env ?? {},
+        });
+      }
+      return ChildProcessSpawner.makeHandle({
+        pid: ChildProcessSpawner.ProcessId(1),
+        exitCode: Effect.succeed(code),
+        exitStatus: Effect.succeed({ _tag: "Exited", code }),
+        isRunning: Effect.succeed(false),
+        kill: () => Effect.void,
+        stdin: Sink.drain,
+        stdout,
+        stderr: Stream.empty,
+        all: stdout,
+        getInputFd: () => Sink.drain,
+        getOutputFd: () => Stream.empty,
+        unref: Effect.succeed(reref),
+      });
+    }),
+  );
+};
+
+type AlchemyRelease = Effect.Success<ReturnType<typeof makeAlchemyRelease>>;
+
+const runWithRecordedShell = async <A, E>(
+  use: (alchemy: AlchemyRelease) => Effect.Effect<A, E>,
+  env: Readonly<Record<string, string>> = {},
+) => {
+  const spawned: Array<Spawned> = [];
+  const result = await makeAlchemyRelease("production").pipe(
+    Effect.flatMap(use),
+    Effect.result,
+    Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, recordingSpawner(spawned)),
+    Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromEnv({ env })),
+    Effect.runPromise,
+  );
+  // `bun --no-env-file src/release/native-release.ts <action> ...`, or `gcloud ...`.
+  const actions = Arr.map(spawned, ({ args }) => (args[0] === "bun" ? args[3] : args[0]));
+  return { result, spawned, actions };
+};
+
+test("a pre-split release is not restorable, and says why without running a command", async () => {
+  const refused = await runWithRecordedShell((alchemy) => alchemy.restorable(preSplit));
+  expect(refused.result).toMatchObject({
+    _tag: "Failure",
+    failure: {
+      message:
+        "Release serving was sealed before the Alchemy stack split, so a rollback could restore only its web server, not its runners, mail ingress or Alchemy state. Roll forward with a revert commit instead.",
+    },
+  });
+  expect(refused.actions).toEqual([]);
+
+  const older = await runWithRecordedShell((alchemy) =>
+    alchemy.restorable(sealedRelease("older", { replayInputsVersion: "1" })),
+  );
+  expect(older.result).toMatchObject({ _tag: "Failure" });
+
+  const invalid = await runWithRecordedShell((alchemy) =>
+    alchemy.restorable(sealedRelease("other", { KVITBIT_UNKNOWN: "1" })),
+  );
+  expect(invalid.result).toMatchObject({ _tag: "Failure", failure: { message: unsupportedInput } });
+
+  const restorable = await runWithRecordedShell((alchemy) => alchemy.restorable(current));
+  expect(restorable.result).toMatchObject({ _tag: "Success" });
+  expect(restorable.actions).toEqual([]);
+});
+
+// The staged environment pins the serving release's revision and edge settings.
+test.each([
+  ["preflight", ["verify", "plan"]],
+  ["stage", ["apply"]],
+] as const)("%s replays a candidate against the serving release", async (operation, actions) => {
+  const serving = sealedRelease("serving", { KVITBIT_EDGE_RESTRICT_DIRECT_INGRESS: "false" });
+  const run = await runWithRecordedShell((alchemy) => alchemy[operation](current, serving));
+  expect(run.result).toMatchObject({ _tag: "Success" });
+  expect(run.actions).toEqual([...actions]);
+  const replay = run.spawned.at(-1);
+  expect(replay?.args.slice(4, 6)).toEqual(["production", fingerprint]);
+  expect(replay?.env).toMatchObject({
+    KVITBIT_APP_ORIGIN: "https://example.test",
+    KVITBIT_SERVER_REVISION: current.revision,
+    KVITBIT_SERVER_STAGED_REVISION: current.revision,
+    KVITBIT_SERVER_ACTIVE_REVISION: serving.revision,
+    KVITBIT_STAGED_SERVING_EDGE_PROVIDER: "gcp",
+    KVITBIT_STAGED_RESTRICT_DIRECT_INGRESS: "false",
+  });
+});
+
+test("staging pins the serving edge provider, not the candidate's", async () => {
+  const serving = sealedRelease("serving", {
+    KVITBIT_EDGE_PROVIDER: "cloudflare",
+    CLOUDFLARE_ACCOUNT_ID: "account",
+  });
+  const run = await runWithRecordedShell((alchemy) => alchemy.stage(current, serving));
+  expect(run.result).toMatchObject({ _tag: "Success" });
+  expect(run.spawned.at(-1)?.env).toMatchObject({
+    KVITBIT_STAGED_SERVING_EDGE_PROVIDER: "cloudflare",
+  });
+});
+
+const preSplitReplays = {
+  verify: (alchemy: AlchemyRelease) => alchemy.verify(preSplit),
+  preflight: (alchemy: AlchemyRelease) => alchemy.preflight(current, preSplit),
+  stage: (alchemy: AlchemyRelease) => alchemy.stage(preSplit, current),
+  activate: (alchemy: AlchemyRelease) => alchemy.activate(preSplit),
+  // The orchestrator port declares adoption optional; a missing adopter fails the test below.
+  adopt: (alchemy: AlchemyRelease) => alchemy.adopt?.(preSplit) ?? Effect.void,
+  seal: (alchemy: AlchemyRelease) =>
+    alchemy.seal({ ...current, inputs: { replayInputsVersion: "2" } }),
+};
+
+test.each(["verify", "preflight", "stage", "activate", "adopt", "seal"] as const)(
+  "%s of a pre-split release fails before any command runs",
+  async (operation) => {
+    // An edge cutover refreshes the GCP token first, so it would be the earliest command.
+    const run = await runWithRecordedShell(preSplitReplays[operation], {
+      KVITBIT_EDGE_CUTOVER: "true",
+    });
+    expect(run.result).toMatchObject({ _tag: "Failure", failure: { message: unsupportedInput } });
+    expect(run.actions).toEqual([]);
+
+    const control = await runWithRecordedShell((alchemy) => alchemy.activate(current), {
+      KVITBIT_EDGE_CUTOVER: "true",
+    });
+    expect(control.result).toMatchObject({ _tag: "Success" });
+    expect(control.actions).toEqual(["gcloud", "apply"]);
+  },
+);

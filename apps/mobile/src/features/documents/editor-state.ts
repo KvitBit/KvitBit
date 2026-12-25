@@ -1,16 +1,15 @@
 import {
   type ContactId,
   type DocumentId,
+  type DocumentInput,
   type DocumentView,
   type FxRateView,
   IsoDate,
-  type TemplateInput,
 } from "@kvitbit/domain/contract";
 import type { describeError } from "@kvitbit/ui-port/api";
 import { parseIsoDate } from "@kvitbit/ui-port/format";
 import { pendingDraftInput } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
-import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import {
@@ -21,9 +20,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { useReloadSignal } from "../../runtime/api-runtime";
-import type { useRequestOwner } from "../shared/request-mutation";
-import { runFeatureEffect } from "../shared/ui-effect";
 import type { BankAccountOption, WorkspaceDefaultsView } from "./codecs";
 import {
   createEmptyLine,
@@ -42,7 +38,6 @@ import {
   editorReferencesReady,
   findEditorContact,
 } from "./editor-references";
-import { openImportedDraft, type recordImportedDraftWrite } from "./template-import";
 
 export type DocumentEditorProps =
   | {
@@ -51,7 +46,7 @@ export type DocumentEditorProps =
       readonly contactId?: ContactId;
       readonly duplicateId?: DocumentId;
       readonly pendingIntentId?: string;
-      readonly prefill?: TemplateInput;
+      readonly prefill?: DocumentInput;
     }
   | {
       readonly mode: "edit";
@@ -88,13 +83,7 @@ function initialNewDraft(
 }
 
 export type NewDraftDefaultField =
-  | "currency"
-  | "dueOn"
-  | "language"
-  | "seriesId"
-  | "bankAccountId"
-  | "paymentMethod"
-  | "note";
+  "currency" | "dueOn" | "language" | "seriesId" | "bankAccountId" | "paymentMethod" | "note";
 
 const NEW_DRAFT_DEFAULT_FIELDS: ReadonlyArray<NewDraftDefaultField> = [
   "currency",
@@ -122,13 +111,10 @@ function prefilledFields(props: DocumentEditorProps) {
 export function useEditorDraft({
   props,
   references,
-  requestOwner,
 }: {
   readonly props: DocumentEditorProps;
   readonly references: EditorReferences;
-  readonly requestOwner: ReturnType<typeof useRequestOwner>;
 }) {
-  const { originalDoc, setCachedTemplate } = references;
   const [draft, setRawDraft] = useState<EditorDraft | null>(() =>
     initialNewDraft(props, references),
   );
@@ -142,27 +128,12 @@ export function useEditorDraft({
     });
     if (update !== null) setUserEditVersion((v) => v + 1);
   }, []);
-  const [templateLoadFailure, setTemplateLoadFailure] = useState<"storage" | "revision" | null>(
-    null,
-  );
-  const [templateLoadSignal, reloadTemplate] = useReloadSignal();
-  const importDocId = originalDoc?.id ?? null;
-  const importRevision = originalDoc?.revision ?? null;
   const { pendingDraftBaseline, pendingDraftMissing } = usePendingDraft(
     props,
     draft,
     references,
     setRawDraft,
   );
-  useImportedDraft({
-    draft,
-    requestOwner,
-    importDocId,
-    importRevision,
-    templateLoadSignal,
-    setCachedTemplate,
-    setTemplateLoadFailure,
-  });
 
   return {
     draft,
@@ -170,11 +141,8 @@ export function useEditorDraft({
     setRawDraft,
     touchedFields,
     userEditVersion,
-    templateLoadFailure,
-    setTemplateLoadFailure,
     pendingDraftBaseline,
     pendingDraftMissing,
-    reloadTemplate,
   };
 }
 
@@ -213,63 +181,6 @@ function usePendingDraft(
   }, [draft, pendingIntentId, references, setRawDraft]);
 
   return { pendingDraftBaseline, pendingDraftMissing };
-}
-
-function useImportedDraft({
-  draft,
-  requestOwner,
-  importDocId,
-  importRevision,
-  templateLoadSignal,
-  setCachedTemplate,
-  setTemplateLoadFailure,
-}: {
-  readonly draft: EditorDraft | null;
-  readonly requestOwner: ReturnType<typeof useRequestOwner>;
-  readonly importDocId: DocumentId | null;
-  readonly importRevision: number | null;
-  readonly templateLoadSignal: ReturnType<typeof useReloadSignal>[0];
-  readonly setCachedTemplate: EditorReferences["setCachedTemplate"];
-  readonly setTemplateLoadFailure: Dispatch<SetStateAction<"storage" | "revision" | null>>;
-}) {
-  useEffect(() => {
-    if (
-      draft !== null ||
-      requestOwner === null ||
-      importDocId === null ||
-      importRevision === null ||
-      templateLoadSignal.aborted
-    )
-      return;
-    let live = true;
-    runFeatureEffect(
-      openImportedDraft(requestOwner, importDocId, importRevision).pipe(
-        Effect.match({
-          onSuccess: (seed) => {
-            if (live && !templateLoadSignal.aborted) {
-              setTemplateLoadFailure(null);
-              setCachedTemplate({ revision: importRevision, seed });
-            }
-          },
-          onFailure: (error) => {
-            if (live && !templateLoadSignal.aborted)
-              setTemplateLoadFailure(error._tag === "StaleImportedDraft" ? "revision" : "storage");
-          },
-        }),
-      ),
-    );
-    return () => {
-      live = false;
-    };
-  }, [
-    draft,
-    importDocId,
-    importRevision,
-    requestOwner,
-    templateLoadSignal,
-    setCachedTemplate,
-    setTemplateLoadFailure,
-  ]);
 }
 
 export function recordNewDraftTouchedFields({
@@ -319,9 +230,6 @@ export function useEditorControls() {
   const [pricePickerLineKey, setPricePickerLineKey] = useState<string | null>(null);
   const [priceMismatchWarning, setPriceMismatchWarning] = useState<string | null>(null);
   const [busyMode, setBusyMode] = useState<"save" | "issue" | null>(null);
-  const [pendingCheckpoint, setPendingCheckpoint] = useState<Parameters<
-    typeof recordImportedDraftWrite
-  > | null>(null);
   const [bannerError, setBannerError] = useState<string | null>(null);
   const [serverIssues, setServerIssues] = useState<ReturnType<typeof describeError>["issues"]>([]);
   const [validationShown, setValidationShown] = useState(false);
@@ -346,8 +254,6 @@ export function useEditorControls() {
     setPriceMismatchWarning,
     busyMode,
     setBusyMode,
-    pendingCheckpoint,
-    setPendingCheckpoint,
     bannerError,
     setBannerError,
     serverIssues,
@@ -365,7 +271,7 @@ export function useInitializeEditor({
   draft,
   setDraft,
   touchedFields,
-  controls: { savedDraft, setContactPickerOpen },
+  controls: { savedDraft },
 }: {
   readonly props: DocumentEditorProps;
   readonly references: EditorReferences;
@@ -405,18 +311,8 @@ export function useInitializeEditor({
       references,
       savedDraft,
       setDraft,
-      setContactPickerOpen,
     });
-  }, [
-    readyToInit,
-    draft,
-    props,
-    references,
-    savedDraft,
-    setDraft,
-    touchedFields,
-    setContactPickerOpen,
-  ]);
+  }, [readyToInit, draft, props, references, savedDraft, setDraft, touchedFields]);
   return !isFreshNew || newDraftHydrated;
 }
 
@@ -459,34 +355,21 @@ function initializeExistingDraft({
   references,
   savedDraft,
   setDraft,
-  setContactPickerOpen,
 }: {
   readonly props: DocumentEditorProps;
   readonly references: EditorReferences;
   readonly savedDraft: EditorControls["savedDraft"];
   readonly setDraft: SetEditorDraft;
-  readonly setContactPickerOpen: EditorControls["setContactPickerOpen"];
 }) {
-  const {
-    originalDoc,
-    workspaceDefaults,
-    bankAccounts,
-    seriesList,
-    cachedTemplate,
-    templateContactArchived,
-    sourceDocRemote,
-  } = references;
+  const { originalDoc, workspaceDefaults, bankAccounts, seriesList, sourceDocRemote } = references;
   if (originalDoc !== null) {
-    const initial = draftFromDocument(originalDoc, {
+    const loaded = draftFromDocument(originalDoc, {
       workspaceDefaults,
       bankAccounts,
       seriesList,
-      importedSeed: cachedTemplate?.seed ?? null,
     });
-    const loaded = templateContactArchived ? { ...initial, contactId: null } : initial;
     savedDraft.current = { draft: loaded, id: originalDoc.id, revision: originalDoc.revision };
     setDraft(loaded);
-    if (templateContactArchived) setContactPickerOpen(true);
     return;
   }
   if (

@@ -58,8 +58,8 @@ import { digitsOf, isFullyCredited, owedOf, settlementOf } from "./credit";
 import { DocumentIssuers } from "./ports";
 import type { DocumentRecord, LineRecord } from "./record";
 import { DocumentsRepo } from "./repo";
-import { insertNumbered, now, viewOf } from "./support";
-import { guard } from "./transitions";
+import { insertIssued, now, viewOf } from "./support";
+import { guard, hasFinalInvoice } from "./transitions";
 
 /** A document as Payments sees it (amounts in the document currency). */
 export interface Payable {
@@ -116,6 +116,21 @@ export interface SettleAudit {
  */
 export type RemovalBlock = "final_invoice_deducts" | "tax_document_open";
 
+export interface DocumentPayableCandidate {
+  readonly id: DocumentId;
+  readonly kind: DocumentKind;
+  readonly number: string | null;
+  readonly counterpartyName: string;
+  readonly variableSymbol: string | null;
+  readonly currency: CurrencyCode;
+  readonly gross: BigDecimal.BigDecimal;
+  /** Gross net of Credit Notes (`owedOf`), or ZERO for a Proforma settled via Final Invoice. */
+  readonly owed: BigDecimal.BigDecimal;
+  readonly paid: BigDecimal.BigDecimal;
+  readonly dueOn: IsoDate;
+  readonly payable: boolean;
+}
+
 type SeamError = NotFound | StoreUnavailable;
 
 export class DocumentPayments extends Context.Service<
@@ -162,6 +177,14 @@ export class DocumentPayments extends Context.Service<
       target: DocumentId,
       taxDocument: DocumentId | null,
     ) => Effect.Effect<RemovalBlock | null, SeamError>;
+    /**
+     * Read-only payable projection for Bank Movement matching (L-01): accounts for Credit Notes
+     * (`owedOf`) and Proformas already settled via a Final Invoice (`hasFinalInvoice`).
+     */
+    readonly matchCandidates: (
+      workspaceId: WorkspaceId,
+      ids: ReadonlyArray<DocumentId>,
+    ) => Effect.Effect<ReadonlyArray<DocumentPayableCandidate>, StoreUnavailable>;
   }
 >()("@kvitbit/core/modules/documents/payments/DocumentPayments") {}
 
@@ -400,6 +423,7 @@ export const paymentTaxDocumentRecord: {
     paymentRounding: "none",
     remindersChoice: "off",
     remindersOn: false,
+    reminderArm: { epoch: 0, armedDueOn: null },
     links: [{ relation: "advance_of", id: proforma.id }],
     paidAmount: ZERO,
     payments: 0,
@@ -412,6 +436,7 @@ export const paymentTaxDocumentRecord: {
     createdAt: input.at,
     updatedAt: input.at,
     issuedAt: input.at,
+    lastEditedAt: null,
   }),
 );
 
@@ -452,19 +477,14 @@ const issuePaymentTaxDocument = Effect.fn("issuePaymentTaxDocument")(function* (
       lines,
       totals,
     });
-  const ptd = yield* insertNumbered(
-    record(null, series.id),
-    Effect.map(
-      numbering.allocate({
-        workspaceId,
-        kind: "payment_tax_document",
-        seriesId: series.id,
-        documentId: id,
-        issuedOn: today,
-      }),
-      (allocation) => record(allocation.number, allocation.seriesId),
-    ),
-  );
+  const allocation = yield* numbering.allocate({
+    workspaceId,
+    kind: "payment_tax_document",
+    seriesId: series.id,
+    documentId: id,
+    issuedOn: today,
+  });
+  const ptd = yield* insertIssued(record(allocation.number, allocation.seriesId));
   const updated = yield* repo
     .update(
       {
@@ -574,15 +594,56 @@ const removalBlocked = (
     return null;
   });
 
+const toPayableCandidate = (
+  doc: DocumentRecord,
+  creditById: ReadonlyMap<DocumentId, DocumentRecord>,
+): DocumentPayableCandidate => {
+  const docCredits = EffectArray.flatMap(linksOf(doc, "corrected_by"), (cid) => {
+    const credit = creditById.get(cid);
+    return credit === undefined ? [] : [credit];
+  });
+  const settledViaFinal = doc.kind === "proforma" && hasFinalInvoice(doc);
+  const owed = settledViaFinal ? ZERO : owedOf(doc, docCredits);
+  const isPayable =
+    doc.status === "issued" &&
+    doc.settlement !== "credited" &&
+    !settledViaFinal &&
+    (doc.kind === "invoice" || doc.kind === "proforma");
+  return {
+    id: doc.id,
+    kind: doc.kind,
+    number: doc.number,
+    counterpartyName: doc.contact.name,
+    variableSymbol: doc.variableSymbol,
+    currency: doc.currency,
+    gross: doc.totals.gross.amount,
+    owed,
+    paid: doc.paidAmount,
+    dueOn: doc.dueOn,
+    payable: isPayable,
+  };
+};
+
+const matchCandidates = Effect.fn("matchCandidates")(function* (
+  workspaceId: WorkspaceId,
+  ids: ReadonlyArray<DocumentId>,
+) {
+  if (ids.length === 0) return [];
+  const repo = yield* DocumentsRepo;
+  const rows = yield* repo.getMany(workspaceId, ids);
+  const byId = new Map(EffectArray.map(rows, (r) => [r.id, r]));
+  const creditIds = [...new Set(EffectArray.flatMap(rows, (r) => linksOf(r, "corrected_by")))];
+  const credits = creditIds.length === 0 ? [] : yield* repo.getMany(workspaceId, creditIds);
+  const creditById = new Map(EffectArray.map(credits, (c) => [c.id, c]));
+  return EffectArray.flatMap(ids, (id): ReadonlyArray<DocumentPayableCandidate> => {
+    const doc = byId.get(id);
+    return doc === undefined ? [] : [toPayableCandidate(doc, creditById)];
+  });
+});
+
 /** Everything `DocumentPaymentsLive` requires. */
 export type DocumentPaymentsDeps =
-  | CoreStore
-  | IdGenerator
-  | DocumentsRepo
-  | NumberingSeries
-  | FxFixings
-  | DocumentIssuers
-  | Alerts;
+  CoreStore | IdGenerator | DocumentsRepo | NumberingSeries | FxFixings | DocumentIssuers | Alerts;
 
 export const DocumentPaymentsLive: Layer.Layer<DocumentPayments, never, DocumentPaymentsDeps> =
   Layer.effect(
@@ -615,6 +676,9 @@ export const DocumentPaymentsLive: Layer.Layer<DocumentPayments, never, Document
         ),
         removalBlocked: Effect.fn("DocumentPayments.removalBlocked")((ws, target, taxDocument) =>
           run(removalBlocked(ws, target, taxDocument)),
+        ),
+        matchCandidates: Effect.fn("DocumentPayments.matchCandidates")((ws, ids) =>
+          run(matchCandidates(ws, ids)),
         ),
       });
     }),

@@ -25,6 +25,8 @@ import { AddressBooksRepoMemory, ContactsBackendRepoMemory } from "../modules/ad
 import { BankMovementsRepoMemory } from "../modules/bankMovements/repo";
 import { BankMailTokensFake } from "../modules/bankMovements/seams";
 import { ContactsRepoMemory } from "../modules/contacts/repo";
+import { ApiKeyGeneratorFake } from "../modules/credentials/ports";
+import { CredentialsRepoMemory } from "../modules/credentials/repo";
 import { DeliveryJobsMemory } from "../modules/documents/deliveries/jobs";
 import { DeliveriesRepoMemory } from "../modules/documents/deliveries/repo";
 import { DocumentRendererFake } from "../modules/documents/fakes";
@@ -88,6 +90,7 @@ export const CoreReposMemory = Layer.mergeAll(
   WebhooksRepoMemory,
   PersonalWebhooksRepoMemory,
   BankMovementsRepoMemory,
+  CredentialsRepoMemory,
 );
 
 /** Fakes for the external ports apps/server implements, with their controls. */
@@ -109,6 +112,7 @@ export const TestCoreFakes = (users: ReadonlyArray<DirectoryUser> = []) =>
     FakeRemoteBookLayer,
     SecretBoxTest,
     BankMailTokensFake(),
+    ApiKeyGeneratorFake,
     DisabledPushSender,
     PushTokenCipherTest,
     DisabledWebhookSender,

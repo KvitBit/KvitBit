@@ -5,7 +5,9 @@
  */
 
 import type { Page } from "@kvitbit/domain/contract";
+import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 
 import { isCursorMismatch, type UiError } from "./errors";
 import { filterHash, PAGE_LIMIT, type PageQuery, pageQuery } from "./query";
@@ -133,6 +135,31 @@ const loadMore = <A, Q extends object>(paged: Paged<A, Q>, limit = PAGE_LIMIT): 
   return { paged: next, fetch: fetchOf(next, paged.nextCursor, limit) };
 };
 
+const itemId = <A>(item: A): string | null =>
+  Predicate.isReadonlyObject(item) && Predicate.isString(Reflect.get(item, "id"))
+    ? String(Reflect.get(item, "id"))
+    : null;
+
+const appendUnique = <A>(
+  existing: ReadonlyArray<A>,
+  incoming: ReadonlyArray<A>,
+): ReadonlyArray<A> => {
+  const seen = new Set<string>();
+  for (const item of existing) {
+    const id = itemId(item);
+    if (id !== null) seen.add(id);
+  }
+  if (seen.size === 0) return [...existing, ...incoming];
+  const added = Arr.filter(incoming, (item) => {
+    const id = itemId(item);
+    if (id === null) return true;
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+  return [...existing, ...added];
+};
+
 /**
  * Apply a page result. A result for an older `seq` is ignored. `Invalid{page.cursor_mismatch}`
  * means the list is stale: drop the cursor and reload from the first page without an error.
@@ -147,7 +174,7 @@ const receive = <A, Q extends object>(
   if (result._tag === "Ok") {
     const items =
       paged.status === "loading_more"
-        ? [...paged.items, ...result.value.items]
+        ? appendUnique(paged.items, result.value.items)
         : result.value.items;
     return {
       paged: {

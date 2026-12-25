@@ -9,6 +9,7 @@ import FileSpreadsheet from "lucide-react-native/icons/file-spreadsheet";
 import FileText from "lucide-react-native/icons/file-text";
 import LogOut from "lucide-react-native/icons/log-out";
 import Plus from "lucide-react-native/icons/plus";
+import RefreshCw from "lucide-react-native/icons/refresh-cw";
 import Tag from "lucide-react-native/icons/tag";
 import Users from "lucide-react-native/icons/users";
 import { useMemo, useState } from "react";
@@ -20,8 +21,10 @@ import { SettingsMenuGroups } from "../features/settings/settings-menu";
 import { useConfirmSignOut } from "../features/shared/confirm-sign-out";
 import { usePushEnrollment } from "../features/shared/push-enrollment-context";
 import { forkFeatureEffect } from "../features/shared/ui-effect";
+import { syncBadge } from "../features/sync/sync-model";
+import { useSyncStatus } from "../features/sync/use-sync-status";
 import { useI18n } from "../i18n/i18n-provider";
-import { navigate } from "../navigation/routes";
+import { navigate, openWorkspaceSync } from "../navigation/routes";
 import { useSession } from "../session/session-provider";
 import { useTheme } from "../theme/theme-provider";
 import {
@@ -185,6 +188,29 @@ function HiddenTabsGrid({ items }: { readonly items: ReadonlyArray<MoreNavItem> 
   );
 }
 
+/** The compact-layout Sync row: the same count as the More dock badge, opening the Sync screen. */
+function SyncRow() {
+  const { workspace } = useWorkspace();
+  const { t } = useI18n();
+  const badge = syncBadge(useSyncStatus());
+  return (
+    <Card>
+      <ListRow
+        testID="more-sync"
+        leading={RefreshCw}
+        title={t("mobile.sync.title")}
+        badge={
+          badge === undefined ? undefined : (
+            <Badge tone={badge.blocked ? "danger" : "info"} label={String(badge.count)} />
+          )
+        }
+        onPress={() => openWorkspaceSync({ ws: workspace.slug })}
+        chevron
+      />
+    </Card>
+  );
+}
+
 function AccountSettingsGroupCard() {
   const { workspace } = useWorkspace();
   const { t } = useI18n();
@@ -294,6 +320,7 @@ export function MoreScreen() {
       ) : (
         <>
           <WorkspaceSwitcher />
+          <SyncRow />
           <HiddenTabsGrid items={hiddenTabs} />
           <LanguageSection />
         </>

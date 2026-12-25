@@ -7,16 +7,12 @@ import {
   AlertSeverity,
   AlertTopic,
   DigestMode,
-  Forbidden,
-  Invalid,
-  NotFound,
   NotificationChannel,
   NotificationId,
   Page,
   PersonalWebhookId,
   PushDeviceId,
   PushPlatform,
-  Unavailable,
   WebhookDeliveryId,
   WebhookId,
   WorkspaceId,
@@ -26,6 +22,12 @@ import * as HttpApiGroup from "effect/http-api/HttpApiGroup";
 import * as HttpApiSchema from "effect/http-api/HttpApiSchema";
 import * as OpenApi from "effect/http-api/OpenApi";
 import * as Schema from "effect/Schema";
+import {
+  ForbiddenHttpError,
+  InvalidHttpError,
+  NotFoundHttpError,
+  UnavailableHttpError,
+} from "../error-envelope";
 import { IfNoneMatchHeaders, NoContent, PageQueryFields } from "../http";
 import { Authentication, EdgeGuard, SessionOnly, WorkspaceMember } from "../security";
 import {
@@ -129,13 +131,20 @@ export const WorkspaceNotificationPreferences = Schema.Struct({
 /** `inherit: true` drops the override for that topic/channel. */
 export const WorkspaceNotificationPreferencesPatch = Schema.Struct({
   preferences: Schema.NonEmptyArray(
-    Schema.Struct({
-      topic: AlertTopic,
-      channel: NotificationChannel,
-      enabled: Schema.Boolean,
-      digestMode: Schema.optional(DigestMode),
-      inherit: Schema.optional(Schema.Boolean),
-    }),
+    Schema.Union([
+      Schema.Struct({
+        topic: AlertTopic,
+        channel: NotificationChannel,
+        inherit: Schema.Literal(true),
+      }),
+      Schema.Struct({
+        topic: AlertTopic,
+        channel: NotificationChannel,
+        enabled: Schema.Boolean,
+        digestMode: Schema.optional(DigestMode),
+        inherit: Schema.optional(Schema.Literal(false)),
+      }),
+    ]),
   ),
 });
 
@@ -149,9 +158,17 @@ const PersonalWebhookDeliveryParams = {
 
 export const SystemNoticeView = Schema.Struct({
   id: Schema.String,
+  version: Schema.NonEmptyString,
   dismissible: Schema.Boolean,
   severity: Schema.Literals(["info", "warning", "critical"]),
-  text: Schema.Struct({ cs: Schema.String, en: Schema.String }),
+  text: Schema.Struct({
+    cs: Schema.String,
+    en: Schema.String,
+    pl: Schema.optional(Schema.String),
+    sk: Schema.optional(Schema.String),
+    uk: Schema.optional(Schema.String),
+    vi: Schema.optional(Schema.String),
+  }),
 });
 
 export const SystemNotices = Schema.Struct({ notices: Schema.Array(SystemNoticeView) });
@@ -188,7 +205,7 @@ export const VapidPublicKey = Schema.Struct({
   transports: PushTransports,
 });
 
-const Errors = [Unavailable.schema, Forbidden.schema] as const;
+const Errors = [UnavailableHttpError, ForbiddenHttpError] as const;
 
 export class NotificationsGroup extends HttpApiGroup.make("notifications")
   .add(
@@ -198,7 +215,7 @@ export class NotificationsGroup extends HttpApiGroup.make("notifications")
         unread: Schema.optional(Schema.Literals(["true", "false"])),
       },
       success: NotificationPage,
-      error: [Invalid.schema, ...Errors],
+      error: [InvalidHttpError, ...Errors],
     }).annotate(OpenApi.Summary, "List my notifications"),
   )
   .add(
@@ -212,7 +229,7 @@ export class NotificationsGroup extends HttpApiGroup.make("notifications")
     HttpApiEndpoint.post("markRead", "/notifications/:id/read", {
       params: { id: NotificationId },
       success: NoContent,
-      error: [NotFound.schema, ...Errors],
+      error: [NotFoundHttpError, ...Errors],
     }).annotate(OpenApi.Summary, "Mark a notification read"),
   )
   .add(
@@ -231,7 +248,7 @@ export class NotificationsGroup extends HttpApiGroup.make("notifications")
     HttpApiEndpoint.patch("updatePreferences", "/account/notification-preferences", {
       payload: NotificationPreferencesPatch,
       success: NotificationPreferences,
-      error: [Invalid.schema, ...Errors],
+      error: [InvalidHttpError, ...Errors],
     }).annotate(OpenApi.Summary, "Update notification preferences"),
   )
   .add(
@@ -251,7 +268,7 @@ export class NotificationsGroup extends HttpApiGroup.make("notifications")
       headers: { "x-kvitbit-push-intent": Schema.optionalKey(Schema.Literal("user")) },
       payload: PushDeviceRegistration,
       success: PushDeviceView,
-      error: [Invalid.schema, ...Errors],
+      error: [InvalidHttpError, ...Errors],
     }).annotate(OpenApi.Summary, "Register or refresh a push device"),
   )
   .add(
@@ -259,14 +276,14 @@ export class NotificationsGroup extends HttpApiGroup.make("notifications")
       headers: { "x-kvitbit-push-intent": Schema.optionalKey(Schema.Literal("user")) },
       params: { id: PushDeviceId },
       success: NoContent,
-      error: [NotFound.schema, ...Errors],
+      error: [NotFoundHttpError, ...Errors],
     }).annotate(OpenApi.Summary, "Remove a push device"),
   )
   .add(
     HttpApiEndpoint.post("testPushDevice", "/account/push-devices/:id/test", {
       params: { id: PushDeviceId },
       success: PushTestResult,
-      error: [NotFound.schema, ...Errors],
+      error: [NotFoundHttpError, ...Errors],
     }).annotate(OpenApi.Summary, "Send a test push to a device"),
   )
   .add(
@@ -285,7 +302,7 @@ export class NotificationsGroup extends HttpApiGroup.make("notifications")
     HttpApiEndpoint.post("createPersonalWebhook", "/notifications/webhooks", {
       payload: PersonalWebhookCreateInput,
       success: PersonalWebhookCreated,
-      error: [Invalid.schema, ...Errors],
+      error: [InvalidHttpError, ...Errors],
     }).annotate(OpenApi.Summary, "Create a personal webhook"),
   )
   .add(
@@ -293,21 +310,21 @@ export class NotificationsGroup extends HttpApiGroup.make("notifications")
       params: PersonalWebhookParams,
       payload: PersonalWebhookPatchInput,
       success: PersonalWebhookView,
-      error: [Invalid.schema, NotFound.schema, ...Errors],
+      error: [InvalidHttpError, NotFoundHttpError, ...Errors],
     }).annotate(OpenApi.Summary, "Update a personal webhook"),
   )
   .add(
     HttpApiEndpoint.delete("deletePersonalWebhook", "/notifications/webhooks/:webhookId", {
       params: PersonalWebhookParams,
       success: NoContent,
-      error: [NotFound.schema, ...Errors],
+      error: [NotFoundHttpError, ...Errors],
     }).annotate(OpenApi.Summary, "Delete a personal webhook"),
   )
   .add(
     HttpApiEndpoint.post("testPersonalWebhook", "/notifications/webhooks/:webhookId/test", {
       params: PersonalWebhookParams,
       success: WebhookTestResult,
-      error: [NotFound.schema, ...Errors],
+      error: [NotFoundHttpError, ...Errors],
     }).annotate(OpenApi.Summary, "Send a signed test event to a personal webhook"),
   )
   .add(
@@ -318,7 +335,7 @@ export class NotificationsGroup extends HttpApiGroup.make("notifications")
         params: PersonalWebhookParams,
         payload: WebhookRotateInput,
         success: PersonalWebhookRotateResponse,
-        error: [Invalid.schema, NotFound.schema, ...Errors],
+        error: [InvalidHttpError, NotFoundHttpError, ...Errors],
       },
     ).annotate(OpenApi.Summary, "Rotate a personal webhook signing secret"),
   )
@@ -329,7 +346,7 @@ export class NotificationsGroup extends HttpApiGroup.make("notifications")
       {
         params: PersonalWebhookParams,
         success: PersonalWebhookView,
-        error: [NotFound.schema, ...Errors],
+        error: [NotFoundHttpError, ...Errors],
       },
     ).annotate(OpenApi.Summary, "Expire a personal webhook previous signing secret immediately"),
   )
@@ -341,7 +358,7 @@ export class NotificationsGroup extends HttpApiGroup.make("notifications")
         params: PersonalWebhookParams,
         query: PageQueryFields,
         success: WebhookDeliveriesPage,
-        error: [Invalid.schema, NotFound.schema, ...Errors],
+        error: [InvalidHttpError, NotFoundHttpError, ...Errors],
       },
     ).annotate(OpenApi.Summary, "List personal webhook deliveries"),
   )
@@ -352,7 +369,7 @@ export class NotificationsGroup extends HttpApiGroup.make("notifications")
       {
         params: PersonalWebhookDeliveryParams,
         success: WebhookRedeliverResponse,
-        error: [NotFound.schema, ...Errors],
+        error: [NotFoundHttpError, ...Errors],
       },
     ).annotate(OpenApi.Summary, "Redeliver a personal webhook delivery"),
   )
@@ -376,7 +393,7 @@ export class WorkspaceNotificationsGroup extends HttpApiGroup.make("workspaceNot
       params: WorkspaceParams,
       payload: WorkspaceNotificationPreferencesPatch,
       success: WorkspaceNotificationPreferences,
-      error: [Invalid.schema, ...Errors],
+      error: [InvalidHttpError, ...Errors],
     }).annotate(OpenApi.Summary, "Update my notification overrides for a workspace"),
   )
   .prefix("/workspaces/:workspaceId")
@@ -402,7 +419,7 @@ export class WorkspaceWebhooksGroup extends HttpApiGroup.make("workspaceWebhooks
       params: WorkspaceParams,
       payload: WebhookCreate,
       success: WebhookCreated,
-      error: [Invalid.schema, ...Errors],
+      error: [InvalidHttpError, ...Errors],
     }).annotate(OpenApi.Summary, "Create a workspace webhook"),
   )
   .add(
@@ -410,21 +427,21 @@ export class WorkspaceWebhooksGroup extends HttpApiGroup.make("workspaceWebhooks
       params: WebhookParams,
       payload: WebhookPatch,
       success: WebhookView,
-      error: [Invalid.schema, NotFound.schema, ...Errors],
+      error: [InvalidHttpError, NotFoundHttpError, ...Errors],
     }).annotate(OpenApi.Summary, "Update a workspace webhook"),
   )
   .add(
     HttpApiEndpoint.delete("deleteWebhook", "/webhooks/:webhookId", {
       params: WebhookParams,
       success: NoContent,
-      error: [NotFound.schema, ...Errors],
+      error: [NotFoundHttpError, ...Errors],
     }).annotate(OpenApi.Summary, "Delete a workspace webhook"),
   )
   .add(
     HttpApiEndpoint.post("testWebhook", "/webhooks/:webhookId/test", {
       params: WebhookParams,
       success: WebhookTestResult,
-      error: [NotFound.schema, ...Errors],
+      error: [NotFoundHttpError, ...Errors],
     }).annotate(OpenApi.Summary, "Send a signed test event to a workspace webhook"),
   )
   .add(
@@ -432,7 +449,7 @@ export class WorkspaceWebhooksGroup extends HttpApiGroup.make("workspaceWebhooks
       params: WebhookParams,
       payload: WebhookRotateInput,
       success: WebhookRotateResponse,
-      error: [Invalid.schema, NotFound.schema, ...Errors],
+      error: [InvalidHttpError, NotFoundHttpError, ...Errors],
     }).annotate(OpenApi.Summary, "Rotate a workspace webhook signing secret"),
   )
   .add(
@@ -442,7 +459,7 @@ export class WorkspaceWebhooksGroup extends HttpApiGroup.make("workspaceWebhooks
       {
         params: WebhookParams,
         success: WebhookView,
-        error: [NotFound.schema, ...Errors],
+        error: [NotFoundHttpError, ...Errors],
       },
     ).annotate(OpenApi.Summary, "Expire a workspace webhook previous signing secret immediately"),
   )
@@ -451,7 +468,7 @@ export class WorkspaceWebhooksGroup extends HttpApiGroup.make("workspaceWebhooks
       params: WebhookParams,
       query: PageQueryFields,
       success: WebhookDeliveriesPage,
-      error: [Invalid.schema, NotFound.schema, ...Errors],
+      error: [InvalidHttpError, NotFoundHttpError, ...Errors],
     }).annotate(OpenApi.Summary, "List workspace webhook deliveries"),
   )
   .add(
@@ -461,7 +478,7 @@ export class WorkspaceWebhooksGroup extends HttpApiGroup.make("workspaceWebhooks
       {
         params: WebhookDeliveryParams,
         success: WebhookRedeliverResponse,
-        error: [NotFound.schema, ...Errors],
+        error: [NotFoundHttpError, ...Errors],
       },
     ).annotate(OpenApi.Summary, "Redeliver a workspace webhook delivery"),
   )

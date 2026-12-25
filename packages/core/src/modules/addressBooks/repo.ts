@@ -12,18 +12,62 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type { StoreUnavailable, UniqueViolation } from "../../store/CoreStore";
-import { defineCollection, MemoryTables } from "../../store/tables";
+import { type Collection, defineCollection, MemoryTables } from "../../store/tables";
+import type { AddressBookHealthPatch } from "./healthRepo";
 import type { AddressBookRow, ContactsBackendSetting } from "./model";
 import { AddressBookRowSchema } from "./model";
-import { ContactsBackend } from "./ports";
+import { AddressBookHealth, ContactsBackend } from "./ports";
 
-// EntityKind has no AddressBook yet (packages/domain/src/vocabulary.ts is formally guarded);
-// a missing book is reported as a Workspace setting that does not exist.
 export const AddressBooksTable = defineCollection<AddressBookRow>({
   name: "address_books",
-  entity: "Workspace",
+  entity: "AddressBook",
   schema: AddressBookRowSchema,
   view: true,
+});
+
+const HealthStateSchema = Schema.Struct({
+  id: Schema.String,
+  workspaceId: WorkspaceId,
+  revision: Schema.Int,
+  health: AddressBookHealth,
+  outageId: Schema.NullOr(Schema.String),
+  unstableSince: Schema.NullOr(Schema.String),
+  consecutiveFailures: Schema.Int,
+  probeAttempt: Schema.Int,
+  lastProbeAt: Schema.NullOr(Schema.String),
+  nextProbeAt: Schema.NullOr(Schema.String),
+});
+type HealthStateRow = typeof HealthStateSchema.Type;
+
+const AddressBookHealthTable = defineCollection<HealthStateRow>({
+  name: "address_book_health_states",
+  entity: "AddressBook",
+  schema: HealthStateSchema,
+});
+
+const mergeHealth = (row: AddressBookRow, health: Option.Option<HealthStateRow>): AddressBookRow =>
+  Option.match(health, {
+    onNone: () => row,
+    onSome: (h) => ({
+      ...row,
+      health: h.health,
+      outageId: h.outageId,
+      unstableSince: h.unstableSince,
+      consecutiveFailures: h.consecutiveFailures,
+      probeAttempt: h.probeAttempt,
+      lastProbeAt: h.lastProbeAt,
+      nextProbeAt: h.nextProbeAt,
+    }),
+  });
+
+const healthPatchOf = (row: AddressBookRow): AddressBookHealthPatch => ({
+  health: row.health,
+  outageId: row.outageId,
+  unstableSince: row.unstableSince,
+  consecutiveFailures: row.consecutiveFailures,
+  probeAttempt: row.probeAttempt,
+  lastProbeAt: row.lastProbeAt,
+  nextProbeAt: row.nextProbeAt,
 });
 
 export class AddressBooksRepo extends Context.Service<
@@ -50,10 +94,12 @@ export class AddressBooksRepo extends Context.Service<
       next: AddressBookRow,
       expectedRevision: number,
     ) => Effect.Effect<AddressBookRow, NotFound | Conflict | UniqueViolation | StoreUnavailable>;
-    /** Keeps the revision: health bookkeeping only. */
-    readonly overwrite: (
-      next: AddressBookRow,
-    ) => Effect.Effect<AddressBookRow, NotFound | StoreUnavailable>;
+    /** Persists server health bookkeeping in `address_book_health_states` without bumping `address_books.revision`. */
+    readonly writeHealth: (
+      workspaceId: WorkspaceId,
+      id: string,
+      patch: AddressBookHealthPatch,
+    ) => Effect.Effect<void, StoreUnavailable>;
     readonly remove: (
       workspaceId: WorkspaceId,
       id: string,
@@ -70,14 +116,14 @@ export class AddressBooksRepo extends Context.Service<
   }
 >()("@kvitbit/core/modules/addressBooks/repo/AddressBooksRepo") {}
 
-/** `workspaces.contacts_backend` and `workspaces.address_book_id`. */
+/** `workspace_contacts_backend`: per-workspace BYO address book pointer. */
 export class ContactsBackendRepo extends Context.Service<
   ContactsBackendRepo,
   {
     readonly get: (
       workspaceId: WorkspaceId,
     ) => Effect.Effect<ContactsBackendSetting, StoreUnavailable>;
-    /** Writes the setting without bumping the Workspace revision. */
+    /** Writes the pointer in `workspace_contacts_backend` without mutating `workspaces`. */
     readonly set: (
       workspaceId: WorkspaceId,
       setting: ContactsBackendSetting,
@@ -89,35 +135,103 @@ export const AddressBooksRepoMemory: Layer.Layer<AddressBooksRepo, never, Memory
   Layer.effect(
     AddressBooksRepo,
     Effect.gen(function* () {
-      const table = (yield* MemoryTables).collection(AddressBooksTable);
+      const tables = yield* MemoryTables;
+      const table = tables.collection(AddressBooksTable);
+      const healthTable = tables.collection(AddressBookHealthTable);
+      const hydrate = hydrateBook(healthTable);
+      const upsertHealth = upsertHealthState(healthTable);
       return {
-        get: Effect.fn("AddressBooksRepo.get")((workspaceId, id) => table.get(workspaceId, id)),
-        lock: Effect.fn("AddressBooksRepo.lock")((workspaceId, id) => table.lock(workspaceId, id)),
+        get: Effect.fn("AddressBooksRepo.get")((workspaceId, id) =>
+          Effect.flatMap(table.get(workspaceId, id), hydrate),
+        ),
+        lock: Effect.fn("AddressBooksRepo.lock")((workspaceId, id) =>
+          Effect.flatMap(table.lock(workspaceId, id), hydrate),
+        ),
         getForUpdate: Effect.fn("AddressBooksRepo.getForUpdate")(
           (workspaceId, id, expectedRevision) =>
-            table.getForUpdate(workspaceId, id, expectedRevision),
+            Effect.flatMap(table.getForUpdate(workspaceId, id, expectedRevision), hydrate),
         ),
-        insert: Effect.fn("AddressBooksRepo.insert")((row) => table.insert(row)),
-        update: Effect.fn("AddressBooksRepo.update")((next, expectedRevision) =>
-          table.update(next, expectedRevision),
-        ),
-        overwrite: Effect.fn("AddressBooksRepo.overwrite")((next) =>
-          table.overwrite(next).pipe(Effect.catchTag("UniqueViolation", (e) => Effect.die(e))),
-        ),
-        remove: Effect.fn("AddressBooksRepo.remove")((workspaceId, id, expectedRevision) =>
-          table.remove(workspaceId, id, expectedRevision),
-        ),
+        insert: Effect.fn("AddressBooksRepo.insert")(function* (row) {
+          const inserted = yield* table.insert(row);
+          yield* upsertHealth(inserted.workspaceId, inserted.id, healthPatchOf(inserted));
+          return inserted;
+        }),
+        update: Effect.fn("AddressBooksRepo.update")(function* (next, expectedRevision) {
+          const updated = yield* table.update(next, expectedRevision);
+          yield* upsertHealth(updated.workspaceId, updated.id, healthPatchOf(updated));
+          return updated;
+        }),
+        writeHealth: Effect.fn("AddressBooksRepo.writeHealth")(function* (workspaceId, id, patch) {
+          const existing = yield* table.find(workspaceId, id);
+          if (Option.isNone(existing)) return;
+          yield* upsertHealth(workspaceId, id, patch);
+        }),
+        remove: removeBookAndHealth(table, healthTable),
         list: Effect.fn("AddressBooksRepo.list")((workspaceId) =>
-          table.list(workspaceId, { orderBy: ["name"] }),
+          Effect.flatMap(table.list(workspaceId, { orderBy: ["name"] }), (rows) =>
+            Effect.forEach(rows, hydrate, { concurrency: 1 }),
+          ),
         ),
         listDue: Effect.fn("AddressBooksRepo.listDue")((now) =>
-          Effect.map(table.listGlobal(), (rows) =>
-            EffectArray.filter(rows, (row) => row.nextProbeAt !== null && row.nextProbeAt <= now),
+          Effect.flatMap(table.listGlobal(), (rows) =>
+            Effect.map(Effect.forEach(rows, hydrate, { concurrency: 1 }), (hydrated) =>
+              EffectArray.filter(hydrated, isBookDue(now)),
+            ),
           ),
         ),
       };
     }),
   );
+
+type BookCollection = Collection<AddressBookRow>;
+type HealthCollection = Collection<HealthStateRow>;
+
+function hydrateBook(healthTable: HealthCollection) {
+  return (row: AddressBookRow) =>
+    Effect.map(healthTable.find(row.workspaceId, row.id), (h) => mergeHealth(row, h));
+}
+
+function upsertHealthState(healthTable: HealthCollection) {
+  return Effect.fnUntraced(function* (
+    workspaceId: WorkspaceId,
+    id: string,
+    patch: AddressBookHealthPatch,
+  ) {
+    const existing = yield* healthTable.find(workspaceId, id);
+    if (Option.isSome(existing)) {
+      yield* healthTable.update({ ...existing.value, ...patch }, existing.value.revision).pipe(
+        Effect.catchTags({
+          NotFound: Effect.die,
+          Conflict: Effect.die,
+          UniqueViolation: Effect.die,
+        }),
+      );
+      return;
+    }
+    yield* healthTable
+      .insert({ id, workspaceId, revision: 1, ...patch })
+      .pipe(Effect.catchTag("UniqueViolation", (e) => Effect.die(e)));
+  });
+}
+
+function isBookDue(now: string) {
+  return (row: AddressBookRow): boolean => row.nextProbeAt !== null && row.nextProbeAt <= now;
+}
+
+function removeBookAndHealth(table: BookCollection, healthTable: HealthCollection) {
+  return Effect.fn("AddressBooksRepo.remove")(function* (
+    workspaceId: WorkspaceId,
+    id: string,
+    expectedRevision: number,
+  ) {
+    yield* table.remove(workspaceId, id, expectedRevision);
+    const existing = yield* healthTable.find(workspaceId, id);
+    if (Option.isNone(existing)) return;
+    yield* healthTable
+      .remove(workspaceId, id, existing.value.revision)
+      .pipe(Effect.catchTags({ NotFound: () => Effect.void, Conflict: Effect.die }));
+  });
+}
 
 const BackendRowSchema = Schema.Struct({
   id: Schema.String,
@@ -127,7 +241,6 @@ const BackendRowSchema = Schema.Struct({
   addressBookId: Schema.NullOr(Schema.String),
 });
 
-// In memory the two workspaces columns are a side table keyed by the Workspace id.
 const BackendTable = defineCollection({
   name: "workspace_contacts_backend",
   entity: "Workspace",
@@ -164,8 +277,14 @@ export const ContactsBackendRepoMemory: Layer.Layer<ContactsBackendRepo, never, 
           const existing = yield* table.find(workspaceId, workspaceId);
           yield* Option.isSome(existing)
             ? table
-                .overwrite(row)
-                .pipe(Effect.catchTags({ NotFound: Effect.die, UniqueViolation: Effect.die }))
+                .update({ ...row, revision: existing.value.revision }, existing.value.revision)
+                .pipe(
+                  Effect.catchTags({
+                    NotFound: Effect.die,
+                    Conflict: Effect.die,
+                    UniqueViolation: Effect.die,
+                  }),
+                )
             : table.insert(row).pipe(Effect.catchTag("UniqueViolation", (e) => Effect.die(e)));
         }),
       };
