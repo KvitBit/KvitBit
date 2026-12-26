@@ -110,6 +110,7 @@
     "//#test:e2e-flows": {
       "inputs": [
         "scripts/e2e-preview/flows.test.ts",
+        "scripts/e2e-preview/publish-status.test.ts",
         "scripts/e2e-preview/neon-branch.test.ts",
         "e2e/helpers/**",
         ".github/actions/kvitbit-e2e-flows/**"

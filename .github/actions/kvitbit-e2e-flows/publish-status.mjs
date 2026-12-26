@@ -118,6 +118,17 @@ const run = async () => {
     return;
   }
 
+  // Fails the preview job before it creates anything. `publish-result` then records the outcome.
+  if (command === "check-current") {
+    const prNumber = process.env.PR_NUMBER;
+    const sha = process.env.TARGET_SHA;
+    const pr = await ghApi(`${repo}/pulls/${prNumber}`);
+    if (pr?.state === "open" && pr.head?.sha === sha) return;
+    const reason = pr?.state === "open" ? `moved past ${sha.slice(0, 7)}` : "is no longer open";
+    process.stdout.write(`::error::PR #${prNumber} ${reason}; not creating a preview for it.\n`);
+    process.exit(1);
+  }
+
   if (command === "publish-result") {
     const sha = process.env.TARGET_SHA;
     const prNumber = process.env.PR_NUMBER ?? "";

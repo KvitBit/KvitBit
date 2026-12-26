@@ -30,6 +30,12 @@ Every pull request must include a `## E2E flows` section listing one of:
 
 Editing a PR description to add flow tags on the same head SHA dispatches **only the missing flows** (`Kvitbit E2E` commit status tracks passed flow short-codes).
 
+## One preview at a time
+
+Previews share a Neon project and its quota with production, so only one preview environment exists at a time. PR, nightly and manual runs build their images in parallel. Their `preview-e2e` jobs then wait in one queue (`concurrency` with `queue: max`). GitHub holds up to 100 waiting jobs in a queue and cancels any beyond that. A waiting job does not use a runner or its 45-minute timeout.
+
+When its turn comes, a job first checks its PR. If the PR has a newer head SHA or is no longer open, the job fails before it creates a preview. A replaced SHA gets a "superseded" status. If you reopen a closed PR, rerun the failed job.
+
 ## Nightly & Cleanup
 
 - `.github/workflows/nightly.yml` dispatches `e2e-preview.yml` against `main` with `flows: all`.

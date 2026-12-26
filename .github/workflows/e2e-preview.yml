@@ -64,6 +64,12 @@ jobs:
     if: github.repository_id == '1467990305'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    # Previews share one Neon project with production, so only one may exist at a time.
+    # Without `queue: max`, GitHub keeps one waiting job and cancels the other PRs' previews.
+    concurrency:
+      group: kvitbit-preview-environment
+      cancel-in-progress: false
+      queue: max
     environment: preview-e2e
     permissions:
       contents: read
@@ -86,6 +92,15 @@ jobs:
         with:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
+
+      # The PR may have moved on while this job waited for its turn.
+      - name: Stop if the PR no longer needs this preview
+        if: inputs.pr_number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_SHA: ${{ inputs.head_sha }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+        run: node .github/actions/kvitbit-e2e-flows/publish-status.mjs check-current
 
       - uses: actions/setup-node@v4
         with:
@@ -323,7 +338,7 @@ jobs:
         run: node .github/actions/kvitbit-e2e-flows/publish-status.mjs publish-result
 
       - name: Tear down disposable Alchemy preview stack
-        if: always()
+        if: always() && steps.alchemy-auth.outcome == 'success'
         working-directory: infra/alchemy
         env:
           GOOGLE_ACCESS_TOKEN: ${{ steps.alchemy-auth.outputs.access_token }}
