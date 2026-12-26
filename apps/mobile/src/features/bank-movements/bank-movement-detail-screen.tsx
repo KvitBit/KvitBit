@@ -53,6 +53,7 @@ import {
   Button,
   Card,
   DetailCardSkeleton,
+  InfoHint,
   RemoteView,
   Screen,
   Text,
@@ -60,7 +61,6 @@ import {
   useOverlay,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
-import { InfoHint } from "../shared/info-hint";
 import { useRequestOwner } from "../shared/request-mutation";
 import { forkFeatureEffect, runFeatureSync } from "../shared/ui-effect";
 import { AllocationsListSection, SplitAllocationSection } from "./allocation-section";

@@ -1256,7 +1256,6 @@ export const InfoTip = ({
       type="button"
       class="inline-flex size-4.5 flex-none cursor-pointer items-center justify-center rounded-full border border-outline-variant bg-transparent text-xs leading-none font-semibold text-on-surface-variant transition-colors duration-[var(--kb-motion-duration-micro)] ease-[var(--kb-motion-ease-standard)] hover:border-primary hover:text-primary"
       aria-label={label}
-      title={text}
       {...{ popovertarget: id }}
     >
       i

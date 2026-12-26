@@ -21,6 +21,7 @@ export {
   SearchField,
 } from "./filters";
 export { Icon, type IconComponent, VectorPath, type VectorPathProps } from "./icon";
+export { InfoHint, type InfoHintProps } from "./info-hint";
 export {
   BREAKPOINTS,
   useWindowSizeClass,

@@ -12,11 +12,11 @@ import {
   Card,
   CurrencySelect,
   DateField,
+  InfoHint,
   Section,
   SegmentedChoice,
   TextField,
 } from "../../ui";
-import { InfoHint } from "../shared/info-hint";
 import { runFeatureSync } from "../shared/ui-effect";
 import {
   type DeductibilityMode,
