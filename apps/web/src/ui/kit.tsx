@@ -67,7 +67,7 @@ import {
 
 type Child = Markup | string;
 
-export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
+export type ButtonVariant = "primary" | "secondary" | "ghost" | "link" | "danger";
 
 export interface ButtonOptions {
   readonly "data-row-primary"?: "true" | undefined;
@@ -80,7 +80,10 @@ export interface ButtonOptions {
   readonly busy?: boolean;
   readonly type?: "button" | "submit";
   readonly icon?: Markup;
+  readonly trailingIcon?: Markup | undefined;
   readonly ariaLabel?: string | undefined;
+  readonly ariaExpanded?: boolean | undefined;
+  readonly ariaControls?: string | undefined;
   readonly testId?: string | undefined;
   readonly class?: string | undefined;
 }
@@ -105,11 +108,14 @@ export const Button = (o: ButtonOptions): Markup => {
         aria-disabled={o.ariaDisabled === true ? true : undefined}
         aria-busy={o.busy === true ? true : undefined}
         aria-label={o.ariaLabel}
+        aria-expanded={o.ariaExpanded}
+        aria-controls={o.ariaControls}
         data-testid={o.testId}
         data-row-primary={o["data-row-primary"]}
       >
         {o.icon}
         {o.label}
+        {o.trailingIcon}
       </button>
     </UiButton>
   );

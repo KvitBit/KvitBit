@@ -140,36 +140,38 @@ export const rejection = ({
       commitCertainty: "none",
     }).pipe(Effect.ignoreCause);
   });
-export const coordinate = Effect.fn("Import.coordinate")(function* <A, R>(
-  sql: SqlClient.SqlClient,
-  caller: MemberCaller,
-  input: Input,
-  grants: readonly Action[],
-  work: (
-    observe: (event: ImportEvent) => Effect.Effect<void, Unavailable>,
-  ) => Effect.Effect<A, CoreError, R>,
+/** An admitted `import_attempts` row. */
+export interface Attempt {
+  readonly id: string;
+  readonly requestId: string;
+  readonly predecessor: string | null;
+}
+export interface Supervised {
+  readonly sql: SqlClient.SqlClient;
+  readonly caller: MemberCaller;
+  readonly attempt: Attempt;
+  readonly provider: string;
+  readonly selected?: number | undefined;
+}
+
+/** Runs admitted work under its journal and fence, and always leaves terminal evidence. */
+export const supervise = Effect.fn("Import.supervise")(function* <A, R>(
+  { sql, caller, attempt, provider, selected }: Supervised,
+  work: (log: ReturnType<typeof journal>) => Effect.Effect<A, CoreError, R>,
 ) {
-  const attempt = yield* admit(sql, caller, input, grants).pipe(
-    Effect.tapError(rejection({ operation: "imports.execute", provider: input.provider })),
-  );
   const fields = {
     started: yield* Clock.currentTimeMillis,
     attemptId: attempt.id,
     requestId: attempt.requestId,
     predecessor: attempt.predecessor,
-    provider: input.provider,
+    provider,
     channel: caller.channel,
   };
-  const log = journal({
-    sql,
-    caller,
-    id: attempt.id,
-    ...compact({ selected: input.selection?.length }),
-  });
+  const log = journal({ sql, caller, id: attempt.id, ...compact({ selected }) });
   let finalizing = false;
   yield* diagnostic(fields, "attempt_started");
   const result = yield* Effect.gen(function* () {
-    const value = yield* work(log.observe).pipe(
+    const value = yield* work(log).pipe(
       Effect.provideService(ImportWrite, log.write),
       Effect.mapError((error) =>
         log.write.current?.fenced === true
@@ -200,6 +202,24 @@ export const coordinate = Effect.fn("Import.coordinate")(function* <A, R>(
     ),
   );
   yield* diagnostic(fields, "attempt_terminal", result.outcome);
+  return result;
+});
+export const coordinate = Effect.fn("Import.coordinate")(function* <A, R>(
+  sql: SqlClient.SqlClient,
+  caller: MemberCaller,
+  input: Input,
+  grants: readonly Action[],
+  work: (
+    observe: (event: ImportEvent) => Effect.Effect<void, Unavailable>,
+  ) => Effect.Effect<A, CoreError, R>,
+) {
+  const attempt = yield* admit(sql, caller, input, grants).pipe(
+    Effect.tapError(rejection({ operation: "imports.execute", provider: input.provider })),
+  );
+  const result = yield* supervise(
+    { sql, caller, attempt, provider: input.provider, selected: input.selection?.length },
+    (log) => work(log.observe),
+  );
   (yield* ImportActivity).committed = result.outcome.committed > 0;
   return result;
 });

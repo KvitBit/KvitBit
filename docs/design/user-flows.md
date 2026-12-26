@@ -83,6 +83,7 @@ Mobile layout tags:
 | 10 Settings and API | 10.1 to 10.7, 10.9 | | yes | | | Desktop-only |
 | | 10.8 Connect MCP client | yes | | | yes | Public |
 | | 10.10 Work through MCP | | | | yes | MCP only |
+| | 10.11 Import from another provider | | yes | yes | one-shot | Both |
 
 Why the desktop-only set looks like this: those flows are configuration done once or rarely, with dense forms such as Numbering Series patterns, image uploads for branding, and API Key secrets. The mobile-first set covers what happens away from a desk: snapping a receipt, checking whether a client paid, recording a bank transfer, sending a quick Invoice, and signing in with a phone passkey.
 
@@ -967,6 +968,27 @@ All reports default to the current month, convert foreign amounts to CZK with th
 - Not exposed through MCP in v1: unlock, delete, settings, team, API Keys, Recurring Schedule changes, Expense file upload.
 - Branches: a tool call above the grant or role returns a permission error naming the missing access. `issue_document` and `send_document` return a preview first and need a second call with `confirm: true`. See open question Q8.
 - Outcome: same history entries as the web, with actor "X via <client name>".
+
+#### 10.11 Import from another provider
+
+- Entry: Settings → Import, or an open import listed above the provider picker.
+- Actor: admin, who also needs every permission the files call for.
+- Happy path:
+  1. Pick the provider, add its exported files, check the preview and start.
+  2. The Import Session runs in the background. The Member can close the app and return on any device.
+  3. When every item is settled, the summary counts what was added and lists each item that was not.
+- Branches (rules in [ADR 0019](../adr/0019-import-sessions.md)):
+  - An item needs a decision: it is held with the items that depend on it, and the others go on.
+  - A document number is taken, or an existing document has the same customer, currency, total and issue date: compare both, then use the existing one, import separately or correct the number. The comparison shows what happens to each payment.
+  - An older import saved the invoice under another number: keep that number or change it. It is never issued again.
+  - A payment resembles an existing one, or exceeds what is outstanding: say whether it is the same payment. An overpayment is confirmed with its amount.
+  - A date, amount or name is invalid: correct it, for one item or for all with the same value.
+  - A file is incomplete or not an export: replace that file. Saved items stay.
+  - A save got no answer: the session checks what happened before it continues. The Member has nothing to do.
+  - The Member loses a permission: the session pauses and resumes when they open it with the permission back.
+  - The Member gives up: records already added stay, and the import cannot be resumed.
+  - Nobody returns for 30 days: the session expires and stays listed until the Member has seen it.
+- Outcome: records saved with their own numbers. No Numbering Series advances, and no business alerts are sent.
 
 ## 4. Role permission matrix
 

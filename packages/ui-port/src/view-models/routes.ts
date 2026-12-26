@@ -227,6 +227,8 @@ export const Route = Schema.Union([
     ws: WorkspaceSlug,
     section: SettingsSection,
     serverId: opt(Schema.String),
+    session: opt(Schema.String),
+    issue: opt(Schema.String),
   }),
   Schema.TaggedStruct("More", { ws: WorkspaceSlug }), // mobile navigation bar tab; web redirects to Settings
 ]);
@@ -354,7 +356,11 @@ const workspacePathOf = (r: WorkspaceRoute): string => {
     case "Reports":
       return withQuery(`${w}/reports/${kebab(r.report)}`, [["period", r.period]]);
     case "Settings":
-      return withQuery(`${w}/settings/${kebab(r.section)}`, [["serverId", r.serverId]]);
+      return withQuery(`${w}/settings/${kebab(r.section)}`, [
+        ["serverId", r.serverId],
+        ["session", r.session],
+        ["issue", r.issue],
+      ]);
     case "More":
       return `${w}/more`;
   }
@@ -640,6 +646,8 @@ const workspaceDetail = (
         ws,
         section: id === "dangerZone" ? id : unkebab(id, SETTINGS_SECTIONS),
         serverId: queryValue(query, "serverId"),
+        session: queryValue(query, "session"),
+        issue: queryValue(query, "issue"),
       });
     default:
       return undefined;

@@ -18,9 +18,29 @@ For new imports, historical documents commit atomically with their source number
 
 Older importers committed issuance before applying the source number. A proved issuance followed by an edit rejected with duplicate leaves a saved document and a stopped import. Have the member review the saved record and numbering conflict. Do not issue it again. When a running lease expires, review the evidence with the workspace owner. Leave the attempt unresolved in the absence of terminal proof. Escalate ambiguous matches or changed source accounts to engineering. Do not delete claims, edit attempt rows or replay the export to diagnose the failure.
 
+## Import sessions
+
+Web and mobile import through sessions ([ADR 0019](../adr/0019-import-sessions.md)). The support reference is the session id. `import_diagnostics` answers with the latest run of the session. One session has many runs, because every decision, retry or replaced worker starts another. Each run is an ordinary attempt with its own lease and steps.
+
+A session settles its own uncertain saves. Once the lease has ended, a row in `import_effects` proves the save and its absence proves that nothing was saved, so the worker continues without anybody's help. Do not ask the member to start again, and do not clear leases, attempts or effects to hurry it.
+
+| State | What it waits for |
+| --- | --- |
+| `running` | The worker. If it has been silent for two minutes, the next read starts another. Otherwise the daily housekeeping does after an hour. |
+| `checking` | The end of a lost worker's lease, five minutes at most. |
+| `review` | The member's decision. |
+| `paused` | A permission the import needs. The member resumes it by opening it once the permission is back. |
+| `abandoning` | A save in flight, then it closes. |
+
+A dependency that does not answer leaves its item pending. The worker tries again after 5 seconds, then doubles the pause up to 15 minutes. After about four hours it stops until the next read or the daily housekeeping. A session needs the `KVITBIT_SECRETS_KEYS` that sealed its files. Removing a key that is still in use makes its open sessions unreadable, and they answer `Unavailable`.
+
+Closing a session deletes its sealed files and everything the member typed in the same transaction. The labels of items that were not added stay for 30 days after closing, and then the session goes. `import_effects` stays for the lifetime of the workspace.
+
+An item held with `import.failed` hit a defect. The log line `An import session item failed unexpectedly` carries the attempt id and the kind of item, and nothing from the file.
+
 ## Operating defaults
 
-There is no automatic resume window. Clients prepare a handle before execution, retain it across delivery failure and query status. Exact continuity requires the same workspace, submitting member, parser version, provider, files and selection. File-only inputs do not authenticate a provider account. A matched fingerprint links attempts for investigation and grants no permission to bypass replay checks.
+The rest of this section covers `imports.execute`, which MCP clients and older apps use. There is no automatic resume window. Clients prepare a handle before execution, retain it across delivery failure and query status. Exact continuity requires the same workspace, submitting member, parser version, provider, files and selection. File-only inputs do not authenticate a provider account. A matched fingerprint links attempts for investigation and grants no permission to bypass replay checks.
 
 A worker renews its five-minute lease with progress. Active API instances check for expired leases every minute. Status lookup, admission and daily housekeeping also fence expired workers. If API instances are suspended, the next active check can be later. Diagnostic rows become unavailable after 30 days and housekeeping deletes them. Private mutation digests persist for the lifetime of the workspace to guard against duplicate issuance, payment, contact and expense creation, number edits and cancellation after the request log expires. Drain older import workers before applying the migration. It preserves existing import request keys as private digests with sequence zero. Claims already lost before migration cannot be reconstructed. Treat those older imports as ambiguous.
 
@@ -31,7 +51,7 @@ The alert policies flag any unresolved attempt, missing terminal evidence, unkno
 Before enabling the responder grant, run the synthetic import checks against the migrated database in the test harness.
 
 ```sh
-bun test --timeout 30000 apps/server/test/persistence/import-evidence.test.ts apps/server/test/persistence/import-replay.test.ts apps/server/test/http/import-outcomes.test.ts
+bun test --timeout 30000 apps/server/test/persistence/import-evidence.test.ts apps/server/test/persistence/import-replay.test.ts apps/server/test/http/import-outcomes.test.ts apps/server/test/imports/sessions
 ```
 
 The role test compares results from separate restricted roles. It runs under one test connection, so it cannot verify individual production login identities or log retention. In staging, give two responders only the trusted reference for a synthetic failure. Have each record their conclusion independently, then compare the state, last confirmed effect, failing operation, reason, unknowns and next safe action. Verify separate login identities in the audit log. Neither responder needs access to the application tables.

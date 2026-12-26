@@ -103,6 +103,9 @@ const importAreas = (mode: "read" | "confirm", anyOf: readonly [Action, ...Array
   anyOf,
   mode,
 });
+const importSession = session(
+  "Import sessions hold decisions that the importing member makes in the app. Agents inspect, prepare, execute and check one-shot imports.",
+);
 const bankMailFeed = session(
   "Bank Mail Feed administration manages secret inbound routing addresses and forwarding logs. Use the workspace settings UI.",
 );
@@ -299,6 +302,15 @@ const endpointPolicies: EndpointPolicies = {
     taxExport: download("report.export"),
   },
   imports: {
+    startSession: importSession,
+    listSessions: importSession,
+    getSession: importSession,
+    checkSession: importSession,
+    resolveSession: importSession,
+    previewSessionFile: importSession,
+    replaceSessionFile: importSession,
+    abandonSession: importSession,
+    acknowledgeSession: importSession,
     prepare: importAreas("read", [
       "import.run",
       "contact.write",

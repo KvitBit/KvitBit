@@ -1,156 +1,217 @@
-import { afterAll, expect, spyOn, test } from "bun:test";
-import { WorkspaceId, WorkspaceSlug, type WorkspaceSummary } from "@kvitbit/domain/contract";
-import { err } from "@kvitbit/ui-port/api";
+import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { ImportReplacePreview, ImportSessionView } from "@kvitbit/api-contract";
 import {
-  decodePendingImport,
-  describeImportOutcome,
-  encodePendingImport,
-  type ImportStatusView,
-  importCopy,
-  importOutcomeCopy,
+  type ImportSessionSummaryValue,
+  pendingImportStorageKey,
 } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
-import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
-import * as Rec from "effect/Record";
+import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { act, type ReactNode } from "react";
-import { Animated } from "react-native";
+import { Animated, AppState, type AppStateStatus, BackHandler } from "react-native";
 import {
   type KeyValueStorage,
   KeyValueStorageContext,
   makeKeyValueStorage,
 } from "../../platform/key-value-storage";
-import { credentialsFor, makeSessionApiRunner } from "../../runtime/api-client-runtime";
-import { ApiContext, type ApiRunner } from "../../runtime/api-context";
 import { ApiProvider } from "../../runtime/api-provider-view";
 import { makeAuthFetch } from "../../session/auth-http";
 import { type Session, SessionContext } from "../../session/session-context";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { installImportFilesStandIn } from "../../testing/expo-modules-stand-in";
-import { installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { expoRouterStandIn, installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import {
-  clearPendingImport,
-  importRecoverySlot,
-  runPreparedNativeExecute,
-  updatePendingAfterStatus,
-} from "./import-recovery";
+  allIssueTagsFixture,
+  contactId,
+  docId,
+  expenseId,
+  isoDate,
+  makeCompletedSession,
+  makeSessionSummary,
+  makeSessionView,
+  money,
+  sampleAmbiguousPayment,
+  sampleInspectResult,
+  sampleInvalidDate,
+  sampleLossyResult,
+  sampleNumberTaken,
+  samplePossibleDuplicate,
+  sampleReplacePreviewOk,
+  sampleReplacePreviewWrong,
+  sampleSavedNumber,
+  sampleUnreadableFile,
+  sampleUnsupported,
+  TEST_WORKSPACE,
+} from "./import-session.test-utils";
 
-installExpoRouterStandIn();
+const routerPushCalls: string[] = [];
+const routerReplaceCalls: string[] = [];
+const routerNavigateCalls: string[] = [];
 
-const file = { name: "export.xml", content: "<export/>" };
-const summary = { name: "summary.csv", content: "number,total" };
-let nextFile = summary;
+installExpoRouterStandIn(() => ({
+  ...expoRouterStandIn(),
+  router: {
+    back: () => undefined,
+    canGoBack: () => false,
+    push: (href: string) => {
+      routerPushCalls.push(href);
+    },
+    replace: (href: string) => {
+      routerReplaceCalls.push(href);
+    },
+    navigate: (href: string) => {
+      routerNavigateCalls.push(href);
+    },
+  },
+}));
 
-const sharedReports: string[] = [];
+const xmlFile = { name: "invoices.xml", content: "<export/>" };
+const csvFile = { name: "summary.csv", content: "number,total" };
+const replacementFile = { name: "invoices-dec.xml", content: "<export fixed='1'/>" };
+let nextPickedFile = xmlFile;
+let nextReplacementFile: typeof xmlFile | null = replacementFile;
 
 installImportFilesStandIn({
-  pickImportFiles: () => Effect.succeed([{ ...nextFile, uri: `file:///cache/${nextFile.name}` }]),
-  shareImportReport: (content) =>
-    Effect.sync(() => {
-      sharedReports.push(content);
-    }),
+  pickImportFiles: () =>
+    Effect.succeed([{ ...nextPickedFile, uri: `file:///cache/${nextPickedFile.name}` }]),
+  pickReplacementFile: () =>
+    Effect.succeed(
+      nextReplacementFile === null
+        ? null
+        : { ...nextReplacementFile, uri: `file:///cache/${nextReplacementFile.name}` },
+    ),
 });
 
-const workspace: WorkspaceSummary = {
-  id: WorkspaceId.make("0193a1a2-b3c4-7d5e-8f90-1234567890ab"),
-  slug: WorkspaceSlug.make("acme"),
-  name: "Acme",
-  role: "admin",
-  memberCount: 1,
-  taxRegime: "vat_payer",
-  closed: false,
-};
+type JsonValue = Schema.Json;
+const decodeJson = Schema.decodeUnknownOption(Schema.Json);
+const SESSION_PATH_RE = /^\/api\/v1\/workspaces\/[^/]+\/imports\/sessions\/([^/]+)(?:\/(.*))?$/;
 
-const inspectResult = {
-  detectedFiles: [],
-  lossyWarnings: [],
-  preview: {
-    provider: "fakturoid",
-    contactsTotal: 1,
-    contactsNew: 0,
-    contactsMatchedByIco: 1,
-    invoicesCount: 1,
-    proformasCount: 0,
-    paymentsCount: 1,
-    expensesCount: 0,
-    warnings: [],
+interface RecordedRequest {
+  readonly method: string;
+  readonly path: string;
+  readonly body: JsonValue | null;
+}
+
+const requests: RecordedRequest[] = [];
+let sessionsList: readonly ImportSessionSummaryValue[] = [];
+let sessionById = new Map<string, ImportSessionView>();
+let onInspect: (() => Response | Promise<Response>) | null = null;
+let onStartSession: ((body: JsonValue | null) => Response | Promise<Response>) | null = null;
+let onGetSession: ((sessionId: string) => Response | Promise<Response>) | null = null;
+let onCheckSession: ((body: JsonValue | null) => Response | Promise<Response>) | null = null;
+let onResolveSession: ((body: JsonValue | null) => Response | Promise<Response>) | null = null;
+let onPreviewFile: ((body: JsonValue | null) => Response | Promise<Response>) | null = null;
+let onReplaceFile: ((body: JsonValue | null) => Response | Promise<Response>) | null = null;
+let onAbandonSession: ((body: JsonValue | null) => Response | Promise<Response>) | null = null;
+let onAcknowledgeSession: ((sessionId: string) => Response | Promise<Response>) | null = null;
+
+const encodeSessionJson = Schema.encodeEffect(Schema.toCodecJson(ImportSessionView));
+const encodeReplacePreviewJson = Schema.encodeEffect(Schema.toCodecJson(ImportReplacePreview));
+const jsonSession = (session: ImportSessionView) =>
+  Response.json(Effect.runSync(encodeSessionJson(session)));
+const jsonReplacePreview = (preview: typeof ImportReplacePreview.Type) =>
+  Response.json(Effect.runSync(encodeReplacePreviewJson(preview)));
+
+const BASE = `/api/v1/workspaces/${TEST_WORKSPACE.id}/imports`;
+
+const server = Bun.serve({
+  port: 0,
+  fetch: async (req) => {
+    const url = new URL(req.url);
+    const path = url.pathname;
+    const rawBody = req.method === "GET" ? null : await req.json().catch(() => null);
+    const body = rawBody === null ? null : Option.getOrNull(decodeJson(rawBody));
+    requests.push({ method: req.method, path, body });
+
+    if (path === `${BASE}/inspect` && req.method === "POST") {
+      if (onInspect !== null) return onInspect();
+      return Response.json(sampleInspectResult);
+    }
+    if (path === `${BASE}/sessions` && req.method === "GET") {
+      return Response.json(sessionsList);
+    }
+    if (path === `${BASE}/sessions` && req.method === "POST") {
+      if (onStartSession !== null) return onStartSession(body);
+      const created = makeSessionView({
+        id: "sess-created",
+        state: "running",
+        open: [],
+        issues: 0,
+      });
+      sessionById.set(created.id, created);
+      return jsonSession(created);
+    }
+    const sessionMatch = SESSION_PATH_RE.exec(path);
+    if (sessionMatch !== null) {
+      const sessionId = sessionMatch[1] ?? "";
+      const rest = sessionMatch[2] ?? "";
+      if (rest === "" && req.method === "GET") {
+        if (onGetSession !== null) return onGetSession(sessionId);
+        const found = sessionById.get(sessionId);
+        return found === undefined
+          ? Response.json(
+              { _tag: "NotFound", entity: "import_session", id: sessionId },
+              { status: 404 },
+            )
+          : jsonSession(found);
+      }
+      if (rest === "check" && req.method === "POST") {
+        if (onCheckSession !== null) return onCheckSession(body);
+        return Response.json({ results: [] });
+      }
+      if (rest === "resolve" && req.method === "POST") {
+        if (onResolveSession !== null) return onResolveSession(body);
+        const done = makeCompletedSession();
+        sessionById.set(sessionId, done);
+        return jsonSession(done);
+      }
+      if (Str.endsWith("/preview")(rest) && req.method === "POST") {
+        if (onPreviewFile !== null) return onPreviewFile(body);
+        return jsonReplacePreview(sampleReplacePreviewOk);
+      }
+      if (Str.endsWith("/replace")(rest) && req.method === "POST") {
+        if (onReplaceFile !== null) return onReplaceFile(body);
+        const done = makeCompletedSession();
+        sessionById.set(sessionId, done);
+        return jsonSession(done);
+      }
+      if (rest === "abandon" && req.method === "POST") {
+        if (onAbandonSession !== null) return onAbandonSession(body);
+        const abandoned = makeSessionView({
+          id: sessionId,
+          state: "abandoned",
+          openUntil: null,
+          closedAt: "2026-12-20T16:00:00.000Z",
+          open: [],
+          files: [],
+        });
+        sessionById.set(sessionId, abandoned);
+        return jsonSession(abandoned);
+      }
+      if (rest === "acknowledge" && req.method === "POST") {
+        if (onAcknowledgeSession !== null) return onAcknowledgeSession(sessionId);
+        sessionsList = Arr.filter(sessionsList, (entry) => entry.id !== sessionId);
+        return new Response(null, { status: 204 });
+      }
+    }
+    return new Response("Not Found", { status: 404 });
   },
-};
-
-const lossyResult = {
-  ...inspectResult,
-  detectedFiles: [
-    {
-      name: summary.name,
-      format: "fakturoid_invoices_csv",
-      category: "invoices",
-      lossy: true,
-    },
-  ],
-  lossyWarnings: [
-    {
-      fileName: summary.name,
-      format: "fakturoid_invoices_csv",
-      title: "Incomplete format",
-      summary: "Use XML for line items",
-      missing: ["Line items"],
-      recommendation: "Use XML",
-    },
-  ],
-  preview: {
-    ...inspectResult.preview,
-    contactsTotal: 0,
-    contactsMatchedByIco: 0,
-    invoicesCount: 0,
-    paymentsCount: 0,
-  },
-};
-
-const emptyCounts = {
-  selected: 0,
-  fulfilled: 0,
-  skipped: 0,
-  blocked: 0,
-  stopped: 0,
-  pending: 0,
-  inProgress: 0,
-};
-
-const makeStatus = (overrides: Partial<ImportStatusView> = {}): ImportStatusView => ({
-  selected: 2,
-  fulfilled: 2,
-  skipped: 0,
-  blocked: 0,
-  stopped: 0,
-  pending: 0,
-  inProgress: 0,
-  state: "completed",
-  reference: "req-mobile-1",
-  attemptId: "att-mobile-1",
-  action: "done",
-  committed: 2,
-  created: 2,
-  skipReasons: [],
-  unknown: 0,
-  replayed: 0,
-  matched: 0,
-  byKind: {
-    contact: { ...emptyCounts, selected: 1, fulfilled: 1 },
-    document: { ...emptyCounts, selected: 1, fulfilled: 1 },
-    expense: emptyCounts,
-    payment: emptyCounts,
-  },
-  updatedAt: "2026-12-20T12:00:00.000Z",
-  ...overrides,
 });
 
-const makeStorageOverMap = (data: Map<string, string>) =>
-  makeKeyValueStorage({
+afterAll(() => server.stop(true));
+
+const { ImportWizard } = await import("./import-wizard");
+
+const root = clientRoot();
+
+const makeMemoryStorage = () => {
+  const data = new Map<string, string>();
+  const storage = makeKeyValueStorage({
     getItem: (key) => Promise.resolve(data.get(key) ?? null),
     setItem: (key, value) => {
       data.set(key, value);
@@ -161,116 +222,10 @@ const makeStorageOverMap = (data: Map<string, string>) =>
       return Promise.resolve();
     },
   });
-
-const makeMemoryStorage = () => {
-  const data = new Map<string, string>();
-  const storage = makeStorageOverMap(data);
   return { data, storage };
 };
 
-const root = clientRoot();
-const requests: Array<{ readonly endpoint: string; readonly body: unknown }> = [];
-let onInspect: (() => Response | Promise<Response>) | null = null;
-let onPrepare: (() => Response | Promise<Response>) | null = null;
-let onExecute: (() => Response | Promise<Response>) | null = null;
-let onStatus: (() => Response | Promise<Response>) | null = null;
-
-const server = Bun.serve({
-  port: 0,
-  routes: {
-    [`/api/v1/workspaces/${workspace.id}/imports/inspect`]: {
-      POST: async (req: Request) => {
-        const body = await req.json();
-        requests.push({ endpoint: "inspect", body });
-        if (onInspect !== null) return onInspect();
-        const inspectCount = Arr.filter(requests, (r) => r.endpoint === "inspect").length;
-        return Response.json(inspectCount === 1 ? lossyResult : inspectResult);
-      },
-    },
-    [`/api/v1/workspaces/${workspace.id}/imports/prepare`]: {
-      POST: async (req: Request) => {
-        const body = await req.json();
-        requests.push({ endpoint: "prepare", body });
-        return onPrepare !== null ? onPrepare() : Response.json({ handle: "handle-mobile-1" });
-      },
-    },
-    [`/api/v1/workspaces/${workspace.id}/imports/execute`]: {
-      POST: async (req: Request) => {
-        const body = await req.json();
-        requests.push({ endpoint: "execute", body });
-        if (onExecute !== null) return onExecute();
-        return Response.json({
-          outcome: makeStatus(),
-          provider: "fakturoid",
-          contactsImported: 1,
-          documentsImported: 1,
-          paymentsImported: 0,
-          expensesImported: 0,
-          warnings: [],
-        });
-      },
-    },
-    [`/api/v1/workspaces/${workspace.id}/imports/status`]: {
-      POST: async (req: Request) => {
-        const body = await req.json();
-        requests.push({ endpoint: "status", body });
-        return onStatus !== null ? onStatus() : Response.json(makeStatus());
-      },
-    },
-  },
-});
-afterAll(() => server.stop(true));
-
-const { ImportPreview } = await import("./import-preview");
-const { ImportLossyDialog, ImportUpload } = await import("./import-upload");
-const { ImportWizard } = await import("./import-wizard");
-const { useImportWizard } = await import("./use-import");
-
-// biome-ignore lint/style/useComponentExportOnlyModules: This test fixture is never hot-reloaded.
-function WizardControls() {
-  const wizard = useImportWizard();
-  const step = wizard.step;
-  return (
-    <div>
-      <output>{step.tag}</output>
-      <button type="button" aria-label="provider" onClick={() => wizard.choose("fakturoid")} />
-      {step.tag === "upload" && (
-        <>
-          <ImportUpload provider={step.provider} wizard={wizard} />
-          <button type="button" aria-label="picker" onClick={wizard.addFiles} />
-          <button
-            type="button"
-            aria-label="inspect"
-            disabled={wizard.files.length === 0 || wizard.busy !== null}
-            onClick={() => wizard.inspect(step.provider)}
-          />
-        </>
-      )}
-      {step.tag === "lossy" && (
-        <>
-          <ImportLossyDialog
-            provider={step.provider}
-            inspection={step.inspection}
-            wizard={wizard}
-          />
-          <button type="button" aria-label="replace" onClick={() => wizard.replaceLossy(step)} />
-        </>
-      )}
-      {step.tag === "preview" && (
-        <>
-          <ImportPreview provider={step.provider} inspection={step.inspection} wizard={wizard} />
-          <button type="button" aria-label="exclude" onClick={() => wizard.toggle("payments")} />
-          <button type="button" aria-label="execute" onClick={() => wizard.execute(step)} />
-        </>
-      )}
-    </div>
-  );
-}
-
-const USER_A = "user-mobile-a";
-const USER_B = "user-mobile-b";
-
-const makeSession = (userId: string): Session => ({
+const makeSession = (userId = "user-mobile-a"): Session => ({
   state: {
     status: "signed-in",
     user: { id: userId, email: `${userId}@acme.test`, name: userId, emailVerified: true },
@@ -287,121 +242,30 @@ const makeSession = (userId: string): Session => ({
 function MobileImportHost({
   children,
   storage,
-  locale = "en",
-  userId = USER_A,
-  activeWorkspace = workspace,
-  apiOverride,
+  userId = "user-mobile-a",
 }: {
   readonly children: ReactNode;
   readonly storage: KeyValueStorage;
-  readonly locale?: "en" | "cs";
   readonly userId?: string;
-  readonly activeWorkspace?: WorkspaceSummary;
-  readonly apiOverride?: ApiRunner;
 }) {
-  const inner = (
-    <WorkspaceProvider
-      workspace={activeWorkspace}
-      workspaces={[activeWorkspace]}
-      reload={() => undefined}
-    >
-      {children}
-    </WorkspaceProvider>
-  );
   return (
-    <TestProviders locale={locale}>
-      <SessionContext.Provider value={makeSession(userId)}>
-        <KeyValueStorageContext.Provider value={storage}>
-          {apiOverride !== undefined ? (
-            <ApiContext.Provider value={apiOverride}>{inner}</ApiContext.Provider>
-          ) : (
-            <ApiProvider token={null} origin={server.url.origin}>
-              {inner}
-            </ApiProvider>
-          )}
-        </KeyValueStorageContext.Provider>
-      </SessionContext.Provider>
+    <TestProviders locale="en" storage={storage}>
+      <KeyValueStorageContext.Provider value={storage}>
+        <SessionContext.Provider value={makeSession(userId)}>
+          <ApiProvider token={null} origin={server.url.origin}>
+            <WorkspaceProvider
+              workspace={TEST_WORKSPACE}
+              workspaces={[TEST_WORKSPACE]}
+              reload={() => undefined}
+            >
+              {children}
+            </WorkspaceProvider>
+          </ApiProvider>
+        </SessionContext.Provider>
+      </KeyValueStorageContext.Provider>
     </TestProviders>
   );
 }
-
-test("native wizard prepares and persists handle before execute, then clears storage on completion", async () => {
-  requests.length = 0;
-  onPrepare = null;
-  onStatus = null;
-  nextFile = summary;
-  const mem = makeMemoryStorage();
-  const slot = importRecoverySlot({ userId: USER_A, workspaceId: workspace.id });
-  if (slot === null) throw new Error("Expected scoped recovery slot");
-  let persistedDuringExecute: string | undefined;
-  onExecute = () => {
-    persistedDuringExecute = mem.data.get(slot);
-    return Response.json({
-      outcome: makeStatus(),
-      provider: "fakturoid",
-      contactsImported: 1,
-      documentsImported: 1,
-      paymentsImported: 0,
-      expensesImported: 0,
-      warnings: [],
-    });
-  };
-
-  await root.render(
-    <MobileImportHost storage={mem.storage}>
-      <WizardControls />
-    </MobileImportHost>,
-  );
-  const button = (id: string) =>
-    root.container().querySelector<HTMLButtonElement>(`button[aria-label="${id}"]`);
-  const press = async (id: string) => {
-    await waitForRender({ check: () => button(id)?.disabled === false, attempts: 200, label: id });
-    await act(() => button(id)?.click());
-  };
-  await press("provider");
-  await press("picker");
-  await press("inspect");
-  await waitForRender({ check: () => button("replace") !== null, attempts: 200 });
-  expect(root.container().textContent).toContain("Choose XML instead");
-  expect(root.container().textContent).not.toContain("Continue with other files");
-  nextFile = file;
-  await press("replace");
-  await press("inspect");
-  await press("exclude");
-  expect(root.container().textContent).toContain("Matched by IČO: 1");
-  await press("execute");
-  await waitForRender({
-    check: () => root.container().querySelector("output")?.textContent === "done",
-    attempts: 200,
-  });
-
-  expect(persistedDuringExecute).toBeDefined();
-  const decoded = decodePendingImport(persistedDuringExecute ?? "");
-  expect(Option.isSome(decoded) && decoded.value.handle).toBe("handle-mobile-1");
-  expect(mem.data.has(slot)).toBe(false);
-
-  expect(requests).toEqual([
-    { endpoint: "inspect", body: { provider: "fakturoid", files: [summary] } },
-    { endpoint: "inspect", body: { provider: "fakturoid", files: [file] } },
-    {
-      endpoint: "prepare",
-      body: {
-        provider: "fakturoid",
-        files: [file],
-        include: { contacts: true, documents: true, payments: false, expenses: false },
-      },
-    },
-    {
-      endpoint: "execute",
-      body: {
-        provider: "fakturoid",
-        files: [file],
-        include: { contacts: true, documents: true, payments: false, expenses: false },
-        handle: "handle-mobile-1",
-      },
-    },
-  ]);
-});
 
 const reactProp = (node: Element, name: string): unknown => {
   const keys = Arr.filter(Reflect.ownKeys(node), Predicate.isString);
@@ -414,1458 +278,1044 @@ const reactProp = (node: Element, name: string): unknown => {
   });
 };
 
-const pressWithText = (container: Element, label: string) =>
+const pressableNodes = () => Array.from(root.container().querySelectorAll("pressable"));
+
+const findPressableByText = (text: string): Element | undefined =>
   Option.getOrUndefined(
-    Arr.findFirst(Arr.fromIterable(container.querySelectorAll("pressable")), (el) =>
-      Str.includes(label)(el.textContent ?? ""),
+    Arr.findFirst(pressableNodes(), (node) => Str.includes(text)(node.textContent ?? "")),
+  );
+
+const findPressableByLabel = (label: string): Element | undefined =>
+  Option.getOrUndefined(
+    Arr.findFirst(pressableNodes(), (node) => reactProp(node, "accessibilityLabel") === label),
+  );
+
+const findByTestId = (testId: string): Element | undefined =>
+  Option.getOrUndefined(
+    Arr.findFirst(
+      Array.from(root.container().querySelectorAll("*")),
+      (node) => reactProp(node, "testID") === testId,
     ),
   );
 
-const tapText = async (label: string) => {
-  await waitForRender({
-    check: () => pressWithText(root.container(), label) !== undefined,
-    attempts: 200,
-    label,
-  });
-  const node = pressWithText(root.container(), label);
+const isDisabled = (node: Element): boolean => reactProp(node, "disabled") === true;
+
+const press = async (node: Element | undefined, label = "pressable") => {
+  if (node === undefined) throw new Error(`expected ${label} to exist`);
+  const onPress = reactProp(node, "onPress");
+  if (!Predicate.isFunction(onPress)) throw new Error(`expected ${label} to have onPress`);
   await act(() => {
-    const onPress = node === undefined ? undefined : reactProp(node, "onPress");
-    if (Predicate.isFunction(onPress)) onPress();
+    onPress();
   });
 };
 
-test("native wizard stops without auto-retry on 503, queries status once, and renders localized Czech guidance", async () => {
-  requests.length = 0;
-  nextFile = file;
-  const mem = makeMemoryStorage();
-  onPrepare = () => Response.json({ handle: "handle-503" });
-  onExecute = () =>
-    Response.json(
-      { _tag: "Unavailable", dependency: "database", retryAfterSeconds: 10 },
-      { status: 503, headers: { "x-request-id": "req-503-cs" } },
-    );
-  onStatus = () =>
-    Response.json(
-      makeStatus({
-        state: "stopped",
-        action: "support",
-        reference: "req-503-cs",
-        committed: 1,
-        created: 1,
-        fulfilled: 1,
-        stopped: 1,
-        skipped: 0,
-        operation: "document.edit",
-        reason: "duplicate_number",
-      }),
-    );
-
-  await root.render(null);
-  await root.render(
-    <MobileImportHost locale="cs" storage={mem.storage}>
-      <ImportWizard />
-    </MobileImportHost>,
-  );
-
-  const copy = importCopy("cs");
-  const outcomeCopy = importOutcomeCopy("cs");
-  await tapText("Fakturoid");
-  await tapText(copy.addFiles);
-  await tapText(copy.continue);
-  // First inspect returns lossyResult only when inspectCount===1, so run inspect again after replace or prime requests.
+const pressText = async (label: string) => {
   await waitForRender({
-    check: () => {
-      const content = root.container().textContent ?? "";
-      return Str.includes(copy.useXml)(content) || Str.includes(copy.start)(content);
-    },
+    check: () => findPressableByText(label) !== undefined,
     attempts: 200,
+    label: `button "${label}"`,
   });
-  if (Str.includes(copy.useXml)(root.container().textContent ?? "")) {
-    await tapText(copy.useXml);
-    await tapText(copy.continue);
+  await press(findPressableByText(label), label);
+};
+
+const pressLabel = async (label: string) => {
+  await waitForRender({
+    check: () => findPressableByLabel(label) !== undefined,
+    attempts: 200,
+    label: `a11y "${label}"`,
+  });
+  await press(findPressableByLabel(label), label);
+};
+
+const waitForText = (expected: string) =>
+  waitForRender({
+    check: () => Str.includes(expected)(root.container().textContent ?? ""),
+    attempts: 200,
+    label: expected,
+  });
+
+const changeTextInput = async (testId: string, value: string) => {
+  await waitForRender({
+    check: () => findByTestId(testId) !== undefined,
+    attempts: 200,
+    label: `input ${testId}`,
+  });
+  const node = findByTestId(testId);
+  if (node === undefined) throw new Error(`expected input ${testId} to exist`);
+  const onChangeText = reactProp(node, "onChangeText");
+  if (!Predicate.isFunction(onChangeText)) {
+    throw new Error(`expected input ${testId} to have onChangeText`);
   }
-  await tapText(copy.start);
-
-  await waitForRender({
-    check: () => Str.includes(outcomeCopy.headlines.stopped)(root.container().textContent ?? ""),
-    attempts: 200,
-    label: "stopped outcome",
+  await act(() => {
+    onChangeText(value);
   });
-  const text = root.container().textContent ?? "";
-  expect(text).toContain("Import zastaven");
-  expect(text).toContain("Duplicitní číslo dokladu");
-  expect(text).toContain("req-503-cs");
-  expect(text).toContain("Neposílejte ani nenahrávejte svůj exportní soubor");
-  expect(Arr.filter(requests, (r) => r.endpoint === "execute")).toHaveLength(1);
-  expect(Arr.filter(requests, (r) => r.endpoint === "status")).toEqual([
-    { endpoint: "status", body: { reference: "handle-503" } },
-  ]);
-});
+};
 
-test("native wizard recovers persisted handle after restart, supports manual status check and dismiss", async () => {
-  requests.length = 0;
-  onPrepare = null;
-  onExecute = null;
-  const mem = makeMemoryStorage();
-  const slot = importRecoverySlot({ userId: USER_A, workspaceId: workspace.id });
-  if (slot === null) throw new Error("Expected scoped recovery slot");
-  const encoded = encodePendingImport({
-    handle: "handle-restart-mob",
-    provider: "fakturoid",
-    include: { contacts: true, documents: true, payments: false, expenses: false },
-    phase: "submitted",
-    updatedAt: "2026-12-20T12:00:00.000Z",
-    delivery: "transport_failure",
-  });
-  if (Option.isNone(encoded)) throw new Error("Expected encoded pending import");
-  mem.data.set(slot, encoded.value);
+let hostKey = 0;
 
-  let checks = 0;
-  onStatus = () => {
-    checks += 1;
-    return Response.json(
-      checks === 1
-        ? makeStatus({
-            state: "unresolved",
-            action: "reconcile",
-            reference: "req-mob-unres",
-            committed: 1,
-            unknown: 1,
-            fulfilled: 1,
-            inProgress: 1,
-            reason: "database",
-          })
-        : makeStatus({
-            state: "completed",
-            action: "done",
-            reference: "req-mob-unres",
-            committed: 2,
-            unknown: 0,
-            fulfilled: 2,
-          }),
-    );
-  };
-
-  await root.render(null);
-  await root.render(
-    <MobileImportHost storage={mem.storage}>
+const mountWizard = (storage: KeyValueStorage, userId = "user-mobile-a") =>
+  root.render(
+    <MobileImportHost key={++hostKey} storage={storage} userId={userId}>
       <ImportWizard />
     </MobileImportHost>,
   );
 
-  const outcomeCopy = importOutcomeCopy("en");
-  await waitForRender({
-    check: () => Str.includes(outcomeCopy.recoveredNotice)(root.container().textContent ?? ""),
-    attempts: 200,
-    label: "recovered notice",
-  });
-  expect(root.container().textContent).toContain("1 confirmed writes so far, and 1 unconfirmed");
-  expect(root.container().textContent).toContain("req-mob-unres");
-  expect(mem.data.has(slot)).toBe(true);
-
-  await tapText(outcomeCopy.checkStatus);
-  await waitForRender({
-    check: () => Str.includes(outcomeCopy.headlines.completed)(root.container().textContent ?? ""),
-    attempts: 200,
-    label: "completed after status recheck",
-  });
-  expect(mem.data.has(slot)).toBe(false);
-
-  await tapText(outcomeCopy.dismiss);
-  await waitForRender({
-    check: () => Str.includes(importCopy("en").choose)(root.container().textContent ?? ""),
-    attempts: 200,
-    label: "returned to choose",
-  });
+beforeEach(async () => {
+  await root.render(null);
+  requests.length = 0;
+  routerPushCalls.length = 0;
+  routerReplaceCalls.length = 0;
+  routerNavigateCalls.length = 0;
+  sessionsList = [];
+  sessionById = new Map();
+  onInspect = null;
+  onStartSession = null;
+  onGetSession = null;
+  onCheckSession = null;
+  onResolveSession = null;
+  onPreviewFile = null;
+  onReplaceFile = null;
+  onAbandonSession = null;
+  onAcknowledgeSession = null;
+  nextPickedFile = xmlFile;
+  nextReplacementFile = replacementFile;
 });
 
-test("ImportWizard keeps ImportLossyDialog mounted through its exit animation when leaving lossy step", async () => {
-  requests.length = 0;
-  onPrepare = null;
-  onExecute = null;
-  onStatus = null;
-  nextFile = summary;
-  const mem = makeMemoryStorage();
-  const toValues: number[] = [];
-  let pendingFinish: ((result: { finished: boolean }) => void) | undefined;
-  const timingSpy = spyOn(Animated, "timing").mockImplementation((_value, config) => {
-    if (Predicate.isNumber(config.toValue)) toValues.push(config.toValue);
-    return {
-      start: (done?: (result: { finished: boolean }) => void) => {
-        pendingFinish = done;
-      },
-      stop: () => undefined,
-      reset: () => undefined,
-    };
-  });
-  const parallelSpy = spyOn(Animated, "parallel").mockImplementation(() => ({
-    start: (done?: (result: { finished: boolean }) => void) => {
-      pendingFinish = done;
-    },
-    stop: () => undefined,
-    reset: () => undefined,
-  }));
+describe("Durable import sessions wizard", () => {
+  test("cleans up legacy pending-import storage key on mount and renders unchanged provider picker when no open sessions exist", async () => {
+    const { data, storage } = makeMemoryStorage();
+    const legacyKey = pendingImportStorageKey({
+      userId: "user-mobile-a",
+      workspaceId: TEST_WORKSPACE.id,
+    });
+    data.set(legacyKey, '{"handle":"old-handle"}');
 
-  try {
-    await root.render(null);
-    await root.render(
-      <MobileImportHost storage={mem.storage}>
-        <ImportWizard />
-      </MobileImportHost>,
-    );
+    await mountWizard(storage);
 
-    const copy = importCopy("en");
-    await tapText("Fakturoid");
-    await tapText(copy.addFiles);
-    await tapText(copy.continue);
     await waitForRender({
-      check: () => root.container().querySelector("modal") !== null,
-      attempts: 200,
-      label: "lossy modal open",
+      check: () => !data.has(legacyKey),
+      attempts: 100,
+      label: "legacy key removed",
     });
-    await act(() => {
-      pendingFinish?.({ finished: true });
+    expect(data.has(legacyKey)).toBe(false);
+    expect(root.container().textContent).toContain("Choose your current app");
+    expect(root.container().textContent).not.toContain("Open imports");
+  });
+
+  test("lists open imports above provider picker, supports cold-start resume, and acknowledges expired sessions on leave", async () => {
+    const { storage } = makeMemoryStorage();
+    const expiredSummary = makeSessionSummary({
+      id: "sess-expired",
+      state: "expired",
+      openUntil: null,
+      closedAt: "2027-01-19T14:30:00.000Z",
     });
-
-    toValues.length = 0;
-    await tapText(copy.back);
-
-    // Modal stays mounted and animates exit before unmounting.
-    expect(toValues).toEqual([0, 0]);
-    const modal = root.container().querySelector("modal");
-    expect(modal).not.toBeNull();
-    expect(modal === null ? undefined : reactProp(modal, "visible")).toBe(true);
-
-    await act(() => {
-      pendingFinish?.({ finished: true });
-    });
-    expect(root.container().querySelector("modal")).toBeNull();
-  } finally {
-    timingSpy.mockRestore();
-    parallelSpy.mockRestore();
-  }
-});
-
-test("scopes mobile pending recovery by authenticated user and workspace across switches", async () => {
-  requests.length = 0;
-  onInspect = null;
-  onPrepare = null;
-  onExecute = null;
-  onStatus = () =>
-    Response.json(
-      makeStatus({
-        state: "stopped",
-        action: "support",
-        reference: "req-user-a-only",
-        attemptId: "att-user-a-1",
-        committed: 1,
-        stopped: 1,
-      }),
-    );
-
-  const mem = makeMemoryStorage();
-  const slotA = importRecoverySlot({ userId: USER_A, workspaceId: workspace.id });
-  if (slotA === null) throw new Error("Expected slot for USER_A");
-  const encoded = encodePendingImport({
-    handle: "handle-user-a-mob",
-    provider: "fakturoid",
-    include: { contacts: true, documents: true, payments: false, expenses: false },
-    phase: "submitted",
-    updatedAt: "2026-12-20T12:00:00.000Z",
-    reference: "req-user-a-only",
-  });
-  if (Option.isNone(encoded)) throw new Error("Expected encoded pending record");
-  mem.data.set(slotA, encoded.value);
-
-  // User B in the same workspace must not read or display User A's pending import.
-  await root.render(null);
-  await root.render(
-    <MobileImportHost storage={mem.storage} userId={USER_B}>
-      <ImportWizard />
-    </MobileImportHost>,
-  );
-  await waitForRender({
-    check: () => Str.includes(importCopy("en").choose)(root.container().textContent ?? ""),
-    attempts: 200,
-    label: "user B sees choose",
-  });
-  expect(root.container().textContent).not.toContain("req-user-a-only");
-  expect(Arr.filter(requests, (r) => r.endpoint === "status")).toHaveLength(0);
-
-  // Switching to User A restores User A's own scoped record.
-  await root.render(
-    <MobileImportHost storage={mem.storage} userId={USER_A}>
-      <ImportWizard />
-    </MobileImportHost>,
-  );
-  await waitForRender({
-    check: () => Str.includes("req-user-a-only")(root.container().textContent ?? ""),
-    attempts: 200,
-    label: "user A recovers own record",
-  });
-
-  // Switching back to User B clears User A's outcome from screen immediately.
-  await root.render(
-    <MobileImportHost storage={mem.storage} userId={USER_B}>
-      <ImportWizard />
-    </MobileImportHost>,
-  );
-  await waitForRender({
-    check: () => Str.includes(importCopy("en").choose)(root.container().textContent ?? ""),
-    attempts: 200,
-    label: "user B cleared after switch",
-  });
-  expect(root.container().textContent).not.toContain("req-user-a-only");
-});
-
-test("clears storage and suppresses cached outcome, references, and warnings when mobile access is revoked", async () => {
-  requests.length = 0;
-  onInspect = null;
-  onPrepare = null;
-  onExecute = null;
-
-  const mem = makeMemoryStorage();
-  const slot = importRecoverySlot({ userId: USER_A, workspaceId: workspace.id });
-  if (slot === null) throw new Error("Expected scoped slot");
-  const encoded = encodePendingImport({
-    handle: "handle-mob-revoked",
-    provider: "fakturoid",
-    include: { contacts: true, documents: true, payments: false, expenses: false },
-    phase: "submitted",
-    updatedAt: "2026-12-20T12:00:00.000Z",
-    reference: "req-mob-cached-secret",
-    status: makeStatus({
-      state: "stopped",
-      action: "support",
-      reference: "req-mob-cached-secret",
-      attemptId: "att-mob-cached-secret",
-      committed: 3,
-    }),
-  });
-  if (Option.isNone(encoded)) throw new Error("Expected encoded pending record");
-  mem.data.set(slot, encoded.value);
-
-  // Case 1: 403 Forbidden during restart recovery.
-  onStatus = () =>
-    Response.json(
-      { _tag: "Forbidden", action: "document.edit" },
-      { status: 403, headers: { "x-request-id": "req-mob-403" } },
-    );
-
-  const outcomeCopy = importOutcomeCopy("en");
-  await root.render(null);
-  await root.render(
-    <MobileImportHost storage={mem.storage}>
-      <ImportWizard />
-    </MobileImportHost>,
-  );
-  await waitForRender({
-    check: () =>
-      Str.includes(outcomeCopy.lookupErrors.forbidden)(root.container().textContent ?? ""),
-    attempts: 200,
-    label: "revoked restart banner",
-  });
-  const deniedText = root.container().textContent ?? "";
-  expect(mem.data.has(slot)).toBe(false);
-  expect(deniedText).not.toContain("req-mob-cached-secret");
-  expect(deniedText).not.toContain("att-mob-cached-secret");
-  expect(deniedText).not.toContain("handle-mob-revoked");
-  expect(deniedText).not.toContain("req-mob-403");
-  expect(deniedText).not.toContain(outcomeCopy.checkStatus);
-  expect(deniedText).not.toContain(outcomeCopy.copyReference);
-  expect(deniedText).not.toContain(importCopy("en").share);
-
-  // Case 2: Authorized first with warnings, then 401 Unauthorized on manual Check status.
-  mem.data.set(slot, encoded.value);
-  let statusCalls = 0;
-  onStatus = () => {
-    statusCalls += 1;
-    if (statusCalls === 1) {
-      return Response.json(
-        makeStatus({
-          state: "stopped",
-          action: "review",
-          reference: "req-mob-before-revoke",
-          attemptId: "att-mob-live",
-          committed: 2,
-          stopped: 1,
-          warnings: [
-            {
-              entity: "document",
-              externalId: "doc-1",
-              documentNumber: "FV-100",
-              code: "document.unsupported_type",
-              message: "Unsupported",
-            },
-          ],
-        }),
-      );
-    }
-    return Response.json({ _tag: "Unauthorized", reason: "expired" }, { status: 401 });
-  };
-
-  await root.render(null);
-  await root.render(
-    <MobileImportHost storage={mem.storage}>
-      <ImportWizard />
-    </MobileImportHost>,
-  );
-  await waitForRender({
-    check: () => Str.includes("req-mob-before-revoke")(root.container().textContent ?? ""),
-    attempts: 200,
-    label: "authorized before revoke",
-  });
-  expect(root.container().textContent).toContain(importCopy("en").share);
-
-  await tapText(outcomeCopy.checkStatus);
-  await waitForRender({
-    check: () =>
-      Str.includes(outcomeCopy.lookupErrors.forbidden)(root.container().textContent ?? ""),
-    attempts: 200,
-    label: "revoked on manual recheck",
-  });
-  const afterText = root.container().textContent ?? "";
-  expect(mem.data.has(slot)).toBe(false);
-  expect(afterText).not.toContain("req-mob-before-revoke");
-  expect(afterText).not.toContain("att-mob-live");
-  expect(afterText).not.toContain(importCopy("en").share);
-  expect(afterText).not.toContain(outcomeCopy.checkStatus);
-});
-
-test("blocks mobile execute before admission when local storage fails to persist recovery handle", async () => {
-  requests.length = 0;
-  nextFile = file;
-  onInspect = () => Response.json(inspectResult);
-  onPrepare = () => Response.json({ handle: "handle-mob-unpersisted" });
-  onExecute = () => Response.json({ ok: true });
-  onStatus = null;
-
-  const failingStorage = makeKeyValueStorage({
-    getItem: () => Promise.resolve(null),
-    setItem: () => Promise.reject(new Error("Disk full")),
-    removeItem: () => Promise.resolve(),
-  });
-
-  await root.render(null);
-  await root.render(
-    <MobileImportHost storage={failingStorage}>
-      <ImportWizard />
-    </MobileImportHost>,
-  );
-
-  const copy = importCopy("en");
-  const outcomeCopy = importOutcomeCopy("en");
-  await tapText("Fakturoid");
-  await tapText(copy.addFiles);
-  await tapText(copy.continue);
-  await tapText(copy.start);
-
-  const storageReason = Option.getOrThrow(Rec.get(outcomeCopy.reasons, "local_storage"));
-  await waitForRender({
-    check: () => Str.includes(storageReason)(root.container().textContent ?? ""),
-    attempts: 200,
-    label: "local storage pre-admission error",
-  });
-  const text = root.container().textContent ?? "";
-  expect(text).toContain(outcomeCopy.headlines.not_started);
-  expect(text).toContain(outcomeCopy.preAdmissionSafe);
-  expect(text).not.toContain("handle-mob-unpersisted");
-  expect(text).not.toContain(outcomeCopy.copyReference);
-  expect(Arr.filter(requests, (r) => r.endpoint === "prepare")).toHaveLength(1);
-  expect(Arr.filter(requests, (r) => r.endpoint === "execute")).toHaveLength(0);
-});
-
-test("keeps lookup handle private when no support reference exists and still allows status checks on mobile", async () => {
-  requests.length = 0;
-  nextFile = file;
-  const mem = makeMemoryStorage();
-  onInspect = () => Response.json(inspectResult);
-  onPrepare = () => Response.json({ handle: "mob-private-handle-only" });
-  onExecute = () => Response.json({ _tag: "Unavailable", dependency: "database" }, { status: 503 });
-  let statusCalls = 0;
-  onStatus = () => {
-    statusCalls += 1;
-    if (statusCalls === 1) {
-      return Response.json({ _tag: "Unavailable", dependency: "database" }, { status: 503 });
-    }
-    return Response.json(
-      makeStatus({
-        state: "completed",
-        action: "done",
-        reference: "req-mob-resolved-after-check",
-        attemptId: "att-mob-resolved",
-      }),
-    );
-  };
-
-  await root.render(null);
-  await root.render(
-    <MobileImportHost storage={mem.storage}>
-      <ImportWizard />
-    </MobileImportHost>,
-  );
-
-  const copy = importCopy("en");
-  const outcomeCopy = importOutcomeCopy("en");
-  await tapText("Fakturoid");
-  await tapText(copy.addFiles);
-  await tapText(copy.continue);
-  await tapText(copy.start);
-
-  await waitForRender({
-    check: () => Str.includes(outcomeCopy.checkStatus)(root.container().textContent ?? ""),
-    attempts: 200,
-    label: "check status shown without reference",
-  });
-  const unconfirmedText = root.container().textContent ?? "";
-  expect(unconfirmedText).not.toContain("mob-private-handle-only");
-  expect(unconfirmedText).not.toContain(outcomeCopy.copyReference);
-
-  await tapText(outcomeCopy.checkStatus);
-  await waitForRender({
-    check: () => Str.includes("req-mob-resolved-after-check")(root.container().textContent ?? ""),
-    attempts: 200,
-    label: "reference appears after authorized check",
-  });
-  expect(root.container().textContent).not.toContain("mob-private-handle-only");
-  expect(Arr.filter(requests, (r) => r.endpoint === "status")).toEqual([
-    { endpoint: "status", body: { reference: "mob-private-handle-only" } },
-    { endpoint: "status", body: { reference: "mob-private-handle-only" } },
-  ]);
-});
-
-test("restores authorized warnings after restart without caching private reports, and wires explicit correction predecessor", async () => {
-  requests.length = 0;
-  nextFile = file;
-  const mem = makeMemoryStorage();
-  const slot = importRecoverySlot({ userId: USER_A, workspaceId: workspace.id });
-  if (slot === null) throw new Error("Expected scoped slot");
-  const encoded = encodePendingImport({
-    handle: "handle-mob-corr-prior",
-    provider: "fakturoid",
-    include: { contacts: true, documents: true, payments: false, expenses: false },
-    phase: "submitted",
-    updatedAt: "2026-12-20T12:00:00.000Z",
-  });
-  if (Option.isNone(encoded)) throw new Error("Expected encoded pending record");
-  mem.data.set(slot, encoded.value);
-
-  onInspect = () => Response.json(inspectResult);
-  onPrepare = () => Response.json({ handle: "handle-mob-corr-next" });
-  onExecute = () =>
-    Response.json({
-      outcome: makeStatus({
-        state: "completed",
-        action: "done",
-        reference: "req-mob-corr-done",
-        attemptId: "att-mob-corr-2",
-        predecessor: "att-mob-stop-prior",
-      }),
-      provider: "fakturoid",
-      contactsImported: 1,
-      documentsImported: 1,
-      paymentsImported: 0,
-      expensesImported: 0,
-      warnings: [],
-    });
-  onStatus = () =>
-    Response.json(
-      makeStatus({
-        state: "stopped",
-        action: "review",
-        reference: "req-mob-stop-prior",
-        attemptId: "att-mob-stop-prior",
-        committed: 1,
-        stopped: 1,
-        fulfilled: 1,
-        reason: "duplicate_number",
-        warnings: [
+    const openSummary = makeSessionSummary({ id: "sess-open", state: "review", issues: 2 });
+    sessionsList = [openSummary, expiredSummary];
+    sessionById.set(
+      "sess-expired",
+      makeSessionView({
+        id: "sess-expired",
+        state: "expired",
+        openUntil: null,
+        closedAt: "2027-01-19T14:30:00.000Z",
+        open: [],
+        files: [],
+        notAdded: [
           {
-            entity: "document",
-            externalId: "inv-mob-secret",
-            documentNumber: "FV-MOB-PRIVATE",
-            contactName: "Secret Mobile Client",
-            code: "document.unsupported_type",
-            message: "Unsupported",
+            item: {
+              key: "document:left-1",
+              kind: "document",
+              number: "FV-2026-070",
+              name: "Eva Malá",
+              total: money("4200"),
+              date: isoDate("2026-12-10"),
+            },
+            outcome: "not_imported",
+            record: null,
           },
         ],
       }),
     );
 
-  const copy = importCopy("en");
-  const outcomeCopy = importOutcomeCopy("en");
-  await root.render(null);
-  await root.render(
-    <MobileImportHost storage={mem.storage}>
-      <ImportWizard />
-    </MobileImportHost>,
-  );
+    await mountWizard(storage);
 
-  await waitForRender({
-    check: () => Str.includes(outcomeCopy.startCorrection)(root.container().textContent ?? ""),
-    attempts: 200,
-    label: "recovered stopped outcome with correction action",
-  });
-  // Private warnings are restored in UI from authorized status but never cached in storage.
-  expect(root.container().textContent).toContain(copy.share);
-  const persistedRaw = mem.data.get(slot) ?? "";
-  expect(persistedRaw).not.toBe("");
-  expect(persistedRaw).not.toContain("warnings");
-  expect(persistedRaw).not.toContain("FV-MOB-PRIVATE");
-  expect(persistedRaw).not.toContain("Secret Mobile Client");
+    await waitForText("Open imports");
+    const content = root.container().textContent ?? "";
+    expect(content).toContain("Start another import");
+    expect(content).toContain("Fakturoid · 2 issues need review");
+    expect(content).toContain("Fakturoid · Import closed");
 
-  // Explicitly start correction after reviewing the outcome.
-  await tapText(outcomeCopy.startCorrection);
-  await tapText(copy.addFiles);
-  await tapText(copy.continue);
-  await waitForRender({
-    check: () => Str.includes(outcomeCopy.correctionNotice)(root.container().textContent ?? ""),
-    attempts: 200,
-    label: "correction notice on preview",
-  });
-  await tapText(copy.start);
-  await waitForRender({
-    check: () => Str.includes("req-mob-corr-done")(root.container().textContent ?? ""),
-    attempts: 200,
-    label: "correction completed",
+    await pressText("View summary");
+    await waitForText("This import has closed");
+    expect(root.container().textContent).toContain("There was no activity for 30 days");
+
+    await press(findByTestId("closed-not-imported-toggle"), "view not imported");
+    expect(root.container().textContent).toContain("FV-2026-070");
+
+    await pressText("Back to imports");
+    await waitForRender({
+      check: () => Arr.some(requests, (r) => Str.endsWith("/sess-expired/acknowledge")(r.path)),
+      attempts: 100,
+      label: "acknowledge called",
+    });
+    await waitForRender({
+      check: () => !Str.includes("Import closed")(root.container().textContent ?? ""),
+      attempts: 100,
+      label: "expired removed after ack",
+    });
   });
 
-  expect(Arr.filter(requests, (r) => r.endpoint === "prepare")).toEqual([
-    {
-      endpoint: "prepare",
-      body: {
-        provider: "fakturoid",
-        files: [file],
-        include: { contacts: true, documents: true, payments: true, expenses: false },
-        predecessor: "att-mob-stop-prior",
-      },
-    },
-  ]);
-  expect(Arr.filter(requests, (r) => r.endpoint === "execute")).toEqual([
-    {
-      endpoint: "execute",
-      body: {
-        provider: "fakturoid",
-        files: [file],
-        include: { contacts: true, documents: true, payments: true, expenses: false },
-        predecessor: "att-mob-stop-prior",
-        handle: "handle-mob-corr-next",
-      },
-    },
-  ]);
-});
-
-function makeGate<A>() {
-  const deferred = Deferred.makeUnsafe<A>();
-  return {
-    wait: () => Deferred.await(deferred).pipe(Effect.runPromise),
-    resolve: (value: A) => Deferred.succeed(deferred, value).pipe(Effect.runSync),
-  };
-}
-
-const makeTestApiRunner = () =>
-  makeSessionApiRunner({
-    origin: server.url.origin,
-    credentials: credentialsFor(null),
-    acceptLanguage: () => "en",
-    userId: USER_A,
-    ephemeral: true,
-  });
-
-const seedHistoricPendingSlot = (data: Map<string, string>, slot: string, handle: string): void => {
-  const encoded = encodePendingImport({
-    handle,
-    provider: "fakturoid",
-    include: { contacts: true, documents: true, payments: false, expenses: false },
-    phase: "submitted",
-    updatedAt: "2026-12-20T12:00:00.000Z",
-    reference: "req-historic-secret",
-    attemptId: "att-historic-secret",
-    delivery: "transport_failure",
-    status: makeStatus({
-      state: "stopped",
-      action: "support",
-      reference: "req-historic-secret",
-      attemptId: "att-historic-secret",
-      committed: 4,
-      created: 4,
-      fulfilled: 4,
-      stopped: 2,
-      operation: "document.edit",
-      reason: "duplicate_number",
-    }),
-  });
-  if (Option.isNone(encoded)) throw new Error("Expected encoded historic pending record");
-  data.set(slot, encoded.value);
-};
-
-test("withholds historic counts, reasons, references and delivery on restart status 503 and transport failure while preserving private handle for recheck", async () => {
-  requests.length = 0;
-  onInspect = null;
-  onPrepare = null;
-  onExecute = null;
-  const mem = makeMemoryStorage();
-  const slot = importRecoverySlot({ userId: USER_A, workspaceId: workspace.id });
-  if (slot === null) throw new Error("Expected scoped slot");
-  const outcomeCopy = importOutcomeCopy("en");
-  const dupReason = Option.getOrThrow(Rec.get(outcomeCopy.reasons, "duplicate_number"));
-  const editOp = Option.getOrThrow(Rec.get(outcomeCopy.operations, "document.edit"));
-
-  // Case 1: 503 Unavailable during restart recovery.
-  seedHistoricPendingSlot(mem.data, slot, "handle-mob-503-restart");
-  let calls = 0;
-  onStatus = () => {
-    calls += 1;
-    if (calls === 1) {
-      return Response.json(
-        { _tag: "Unavailable", dependency: "database", retryAfterSeconds: 5 },
-        { status: 503, headers: { "x-request-id": "req-503-transient" } },
-      );
-    }
-    return Response.json(
-      makeStatus({
-        state: "stopped",
-        action: "review",
-        reference: "req-authorized-after-503",
-        attemptId: "att-authorized-after-503",
-        committed: 2,
-        stopped: 1,
-      }),
-    );
-  };
-
-  await root.render(null);
-  await root.render(
-    <MobileImportHost storage={mem.storage}>
-      <ImportWizard />
-    </MobileImportHost>,
-  );
-  await waitForRender({
-    check: () =>
-      Str.includes(outcomeCopy.lookupErrors.unavailable)(root.container().textContent ?? ""),
-    attempts: 200,
-    label: "503 unavailable restart banner",
-  });
-  const unavailableText = root.container().textContent ?? "";
-  expect(unavailableText).toContain(outcomeCopy.recoveredNotice);
-  expect(unavailableText).toContain(outcomeCopy.checkStatus);
-  expect(unavailableText).not.toContain("req-historic-secret");
-  expect(unavailableText).not.toContain("att-historic-secret");
-  expect(unavailableText).not.toContain("req-503-transient");
-  expect(unavailableText).not.toContain("handle-mob-503-restart");
-  expect(unavailableText).not.toContain(dupReason);
-  expect(unavailableText).not.toContain(editOp);
-  expect(unavailableText).not.toContain(outcomeCopy.counts.committed);
-  expect(unavailableText).not.toContain(outcomeCopy.delivery.transport_failure);
-  expect(unavailableText).not.toContain(outcomeCopy.copyReference);
-  expect(unavailableText).not.toContain(outcomeCopy.startCorrection);
-  expect(mem.data.has(slot)).toBe(true);
-
-  // Recheck uses the preserved private handle and restores authorized details, rewriting storage to opaque metadata only.
-  await tapText(outcomeCopy.checkStatus);
-  await waitForRender({
-    check: () => Str.includes("req-authorized-after-503")(root.container().textContent ?? ""),
-    attempts: 200,
-    label: "authorized status after 503 recheck",
-  });
-  expect(Arr.filter(requests, (r) => r.endpoint === "status")).toEqual([
-    { endpoint: "status", body: { reference: "handle-mob-503-restart" } },
-    { endpoint: "status", body: { reference: "handle-mob-503-restart" } },
-  ]);
-  const persistedAfterOk = mem.data.get(slot) ?? "";
-  expect(persistedAfterOk).toContain("handle-mob-503-restart");
-  expect(persistedAfterOk).not.toContain("req-authorized-after-503");
-  expect(persistedAfterOk).not.toContain("att-authorized-after-503");
-  expect(persistedAfterOk).not.toContain('"status"');
-
-  // Case 2: Transport failure (network drop / Offline) during restart recovery.
-  requests.length = 0;
-  seedHistoricPendingSlot(mem.data, slot, "handle-mob-transport-restart");
-  onStatus = () =>
-    Response.json(
-      makeStatus({
-        state: "completed",
-        action: "done",
-        reference: "req-authorized-after-transport",
-        attemptId: "att-authorized-after-transport",
-      }),
-    );
-  const baseRunner = makeTestApiRunner();
-  let dropNextStatus = true;
-  const flakyRunner: ApiRunner = {
-    ...baseRunner,
-    run: (call) => {
-      if (dropNextStatus) {
-        dropNextStatus = false;
-        return Promise.resolve(err({ _tag: "Offline" }));
+  test("failed startSession reuses the exact same requestKey on retry, never generating a blind new key", async () => {
+    const { storage } = makeMemoryStorage();
+    const seenKeys: string[] = [];
+    let attempt = 0;
+    onStartSession = (body) => {
+      attempt += 1;
+      if (Predicate.isObject(body)) {
+        const key: unknown = Reflect.get(body, "requestKey");
+        if (Predicate.isString(key)) seenKeys.push(key);
       }
-      return baseRunner.run(call);
-    },
-  };
+      if (attempt === 1) {
+        return Response.json(
+          {
+            _tag: "Unavailable",
+            code: "Unavailable",
+            message: "Worker busy",
+            dependency: "worker",
+          },
+          { status: 503 },
+        );
+      }
+      return jsonSession(makeSessionView({ id: "sess-started", state: "running", open: [] }));
+    };
 
-  try {
-    await root.render(null);
-    await root.render(
-      <MobileImportHost storage={mem.storage} apiOverride={flakyRunner}>
-        <ImportWizard />
-      </MobileImportHost>,
-    );
+    await mountWizard(storage);
+
+    await pressLabel("Fakturoid");
+    await pressText("Add files");
+    await waitForText("invoices.xml");
+    await pressText("Continue to preview");
+    await waitForText("Ready to import");
+
+    await pressText("Start import");
     await waitForRender({
       check: () =>
-        Str.includes(outcomeCopy.lookupErrors.transport)(root.container().textContent ?? ""),
+        seenKeys.length === 1 && Str.includes("Try again")(root.container().textContent ?? ""),
       attempts: 200,
-      label: "transport failure restart banner",
+      label: "startSession failure banner",
     });
-    const transportText = root.container().textContent ?? "";
-    expect(transportText).toContain(outcomeCopy.recoveredNotice);
-    expect(transportText).toContain(outcomeCopy.checkStatus);
-    expect(transportText).not.toContain("req-historic-secret");
-    expect(transportText).not.toContain("att-historic-secret");
-    expect(transportText).not.toContain("handle-mob-transport-restart");
-    expect(transportText).not.toContain(dupReason);
-    expect(transportText).not.toContain(editOp);
-    expect(transportText).not.toContain(outcomeCopy.counts.committed);
-    expect(transportText).not.toContain(outcomeCopy.delivery.transport_failure);
-    expect(transportText).not.toContain(outcomeCopy.copyReference);
-    expect(mem.data.has(slot)).toBe(true);
+    expect(seenKeys).toHaveLength(1);
 
-    // Recheck once connectivity returns using the preserved private handle.
-    await tapText(outcomeCopy.checkStatus);
-    await waitForRender({
-      check: () =>
-        Str.includes("req-authorized-after-transport")(root.container().textContent ?? ""),
-      attempts: 200,
-      label: "authorized status after transport recheck",
-    });
-    expect(Arr.filter(requests, (r) => r.endpoint === "status")).toEqual([
-      { endpoint: "status", body: { reference: "handle-mob-transport-restart" } },
-    ]);
-    expect(mem.data.has(slot)).toBe(false);
-  } finally {
-    await baseRunner.dispose();
-  }
-});
-
-test("withholds previous counts, cause, references and warnings on open outcome after a failed manual status refresh", async () => {
-  requests.length = 0;
-  onInspect = null;
-  onPrepare = null;
-  onExecute = null;
-  const mem = makeMemoryStorage();
-  const slot = importRecoverySlot({ userId: USER_A, workspaceId: workspace.id });
-  if (slot === null) throw new Error("Expected scoped slot");
-  const encoded = encodePendingImport({
-    handle: "handle-mob-open-refresh",
-    provider: "fakturoid",
-    include: { contacts: true, documents: true, payments: false, expenses: false },
-    phase: "submitted",
-    updatedAt: "2026-12-20T12:00:00.000Z",
+    await pressText("Start import");
+    await waitForText("Importing from Fakturoid");
+    expect(seenKeys).toHaveLength(2);
+    expect(seenKeys[1]).toBe(seenKeys[0]);
   });
-  if (Option.isNone(encoded)) throw new Error("Expected encoded pending record");
-  mem.data.set(slot, encoded.value);
 
-  const outcomeCopy = importOutcomeCopy("en");
-  const copy = importCopy("en");
-  const dupReason = Option.getOrThrow(Rec.get(outcomeCopy.reasons, "duplicate_number"));
-  let calls = 0;
-  onStatus = () => {
-    calls += 1;
-    if (calls === 1) {
-      return Response.json(
-        makeStatus({
-          state: "stopped",
-          action: "review",
-          reference: "req-open-before-503",
-          attemptId: "att-open-before-503",
-          committed: 2,
-          stopped: 1,
-          reason: "duplicate_number",
-          operation: "document.edit",
-          warnings: [
-            {
-              entity: "document",
-              externalId: "inv-open-1",
-              documentNumber: "FV-OPEN-1",
-              code: "document.unsupported_type",
-              message: "Unsupported",
-            },
-          ],
-        }),
+  test("turning off contacts clears payments and blocks Start when the files hold no expenses", async () => {
+    const { storage } = makeMemoryStorage();
+    await mountWizard(storage);
+    await pressLabel("Fakturoid");
+    await pressText("Add files");
+    await waitForText("invoices.xml");
+    await pressText("Continue to preview");
+    await waitForText("Ready to import");
+
+    const switchFor = (label: string): Element => {
+      const node = Arr.findFirst(
+        Array.from(root.container().querySelectorAll("*")),
+        (candidate) =>
+          reactProp(candidate, "accessibilityLabel") === label &&
+          Predicate.isFunction(reactProp(candidate, "onValueChange")),
       );
-    }
-    if (calls === 2) {
-      return Response.json(
-        { _tag: "Unavailable", dependency: "database" },
-        { status: 503, headers: { "x-request-id": "req-refresh-503" } },
-      );
-    }
-    return Response.json(
-      makeStatus({
-        state: "completed",
-        action: "done",
-        reference: "req-open-reauthorized",
-        attemptId: "att-open-reauthorized",
-        committed: 3,
-        fulfilled: 3,
-      }),
-    );
-  };
-
-  await root.render(null);
-  await root.render(
-    <MobileImportHost storage={mem.storage}>
-      <ImportWizard />
-    </MobileImportHost>,
-  );
-  await waitForRender({
-    check: () => Str.includes("req-open-before-503")(root.container().textContent ?? ""),
-    attempts: 200,
-    label: "initial authorized open outcome",
-  });
-  expect(root.container().textContent).toContain(dupReason);
-  expect(root.container().textContent).toContain(copy.share);
-  expect(root.container().textContent).toContain(outcomeCopy.startCorrection);
-
-  await tapText(outcomeCopy.checkStatus);
-  await waitForRender({
-    check: () =>
-      Str.includes(outcomeCopy.lookupErrors.unavailable)(root.container().textContent ?? ""),
-    attempts: 200,
-    label: "open outcome after 503 refresh",
-  });
-  const failedRefreshText = root.container().textContent ?? "";
-  expect(failedRefreshText).toContain(outcomeCopy.checkStatus);
-  expect(failedRefreshText).not.toContain("req-open-before-503");
-  expect(failedRefreshText).not.toContain("att-open-before-503");
-  expect(failedRefreshText).not.toContain("req-refresh-503");
-  expect(failedRefreshText).not.toContain("handle-mob-open-refresh");
-  expect(failedRefreshText).not.toContain(dupReason);
-  expect(failedRefreshText).not.toContain(outcomeCopy.counts.committed);
-  expect(failedRefreshText).not.toContain(copy.share);
-  expect(failedRefreshText).not.toContain(outcomeCopy.startCorrection);
-  expect(failedRefreshText).not.toContain(outcomeCopy.copyReference);
-  expect(mem.data.has(slot)).toBe(true);
-
-  await tapText(outcomeCopy.checkStatus);
-  await waitForRender({
-    check: () => Str.includes("req-open-reauthorized")(root.container().textContent ?? ""),
-    attempts: 200,
-    label: "reauthorized after subsequent refresh",
-  });
-  expect(mem.data.has(slot)).toBe(false);
-});
-
-test("prevents any submission from overwriting a live recovery slot across held execution, simultaneous submission, completion and restart", async () => {
-  requests.length = 0;
-  onInspect = null;
-  const mem = makeMemoryStorage();
-  const separateStorage = makeStorageOverMap(mem.data);
-  const slot = importRecoverySlot({ userId: USER_A, workspaceId: workspace.id });
-  if (slot === null) throw new Error("Expected scoped slot");
-  const api = makeTestApiRunner();
-
-  let prepareCalls = 0;
-  onPrepare = () => {
-    prepareCalls += 1;
-    return Response.json({ handle: `handle-held-${prepareCalls}` });
-  };
-  const executeEntered = makeGate<void>();
-  const firstExecuteResponse = makeGate<Response>();
-  onExecute = () => {
-    executeEntered.resolve(undefined);
-    return firstExecuteResponse.wait();
-  };
-  onStatus = () =>
-    Response.json(
-      makeStatus({
-        state: "running",
-        action: "wait",
-        reference: "req-held-running",
-        attemptId: "att-held-running",
-        committed: 1,
-        inProgress: 1,
-        fulfilled: 1,
-      }),
-    );
-
-  const include = { contacts: true, documents: true, payments: false, expenses: false };
-  const baseInput = {
-    api,
-    userId: USER_A,
-    workspaceId: workspace.id,
-    provider: "fakturoid" as const,
-    files: [file] as const,
-    include,
-    predecessor: null,
-    previewWarnings: [],
-  };
-
-  try {
-    // 1. Start submission 1 and hold its execute response in-flight.
-    const firstPromise = Effect.runPromise(
-      runPreparedNativeExecute({ ...baseInput, storage: mem.storage }),
-    );
-    await executeEntered.wait();
-
-    const storedWhileHeld = decodePendingImport(mem.data.get(slot) ?? "");
-    expect(Option.isSome(storedWhileHeld) && storedWhileHeld.value.handle).toBe("handle-held-1");
-
-    // 2. Second simultaneous submission (both same storage and a separate wrapper over the same store) is rejected pre-admission.
-    const secondSameStorage = await Effect.runPromise(
-      runPreparedNativeExecute({ ...baseInput, storage: mem.storage }),
-    );
-    expect(secondSameStorage).toEqual({
-      _tag: "PreAdmissionFailed",
-      failure: { requestId: null, delivery: null, reason: "local_storage" },
-    });
-    const secondSeparateStorage = await Effect.runPromise(
-      runPreparedNativeExecute({ ...baseInput, storage: separateStorage }),
-    );
-    expect(secondSeparateStorage).toEqual({
-      _tag: "PreAdmissionFailed",
-      failure: { requestId: null, delivery: null, reason: "local_storage" },
-    });
-    expect(Arr.filter(requests, (r) => r.endpoint === "prepare")).toHaveLength(1);
-    expect(Arr.filter(requests, (r) => r.endpoint === "execute")).toHaveLength(1);
-
-    // 3. Unowned completion/cleanup calls cannot erase the live held handle.
-    await Effect.runPromise(
-      clearPendingImport({ storage: mem.storage, slot, handle: "handle-other" }),
-    );
-    await Effect.runPromise(clearPendingImport({ storage: mem.storage, slot, handle: null }));
-    await Effect.runPromise(
-      updatePendingAfterStatus({
-        storage: mem.storage,
-        slot,
-        handle: "handle-other",
-        status: makeStatus({ state: "completed", unknown: 0 }),
-      }),
-    );
-    const stillHeld = decodePendingImport(mem.data.get(slot) ?? "");
-    expect(Option.isSome(stillHeld) && stillHeld.value.handle).toBe("handle-held-1");
-
-    // 4. Restart while execution 1 is held recovers handle-held-1.
-    await root.render(null);
-    await root.render(
-      <MobileImportHost storage={mem.storage}>
-        <ImportWizard />
-      </MobileImportHost>,
-    );
-    await waitForRender({
-      check: () => Str.includes("req-held-running")(root.container().textContent ?? ""),
-      attempts: 200,
-      label: "recovered held handle after restart",
-    });
-    expect(Arr.filter(requests, (r) => r.endpoint === "status")).toEqual([
-      { endpoint: "status", body: { reference: "handle-held-1" } },
-    ]);
-
-    // 5. Release held execution 1 with an incomplete stopped outcome; handle-held-1 stays live and still blocks a new submission.
-    firstExecuteResponse.resolve(
-      Response.json({
-        outcome: makeStatus({
-          state: "stopped",
-          action: "review",
-          reference: "req-held-stopped",
-          attemptId: "att-held-stopped",
-          committed: 1,
-          stopped: 1,
-        }),
-        provider: "fakturoid",
-        contactsImported: 1,
-        documentsImported: 0,
-        paymentsImported: 0,
-        expensesImported: 0,
-        warnings: [],
-      }),
-    );
-    const firstResult = await firstPromise;
-    expect(firstResult._tag).toBe("Outcome");
-    const afterStopped = decodePendingImport(mem.data.get(slot) ?? "");
-    expect(Option.isSome(afterStopped) && afterStopped.value.handle).toBe("handle-held-1");
-
-    const thirdAfterStopped = await Effect.runPromise(
-      runPreparedNativeExecute({ ...baseInput, storage: mem.storage }),
-    );
-    expect(thirdAfterStopped._tag).toBe("PreAdmissionFailed");
-    expect(Arr.filter(requests, (r) => r.endpoint === "prepare")).toHaveLength(1);
-
-    // 6. Simultaneous pre-persist race while prepare is held: only the first caller acquires the slot.
-    await Effect.runPromise(
-      clearPendingImport({ storage: mem.storage, slot, handle: "handle-held-1" }),
-    );
-    expect(mem.data.has(slot)).toBe(false);
-
-    const prepareEntered = makeGate<void>();
-    const heldPrepare = makeGate<Response>();
-    onPrepare = () => {
-      prepareEntered.resolve(undefined);
-      return heldPrepare.wait();
+      return Option.getOrThrow(node);
     };
-    onExecute = () =>
-      Response.json({
-        outcome: makeStatus({ state: "completed", unknown: 0 }),
-        provider: "fakturoid",
-        contactsImported: 1,
-        documentsImported: 1,
-        paymentsImported: 0,
-        expensesImported: 0,
-        warnings: [],
+    expect(reactProp(switchFor("Payments"), "value")).toBe(true);
+    const toggle = reactProp(switchFor("Contacts"), "onValueChange");
+    if (!Predicate.isFunction(toggle)) throw new Error("expected the Contacts switch to toggle");
+    await act(() => {
+      toggle(false);
+    });
+    expect(reactProp(switchFor("Payments"), "value")).toBe(false);
+    expect(isDisabled(switchFor("Payments"))).toBe(true);
+    const start = findPressableByText("Start import");
+    if (start === undefined) throw new Error("expected the Start button");
+    expect(isDisabled(start)).toBe(true);
+
+    const toggleBack = reactProp(switchFor("Contacts"), "onValueChange");
+    if (!Predicate.isFunction(toggleBack)) throw new Error("expected the Contacts switch");
+    await act(() => {
+      toggleBack(true);
+    });
+    expect(reactProp(switchFor("Payments"), "value")).toBe(true);
+    const dropDocuments = reactProp(switchFor("Issued documents"), "onValueChange");
+    if (!Predicate.isFunction(dropDocuments)) throw new Error("expected the Documents switch");
+    await act(() => {
+      dropDocuments(false);
+    });
+    await pressText("Start import");
+    await waitForText("Importing from Fakturoid");
+    const posted = Arr.findFirst(
+      requests,
+      ({ method, path }) => method === "POST" && path === `${BASE}/sessions`,
+    );
+    expect(Option.getOrThrow(posted).body).toMatchObject({
+      include: { contacts: true, documents: false, payments: true, expenses: true },
+    });
+  });
+
+  test("ImportLossyDialog stays mounted through its exit animation when leaving lossy step", async () => {
+    const { storage } = makeMemoryStorage();
+    nextPickedFile = csvFile;
+    onInspect = () => Response.json(sampleLossyResult);
+
+    let pendingFinish: ((result: { finished: boolean }) => void) | undefined;
+    const timingSpy = spyOn(Animated, "timing").mockImplementation(() => ({
+      start: (done?: (result: { finished: boolean }) => void) => {
+        pendingFinish = done;
+      },
+      stop: () => undefined,
+      reset: () => undefined,
+    }));
+    const parallelSpy = spyOn(Animated, "parallel").mockImplementation(() => ({
+      start: (done?: (result: { finished: boolean }) => void) => {
+        pendingFinish = done;
+      },
+      stop: () => undefined,
+      reset: () => undefined,
+    }));
+
+    try {
+      await root.render(
+        <MobileImportHost storage={storage}>
+          <ImportWizard />
+        </MobileImportHost>,
+      );
+
+      await pressLabel("Fakturoid");
+      await pressText("Add files");
+      await waitForText("summary.csv");
+      await pressText("Continue to preview");
+      await waitForText("Incomplete format");
+      await act(() => {
+        pendingFinish?.({ finished: true });
       });
 
-    const raceFirst = Effect.runPromise(
-      runPreparedNativeExecute({ ...baseInput, storage: mem.storage }),
-    );
-    await prepareEntered.wait();
-    const raceSecond = await Effect.runPromise(
-      runPreparedNativeExecute({ ...baseInput, storage: mem.storage }),
-    );
-    expect(raceSecond._tag).toBe("PreAdmissionFailed");
-    heldPrepare.resolve(Response.json({ handle: "handle-race-winner" }));
-    const winner = await raceFirst;
-    expect(winner._tag).toBe("Completed");
-    expect(mem.data.has(slot)).toBe(false);
-
-    // 7. Late completion of a previously held submission cannot erase a newer live handle in the slot.
-    const lateEntered = makeGate<void>();
-    const heldLateExecute = makeGate<Response>();
-    let lateExecCalls = 0;
-    onPrepare = () =>
-      Response.json({ handle: lateExecCalls === 0 ? "handle-late-1" : "handle-live-2" });
-    onExecute = () => {
-      lateExecCalls += 1;
-      if (lateExecCalls === 1) {
-        lateEntered.resolve(undefined);
-        return heldLateExecute.wait();
-      }
-      return Response.json({
-        outcome: makeStatus({
-          state: "stopped",
-          action: "review",
-          reference: "req-live-2",
-          attemptId: "att-live-2",
-          committed: 1,
-          stopped: 1,
-        }),
-        provider: "fakturoid",
-        contactsImported: 1,
-        documentsImported: 0,
-        paymentsImported: 0,
-        expensesImported: 0,
-        warnings: [],
+      await pressText("Back");
+      expect(root.container().querySelector("modal")).not.toBeNull();
+      await act(() => {
+        pendingFinish?.({ finished: true });
       });
-    };
-    const lateSubmission = Effect.runPromise(
-      runPreparedNativeExecute({ ...baseInput, storage: mem.storage }),
-    );
-    await lateEntered.wait();
-    // Simulate explicit dismissal of handle-late-1 and a new submission from a second instance taking the slot.
-    await Effect.runPromise(
-      clearPendingImport({ storage: separateStorage, slot, handle: "handle-late-1" }),
-    );
-    const newerResult = await Effect.runPromise(
-      runPreparedNativeExecute({ ...baseInput, storage: separateStorage }),
-    );
-    expect(newerResult._tag).toBe("Outcome");
-    const liveSlotBeforeLateComplete = decodePendingImport(mem.data.get(slot) ?? "");
-    expect(
-      Option.isSome(liveSlotBeforeLateComplete) && liveSlotBeforeLateComplete.value.handle,
-    ).toBe("handle-live-2");
-
-    heldLateExecute.resolve(
-      Response.json({
-        outcome: makeStatus({ state: "completed", unknown: 0 }),
-        provider: "fakturoid",
-        contactsImported: 1,
-        documentsImported: 1,
-        paymentsImported: 0,
-        expensesImported: 0,
-        warnings: [],
-      }),
-    );
-    const lateDone = await lateSubmission;
-    expect(lateDone._tag).toBe("Completed");
-    const liveSlotAfterLateComplete = decodePendingImport(mem.data.get(slot) ?? "");
-    expect(Option.isSome(liveSlotAfterLateComplete) && liveSlotAfterLateComplete.value.handle).toBe(
-      "handle-live-2",
-    );
-  } finally {
-    await api.dispose();
-  }
-});
-
-test("renders canonical outcome UI on successful execute with matched/replayed/created/committed counts, warning report share and correction action", async () => {
-  requests.length = 0;
-  sharedReports.length = 0;
-  nextFile = file;
-  const mem = makeMemoryStorage();
-  const warnings = [
-    {
-      entity: "document" as const,
-      externalId: "inv-canon-skip-1",
-      documentNumber: "FV-CANON-SKIP",
-      contactName: "Skipped Client",
-      code: "document.unsupported_type",
-      message: "Unsupported",
-    },
-  ];
-  const canonicalOutcome = makeStatus({
-    state: "completed",
-    action: "review",
-    reference: "req-mob-canon-done",
-    attemptId: "att-mob-canon-done",
-    selected: 4,
-    fulfilled: 3,
-    committed: 1,
-    created: 0,
-    matched: 1,
-    replayed: 1,
-    skipped: 1,
-    unknown: 0,
-    warnings,
+      expect(root.container().querySelector("modal")).toBeNull();
+    } finally {
+      timingSpy.mockRestore();
+      parallelSpy.mockRestore();
+    }
   });
 
-  onInspect = () => Response.json(inspectResult);
-  onPrepare = () => Response.json({ handle: "handle-mob-canon" });
-  onExecute = () =>
-    Response.json({
-      outcome: canonicalOutcome,
-      provider: "fakturoid",
-      contactsImported: 1,
-      documentsImported: 0,
-      paymentsImported: 0,
-      expensesImported: 0,
-      warnings,
+  test("resolves NumberTaken (compare + line items + use existing), PossibleDuplicate, SavedWithDifferentNumber (03/03b/03c), and AmbiguousPayment (04/04b/04c)", async () => {
+    const { storage } = makeMemoryStorage();
+    const session = makeSessionView({
+      id: "sess-all",
+      open: [
+        sampleNumberTaken(),
+        samplePossibleDuplicate(),
+        sampleSavedNumber({ possibleDuplicate: true }),
+        sampleAmbiguousPayment({ overpaysBy: money("5000") }),
+      ],
+      issues: 4,
     });
-  onStatus = null;
+    sessionsList = [makeSessionSummary({ id: "sess-all", issues: 4 })];
+    sessionById.set("sess-all", session);
 
-  const copy = importCopy("en");
-  const outcomeCopy = importOutcomeCopy("en");
-  const expectedView = describeImportOutcome(
-    {
-      status: canonicalOutcome,
-      handle: null,
-      requestId: null,
-      delivery: null,
-      statusLookupError: null,
-      fallbackReason: null,
-      recovered: false,
-    },
-    "en",
-  );
+    const submittedResolutions: unknown[] = [];
+    onCheckSession = () =>
+      Response.json({ results: [{ key: "document:saved-58", problem: null }] });
+    onResolveSession = (body) => {
+      submittedResolutions.push(body);
+      return jsonSession(session);
+    };
 
-  await root.render(null);
-  await root.render(
-    <MobileImportHost storage={mem.storage}>
-      <ImportWizard />
-    </MobileImportHost>,
-  );
+    await mountWizard(storage);
 
-  await tapText("Fakturoid");
-  await tapText(copy.addFiles);
-  await tapText(copy.continue);
-  await tapText(copy.start);
+    await waitForText("Review issues");
+    await pressText("Review issues");
+    await waitForText("Resume on any device until");
+    expect(root.container().textContent).toContain("4 issues need review");
 
-  await waitForRender({
-    check: () => Str.includes("req-mob-canon-done")(root.container().textContent ?? ""),
-    attempts: 200,
-    label: "canonical done screen",
-  });
-  const text = root.container().textContent ?? "";
-  expect(text).toContain(expectedView.title);
-  expect(text).toContain(expectedView.badgeLabel);
-  expect(text).toContain(expectedView.actionText);
-  expect(text).toContain("att-mob-canon-done");
-  expect(text).toContain(outcomeCopy.counts.committed);
-  expect(text).toContain(outcomeCopy.counts.created);
-  expect(text).toContain(outcomeCopy.counts.selected);
-  expect(text).toContain(outcomeCopy.counts.fulfilled);
-  expect(text).toContain(outcomeCopy.counts.matched);
-  expect(text).toContain(outcomeCopy.counts.replayed);
-  expect(text).toContain(outcomeCopy.counts.skipped);
-  for (const item of expectedView.counts) {
-    expect(text).toContain(item.label);
-    expect(text).toContain(String(item.count));
-  }
-  expect(text).toContain(copy.share);
-  expect(text).toContain(outcomeCopy.startCorrection);
-  expect(text).toContain(copy.invoices);
-  expect(text).toContain(copy.restart);
-
-  // Warning report sharing still works on canonical done screen.
-  await tapText(copy.share);
-  await waitForRender({
-    check: () => sharedReports.length === 1,
-    attempts: 200,
-    label: "shared warning report",
-  });
-  expect(sharedReports[0]).toContain("FV-CANON-SKIP");
-
-  // Starting a correction from canonical done wires the completed attempt as predecessor.
-  await tapText(outcomeCopy.startCorrection);
-  await tapText(copy.addFiles);
-  await tapText(copy.continue);
-  await waitForRender({
-    check: () => Str.includes(outcomeCopy.correctionNotice)(root.container().textContent ?? ""),
-    attempts: 200,
-    label: "correction notice from canonical done",
-  });
-});
-
-test("preserves legacy done summary UI when execute response omits canonical outcome", async () => {
-  requests.length = 0;
-  nextFile = file;
-  const mem = makeMemoryStorage();
-  onInspect = () => Response.json(inspectResult);
-  onPrepare = () => Response.json({ handle: "handle-mob-legacy" });
-  onExecute = () =>
-    Response.json({
-      provider: "fakturoid",
-      contactsImported: 7,
-      documentsImported: 5,
-      paymentsImported: 3,
-      expensesImported: 2,
-      warnings: [
+    // 02: NumberTaken + expandable line items + UseExisting
+    await pressText("Compare invoices");
+    await waitForText("Is this the same invoice?");
+    await press(findByTestId("compare-lines-toggle"), "compare lines toggle");
+    expect(root.container().textContent).toContain("Design sprint");
+    await pressText("Use existing invoice and add payment");
+    await waitForText("4 issues need review");
+    expect(submittedResolutions[0]).toMatchObject({
+      revision: 3,
+      resolutions: [
         {
-          entity: "document",
-          externalId: "inv-legacy-1",
-          documentNumber: "FV-LEGACY-1",
-          code: "document.unsupported_type",
-          message: "Unsupported",
+          _tag: "UseExisting",
+          key: "document:inv-42",
+          payments: [
+            { key: "payment:p-1", effect: "already_recorded" },
+            { key: "payment:p-2", effect: "add" },
+          ],
         },
       ],
     });
-  onStatus = null;
 
-  const copy = importCopy("en");
-  await root.render(null);
-  await root.render(
-    <MobileImportHost storage={mem.storage}>
-      <ImportWizard />
-    </MobileImportHost>,
-  );
-
-  await tapText("Fakturoid");
-  await tapText(copy.addFiles);
-  await tapText(copy.continue);
-  await tapText(copy.start);
-
-  await waitForRender({
-    check: () => Str.includes(copy.complete)(root.container().textContent ?? ""),
-    attempts: 200,
-    label: "legacy done screen",
-  });
-  const text = root.container().textContent ?? "";
-  expect(text).toContain(copy.done);
-  expect(text).toContain(copy.contacts);
-  expect(text).toContain("7");
-  expect(text).toContain(copy.documents);
-  expect(text).toContain("5");
-  expect(text).toContain(copy.payments);
-  expect(text).toContain("3");
-  expect(text).toContain(copy.expenses);
-  expect(text).toContain("2");
-  expect(text).toContain(copy.share);
-  expect(text).toContain(copy.invoices);
-  expect(text).toContain(copy.restart);
-});
-
-test("withholds correction action while a stopped import still has unconfirmed mutations", async () => {
-  requests.length = 0;
-  onInspect = null;
-  onPrepare = null;
-  onExecute = null;
-  const mem = makeMemoryStorage();
-  const slot = importRecoverySlot({ userId: USER_A, workspaceId: workspace.id });
-  if (slot === null) throw new Error("Expected scoped slot");
-  const encoded = encodePendingImport({
-    handle: "handle-mob-uncertain-stop",
-    provider: "fakturoid",
-    include: { contacts: true, documents: true, payments: false, expenses: false },
-    phase: "submitted",
-    updatedAt: "2026-12-20T12:00:00.000Z",
-  });
-  if (Option.isNone(encoded)) throw new Error("Expected encoded pending record");
-  mem.data.set(slot, encoded.value);
-
-  onStatus = () =>
-    Response.json(
-      makeStatus({
-        state: "stopped",
-        action: "reconcile",
-        reference: "req-uncertain-stop",
-        attemptId: "att-uncertain-stop",
-        committed: 1,
-        stopped: 1,
-        unknown: 1,
-      }),
+    // 02b: PossibleDuplicate -> Import as separate invoice
+    const compareButtons = Arr.filter(pressableNodes(), (node) =>
+      Str.includes("Compare invoices")(node.textContent ?? ""),
     );
-
-  const outcomeCopy = importOutcomeCopy("en");
-  await root.render(null);
-  await root.render(
-    <MobileImportHost storage={mem.storage}>
-      <ImportWizard />
-    </MobileImportHost>,
-  );
-  await waitForRender({
-    check: () => Str.includes("req-uncertain-stop")(root.container().textContent ?? ""),
-    attempts: 200,
-    label: "stopped outcome with unknown mutations",
-  });
-  const text = root.container().textContent ?? "";
-  expect(text).not.toContain(outcomeCopy.startCorrection);
-  expect(text).toContain(outcomeCopy.checkStatus);
-});
-
-test.each([413, 503])(
-  "prepared status after HTTP %i offers preview only for confirmed rejection",
-  async (code) => {
-    requests.length = 0;
-    nextFile = file;
-    const mem = makeMemoryStorage();
-    onInspect = () => Response.json(inspectResult);
-    onPrepare = () => Response.json({ handle: "mob-prepared" });
-    onExecute = () =>
-      code === 413
-        ? Response.json({ _tag: "PayloadTooLarge", limitBytes: 1024 }, { status: 413 })
-        : Response.json({ _tag: "Unavailable", dependency: "database" }, { status: 503 });
-    onStatus = () =>
-      Response.json(makeStatus({ state: "prepared", committed: 0, unknown: 0, action: "wait" }));
-    await root.render(null);
-    await root.render(
-      <MobileImportHost storage={mem.storage}>
-        <ImportWizard />
-      </MobileImportHost>,
-    );
-    const copy = importCopy("en");
-    const outcome = importOutcomeCopy("en");
-    await tapText("Fakturoid");
-    await tapText(copy.addFiles);
-    await tapText(copy.continue);
-    await tapText(copy.start);
-    await waitForRender({
-      check: () => Str.includes(outcome.checkStatus)(root.container().textContent ?? ""),
-      attempts: 200,
-      label: "prepared status",
+    await press(compareButtons[1], "second Compare invoices");
+    await waitForText("Import as separate invoice");
+    await pressText("Import as separate invoice");
+    await waitForText("4 issues need review");
+    expect(submittedResolutions[1]).toMatchObject({
+      resolutions: [{ _tag: "ImportSeparately", key: "document:inv-dup" }],
     });
-    const text = root.container().textContent ?? "";
-    expect(Str.includes(outcome.backToPreview)(text)).toBe(code === 413);
-    expect(Str.includes(outcome.preparedNotStarted)(text)).toBe(code === 413);
-    expect(Str.includes(outcome.dismiss)(text)).toBe(code === 413);
-    expect(Str.includes(outcome.actions.support)(text)).toBe(code === 503);
-    expect(Str.includes(outcome.uncertaintyNoStatus)(text)).toBe(code === 503);
-    await root.render(null);
-    await root.render(
-      <MobileImportHost storage={mem.storage}>
-        <ImportWizard />
-      </MobileImportHost>,
-    );
-    await waitForRender({
-      check: () => Str.includes(outcome.recoveredNotice)(root.container().textContent ?? ""),
-      attempts: 200,
-      label: "recovered prepared attempt",
+
+    // 03c -> 03 -> 03b: SavedWithDifferentNumber possible duplicate -> review -> change saved number
+    await pressText("Review possible duplicate");
+    await waitForText("These may be the same invoice");
+    await pressText("Decide later");
+    await waitForText("4 issues need review");
+
+    await pressText("Review possible duplicate");
+    await pressText("Review possible duplicate");
+    await waitForText("Keep FV-2026-058");
+    await pressText("Change saved number");
+    await changeTextInput("saved-number-input", "FV-2026-043");
+    await waitForText("Available");
+    await pressText("Save new number");
+    await waitForText("4 issues need review");
+    expect(submittedResolutions[2]).toMatchObject({
+      resolutions: [{ _tag: "ChangeSavedNumber", key: "document:saved-58", number: "FV-2026-043" }],
     });
-    expect(Str.includes(outcome.dismiss)(root.container().textContent ?? "")).toBe(code === 413);
-  },
-);
+
+    // 04 -> 04c: AmbiguousPayment nothing preselected, overpayment explicit confirm
+    await pressText("Compare payments");
+    await waitForText("Is this the same payment?");
+    const confirmBefore = findPressableByText("Confirm choice");
+    expect(confirmBefore).toBeDefined();
+    expect(confirmBefore !== undefined && isDisabled(confirmBefore)).toBe(true);
+
+    await press(findByTestId("payment-choice-separate"), "separate payment choice");
+    await waitForText("This will overpay the invoice by");
+    await pressText("Record overpayment");
+    await waitForText("4 issues need review");
+    expect(submittedResolutions[3]).toMatchObject({
+      resolutions: [
+        {
+          _tag: "SeparatePayment",
+          key: "payment:amb-1",
+          overpaysBy: { currency: "CZK" },
+        },
+      ],
+    });
+  });
+
+  test("resolves InvalidField with inline check and bulk preview (05/05b/05c), Unsupported, and UnreadableFile (06/06b/06c), then lands on Summary", async () => {
+    const { storage } = makeMemoryStorage();
+    const fieldSession = makeSessionView({
+      id: "sess-fix",
+      open: [sampleInvalidDate(), sampleUnsupported(), sampleUnreadableFile()],
+      issues: 3,
+    });
+    sessionsList = [makeSessionSummary({ id: "sess-fix", issues: 3 })];
+    sessionById.set("sess-fix", fieldSession);
+
+    const submittedResolutions: unknown[] = [];
+    onCheckSession = () => Response.json({ results: [] });
+    onResolveSession = (body) => {
+      submittedResolutions.push(body);
+      return jsonSession(fieldSession);
+    };
+
+    let previewAttempt = 0;
+    onPreviewFile = () => {
+      previewAttempt += 1;
+      return jsonReplacePreview(
+        previewAttempt === 1 ? sampleReplacePreviewWrong : sampleReplacePreviewOk,
+      );
+    };
+    onReplaceFile = () =>
+      jsonSession(
+        makeCompletedSession([
+          {
+            item: {
+              key: "document:inv-42",
+              kind: "document",
+              number: "FV-2026-042",
+              name: "Studio Lípa",
+              total: money("12400"),
+              date: isoDate("2026-12-01"),
+            },
+            outcome: "matched",
+            record: { document: docId("42") },
+          },
+          {
+            item: {
+              key: "contact:c-1",
+              kind: "contact",
+              number: null,
+              name: "Studio Lípa",
+              total: null,
+              date: null,
+            },
+            outcome: "matched",
+            record: { contact: contactId("1") },
+          },
+          {
+            item: {
+              key: "expense:e-1",
+              kind: "expense",
+              number: "EXP-1",
+              name: "Supplier",
+              total: money("500"),
+              date: isoDate("2026-12-03"),
+            },
+            outcome: "matched",
+            record: { expense: expenseId("1") },
+          },
+        ]),
+      );
+
+    await mountWizard(storage);
+
+    await pressText("Review issues");
+    await pressText("Fix date");
+    await waitForText("Enter a day from 1 to 30 for November.");
+    const submitInvalid = findPressableByText("Import this invoice");
+    expect(submitInvalid !== undefined && isDisabled(submitInvalid)).toBe(true);
+
+    // Open DateField -> switch to manual input -> enter 2026-11-30 -> confirm
+    await press(findByTestId("field-fix-date"), "date picker trigger");
+    await press(findByTestId("field-fix-date-toggle-mode"), "manual date mode");
+    await changeTextInput("field-fix-date-manual-input", "2026-11-30");
+    await press(findByTestId("field-fix-date-manual-confirm"), "confirm date");
+    await waitForText("Only this invoice will use the new date.");
+
+    // Open bulk preview (05b), uncheck one row, and submit remaining 2
+    await pressText("Preview bulk fix");
+    await waitForText("Preview due date changes");
+    await press(findByTestId("bulk-row-document:inv-53"), "uncheck inv-53");
+    await waitForText("The unselected invoice will stay in review.");
+    await pressText("Import 2 invoices");
+    await waitForText("3 issues need review");
+    expect(submittedResolutions[0]).toMatchObject({
+      resolutions: [
+        { _tag: "Edit", key: "document:inv-51", edits: [{ field: "dueOn", value: "2026-11-30" }] },
+        { _tag: "Edit", key: "document:inv-52", edits: [{ field: "dueOn", value: "2026-11-30" }] },
+      ],
+    });
+
+    // Unsupported -> skip item
+    await pressText("Review item");
+    await waitForText("Item can’t be imported");
+    await pressText("Skip item");
+    await waitForText("3 issues need review");
+    expect(submittedResolutions[1]).toMatchObject({
+      resolutions: [{ _tag: "Skip", key: "document:unsup-1" }],
+    });
+
+    // UnreadableFile: wrong file (06c) -> valid preview (06b) -> replace -> Summary (09b)
+    await pressText("Replace file");
+    await waitForText("Replace the invoice file");
+    await pressText("Choose replacement file");
+    await waitForText("This is a contact export. Choose an invoice file.");
+    await pressText("Choose a different file");
+    await waitForText("Review replacement file");
+    await press(findByTestId("preview-group-ready"), "expand ready items");
+    expect(root.container().textContent).toContain("FV-2026-099");
+    await pressText("Import 1 item");
+
+    await waitForText("Import complete");
+    expect(root.container().textContent).toContain("Not added");
+    await pressText("View invoice");
+    expect(routerPushCalls[0]).toContain(docId("42"));
+    await pressText("Go to invoices");
+    expect(routerReplaceCalls.at(-1)).toBe("/w/acme/documents");
+  });
+
+  test("stale revision refetches, informs the user, and preserves what they typed", async () => {
+    const { storage } = makeMemoryStorage();
+    const initial = makeSessionView({
+      id: "sess-stale",
+      revision: 3,
+      open: [sampleSavedNumber()],
+      issues: 1,
+    });
+    const updated = makeSessionView({
+      id: "sess-stale",
+      revision: 4,
+      open: [sampleSavedNumber()],
+      issues: 1,
+    });
+    sessionsList = [makeSessionSummary({ id: "sess-stale", issues: 1 })];
+    sessionById.set("sess-stale", initial);
+
+    let resolveAttempts = 0;
+    onCheckSession = () =>
+      Response.json({ results: [{ key: "document:saved-58", problem: null }] });
+    onResolveSession = (body) => {
+      resolveAttempts += 1;
+      if (resolveAttempts === 1) {
+        sessionById.set("sess-stale", updated);
+        return Response.json(
+          { _tag: "Conflict", reason: "revision_changed", message: "stale" },
+          { status: 409 },
+        );
+      }
+      expect(body).toMatchObject({ revision: 4 });
+      return jsonSession(makeCompletedSession());
+    };
+
+    await mountWizard(storage);
+
+    await pressText("Review issues");
+    await pressText("Review number");
+    await pressText("Change saved number");
+    await changeTextInput("saved-number-input", "FV-2026-099");
+    await waitForText("Available");
+
+    await pressText("Save new number");
+    await waitForText("This import changed on another device");
+    // Input preserves what the person typed!
+    const input = findByTestId("saved-number-input");
+    expect(input !== undefined ? reactProp(input, "value") : null).toBe("FV-2026-099");
+
+    // Second save sends revision 4 and completes!
+    await pressText("Save new number");
+    await waitForText("Import complete");
+  });
+
+  test("lost reply on resolve refetches before allowing retry; blocks submit if refetch also fails until Reload succeeds", async () => {
+    const { storage } = makeMemoryStorage();
+    const open = makeSessionView({
+      id: "sess-lost",
+      revision: 5,
+      open: [sampleUnsupported()],
+      issues: 1,
+    });
+    sessionsList = [makeSessionSummary({ id: "sess-lost", issues: 1 })];
+    sessionById.set("sess-lost", open);
+
+    let getFailures = 0;
+    onResolveSession = () =>
+      Response.json({ _tag: "Unavailable", dependency: "db" }, { status: 503 });
+    onGetSession = (id) => {
+      getFailures += 1;
+      // First getSession opens the screen; second is the automatic refetch after failed resolve -> fail it!
+      if (getFailures === 2) {
+        return Response.json({ _tag: "Unavailable", dependency: "db" }, { status: 503 });
+      }
+      const found = sessionById.get(id);
+      return found === undefined ? new Response("Not Found", { status: 404 }) : jsonSession(found);
+    };
+
+    await mountWizard(storage);
+
+    await pressText("Review issues");
+    await pressText("Review item");
+    await pressText("Skip item");
+
+    // Both resolve and automatic refetch failed -> Reload import shown and Skip button disabled (no blind retry!)
+    await waitForText("Reload import");
+    const skipBtn = findPressableByText("Skip item");
+    expect(skipBtn !== undefined && isDisabled(skipBtn)).toBe(true);
+
+    // Clicking Reload import succeeds and re-enables Skip item
+    await pressText("Reload import");
+    await waitForRender({
+      check: () => {
+        const btn = findPressableByText("Skip item");
+        return btn !== undefined && !isDisabled(btn);
+      },
+      attempts: 100,
+      label: "Skip re-enabled after reload",
+    });
+  });
+
+  test("pauses polling in background, refetches immediately on foreground, and tracks checking -> resumed -> match", async () => {
+    const { storage } = makeMemoryStorage();
+    const listeners = new Set<(state: AppStateStatus) => void>();
+    const appStateSpy = spyOn(AppState, "addEventListener").mockImplementation((ev, listener) => {
+      const onChange = (status: AppStateStatus) => {
+        if (ev === "change") Reflect.apply(listener, undefined, [status]);
+      };
+      listeners.add(onChange);
+      return {
+        remove: () => {
+          listeners.delete(onChange);
+        },
+      };
+    });
+
+    const checkingSession = makeSessionView({
+      id: "sess-poll",
+      state: "checking",
+      revision: 1,
+      settled: 59,
+      total: 60,
+      open: [],
+      issues: 0,
+      checking: {
+        item: {
+          key: "payment:p-check",
+          kind: "payment",
+          number: "FV-2026-019",
+          name: "Studio Lípa",
+          total: money("7400"),
+          date: isoDate("2026-12-14"),
+        },
+        document: docId("19"),
+        checkedAt: "2026-12-20T14:36:00.000Z",
+      },
+    });
+    const resumedSession = makeSessionView({
+      id: "sess-poll",
+      state: "running",
+      revision: 2,
+      settled: 54,
+      total: 60,
+      open: [],
+      issues: 0,
+      checking: null,
+    });
+
+    sessionsList = [makeSessionSummary({ id: "sess-poll", state: "checking", issues: 0 })];
+    sessionById.set("sess-poll", checkingSession);
+
+    try {
+      await root.render(
+        <MobileImportHost storage={storage}>
+          <ImportWizard />
+        </MobileImportHost>,
+      );
+
+      await pressText("View progress");
+      await waitForText("Checking one payment");
+
+      // Background the app
+      await act(() => {
+        for (const l of listeners) l("background");
+      });
+      const pollsBeforeForeground = Arr.filter(requests, (r) =>
+        Str.endsWith("/sessions/sess-poll")(r.path),
+      ).length;
+
+      // Update server to resumed running state and bring app to foreground
+      sessionById.set("sess-poll", resumedSession);
+      await act(() => {
+        for (const l of listeners) l("active");
+      });
+
+      await waitForText("Import resumed");
+      expect(root.container().textContent).toContain("We confirmed the payment was saved.");
+      const pollsAfterForeground = Arr.filter(requests, (r) =>
+        Str.endsWith("/sessions/sess-poll")(r.path),
+      ).length;
+      expect(pollsAfterForeground).toBeGreaterThan(pollsBeforeForeground);
+
+      // A slow answer from before the last change does not bring the old state back.
+      sessionById.set("sess-poll", checkingSession);
+      for (const status of ["background", "active"] as const) {
+        await act(() => {
+          for (const l of listeners) l(status);
+        });
+      }
+      await waitForRender({
+        check: () =>
+          Arr.filter(requests, (r) => Str.endsWith("/sessions/sess-poll")(r.path)).length >
+          pollsAfterForeground,
+        attempts: 100,
+        label: "another poll",
+      });
+      await act(() => Effect.runPromise(Effect.sleep("20 millis")));
+      expect(root.container().textContent).not.toContain("Checking one payment");
+    } finally {
+      appStateSpy.mockRestore();
+    }
+  });
+
+  test("Android hardware back walks bulk preview -> issue -> issue list -> imports -> system back, and abandon flows cleanly", async () => {
+    const { storage } = makeMemoryStorage();
+    const backHandlers: Array<() => boolean | undefined> = [];
+    const fireBack = () =>
+      Arr.last(backHandlers).pipe(
+        Option.map((fn) => fn()),
+        Option.getOrUndefined,
+      );
+    const backSpy = spyOn(BackHandler, "addEventListener").mockImplementation((_ev, listener) => {
+      const run = () => listener({ type: "hardwareBackPress", timeStamp: 0 });
+      backHandlers.push(run);
+      return {
+        remove: () => {
+          const idx = backHandlers.indexOf(run);
+          if (idx >= 0) backHandlers.splice(idx, 1);
+        },
+      };
+    });
+
+    const session = makeSessionView({ id: "sess-back", open: [sampleInvalidDate()], issues: 1 });
+    sessionsList = [makeSessionSummary({ id: "sess-back", issues: 1 })];
+    sessionById.set("sess-back", session);
+    onCheckSession = () => Response.json({ results: [] });
+
+    try {
+      await root.render(
+        <MobileImportHost storage={storage}>
+          <ImportWizard />
+        </MobileImportHost>,
+      );
+
+      // On choose, hardware back returns false (delegates to system back)
+      await waitForText("Open imports");
+      expect(fireBack()).toBe(false);
+
+      await pressText("Review issues");
+      await waitForText("Resume on any device until");
+      expect(root.container().textContent).toContain("1 issue needs review");
+
+      // Open details -> Abandon -> hardware back returns to issue list
+      await press(findByTestId("import-details-toggle"), "details toggle");
+      await waitForText("imp-ref-mobile-001");
+      await pressText("Abandon import");
+      await waitForText("Abandon this import?");
+      expect(root.container().textContent).not.toContain("files are deleted");
+
+      await act(() => {
+        expect(fireBack()).toBe(true);
+      });
+      await waitForText("1 issue needs review");
+
+      // Enter field fix -> enter bulk preview -> walk back step by step
+      await pressText("Fix date");
+      await press(findByTestId("field-fix-date"), "date trigger");
+      await press(findByTestId("field-fix-date-toggle-mode"), "manual mode");
+      await changeTextInput("field-fix-date-manual-input", "2026-11-30");
+      await press(findByTestId("field-fix-date-manual-confirm"), "confirm date");
+      await pressText("Preview bulk fix");
+      await waitForText("Preview due date changes");
+
+      // Bulk preview -> Field fix
+      await act(() => {
+        expect(fireBack()).toBe(true);
+      });
+      await waitForText("Fix due date");
+
+      // Field fix -> Issue list
+      await act(() => {
+        expect(fireBack()).toBe(true);
+      });
+      await waitForText("1 issue needs review");
+
+      // Issue list -> Choose / Open imports
+      await act(() => {
+        expect(fireBack()).toBe(true);
+      });
+      await waitForText("Open imports");
+    } finally {
+      backSpy.mockRestore();
+    }
+  });
+
+  test("every ImportIssue tag in the contract is actionable from the overview list with zero dead ends", async () => {
+    const { storage } = makeMemoryStorage();
+    const allIssues = allIssueTagsFixture();
+    const session = makeSessionView({
+      id: "sess-tags",
+      open: allIssues,
+      issues: allIssues.length,
+    });
+    sessionsList = [makeSessionSummary({ id: "sess-tags", issues: allIssues.length })];
+    sessionById.set("sess-tags", session);
+
+    await mountWizard(storage);
+
+    await pressText("Review issues");
+    await waitForText("Resume on any device until");
+    expect(root.container().textContent).toContain("7 issues need review");
+
+    const rowTestIds = [
+      "import-issue-row-document:inv-42",
+      "import-issue-row-document:inv-dup",
+      "import-issue-row-document:saved-58",
+      "import-issue-row-payment:amb-1",
+      "import-issue-row-document:inv-51",
+      "import-issue-row-document:unsup-1",
+      "import-issue-row-file:file-invoices",
+    ];
+    const openAndReturn = async (rowId: string) => {
+      const row = findByTestId(rowId);
+      expect(row, `row ${rowId} must render`).toBeDefined();
+      const action = row?.querySelector("pressable") ?? undefined;
+      await press(action, rowId);
+      expect(pressableNodes().length).toBeGreaterThanOrEqual(2);
+      await pressLabel("Import issues");
+      await waitForText("Resume on any device until");
+    };
+    await Arr.reduce(rowTestIds, Promise.resolve(), (chain, rowId) =>
+      chain.then(() => openAndReturn(rowId)),
+    );
+  });
+
+  test("checking -> review single AmbiguousPayment shows 07-match focus screen, and abandon finishes in-flight save check before closing", async () => {
+    const { storage } = makeMemoryStorage();
+    const listeners = new Set<(state: AppStateStatus) => void>();
+    const appStateSpy = spyOn(AppState, "addEventListener").mockImplementation((ev, listener) => {
+      const onChange = (status: AppStateStatus) => {
+        if (ev === "change") Reflect.apply(listener, undefined, [status]);
+      };
+      listeners.add(onChange);
+      return {
+        remove: () => {
+          listeners.delete(onChange);
+        },
+      };
+    });
+
+    const checkingSession = makeSessionView({
+      id: "sess-match",
+      state: "checking",
+      revision: 1,
+      settled: 59,
+      total: 60,
+      open: [],
+      issues: 0,
+      checking: {
+        item: {
+          key: "payment:amb-1",
+          kind: "payment",
+          number: "FV-2026-019",
+          name: "Studio Lípa",
+          total: money("7400"),
+          date: isoDate("2026-12-14"),
+        },
+        document: docId("19"),
+        checkedAt: "2026-12-20T14:36:00.000Z",
+      },
+    });
+    const singleMatchSession = makeSessionView({
+      id: "sess-match",
+      state: "review",
+      revision: 2,
+      settled: 59,
+      total: 60,
+      issues: 1,
+      open: [sampleAmbiguousPayment()],
+      checking: null,
+    });
+    const abandoningSession = makeSessionView({
+      id: "sess-match",
+      state: "abandoning",
+      revision: 3,
+      settled: 59,
+      total: 60,
+      issues: 0,
+      open: [],
+      checking: null,
+    });
+    const abandonedSession = makeSessionView({
+      id: "sess-match",
+      state: "abandoned",
+      revision: 4,
+      openUntil: null,
+      closedAt: "2026-12-20T15:10:00.000Z",
+      settled: 59,
+      total: 60,
+      issues: 0,
+      open: [],
+      files: [],
+    });
+
+    sessionsList = [makeSessionSummary({ id: "sess-match", state: "checking", issues: 0 })];
+    sessionById.set("sess-match", checkingSession);
+    onAbandonSession = () => {
+      sessionById.set("sess-match", abandoningSession);
+      return jsonSession(abandoningSession);
+    };
+
+    try {
+      await mountWizard(storage);
+      await pressText("View progress");
+      await waitForText("Checking one payment");
+
+      // Background -> foreground transitions checking -> single AmbiguousPayment (07-match)
+      await act(() => {
+        for (const l of listeners) l("background");
+      });
+      sessionById.set("sess-match", singleMatchSession);
+      await act(() => {
+        for (const l of listeners) l("active");
+      });
+      await waitForText("One payment needs review");
+      expect(root.container().textContent).toContain("Possible match in Kvitbit");
+
+      // Open details -> Abandon -> confirm -> abandoning -> foreground -> abandoned (08c)
+      await press(findByTestId("import-details-toggle"), "details toggle");
+      await pressText("Abandon import");
+      await waitForText("Abandon this import?");
+      await pressText("Abandon import");
+      await waitForText("Closing this import");
+
+      await act(() => {
+        for (const l of listeners) l("background");
+      });
+      sessionById.set("sess-match", abandonedSession);
+      await act(() => {
+        for (const l of listeners) l("active");
+      });
+      await waitForText("Import abandoned");
+    } finally {
+      appStateSpy.mockRestore();
+    }
+  });
+
+  test("Unsupported item can jump straight to replacing its source file, and NumberTaken can correct its invoice number", async () => {
+    const { storage } = makeMemoryStorage();
+    const session = makeSessionView({
+      id: "sess-actions",
+      open: [sampleNumberTaken(), sampleUnsupported()],
+      issues: 2,
+    });
+    sessionsList = [makeSessionSummary({ id: "sess-actions", issues: 2 })];
+    sessionById.set("sess-actions", session);
+
+    const resolvedPayloads: unknown[] = [];
+    onCheckSession = () => Response.json({ results: [{ key: "document:inv-42", problem: null }] });
+    onResolveSession = (body) => {
+      resolvedPayloads.push(body);
+      return jsonSession(session);
+    };
+
+    await mountWizard(storage);
+    await pressText("Review issues");
+    await waitForText("Resume on any device until");
+
+    // NumberTaken -> Correct invoice number -> check -> save
+    await pressText("Compare invoices");
+    await pressText("Correct invoice number");
+    await changeTextInput("compare-correct-number-input", "FV-2026-999");
+    await waitForText("Available");
+    await pressText("Save new number");
+    await waitForText("Resume on any device until");
+    expect(resolvedPayloads[0]).toMatchObject({
+      resolutions: [
+        {
+          _tag: "Edit",
+          key: "document:inv-42",
+          edits: [{ field: "number", value: "FV-2026-999" }],
+        },
+      ],
+    });
+
+    // Unsupported -> Replace source file -> opens file replacement screen
+    await pressText("Review item");
+    await pressText("Replace source file");
+    await waitForText("Replace the invoice file");
+  });
+});

@@ -18,6 +18,7 @@ export const buttonVariants = cva(
           "bg-primary text-on-primary border-primary hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_88%,var(--md-sys-color-surface))] active:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_82%,var(--md-sys-color-surface))]",
         ghost:
           "bg-transparent text-on-surface border-transparent hover:bg-[color-mix(in_srgb,transparent_92%,var(--md-sys-color-on-surface))] active:bg-[color-mix(in_srgb,transparent_86%,var(--md-sys-color-on-surface))]",
+        link: "bg-transparent text-on-surface border-transparent px-0 font-semibold hover:underline underline-offset-3",
         danger:
           "bg-error text-on-error border-error hover:bg-[color-mix(in_srgb,var(--md-sys-color-error)_90%,var(--md-sys-color-surface))] active:bg-[color-mix(in_srgb,var(--md-sys-color-error)_84%,var(--md-sys-color-surface))]",
       },
@@ -31,6 +32,12 @@ export const buttonVariants = cva(
         false: "",
       },
     },
+    compoundVariants: [
+      {
+        variant: "link",
+        class: "px-0",
+      },
+    ],
     defaultVariants: {
       variant: "secondary",
       size: "default",

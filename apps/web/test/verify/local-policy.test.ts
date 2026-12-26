@@ -104,6 +104,8 @@ const readPosts = new Set([
   "themes.resolve",
   "imports.inspect",
   "imports.status",
+  "imports.checkSession",
+  "imports.previewSessionFile",
   "documents.preview",
   "documents.previewSend",
   "documents.previewCorrection",

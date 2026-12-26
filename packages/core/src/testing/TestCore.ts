@@ -32,6 +32,7 @@ import { DeliveriesRepoMemory } from "../modules/documents/deliveries/repo";
 import { DocumentRendererFake } from "../modules/documents/fakes";
 import { DocumentsRepoMemory } from "../modules/documents/repo";
 import { ExpensesRepoMemory } from "../modules/expenses/repo";
+import { ImportSessionJobsMemory } from "../modules/imports/jobs";
 import { PushDevicesRepoMemory } from "../modules/notifications/devices-repo";
 import { AlertJobsMemory } from "../modules/notifications/jobs";
 import { PersonalWebhooksRepoMemory } from "../modules/notifications/personal-webhooks-repo";
@@ -108,6 +109,7 @@ export const TestCoreFakes = (users: ReadonlyArray<DirectoryUser> = []) =>
     AddressBookProbeJobsMemory,
     RecurringWakeupsMemory,
     FakeExportWorkflow.layer,
+    ImportSessionJobsMemory,
     ShareLinkKeysTest,
     FakeRemoteBookLayer,
     SecretBoxTest,

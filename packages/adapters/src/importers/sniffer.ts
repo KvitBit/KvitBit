@@ -7,7 +7,8 @@
 import * as EffectArray from "effect/Array";
 import * as EffectString from "effect/String";
 import { parseContactsCsv, parseVcard } from "./addressbook";
-import { type ParsedFragment, parseFakturoidXml } from "./fakturoidXml";
+import { emptyFragment, type ParsedFragment } from "./drafts";
+import { parseFakturoidXml } from "./fakturoidXml";
 import { parseIsdocXml } from "./isdoc";
 import { parsePohodaXml } from "./pohodaXml";
 import type {
@@ -56,7 +57,7 @@ const isFakturoidInvoicesCsv = (content: string): boolean => {
   );
 };
 
-const detectFormat = (file: ImportFileInput): DetectedFormat => {
+export const detectFormat = (file: ImportFileInput): DetectedFormat => {
   const lowerName = EffectString.toLowerCase(file.name);
   const trimmed = EffectString.trim(file.content);
 
@@ -108,7 +109,13 @@ const buildLossyWarning = (fileName: string): LossyFormatWarning => ({
   recommendation: "Export Fakturoid XML from Faktury → Export for full invoice details.",
 });
 
-const parseByFormat = (format: DetectedFormat, content: string): ParsedFragment => {
+export const parseByFormat = ({
+  format,
+  content,
+}: {
+  readonly format: DetectedFormat;
+  readonly content: string;
+}): ParsedFragment => {
   switch (format) {
     case "fakturoid_xml":
       return parseFakturoidXml(content);
@@ -121,7 +128,7 @@ const parseByFormat = (format: DetectedFormat, content: string): ParsedFragment 
     case "vcard":
       return parseVcard(content);
     default:
-      return { contacts: [], documents: [], expenses: [], warnings: [] };
+      return emptyFragment();
   }
 };
 
@@ -154,7 +161,7 @@ export const inspectImportFiles = ({
       continue;
     }
 
-    const fragment = parseByFormat(format, file.content);
+    const fragment = parseByFormat({ format, content: file.content });
     detectedFiles.push({
       name: file.name,
       format,

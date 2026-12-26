@@ -1,7 +1,6 @@
 export type {
   AuthInvalid,
   AuthIssueCode,
-  DeliveryObservation,
   FieldIssue,
   IssuePath,
 } from "./errors";

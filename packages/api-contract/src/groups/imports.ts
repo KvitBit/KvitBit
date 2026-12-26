@@ -7,30 +7,21 @@ import * as HttpApiGroup from "effect/http-api/HttpApiGroup";
 import * as OpenApi from "effect/http-api/OpenApi";
 import * as Schema from "effect/Schema";
 import { PayloadTooLarge, RateLimited } from "../edge-errors";
-import { Authentication, EdgeGuard, WorkspaceMember } from "../security";
+import { NoContent } from "../http";
+import { Authentication, EdgeGuard, SessionOnly, WorkspaceMember } from "../security";
+import {
+  ImportCheckInput,
+  ImportCheckResponse,
+  ImportReplaceFileInput,
+  ImportReplacePreview,
+  ImportResolveInput,
+  ImportSessionRevisionInput,
+  ImportSessionStartInput,
+  ImportSessionSummary,
+  ImportSessionView,
+} from "./importSessions";
+import { ImportFilePayload, ImportIncludeSchema, ImportProviderIdSchema } from "./importShared";
 import { CoreErrors, WorkspaceParams } from "./shared";
-
-export const ImportProviderIdSchema = Schema.Literals([
-  "fakturoid",
-  "idoklad",
-  "vyfakturuj",
-  "mpohoda",
-  "superfaktura",
-  "fakturaonline",
-  "other",
-]);
-
-export const ImportFilePayload = Schema.Struct({
-  name: Schema.NonEmptyString,
-  content: Schema.String,
-});
-
-export const ImportIncludeSchema = Schema.Struct({
-  contacts: Schema.Boolean,
-  documents: Schema.Boolean,
-  payments: Schema.Boolean,
-  expenses: Schema.Boolean,
-});
 
 export const ImportInspectInput = Schema.Struct({
   provider: ImportProviderIdSchema,
@@ -130,6 +121,15 @@ const ImportPreviewSchema = Schema.Struct({
   proformasCount: Schema.Int,
   paymentsCount: Schema.Int,
   expensesCount: Schema.Int,
+  // What an import session takes, including rows it holds for the person to fix.
+  plan: Schema.optionalKey(
+    Schema.Struct({
+      contacts: Schema.Int,
+      documents: Schema.Int,
+      payments: Schema.Int,
+      expenses: Schema.Int,
+    }),
+  ),
   warnings: Schema.Array(ImportWarningSchema),
 });
 
@@ -148,6 +148,10 @@ export const ImportExecuteResponse = Schema.Struct({
   expensesImported: Schema.Int,
   warnings: Schema.Array(ImportWarningSchema),
 });
+
+const SessionParams = { ...WorkspaceParams, sessionId: Schema.String };
+const SessionFileParams = { ...SessionParams, fileId: Schema.String };
+const SessionErrors = [...CoreErrors, PayloadTooLarge.schema, RateLimited.schema] as const;
 
 export class ImportsGroup extends HttpApiGroup.make("imports")
   .add(
@@ -181,6 +185,129 @@ export class ImportsGroup extends HttpApiGroup.make("imports")
       success: ImportExecuteResponse,
       error: [...CoreErrors, PayloadTooLarge.schema, RateLimited.schema],
     }).annotate(OpenApi.Summary, "Execute an idempotent import of exported provider files"),
+  )
+  .add(
+    HttpApiEndpoint.post("startSession", "/workspaces/:workspaceId/imports/sessions", {
+      params: WorkspaceParams,
+      payload: ImportSessionStartInput,
+      success: ImportSessionView,
+      error: SessionErrors,
+    })
+      .annotate(OpenApi.Summary, "Start a durable import that continues in the background")
+      .middleware(WorkspaceMember)
+      .middleware(SessionOnly),
+  )
+  .add(
+    HttpApiEndpoint.get("listSessions", "/workspaces/:workspaceId/imports/sessions", {
+      params: WorkspaceParams,
+      success: Schema.Array(ImportSessionSummary),
+      error: SessionErrors,
+    })
+      .annotate(
+        OpenApi.Summary,
+        "List this member's open imports and expired ones not yet acknowledged",
+      )
+      .middleware(WorkspaceMember)
+      .middleware(SessionOnly),
+  )
+  .add(
+    HttpApiEndpoint.get("getSession", "/workspaces/:workspaceId/imports/sessions/:sessionId", {
+      params: SessionParams,
+      success: ImportSessionView,
+      error: SessionErrors,
+    })
+      .annotate(OpenApi.Summary, "Read the progress and open issues of an import")
+      .middleware(WorkspaceMember)
+      .middleware(SessionOnly),
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "checkSession",
+      "/workspaces/:workspaceId/imports/sessions/:sessionId/check",
+      {
+        params: SessionParams,
+        payload: ImportCheckInput,
+        success: ImportCheckResponse,
+        error: SessionErrors,
+      },
+    )
+      .annotate(OpenApi.Summary, "Validate issue resolutions without saving them")
+      .middleware(WorkspaceMember)
+      .middleware(SessionOnly),
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "resolveSession",
+      "/workspaces/:workspaceId/imports/sessions/:sessionId/resolve",
+      {
+        params: SessionParams,
+        payload: ImportResolveInput,
+        success: ImportSessionView,
+        error: SessionErrors,
+      },
+    )
+      .annotate(OpenApi.Summary, "Resolve import issues and continue the import")
+      .middleware(WorkspaceMember)
+      .middleware(SessionOnly),
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "previewSessionFile",
+      "/workspaces/:workspaceId/imports/sessions/:sessionId/files/:fileId/preview",
+      {
+        params: SessionFileParams,
+        payload: ImportReplaceFileInput,
+        success: ImportReplacePreview,
+        error: SessionErrors,
+      },
+    )
+      .annotate(OpenApi.Summary, "Preview a replacement for one import file")
+      .middleware(WorkspaceMember)
+      .middleware(SessionOnly),
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "replaceSessionFile",
+      "/workspaces/:workspaceId/imports/sessions/:sessionId/files/:fileId/replace",
+      {
+        params: SessionFileParams,
+        payload: ImportReplaceFileInput,
+        success: ImportSessionView,
+        error: SessionErrors,
+      },
+    )
+      .annotate(OpenApi.Summary, "Replace one import file and import its new items")
+      .middleware(WorkspaceMember)
+      .middleware(SessionOnly),
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "abandonSession",
+      "/workspaces/:workspaceId/imports/sessions/:sessionId/abandon",
+      {
+        params: SessionParams,
+        payload: ImportSessionRevisionInput,
+        success: ImportSessionView,
+        error: SessionErrors,
+      },
+    )
+      .annotate(OpenApi.Summary, "Close an import and keep the records it added")
+      .middleware(WorkspaceMember)
+      .middleware(SessionOnly),
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "acknowledgeSession",
+      "/workspaces/:workspaceId/imports/sessions/:sessionId/acknowledge",
+      {
+        params: SessionParams,
+        success: NoContent,
+        error: SessionErrors,
+      },
+    )
+      .annotate(OpenApi.Summary, "Hide a closed import from the import list")
+      .middleware(WorkspaceMember)
+      .middleware(SessionOnly),
   )
   .middleware(WorkspaceMember)
   .middleware(EdgeGuard)

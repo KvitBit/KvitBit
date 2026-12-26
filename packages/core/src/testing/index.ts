@@ -29,6 +29,7 @@ export {
   type FakeSupplier,
   FakeSupplierDirectory,
 } from "../modules/expenses/suppliers";
+export { ImportSessionJobsMemory, StartedImportSessions } from "../modules/imports/jobs";
 export { PushDevicesRepoMemory } from "../modules/notifications/devices-repo";
 export { AlertsTestLayer } from "../modules/notifications/emit";
 export { AlertJobsMemory, StartedAlertJobs } from "../modules/notifications/jobs";

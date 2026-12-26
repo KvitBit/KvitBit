@@ -29,6 +29,7 @@ export {
   formatInstantDate,
   formatMonth,
   formatMonthShort,
+  formatTime,
   parseIsoDate,
 } from "./date";
 export { documentRowTitle, documentSingleLineTitle } from "./document-title";

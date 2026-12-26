@@ -267,6 +267,8 @@ const sandboxEnvLines = [
   "KVITBIT_ENV=development",
   "KVITBIT_EMAIL_MODE=smtp",
   "KVITBIT_SMTP_URL=smtp://mailpit:1025",
+  "KVITBIT_SECRETS_KEYS=k1:$(openssl rand -base64 32)",
+  "KVITBIT_SECRETS_ACTIVE_KID=k1",
 ];
 
 const requiredAuthSecret = /BETTER_AUTH_SECRET: \$\{BETTER_AUTH_SECRET:\?/;
@@ -355,6 +357,8 @@ test("documents API key scopes and a local sandbox that matches docker-compose.y
       `KVITBIT_EMAIL_MODE: ${composeVar("KVITBIT_EMAIL_MODE:-")}`,
       `KVITBIT_SMTP_URL: ${composeVar("KVITBIT_SMTP_URL:-")}`,
       `APP_ORIGIN: ${composeVar("APP_ORIGIN:-")}`,
+      `KVITBIT_SECRETS_KEYS: ${composeVar("KVITBIT_SECRETS_KEYS:-")}`,
+      `KVITBIT_SECRETS_ACTIVE_KID: ${composeVar("KVITBIT_SECRETS_ACTIVE_KID:-")}`,
     ]) {
       expect(compose).toContain(contract);
     }

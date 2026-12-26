@@ -447,7 +447,11 @@ export const Message = UiSchema.TaggedEnum({
   RetryAddressBookAutosave: {},
   ReloadAddressBookAutosave: {},
 
-  OpenedSection: { section: RouteCases.Settings.fields.section },
+  OpenedSection: {
+    section: RouteCases.Settings.fields.section,
+    session: Schema.optionalKey(Schema.String),
+    issue: Schema.optionalKey(Schema.String),
+  },
 
   // Data loads
   GotWorkspace: { seq: Remote.Seq, data: WorkspaceDetail },

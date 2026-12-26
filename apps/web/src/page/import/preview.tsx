@@ -1,12 +1,13 @@
 /** @jsxImportSource @kvitbit/effect-ui-jsx */
 import type { Action } from "@kvitbit/effect-ui-jsx/runtime";
 import {
-  describeImportOutcome,
+  hasSelectedImportItems,
+  type ImportCategoryChoice,
   type ImportInspection,
   type ImportSelection,
   type ImportWarning,
+  importCategoryChoices,
   importCopy,
-  importOutcomeCopy,
   importWarningReason,
   isSkippedImportItem,
 } from "@kvitbit/ui-port/view-models";
@@ -24,67 +25,62 @@ import {
   Dialog,
   Table,
 } from "../../ui/kit";
-import { CopyableReference } from "./outcome";
-import { ImportMessage, type Wizard } from "./state";
-import { hasImportSelection } from "./update";
+import { ImportMessage, type PreviewWizard } from "./state";
 
 type Copy = ReturnType<typeof importCopy>;
 
 const tPreview = copyTable({
-  cs: {
-    newContacts: "Nové kontakty: {count}",
-  },
-  en: {
-    newContacts: "New contacts: {count}",
-  },
-  pl: {
-    newContacts: "Nowe kontakty: {count}",
-  },
-  sk: {
-    newContacts: "Nové kontakty: {count}",
-  },
-  uk: {
-    newContacts: "Нові контакти: {count}",
-  },
-  vi: {
-    newContacts: "Liên hệ mới: {count}",
-  },
+  cs: { newContacts: "Nové kontakty: {count}" },
+  en: { newContacts: "New contacts: {count}" },
+  pl: { newContacts: "Nowe kontakty: {count}" },
+  sk: { newContacts: "Nové kontakty: {count}" },
+  uk: { newContacts: "Нові контакти: {count}" },
+  vi: { newContacts: "Liên hệ mới: {count}" },
 });
-type Preview = Extract<Wizard, { _tag: "Preview" }>;
 
 export const viewPreview = ({
   state,
   locale,
   send,
+  focusHeading,
 }: {
-  readonly state: Preview;
+  readonly state: PreviewWizard;
   readonly locale: PageContext["locale"];
   readonly send: (message: ImportMessage) => Action;
+  readonly focusHeading?: Markup | undefined;
 }): Markup => {
   const copy = importCopy(locale);
   const { preview } = state.inspection;
-  const counts = categoryCounts(preview);
+  const choices = importCategoryChoices({ preview, include: state.include });
+  const canStart = hasSelectedImportItems({ preview, include: state.include });
   return (
-    <Card>
-      <CardTitle title={copy.preview} />
-      <div class="grid gap-2 sm:grid-cols-2">
-        {Arr.map(counts, ([category, count]) =>
-          categoryOption({ category, count, include: state.include, preview, locale, send }),
+    <Card padding="responsive">
+      {focusHeading ?? <CardTitle title={copy.preview} />}
+      <div class="grid gap-2 @form:grid-cols-2">
+        {Arr.map(IMPORT_CATEGORIES, (category) =>
+          categoryOption({
+            category,
+            choice: choices[category],
+            preview,
+            locale,
+            disabled: state.starting,
+            send,
+          }),
         )}
       </div>
-      {Arr.every(counts, ([, count]) => count === 0) && <Banner text={copy.noData} />}
-      {state.predecessor !== undefined && state.predecessor !== null && (
-        <Banner text={importOutcomeCopy(locale).correctionNotice} tone="info" />
+      {Arr.every(IMPORT_CATEGORIES, (category) => choices[category].count === 0) && (
+        <Banner text={copy.noData} />
       )}
       {reviewWarnings(state, locale, copy, send)}
-      {preAdmissionFailure(state, locale, send)}
+      {state.startError !== null && <Banner tone="error" text={state.startError.message} />}
       <CardActions>
-        <Button label={copy.back} onClick={send(ImportMessage.Back())} />
+        <Button label={copy.back} disabled={state.starting} onClick={send(ImportMessage.Back())} />
         <Button
-          label={copy.start}
+          label={state.starting ? copy.importing : copy.start}
           variant="primary"
-          disabled={!hasImportSelection(state.include)}
-          onClick={send(ImportMessage.Execute())}
+          busy={state.starting}
+          disabled={!canStart || state.starting}
+          onClick={send(ImportMessage.StartSession())}
         />
       </CardActions>
     </Card>
@@ -93,39 +89,40 @@ export const viewPreview = ({
 
 const categoryOption = ({
   category,
-  count,
-  include,
+  choice,
   preview,
   locale,
+  disabled,
   send,
 }: {
   readonly category: keyof ImportSelection;
-  readonly count: number;
-  readonly include: ImportSelection;
+  readonly choice: ImportCategoryChoice;
   readonly preview: ImportInspection["preview"];
   readonly locale: PageContext["locale"];
+  readonly disabled: boolean;
   readonly send: (message: ImportMessage) => Action;
 }): Markup => {
   const copy = importCopy(locale);
-  const dependency = categoryDependency(category, include, copy);
+  const { count, selected, needs } = choice;
   return (
     <div class="grid gap-1 rounded-panel border border-outline-variant p-3">
       <Checkbox
+        native
         id={`kb-import-${category}`}
         label={`${copy[category]} · ${count}`}
-        checked={include[category]}
-        disabled={count === 0 || dependency !== undefined}
+        checked={selected}
+        disabled={disabled || count === 0 || needs !== null}
         onToggle={() => send(ImportMessage.Include({ category }))}
       />
       {category === "contacts" && (
         <p class="text-sm text-on-surface-variant">
-          {tPreview(locale, "newContacts", { count: preview.contactsNew })}
-          {" · "}
-          {copy.matches(preview.contactsMatchedByIco)}
+          {`${tPreview(locale, "newContacts", { count: preview.contactsNew })} · ${copy.matches(preview.contactsMatchedByIco)}`}
         </p>
       )}
-      {count > 0 && dependency !== undefined && (
-        <p class="text-sm text-on-surface-variant">{dependency}</p>
+      {count > 0 && needs !== null && (
+        <p class="text-sm text-on-surface-variant">
+          {needs === "contacts" ? copy.documentsNeedContacts : copy.paymentsNeedRecords}
+        </p>
       )}
     </div>
   );
@@ -188,7 +185,7 @@ const warningSheet = (
 );
 
 const reviewWarnings = (
-  state: Preview,
+  state: PreviewWizard,
   locale: PageContext["locale"],
   copy: Copy,
   send: (message: ImportMessage) => Action,
@@ -221,65 +218,4 @@ const reviewWarnings = (
   );
 };
 
-const categoryCounts = (
-  preview: ImportInspection["preview"],
-): ReadonlyArray<readonly [keyof ImportSelection, number]> => [
-  ["contacts", preview.contactsTotal],
-  ["documents", preview.invoicesCount + preview.proformasCount],
-  ["payments", preview.paymentsCount],
-  ["expenses", preview.expensesCount],
-];
-
-const categoryDependency = (
-  category: keyof ImportSelection,
-  include: ImportSelection,
-  copy: Copy,
-): string | undefined => {
-  if (category === "documents" && !include.contacts) {
-    return copy.documentsNeedContacts;
-  }
-  if (category === "payments" && !include.documents && !include.expenses) {
-    return copy.paymentsNeedRecords;
-  }
-  return undefined;
-};
-
-const preAdmissionFailure = (
-  state: Preview,
-  locale: PageContext["locale"],
-  send: (message: ImportMessage) => Action,
-): Markup | null => {
-  if (state.failure === null) return null;
-  const view = describeImportOutcome(
-    {
-      status: null,
-      handle: null,
-      requestId: state.failure.requestId,
-      delivery: state.failure.delivery ?? null,
-      statusLookupError: null,
-      fallbackReason: state.failureReason ?? null,
-      recovered: false,
-    },
-    locale,
-  );
-  const summary = Arr.join(
-    Arr.filter(
-      [view.title, view.reasonText, view.deliveryText, view.actionText],
-      (text): text is string => text !== null,
-    ),
-    " · ",
-  );
-  return (
-    <div class="grid gap-2">
-      <Banner tone="error" text={summary} />
-      {view.reference !== null && (
-        <CopyableReference
-          reference={view.reference}
-          copyFeedback={state.copyFeedback ?? "idle"}
-          locale={locale}
-          send={send}
-        />
-      )}
-    </div>
-  );
-};
+const IMPORT_CATEGORIES = ["contacts", "documents", "payments", "expenses"] as const;

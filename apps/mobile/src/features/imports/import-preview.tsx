@@ -1,11 +1,10 @@
 import {
-  describeImportOutcome,
+  hasSelectedImportItems,
   type ImportInspection,
   type ImportProvider,
-  type ImportSelection,
   type ImportWarning,
+  importCategoryChoices,
   importCopy,
-  importOutcomeCopy,
   importWarningReason,
   isSkippedImportItem,
 } from "@kvitbit/ui-port/view-models";
@@ -16,21 +15,7 @@ import { useI18n } from "../../i18n/i18n-provider";
 import { BackdropModal, Banner, Button, Card, Text, useMeasureSheet } from "../../ui";
 import { TouchSwitch } from "../../ui/controls";
 import { insetPadding, useWindowInsets } from "../../ui/safe-area";
-import { ImportReferenceCard } from "./import-outcome";
-import { importCategories, type useImportWizard } from "./use-import";
-
-const previewCounts = (
-  preview: ImportInspection["preview"],
-): Record<keyof ImportSelection, number> => ({
-  contacts: preview.contactsTotal,
-  documents: preview.invoicesCount + preview.proformasCount,
-  payments: preview.paymentsCount,
-  expenses: preview.expensesCount,
-});
-
-const unavailableCategory = (category: keyof ImportSelection, include: ImportSelection) =>
-  (category === "documents" && !include.contacts) ||
-  (category === "payments" && !include.documents && !include.expenses);
+import { type ImportWizardController, importCategories } from "./use-import";
 
 function WarningRows({ warnings }: { readonly warnings: readonly ImportWarning[] }) {
   const { locale } = useI18n();
@@ -120,16 +105,19 @@ export function ImportPreview({
 }: {
   readonly provider: ImportProvider;
   readonly inspection: ImportInspection;
-  readonly wizard: ReturnType<typeof useImportWizard>;
+  readonly wizard: ImportWizardController;
 }) {
   const { locale } = useI18n();
   const copy = importCopy(locale);
   const [details, setDetails] = useState(false);
-  const counts = previewCounts(inspection.preview);
-  const selected = Arr.some(
-    importCategories,
-    (category) => wizard.include[category] && counts[category] > 0,
-  );
+  const choices = importCategoryChoices({
+    preview: inspection.preview,
+    include: wizard.include,
+  });
+  const selected = hasSelectedImportItems({
+    preview: inspection.preview,
+    include: wizard.include,
+  });
   return (
     <View className="gap-4">
       <Text variant="headlineSmall" accessibilityRole="header">
@@ -141,11 +129,13 @@ export function ImportPreview({
             <Text variant="bodyMedium" className="flex-1">
               {copy[category]}
             </Text>
-            <Text variant="labelLarge">{counts[category]}</Text>
+            <Text variant="labelLarge" numeric>
+              {choices[category].count}
+            </Text>
             <TouchSwitch
               accessibilityLabel={copy[category]}
-              value={wizard.include[category]}
-              disabled={counts[category] === 0 || unavailableCategory(category, wizard.include)}
+              value={choices[category].selected}
+              disabled={choices[category].count === 0 || choices[category].needs !== null}
               onValueChange={() => wizard.toggle(category)}
             />
           </View>
@@ -154,15 +144,14 @@ export function ImportPreview({
           {copy.matches(inspection.preview.contactsMatchedByIco)}
         </Text>
       </Card>
-      {!wizard.include.contacts && <Text variant="bodySmall">{copy.documentsNeedContacts}</Text>}
-      {!(wizard.include.documents || wizard.include.expenses) && (
+      {choices.documents.count > 0 && choices.documents.needs !== null && (
+        <Text variant="bodySmall">{copy.documentsNeedContacts}</Text>
+      )}
+      {choices.payments.count > 0 && choices.payments.needs !== null && (
         <Text variant="bodySmall">{copy.paymentsNeedRecords}</Text>
       )}
-      {Arr.every(importCategories, (category) => counts[category] === 0) && (
+      {Arr.every(importCategories, (category) => choices[category].count === 0) && (
         <Banner text={copy.noData} tone="warning" />
-      )}
-      {wizard.predecessor !== null && (
-        <Banner text={importOutcomeCopy(locale).correctionNotice} tone="info" />
       )}
       {inspection.preview.warnings.length > 0 && (
         <>
@@ -174,17 +163,11 @@ export function ImportPreview({
           />
         </>
       )}
-      {wizard.preAdmissionFailure !== null && (
-        <PreAdmissionErrorNotice
-          failure={wizard.preAdmissionFailure}
-          copyFeedback={wizard.copyFeedback}
-          onCopy={wizard.copyReference}
-        />
-      )}
       <Button
         label={copy.start}
+        busy={wizard.busy === "start"}
         disabled={!selected || wizard.busy !== null}
-        onPress={() => wizard.execute({ provider, inspection })}
+        onPress={() => wizard.startSession({ provider, inspection })}
       />
       <Button
         kind="text"
@@ -192,49 +175,6 @@ export function ImportPreview({
         disabled={wizard.busy !== null}
         onPress={() => wizard.back(provider)}
       />
-    </View>
-  );
-}
-
-function PreAdmissionErrorNotice({
-  failure,
-  copyFeedback,
-  onCopy,
-}: {
-  readonly failure: NonNullable<ReturnType<typeof useImportWizard>["preAdmissionFailure"]>;
-  readonly copyFeedback: "idle" | "copied" | "failed";
-  readonly onCopy: (reference: string) => void;
-}) {
-  const { locale } = useI18n();
-  const view = describeImportOutcome(
-    {
-      status: null,
-      handle: null,
-      requestId: failure.requestId,
-      delivery: failure.delivery,
-      statusLookupError: null,
-      fallbackReason: failure.reason,
-      recovered: false,
-    },
-    locale,
-  );
-  const summary = Arr.join(
-    Arr.filter(
-      [view.title, view.reasonText, view.deliveryText, view.actionText],
-      (text): text is string => text !== null,
-    ),
-    " · ",
-  );
-  return (
-    <View className="gap-2">
-      <Banner text={summary} tone="error" />
-      {view.reference !== null && (
-        <ImportReferenceCard
-          reference={view.reference}
-          copyFeedback={copyFeedback}
-          onCopy={onCopy}
-        />
-      )}
     </View>
   );
 }

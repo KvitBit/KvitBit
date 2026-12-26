@@ -92,7 +92,8 @@ jobs:
     needs: [changes, dependency-policy]
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # A change to a shared package misses the test cache for every workspace.
+    timeout-minutes: 20
     permissions:
       contents: read
       pull-requests: read
@@ -184,7 +185,7 @@ jobs:
     needs: [changes, dependency-policy, check]
     if: needs.changes.outputs.code == 'true' && github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:

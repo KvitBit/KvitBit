@@ -2845,7 +2845,7 @@
         },
         {
           "path": "packages/ui-port/src/local/policy.ts",
-          "sha256": "d8f51f0e2bfd6d487b9237fa4c27a8a6421847e935fe7e48f393a886f71ac003"
+          "sha256": "4db9515389957081782dc82f9f6adb1db11a1a79c9603b736b555b7cc21ed474"
         },
         {
           "path": "formal/local-outbox/LocalCache_mutant_settle_outbox_before_cache.cfg",
@@ -3087,7 +3087,7 @@
         },
         {
           "path": "packages/ui-port/src/local/policy.ts",
-          "sha256": "d8f51f0e2bfd6d487b9237fa4c27a8a6421847e935fe7e48f393a886f71ac003"
+          "sha256": "4db9515389957081782dc82f9f6adb1db11a1a79c9603b736b555b7cc21ed474"
         }
       ],
       "guardedSymbols": [
@@ -4058,7 +4058,7 @@
         },
         {
           "path": "docs/design/http-mcp-contracts.md",
-          "sha256": "da0f0de19031c594c48497bbc6dc552b83a75dcb8d02584d3d7ad8295bfb4894"
+          "sha256": "b0d6af08676137faf08bcb27548be8ca8a29f86d981f6cc9eecb072d99063fb0"
         }
       ],
       "guardedSymbols": [

@@ -31,6 +31,13 @@ const fixture = Effect.gen(function* () {
   const { handle } = yield* prepare(sql, caller, source, ["document.issue"]);
   return { sql, caller, input: { ...source, handle } };
 });
+const PAYMENT_ID = "0190a000-0000-7000-8000-0000000000f1";
+const DOCUMENT_ID = "0190a000-0000-7000-8000-0000000000d1";
+const audited = (action: string) => ({
+  action,
+  subject: { entity: "Document" as const, id: DOCUMENT_ID },
+  changes: [{ path: "payment", before: null, after: { id: PAYMENT_ID } }],
+});
 const started = {
   kind: "document",
   ordinal: 1,
@@ -431,9 +438,9 @@ test(
           .withTransaction(
             Effect.all(
               [
-                witnessCommit(sql, caller.workspaceId, "payment.record"),
-                witnessCommit(sql, caller.workspaceId, "document.issue"),
-                witnessCommit(sql, caller.workspaceId, "document.taxDocument"),
+                witnessCommit(sql, caller.workspaceId, audited("payment.record")),
+                witnessCommit(sql, caller.workspaceId, audited("document.issue")),
+                witnessCommit(sql, caller.workspaceId, audited("document.taxDocument")),
               ],
               { concurrency: 1 },
             ),
@@ -444,6 +451,9 @@ test(
           committed: 1,
           created: 2,
         });
+        // The payment is the record, not the document it is audited on.
+        const claims = yield* sql`select record_id from import_effects`;
+        expect(claims).toEqual([{ record_id: PAYMENT_ID }]);
         yield* log.observe({
           ...payment,
           disposition: "fulfilled",
