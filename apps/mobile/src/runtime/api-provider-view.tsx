@@ -137,7 +137,19 @@ const activateSession = Effect.fn("ApiProvider.activateSession")(
 const signOutAndDispose = Effect.fn("ApiProvider.signOutAndDispose")(
   function* (runner: SessionApiRunner) {
     const binding = yield* fromMobilePromise(runner.capture).pipe(Effect.orElseSucceed(() => null));
-    yield* fromMobilePromise(() => runner.session((s) => s.signOut("discardUnsynced")));
+    // Consent already wiped local data (useConfirmSignOut). A sign-out that skipped it keeps
+    // unsynced intents for this user's next sign-in, like a lost session (ADR-0014 invariant 5).
+    const kept = yield* fromMobilePromise(() =>
+      runner.session((s) =>
+        s.signOut("keepUnsynced").pipe(
+          Effect.as(true),
+          Effect.catchTag("UnsyncedIntents", () => s.onSessionLost.pipe(Effect.as(false))),
+        ),
+      ),
+    );
+    if (kept._tag === "Ok" && !kept.value) {
+      return yield* fromMobilePromise(() => onCaptureSessionLost({ binding }));
+    }
     yield* fromMobilePromise(() => onCaptureSessionSignOut({ binding }));
   },
   (effect, runner) =>

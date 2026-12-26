@@ -8,11 +8,16 @@ import type {
   Written,
 } from "@kvitbit/ui-port/local";
 import { KIND_OPS, type KindOps } from "@kvitbit/ui-port/testing";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import type { PageCommand } from "../../src/app/commands";
 import * as Expenses from "../../src/page/records/expenses";
-import { pendingRecords } from "../../src/page/records/pending-records";
+import {
+  overlayRows,
+  type PendingRecord,
+  pendingRecords,
+} from "../../src/page/records/pending-records";
 import * as Price from "../../src/page/records/price-list";
 import { ctxFor, WS } from "../support";
 import { testLocalStore, testRunApi } from "../support/local-store";
@@ -224,10 +229,73 @@ test("a server item keeps its revision and cannot be archived while an edit is p
   model = Price.update(
     model,
     Price.Message.PendingChanged({
-      pending: [{ id: item.id, revision: 7, payload: item, attention: true, intentIds: ["stale"] }],
+      pending: [
+        {
+          id: item.id,
+          revision: 7,
+          payload: item,
+          attention: true,
+          intentIds: ["stale"],
+          sync: "attention",
+        },
+      ],
     }),
     ctx,
   ).model;
   expect(Price.update(model, Price.Message.ConfirmedArchive(), ctx).commands).toBeUndefined();
   expect(model.editor?.unitPrice).toBe("200");
+});
+
+test("pending records carry their exact sync phase from the awaited lease (ADR-0018)", async () => {
+  const { store, rows } = offline();
+  const base = (id: string, seq: number, state: Intent["state"]): Intent => ({
+    id,
+    kind: "priceList.update",
+    scope,
+    aggregate: `item:${id}`,
+    target: { _tag: "Server", id: `item-${id}` },
+    requestKey: id,
+    expectedRevision: 1,
+    payload: {},
+    attempts: 0,
+    firstSentAt: null,
+    createdAt: 0,
+    seq,
+    state,
+  });
+  rows.push(
+    base("sending", 1, { _tag: "InFlight", since: 1 }),
+    base("deferred", 2, { _tag: "Queued" }),
+    base("stale", 3, { _tag: "Stale", reason: "revisionChanged" }),
+  );
+  const snapshot = await pendingRecords({ workspaceId, group: "priceList" }).pipe(
+    Stream.take(1),
+    Stream.runCollect,
+    Effect.provide(testLocalStore({ ...store, awaited: Effect.succeed(new Set(["sending"])) })),
+    Effect.runPromise,
+  );
+  expect(Arr.map(snapshot[0] ?? [], (row) => [row.id, row.sync])).toEqual([
+    ["item-sending", "sending"],
+    ["item-deferred", "deferred"],
+    ["item-stale", "attention"],
+  ]);
+});
+
+test("overlayRows keeps one row per id: creates first, edits decorate their confirmed row", () => {
+  const pending = (id: string): PendingRecord => ({
+    id,
+    revision: null,
+    payload: {},
+    attention: false,
+    intentIds: [id],
+    sync: "deferred",
+  });
+  const rows = overlayRows([{ id: "a" }, { id: "b" }], [pending("b"), pending("new")]);
+  expect(Arr.map(rows, (row) => [row.id, row.record?.id ?? null, row.pending?.id ?? null])).toEqual(
+    [
+      ["new", null, "new"],
+      ["a", "a", null],
+      ["b", "b", "b"],
+    ],
+  );
 });

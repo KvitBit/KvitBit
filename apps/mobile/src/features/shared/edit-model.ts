@@ -3,10 +3,7 @@ import { Remote } from "@kvitbit/ui-port/api";
 import {
   EditConflicts,
   type EditReview,
-  hasReviewConflict,
-  type Intent,
   type LocalStoreService,
-  OutboxReducer,
   type UnavailableEdit,
 } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
@@ -18,6 +15,7 @@ import * as Str from "effect/String";
 import { useCallback, useEffect, useState } from "react";
 import { type ApiRunner, useApi, useManualStoreRemote } from "../../runtime/api-runtime";
 import { useSession } from "../../session/session-provider";
+import { workspaceOutbox } from "./use-pending-records";
 
 export function useEditReview({
   workspaceId,
@@ -102,34 +100,6 @@ export function candidate({
   return result;
 }
 
-export function editReminders({
-  rows,
-  workspaceId,
-  userId,
-}: {
-  readonly rows: readonly Intent[];
-  readonly workspaceId: string;
-  readonly userId: string;
-}) {
-  const seen = new Set<string>();
-  return Arr.flatMap(OutboxReducer.heads(rows), (row) => {
-    if (
-      row.scope._tag !== "Workspace" ||
-      row.scope.workspaceId !== workspaceId ||
-      row.scope.userId !== userId ||
-      row.state._tag !== "Stale" ||
-      row.target?._tag !== "Server"
-    )
-      return [];
-    const { kind, target } = row;
-    if (!hasReviewConflict(kind)) return [];
-    const key = kind + target.id;
-    if (seen.has(key)) return [];
-    seen.add(key);
-    return [{ key, kind, id: target.id, intentId: row.id, requestKey: row.requestKey } as const];
-  });
-}
-
 interface Submission {
   readonly review: EditReview;
   readonly draft: object | null;
@@ -171,7 +141,7 @@ function readReview({
         Effect.flatMap((found) => {
           if (submitted === null || found.review !== null || found.unavailable !== null)
             return Effect.succeed({ ...found, waiting: false });
-          return store.outbox({ _tag: "Workspace", workspaceId }).pipe(
+          return workspaceOutbox({ store, workspaceId }).pipe(
             Effect.map((rows) => ({
               ...found,
               waiting: Arr.some(rows, (row) => row.id === submitted.review.intentId),

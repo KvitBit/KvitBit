@@ -543,6 +543,40 @@ export const PendingBadge = ({
   );
 };
 
+const ROW_SYNC_CLASS = {
+  sending: "text-on-surface-variant opacity-50",
+  deferred: "text-on-surface-variant",
+  attention: "text-error",
+} as const;
+
+/**
+ * A row's reserved trailing sync slot (ADR-0018 L1): always the same size, so a record moving
+ * between synced, sending, deferred and attention never resizes or shifts its row.
+ */
+export const RowSyncGlyph = ({
+  sync,
+  label,
+  attentionLabel,
+}: {
+  readonly sync: "synced" | "sending" | "deferred" | "attention";
+  readonly label: string;
+  readonly attentionLabel: string;
+}): Markup =>
+  sync === "synced" ? (
+    <span class="inline-flex size-4 flex-none align-middle" data-slot="row-sync" data-sync={sync} />
+  ) : (
+    <span
+      class={cn("inline-flex size-4 flex-none align-middle", ROW_SYNC_CLASS[sync])}
+      data-slot="row-sync"
+      data-sync={sync}
+      role="img"
+      aria-label={sync === "attention" ? attentionLabel : label}
+      title={sync === "attention" ? attentionLabel : label}
+    >
+      <Icon name={sync === "attention" ? "alert" : "upload"} size={16} />
+    </span>
+  );
+
 /** With `onClear`, a small × chip overlays the badge corner; it shows on hover, focus, or touch. */
 export const Badge = ({
   label,
@@ -728,8 +762,7 @@ export const Table = <Row,>(o: {
 );
 
 export type SkeletonHeader =
-  | string
-  | { readonly label: string; readonly align?: "start" | "end" | undefined };
+  string | { readonly label: string; readonly align?: "start" | "end" | undefined };
 
 const SKELETON_COL_WIDTHS = ["68%", "52%", "78%", "58%", "64%", "48%", "60%"] as const;
 

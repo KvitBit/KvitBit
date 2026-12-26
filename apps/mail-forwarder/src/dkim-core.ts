@@ -65,8 +65,7 @@ export interface DkimSigParseFailure {
 }
 
 export type DkimSigParseOutcome =
-  | { readonly ok: true; readonly sig: ParsedDkimSignature }
-  | DkimSigParseFailure;
+  { readonly ok: true; readonly sig: ParsedDkimSignature } | DkimSigParseFailure;
 
 export type DkimKeyFailureCode =
   | "malformed_key_record"

@@ -35,7 +35,10 @@ export {
   RETAIN_AFTER_NEWEST_MS,
 } from "./outbox";
 export { pendingDraftInput } from "./pendingDraft";
-export type { LocalPolicy } from "./policy";
+export type {
+  LocalPolicy,
+  OnlineOperation,
+} from "./policy";
 export {
   LOCAL_POLICY,
   policyFor,
@@ -73,6 +76,14 @@ export {
   StorageUnavailable,
   StorageVersionChanged,
 } from "./ports";
+export type { IntentPhase, OverlaidRecord, RecordSyncState } from "./presentation";
+export {
+  intentPhase,
+  isDeferredIntent,
+  isSyncSurfaceIntent,
+  overlayRecords,
+  recordSyncState,
+} from "./presentation";
 export { ExpenseSearch } from "./query-index";
 export {
   CachedCollection,

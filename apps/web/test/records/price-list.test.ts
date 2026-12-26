@@ -5,6 +5,7 @@ import { PriceListItemView } from "@kvitbit/domain";
 import type { LocalStoreService } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
 import { definePage } from "../../src/app/page";
 import * as PriceList from "../../src/page/records/price-list";
 import type { PriceListItemRecord } from "../../src/page/records/shared";
@@ -193,6 +194,67 @@ describe("PriceList page TEA", () => {
     expect(html).toContain("UX &amp; produktový design");
     expect(html).toContain('id="pli-price"');
     expect(html).toContain('value="1850.00"');
+  });
+
+  test("pending edits decorate their row in place and offline creates are rows of the table (ADR-0018 L2)", async () => {
+    const NEW_ID = "0193a000-0000-7000-8000-000000000399";
+    const created = { ...SAMPLE_ITEM, id: NEW_ID, name: "Offline položka", revision: null };
+    const render = async (pending: ReadonlyArray<PriceList.Model["pending"][number]>) => {
+      const page = definePage("OverlayPriceListFixture", {
+        ...PriceList,
+        init(route, ctx) {
+          const { model } = PriceList.init(route, ctx);
+          const loaded = PriceList.Message.LoadedItems({ seq: 1, items: [SAMPLE_ITEM] });
+          const list = PriceList.update(model, loaded, ctx).model;
+          return {
+            model: PriceList.update(list, PriceList.Message.PendingChanged({ pending }), ctx).model,
+          };
+        },
+      });
+      const renderContext = ctxFor({ route: { _tag: "PriceList", ws: WS } });
+      const { html } = await Effect.runPromise(
+        HtmlServer.renderToHtml(page, renderContext).pipe(Effect.provide(testRunApi())),
+      );
+      return html;
+    };
+    const synced = await render([]);
+    const overlaid = await render([
+      {
+        id: SAMPLE_ITEM.id,
+        revision: 1,
+        payload: { ...SAMPLE_ITEM, name: "Queued rename" },
+        attention: false,
+        intentIds: ["edit"],
+        sync: "deferred",
+      },
+      {
+        id: NEW_ID,
+        revision: null,
+        payload: created,
+        attention: false,
+        intentIds: ["create"],
+        sync: "sending",
+      },
+    ]);
+    const tbody = (html: string) => Str.split(Str.split(html, "<tbody")[1] ?? "", "</tbody>")[0];
+    const count = (html: string, part: string) => Str.split(html, part).length - 1;
+    const rowCount = (html: string) => count(tbody(html), "<tr");
+    // One table, no pending block above it: the create is a row and the edit keeps its row.
+    expect(count(overlaid, "<table")).toBe(1);
+    expect(Str.split(overlaid, "<table")[0]).not.toContain("Offline položka");
+    expect(tbody(overlaid)).toContain("Offline položka");
+    expect(rowCount(synced)).toBe(1);
+    expect(rowCount(overlaid)).toBe(2);
+    // The confirmed row shows the confirmed value, never the queued payload.
+    expect(overlaid).toContain("UX &amp; produktový design");
+    expect(overlaid).not.toContain("Queued rename");
+    // Every row reserves its trailing sync slot; only its state changes.
+    expect(count(tbody(synced), 'data-slot="row-sync"')).toBe(1);
+    expect(tbody(synced)).toContain('data-sync="synced"');
+    expect(count(tbody(overlaid), 'data-slot="row-sync"')).toBe(2);
+    expect(tbody(overlaid)).toContain('data-sync="deferred"');
+    expect(tbody(overlaid)).toContain('data-sync="sending"');
+    expect(overlaid).not.toContain("data-pending");
   });
 
   test("closing editor on ValidationError, Failed, or Stale closes immediately without trapping", () => {
@@ -407,6 +469,7 @@ const pendingSave = () => {
       revision: null,
       intentIds: ["create"],
       attention: false,
+      sync: "deferred" as const,
       payload: { ...SAMPLE_ITEM },
     },
   ];

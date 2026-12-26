@@ -281,7 +281,15 @@ const updateViews = Effect.fn("SQLite.updateViews")(function* (
   }
 });
 
-const apply = Effect.fn("SQLite.apply")(function* (sql: Database, scope: string, raw: CachePlan) {
+export const applyCachePlanSql = Effect.fn("SQLite.apply")(function* ({
+  sql,
+  scope,
+  raw,
+}: {
+  readonly sql: Database;
+  readonly scope: string;
+  readonly raw: CachePlan;
+}) {
   const read = readers(sql, scope);
   const head = yield* read.readCheckpoint;
   const plan = CachePlanner.guardPlan(head, raw);
@@ -299,7 +307,13 @@ const apply = Effect.fn("SQLite.apply")(function* (sql: Database, scope: string,
       ON CONFLICT(scope_key) DO UPDATE SET payload=excluded.payload`);
 });
 
-const wipe = Effect.fn("SQLite.wipe")(function* (sql: Database, scope: string) {
+export const wipeCacheSql = Effect.fn("SQLite.wipe")(function* ({
+  sql,
+  scope,
+}: {
+  readonly sql: Database;
+  readonly scope: string;
+}) {
   yield* statement(sql`DELETE FROM cache_checkpoint WHERE scope_key=${scope}`);
   yield* statement(sql`DELETE FROM cache_view WHERE scope_key=${scope}`);
   yield* statement(sql`DELETE FROM cache_progress WHERE scope_key=${scope}`);
@@ -334,14 +348,16 @@ export const openCache = Effect.fn("SQLite.openCache")(function* (
     readView: (key) => atomic(read.readView(key)),
     readCheckpoint: atomic(read.readCheckpoint),
     readCoverage: atomic(coverage()),
-    wipeCache: atomic(wipe(sql, scope)),
+    wipeCache: atomic(wipeCacheSql({ sql, scope })),
     commitCache: (plan) => {
-      const commit = atomic(apply(sql, scope, plan));
+      const commit = atomic(applyCachePlanSql({ sql, scope, raw: plan }));
       if (CachePlanner.preserveOnQuota(plan)) return commit;
       return commit.pipe(
         Effect.catchTag("StorageQuota", () =>
-          wipe(sql, scope).pipe(
-            Effect.andThen(apply(sql, scope, { ...plan, checkpoint: Option.none() })),
+          wipeCacheSql({ sql, scope }).pipe(
+            Effect.andThen(
+              applyCachePlanSql({ sql, scope, raw: { ...plan, checkpoint: Option.none() } }),
+            ),
             atomic,
           ),
         ),

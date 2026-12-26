@@ -163,7 +163,21 @@ test("SQLite upgrades keep the mobile driver and the adapter override together",
   expect(workspaces[""].overrides[name]).toBe("19.0.8");
 });
 
-test("workspace Effect and SQLite pins match the root overrides", async () => {
+test("Neon upgrades keep Alchemy on the same Neon and core release", () => {
+  const name = "@distilled.cloud/neon";
+  const core = "@distilled.cloud/core";
+  const workspaces = {
+    "": { overrides: { [name]: "1.0.0-rc.23", [core]: "1.0.0-rc.23" } },
+    alchemy: { dependencies: { [name]: "1.0.0-rc.23" } },
+  };
+  const entries = dependencyGroups(workspaces).get(name);
+  expect(updateManifests(workspaces, name, entries, "1.0.0-rc.24")).toEqual(
+    new Set(["alchemy", ""]),
+  );
+  expect(workspaces[""].overrides).toEqual({ [name]: "1.0.0-rc.24", [core]: "1.0.0-rc.24" });
+});
+
+test("workspace Effect, SQLite and Neon pins match the root overrides", async () => {
   const lock = Bun.JSON5.parse(await Bun.file("bun.lock").text());
   const root = await Bun.file("package.json").json();
   const manifests = Object.fromEntries(
@@ -174,8 +188,10 @@ test("workspace Effect and SQLite pins match the root overrides", async () => {
       ]),
     ),
   );
+  const neon = lock.packages["@distilled.cloud/neon"][2];
+  expect(neon.dependencies["@distilled.cloud/core"]).toBe(root.overrides["@distilled.cloud/core"]);
   const groups = dependencyGroups(manifests);
-  for (const name of ["effect", "@op-engineering/op-sqlite"]) {
+  for (const name of ["effect", "@op-engineering/op-sqlite", "@distilled.cloud/neon"]) {
     const entries = groups.get(name);
     expect(entries.length).toBeGreaterThan(0);
     for (const { pin } of entries) expect(pin).toBe(root.overrides[name]);

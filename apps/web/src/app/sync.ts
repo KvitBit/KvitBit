@@ -1,6 +1,6 @@
 /**
- * The shell's side of the local-first store (ADR-0014): activates the signed-in user's
- * databases, shows the unsynced and attention counts, lists intents that wait on the user
+ * The shell's side of the local-first store (ADR-0014, ADR-0018): activates the signed-in user's
+ * databases, shows the deferred and attention counts, lists deferred and attention intents
  * (discard or resolve), and signs out only after the user agreed to drop unsynced edits.
  */
 
@@ -8,6 +8,7 @@ import { Command, type Component, Subscription } from "@effect/ui";
 import { WorkspaceId } from "@kvitbit/domain/contract";
 import {
   type Intent,
+  isSyncSurfaceIntent,
   isTemplateConflict,
   LocalSession,
   LocalStore,
@@ -29,6 +30,7 @@ export const initialSync: SyncState = {
   status: {
     mode: "queueing",
     unsynced: 0,
+    deferred: 0,
     attention: 0,
     updatePending: false,
     needsSession: false,
@@ -149,19 +151,20 @@ const panelRows = Effect.fn("Sync.panelRows")(function* (
   store: LocalStoreService,
   scope: SyncScope,
 ) {
-  const rows = yield* store.outbox(toScope(scope));
+  // The sync surface is one of the few raw outbox readers (see outbox-readers.test.ts).
+  const awaited = yield* store.awaited;
+  const outbox = yield* store.outbox(toScope(scope));
+  const rows = Arr.filter(outbox, isSyncSurfaceIntent(awaited));
   const templates =
     scope._tag === "Workspace" && Arr.some(rows, isTemplateConflict)
       ? yield* TemplateConflicts.read(store, scope.workspaceId)
       : [];
-  return Arr.map(
-    Arr.filter(rows, (intent) => intent.state._tag !== "InFlight"),
-    (intent) => {
-      const row = syncIntent(scope, intent);
-      const comparison = TemplateConflicts.compare(intent, templates);
-      return comparison === undefined ? row : { ...row, comparison };
-    },
-  );
+  // `InFlight` rows stay listed (their Discard is disabled) so a row never vanishes mid-send.
+  return Arr.map(rows, (intent) => {
+    const row = syncIntent(scope, intent);
+    const comparison = TemplateConflicts.compare(intent, templates);
+    return comparison === undefined ? row : { ...row, comparison };
+  });
 });
 
 const loadIntents = ({ session, sessionSeq }: Model): SyncCommand =>

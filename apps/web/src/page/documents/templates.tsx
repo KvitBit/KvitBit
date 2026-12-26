@@ -59,6 +59,7 @@ import {
   pendingCreates,
   pendingEdits,
   pendingFor,
+  pendingIntents,
   pendingLabels,
 } from "../../app/pending";
 import * as Remote from "../../app/remote";
@@ -1169,7 +1170,7 @@ const templateWriteBaseline = Effect.fn("Templates.writeBaseline")(function* (
 ) {
   if (queued === null) return existing;
   const store = yield* LocalStore;
-  const rows = yield* store.outbox({ _tag: "Workspace", workspaceId });
+  const rows = yield* pendingIntents({ _tag: "Workspace", workspaceId });
   if (pendingFor(pendingEdits(rows), existing.id).length > 0) return existing;
   const templates = yield* store.lookup({ kind: "templates", workspaceId, policy: "networkFirst" });
   const saved = Arr.findFirst(readTemplates(templates), (item) => item.id === existing.id).pipe(
@@ -2342,7 +2343,7 @@ const templateOutbox = (workspaceId: WorkspaceId) =>
       store.changes.pipe(
         Stream.filter(isWorkspaceOutboxChange(workspaceId)),
         Stream.merge(Stream.succeed(null)),
-        Stream.mapEffect(() => Effect.option(store.outbox({ _tag: "Workspace", workspaceId }))),
+        Stream.mapEffect(() => Effect.option(pendingIntents({ _tag: "Workspace", workspaceId }))),
         Stream.filter(Option.isSome),
         Stream.map(({ value }) => readTemplateOutboxMessage(value)),
       ),

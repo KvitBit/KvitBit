@@ -26,7 +26,6 @@ import {
 } from "@kvitbit/domain/contract";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { Format, I18n, Theme, ViewModels } from "@kvitbit/ui-port";
-import { LocalStore } from "@kvitbit/ui-port/local";
 import { Autosave } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -71,7 +70,7 @@ import {
   type PageReturn,
   RouteCases,
 } from "../../app/page";
-import { PendingEdit, pendingEdits, pendingLabels } from "../../app/pending";
+import { PendingEdit, pendingEdits, pendingIntents, pendingLabels } from "../../app/pending";
 import { Locale, type Prefs, type ThemeChoice } from "../../app/prefs";
 import * as Remote from "../../app/remote";
 import { href } from "../../app/routing";
@@ -634,7 +633,7 @@ const cmdLoadPendingPreferences = (seq: number) =>
   cmd(
     Message,
     "Account.LoadPendingPreferences",
-    Effect.flatMap(LocalStore, (store) => store.outbox({ _tag: "Account" })).pipe(
+    pendingIntents({ _tag: "Account" }).pipe(
       Effect.map((intents) =>
         Message.GotPendingPreferences({
           seq,

@@ -17,6 +17,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import { browserOnline } from "../browser";
+import { pendingIntents } from "../pending";
 import type { Locale, Prefs } from "../prefs";
 import { Message } from "../root";
 import { shellCommand } from "../shell-commands";
@@ -203,7 +204,7 @@ export const preferencesPatch = ({
 const savePreferences = Effect.fn("palette.savePreferences")(function* (change: PreferenceChange) {
   const store = yield* LocalStore;
   // A queued edit from the account page wins; a second write would race its revision.
-  const queued = yield* store.outbox({ _tag: "Account" }).pipe(
+  const queued = yield* pendingIntents({ _tag: "Account" }).pipe(
     Effect.map((intents) => Arr.some(intents, (intent) => intent.kind === PREFERENCES)),
     Effect.orElseSucceed(() => true),
   );

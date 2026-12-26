@@ -78,11 +78,7 @@ export interface SystemCaller {
 }
 
 export type Caller =
-  | MemberCaller
-  | AccountCaller
-  | ShareLinkVisitorCaller
-  | InvitationHolderCaller
-  | SystemCaller;
+  MemberCaller | AccountCaller | ShareLinkVisitorCaller | InvitationHolderCaller | SystemCaller;
 
 /** Edge constructors. There is deliberately no constructor for System. */
 export const Caller = {

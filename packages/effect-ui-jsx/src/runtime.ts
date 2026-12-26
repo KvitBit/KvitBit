@@ -35,8 +35,7 @@ const controlledTagsByProp = new Map<string, readonly string[]>(Rec.toEntries(CO
 type ControlledProp = keyof typeof CONTROLLED_TAGS;
 type ValueAttributeTag = "button" | "data" | "li" | "meter" | "option" | "progress";
 type PropTags<Prop extends ControlledProp> =
-  | (typeof CONTROLLED_TAGS)[Prop][number]
-  | (Prop extends "value" ? ValueAttributeTag : never);
+  (typeof CONTROLLED_TAGS)[Prop][number] | (Prop extends "value" ? ValueAttributeTag : never);
 
 // Keep the unsupported keys in the type so spread props are checked too.
 type ControlledProps<Tag extends HtmlTag> = {
@@ -196,13 +195,7 @@ type ComponentJsxProps<Props, Events, Msg, RF> = View.Child.Options<Props, Event
 };
 
 export type Children<R = never> =
-  | View.Content<Action, R>
-  | undefined
-  | null
-  | boolean
-  | string
-  | number
-  | readonly Children<R>[];
+  View.Content<Action, R> | undefined | null | boolean | string | number | readonly Children<R>[];
 
 type PropSchemas = Readonly<Record<string, Schema.Top>>;
 type EventSchemas = Readonly<Record<string, Schema.Decoder<unknown>>>;

@@ -64,6 +64,12 @@ export function updateManifests(workspaces, name, entries, version) {
     workspaces[""].overrides[name] = version;
     directories.add("");
   }
+  // Alchemy pins both packages. Keep one Effect service identity across its providers.
+  if (name === "@distilled.cloud/neon") {
+    workspaces[""].overrides[name] = version;
+    workspaces[""].overrides["@distilled.cloud/core"] = version;
+    directories.add("");
+  }
   return directories;
 }
 

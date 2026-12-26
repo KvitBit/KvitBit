@@ -27,12 +27,13 @@ The last one fails at 3 sign-ins on an open product counterexample (see the cove
 
 Without the cache properties, a page could show a deleted or outdated record as current, the next user on a shared device could read the last user's data, and sign-out could silently lose unsynced work. Without the session properties, one user's queued form could go out under the next user's cookie, an abandoned outbox could stay on a shared device forever, or a clock set back could keep it past its retention.
 
-There are nine checks:
+There are ten checks:
 
 - **`local-outbox.model`** is a bounded TLC model of the outbox reducer and drainer: one step per outbox transaction or network event.
 - **`local-outbox.replay`** asks TLC for the shortest trace to each of 12 witness predicates. It plays each trace on the real `LocalEngine` with two in-memory tabs and compares the real state with the model's after every step.
 - **`local-cache.model`** is a bounded TLC model of the cache, its feed checkpoint and the session end: one step per engine fiber between two remote calls.
-- **`local-cache.replay`** checks 15 cache traces at each step and four push traces at the boundaries of complete pulls. It also enumerates an edit, deletion or expiry before, during and after a resumed expense detail batch. It places a second edit of the same record immediately before and after the delta repair commit with an unchanged feed cursor.
+- **`local-cache-reader.model`** is a single-tab, two-intent TLC check of `LocalCache.tla` (`LocalCache_reader.cfg`) where the outbox-first two-step reader (`ReadBegin` / `ReadEnd`) is reachable and exhaustively checked under `OverlayMonotone` (with mutant `reader-cache-first`, and witness `W_OutboxFirstRead` in `local-cache.replay` proving reachability and replaying on `LocalEngine`).
+- **`local-cache.replay`** checks 18 cache traces (including three `LocalStore.online` write-through traces) at each step and four push traces at the boundaries of complete pulls. It also enumerates an edit, deletion or expiry before, during and after a resumed expense detail batch. It places a second edit of the same record immediately before and after the delta repair commit with an unchanged feed cursor.
 - **`local-session.model`** is a bounded TLC model of the session boundary (`LocalSession.tla`) with two users and several sign-ins: one step per engine entry point.
 - **`local-retention.model`** checks the same spec with one user over 8 days and a clock set back: the retention clock, clamps and sweeps.
 - **`local-resume.model`** checks it with one user and two sign-ins over 8 days, so `activate`'s sweep and `resume` run after a retention ended.
@@ -57,6 +58,7 @@ Covered files (`formal/manifest.json` holds their sha256):
 - `packages/ui-port/src/local/engine/lookups.ts` checks session and Workspace access before returning or storing lookup replies. The cache replay also exercises revocation while a lookup is in flight.
 - `packages/ui-port/src/local/engine/reads.ts` covers the warm record return in `getThrough` and the foreground list and record replay cases.
 - `packages/ui-port/src/local/engine/backfill.ts`: `Backfill.batch` commits the next list cursor and remaining ids with the page or detail records. A raced detail batch is dropped entirely. The replay covers the checkpoint and session boundary for a single resumed batch. TLC does not model pagination, query indexes, quota, or eventual completion.
+- `packages/ui-port/src/local/{policy,facade,engine/landConfirmed}.ts` cover unified `LocalStore.online` write-through interception (`confirms`, `confirmedPlan`, `landConfirmed`), cursor capture (`readAt`), and `guardCache` / in-tab `announce` landing.
 - `packages/ui-port/src/local/engine/sync.ts`: `pull`, `invalidateWorkspace`, `followFeed`, `applyPage`, `refetch`, `rehydrate`.
 - `packages/ui-port/src/local/engine/{revoke,session,layer}.ts`: `sessionLost`, `wipeCaches`, `stampScopes`, `sweepExpired`, `withListed`, `nextEpoch` and `markBoundary` (the origin's session epoch), `activate` (adopt, sweep, retire, resume or wipe the own cache), `onActivated` (`resumeUser`, or `wipeUserCaches` for a shared-device session), `onSignedOut`, `pause`, `signOut` (count, then drop under the admission lock; a shared-device session stamps instead), `freshNotice` and `onSessionNotice` (under the activation permit), `onNotice`, `tick`.
 - `packages/ui-port/src/local/outbox.ts` also holds the retention rules the session model checks: `retentionExpired`, `clampCreated`, `resumeAfterSignIn`, `RETAIN_AFTER_LOSS_MS` (72 h) and `RETAIN_AFTER_NEWEST_MS` (168 h).
@@ -68,15 +70,15 @@ If `bun run verify:formal --check-digests` names these checks, run them.
 ## Run
 
 ```sh
-bun run verify:formal --only local-outbox.model --only local-outbox.replay --only local-cache.model --only local-cache.replay \
+bun run verify:formal --only local-outbox.model --only local-outbox.replay --only local-cache.model --only local-cache-reader.model --only local-cache.replay \
   --only local-session.model --only local-retention.model --only local-resume.model --only local-signins.model \
   --only local-session.replay
 ```
 
 Exit 0 means:
 
-- The six base models passed (LocalOutbox, LocalCache, and LocalSession under its session, retention, resume and sign-ins configs).
-- Each of the 11 outbox, 17 cache, 18 session, 5 retention, 2 resume and 1 sign-ins mutants failed with its declared violation.
+- The seven base models passed (LocalOutbox, LocalCache under its base and single-tab two-intent reader configs, and LocalSession under its session, retention, resume and sign-ins configs).
+- Each of the 11 outbox, 20 cache, 1 cache-reader, 18 session, 5 retention, 2 resume and 1 sign-ins mutants failed with its declared violation.
 - The outbox, cache and session replays matched the model at the observation points described below.
 
 `LocalSession_wide.cfg` fails `LiveSessionUnstamped` on an open product counterexample (see the coverage record), so `bun run verify:formal --wide` and the nightly fail on `local-session.model` until the product is fixed. The invariant stays strict. The nightly's next step, `bun run test` with `KVITBIT_FORMAL_WIDE=1` (`.github/workflows/nightly.yml`), has no `if:`, so GitHub skips it after that failure, and the wide property tests (such as the full `can()` enumeration) do not run in the meantime.
@@ -172,7 +174,9 @@ Two tabs share one Workspace database. One record `x` exists at revision 1 befor
 | `SyncStart(t)` / `FeedLand(t, e)` | `followFeed`: a feed page from the checkpoint. Its commit stores the new cursor only if it is past the stored one (`checkpointAfter` CAS). An upsert marks the list stale. A `cursor_mismatch` wipes the cache and rehydrates. A 401 on a feed, head, list or detail read runs `sessionLost`. |
 | `HeadLand` / `ListLand` / `GetLand` | `rehydrate` and `refetch`. Each read is tagged with the cursor read before it (`readAt`). A moved cursor drops the list and marks its records stale. With no checkpoint, the cache drops tagged replies even if the request began before bootstrap. |
 | `Enqueue(t)` | `enqueueIntent` under the admission lock `${databaseName(scope)}:admit`. |
-| `DrainSend(t)` / `DrainLand` | The drain's pick, cursor read and send, then the reply's CacheWrite through `guardCache`, tagged with that cursor. Without a checkpoint the reply cannot restore a record. The same guard covers conflict recovery GETs. |
+| `DrainSend(t)` / `DrainLand` | The drain's pick, cursor read and send, then the atomic `ScopeStorage.settle` (outbox removal + CacheWrite through `guardCache`, tagged with that cursor). Without a checkpoint the reply cannot restore a record. The same guard covers conflict recovery GETs. |
+| `OnlineWriteStart(t)` / `OnlineWriteLand` | `LocalStore.online` write-through (`landConfirmed`): guarded by empty outbox (`PendingSync`), active unpaused tab and live cookie, captures `sentAt` before sending, then commits confirmed views with `readAt(sentAt)` and marks lists stale. |
+| `ReadBegin(t)` / `ReadEnd` | Two-step collection reader (`Reads.getThrough` / `listThrough`): reads outbox first, then cache (skipping raced records). |
 | `SessionLost(t)` / `Hear(t)` | A 401: pause, wipe every cache, notify `session`. The other tab's notice handler pauses and wipes; on `signedOut` (`onSignedOut`) it also forgets its user. |
 | `SignOutCount(t, mode)` / `SignOutDrop` | `signOut`: pause, count unsynced intents under the admission lock, then drop the databases (keeping a non-empty outbox in `keepUnsynced` mode) and notify `signedOut`. |
 | `OtherWrite` / `Compact` / `LoseCookie` | Server events. |
@@ -180,12 +184,13 @@ Two tabs share one Workspace database. One record `x` exists at revision 1 befor
 | Invariant | Meaning |
 |---|---|
 | `CacheCovered` | A fresh record and a fresh list holding it must cover the revision at the checkpoint. A tombstone removes the list. A racing record reply can land stale and must be validated before display. |
+| `OverlayMonotone` | For unpaused, non-wiped, non-deleted collection records whose settle committed a `CacheWrite`, any collection read observing intent `i` absent sees a cached revision at or above `i`'s confirmed revision. |
 | `CachesStayEmpty` | Once every tab is paused or signed out and no sign-out is mid-drop, the cache is empty. |
 | `NoSilentLoss` | An intent leaves the outbox only when it drained or the user discarded it at sign-out. |
 | `CheckpointMonotone` | Action property: the checkpoint moves forward only, apart from a reset to none. |
 | `TypeOK` | Variables keep their types. |
 
-Mutants: `no-cas` (`CheckpointMonotone`); `mismatch-no-wipe`, `list-unguarded`, `fresh-list`, `unanchored-fresh`, `drain-no-readat`, `refetch-no-readat` (`CacheCovered`); `lost-keeps-cache`, `drain-unguarded`, `notice-only-pauses`, `signout-no-pause` (`CachesStayEmpty`); `signout-ignores-unsynced`, `signout-no-lock` (`NoSilentLoss`). The manifest describes each.
+Mutants: `no-cas` (`CheckpointMonotone`); `mismatch-no-wipe`, `list-unguarded`, `fresh-list`, `unanchored-fresh`, `drain-no-readat`, `refetch-no-readat`, `writethrough-no-readat` (`CacheCovered`); `settle-outbox-before-cache`, `read-cache-before-outbox` (`OverlayMonotone`); `lost-keeps-cache`, `drain-unguarded`, `notice-only-pauses`, `signout-no-pause` (`CachesStayEmpty`); `signout-ignores-unsynced`, `signout-no-lock` (`NoSilentLoss`). The manifest describes each.
 
 ## The model (`formal/local-outbox/LocalSession.tla`)
 
@@ -621,6 +626,12 @@ The outbox model and replay, session model and replay, retention, resume and sig
   - `signout_no_lock`: another tab could enqueue between sign-out's count and drop, losing the intent.
   These were fixed in `fc52d710c`. Council found three more gaps the atomic steps hide (the `guardCache` check-to-commit window, a failed drop leaving the tab paused, `retire` without the admission lock); they were fixed in `3c813a152` with unit tests.
 - Able-to-fail: reverting any one product fix fails at least one witness. `DrainUnanchored` catches `unanchored_fresh`; `DrainStale` and `DrainUnanchored` catch `drain_no_readat`; `ListRaced` catches `list_unguarded`; `HearWipes` catches `notice_only_pauses`; `ListAfterSignOut`, `SignOutDiscard` and `EnqueueAfterSignOut` catch `signout_no_pause`; `DrainDropped` catches `drain_unguarded`. `signout_no_lock` has no witness, because with the fix the base model never enqueues mid-drop; unit tests cover it.
+- ADR-0018 extensions (2026-12-21):
+  - Added atomic `ScopeStorage.settle`, outbox-before-cache two-step collection reader, `raced` tracking, `OverlayMonotone` (bounded by settles that committed a `CacheWrite` and reset on wipe or delete), and `LocalStore.online` write-through (`OnlineWriteStart` / `OnlineWriteLand`).
+  - Added three mutants: `settle-outbox-before-cache` (`OverlayMonotone`), `read-cache-before-outbox` (`OverlayMonotone`), and `writethrough-no-readat` (`CacheCovered`).
+  - Added three write-through witnesses (`WriteThroughFresh`, `WriteThroughStale`, `WriteThroughDropped`) replayed on real `LocalStore.online` (`contacts.fromIco`) in `localCache.replay.test.ts` (67 pass).
+  - Base `LocalCache.cfg` passes (1,472,004 distinct states, ~147 s on 1 worker); `LocalCache_wide.cfg` passes (9,246,192 distinct states, ~23 min on 1 worker, `wideTimeoutSeconds: 2400`).
+  - Known residual: a rehydrate list read begun before a drained write and landing after settle can store a fresh list row with the prior revision until the next feed page (because the feed checkpoint did not move); `OverlayMonotone` scopes to collection record reads.
 - Known residuals:
   - Lists are not cached before the first checkpoint.
   - The admission lock is held across `deleteDatabase`, which can take unbounded time.
@@ -700,3 +711,4 @@ The outbox model and replay, session model and replay, retention, resume and sig
   - The local-store timeouts went up: the LocalOutbox and LocalCache bases to 600 s, the outbox replay to 600 s, retention to 480 s, and the session replay to 900 s, with 600 s per witness.
   - Measured again on 2 pinned cores of a 12-core machine, cache bypassed. With turbo's default concurrency the full set took 546 s, and every local-store check passed. `outbox.alerts`, another skill's check, timed out at its 360 s. The base, run beside another measurement, took 393 s, and its LocalCache base timed out at 240 s. So the default concurrency is fragile on 2 cores with or without these checks. With `--concurrency=2`, every check passed in 530 s. That flag belongs to `verify:formal` and `ci.yml`, which this skill does not own.
 - Nightly cap, estimated 2026-12-08 from single-worker runs on a loaded 12-core machine; no nightly has run these checks on CI yet. `bun formal/run-formal.ts --wide` runs a check's wide config and its mutants. The LocalSession checks add about 2.2 min (session, while the wide config stops at the open counterexample), 4.6 min (retention), 4.4 min (resume) and 15 s (sign-ins, which has no wide config), and their replay about 2 min. The LocalOutbox and LocalCache wide checks and replays add about 17 min. That is about 30 min of single-core work, and about 52 min once the open counterexample is fixed and the sessions wide config runs its full 24 min. The checks already on `main` took 2–4 min of wall time on the 2-vCPU runner. On 2 vCPUs the job should take about 15 min, and about 26 min after the fix, plus the test suite, so it fits the 60-minute cap and the wide bounds stay as they are. turbo runs the wide checks at once, so each run gets a fraction of a core; the replay timeouts (600 s and 900 s) leave room for that. The sessions wide config is the critical path. If the job nears the cap, cut that config to 1 write (the open counterexample needs only one).
+- ADR-0018 (2026-12-21, product commits `f0a6ff6fd`, `a045e02a1`): added atomic `ScopeStorage.settle`, outbox-before-cache collection reads, `OverlayMonotone` (bounded by settles that commit a `CacheWrite`, reset on wipe or delete of `x`), and `LocalStore.online` write-through (`OnlineWriteStart` / `OnlineWriteLand`) to `LocalCache.tla`, plus mutants `settle-outbox-before-cache`, `read-cache-before-outbox`, and `writethrough-no-readat`, `local-cache-reader.model` (`LocalCache_reader.cfg` single-tab two-intent check where `ReadBegin` / `ReadEnd` execute under outbox-first order, plus mutant `reader-cache-first`), and witnesses `WriteThroughFresh`, `WriteThroughStale`, `WriteThroughDropped`, and `OutboxFirstRead` in `localCache.replay.test.ts`. Verified sequentially with tla2tools 1.7.4 / JDK 17 (`JAVA_TOOL_OPTIONS=-Xmx2g`): `LocalCache.cfg` base passed (1,472,004 distinct states), `LocalCache_reader.cfg` passed (182,215 distinct states; `reader-cache-first` violated `OverlayMonotone` in 17,052 states), `LocalCache_wide.cfg` passed (9,246,192 distinct states; `wideTimeoutSeconds` raised to 2400), all 20 `local-cache.model` mutants failed with their expected violations, `local-cache.replay` passed 68/68, and all other `verify-local-outbox` models and replays passed. Residual gap outside `OverlayMonotone` model scope: a rehydrate list read started before a drained write and landing after settle can store a fresh list row holding the old revision in storage, which `Reads.listThrough` overlays from the newer record-cache revision on read.

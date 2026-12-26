@@ -96,7 +96,12 @@ export type LocalChange =
       /** Empty: any collection (a notice from another tab names only the store). */
       readonly collections: ReadonlyArray<CachedCollection>;
     }
-  | { readonly _tag: "Outbox"; readonly scope: StorageScope };
+  | {
+      readonly _tag: "Outbox";
+      readonly scope: StorageScope;
+      /** Affected collections for in-tab outbox updates; omitted/empty means scope-wide. */
+      readonly collections?: ReadonlyArray<CachedCollection>;
+    };
 
 /** A queued create the server has not confirmed yet, as `snapshot` reports it. */
 export type PendingCreate =
@@ -157,6 +162,8 @@ export interface LocalStoreService {
   ) => Effect.Effect<Written<K>, UiError>;
   /** The signed-in user's intents in a scope, in creation order. */
   readonly outbox: (scope: OutboxScope) => Effect.Effect<ReadonlyArray<Intent>, UiError>;
+  /** Intent ids currently inside their bounded interactive drain wait in this tab (ADR-0018). */
+  readonly awaited: Effect.Effect<ReadonlySet<string>>;
   /** Drops an intent; the intents behind it on its aggregate become `Stale`. */
   readonly discard: (
     scope: OutboxScope,
@@ -194,8 +201,7 @@ export interface LocalStoreService {
 
 /** A Workspace's outbox, or the account outbox (preferences). */
 export type OutboxScope =
-  | { readonly _tag: "Workspace"; readonly workspaceId: WorkspaceId }
-  | { readonly _tag: "Account" };
+  { readonly _tag: "Workspace"; readonly workspaceId: WorkspaceId } | { readonly _tag: "Account" };
 
 export class LocalStore extends Context.Service<LocalStore, LocalStoreService>()(
   "@kvitbit/ui-port/local/store/LocalStore",
@@ -215,8 +221,10 @@ export type BackfillStatus = "incomplete" | "interrupted" | "quota" | "denied" |
 export interface SyncStatus {
   readonly backfill?: BackfillStatus;
   readonly mode: SyncMode;
-  /** Intents not yet confirmed, across the user's scopes (the shell shows this count). */
+  /** All durable intents not yet confirmed, across the user's scopes (sign-out & retention). */
   readonly unsynced: number;
+  /** Non-attention, non-`ack` intents outside the tab's interactive `awaited` lease (ADR-0018). */
+  readonly deferred: number;
   /** Intents waiting for the user: `Stale`, `Blocked`, `Unconfirmed`, `NeedsSignIn`. */
   readonly attention: number;
   /** `onblocked`: an upgrade waits for other tabs to close. */

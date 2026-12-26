@@ -74,21 +74,68 @@ export const mergeInboxPage = ({
   };
 };
 
-/** After a read in the Unread tab the row leaves the list; in All it turns read. */
-export const afterRead = ({
+/**
+ * Read state is monotone: a row is read when the server says so, this screen acknowledged it, or
+ * a queued `notifications.markRead` holds it. Unread drops acknowledged rows; All shows them read.
+ */
+export const withAcks = ({
   tab,
-  items,
-  id,
+  page,
+  acked,
 }: {
   readonly tab: InboxTab;
-  readonly items: ReadonlyArray<NotificationItem>;
-  readonly id: NotificationItem["id"] | "all";
-}): ReadonlyArray<NotificationItem> =>
-  tab === "unread"
-    ? Arr.filter(items, (item) => id !== "all" && item.id !== id)
-    : Arr.map(items, (item) =>
-        id === "all" || item.id === id ? { ...item, unread: false } : item,
-      );
+  readonly page: InboxPage;
+  readonly acked: ReadonlySet<string>;
+}): InboxPage => {
+  if (acked.size === 0) return page;
+  const items =
+    tab === "unread"
+      ? Arr.filter(page.items, (item) => !acked.has(item.id))
+      : Arr.map(page.items, (item) =>
+          item.unread && acked.has(item.id) ? { ...item, unread: false } : item,
+        );
+  return { ...page, items };
+};
+
+/** Queued read acknowledgements by notification id, with whether each is being sent now. */
+export type OutboxReads = ReadonlyMap<string, { readonly sending: boolean }>;
+
+export interface AckState {
+  /** Acknowledgements this screen owns: optimistic, confirmed, or settled from the outbox. */
+  readonly local: ReadonlySet<string>;
+  /** Queued acknowledgements the outbox has not shown yet; `local` covers them until it does. */
+  readonly handedOff: ReadonlySet<string>;
+}
+
+/**
+ * Folds an outbox snapshot into the screen's acknowledgements. A handed-off read moves to the
+ * outbox once it appears there. A read that leaves the outbox while sending was confirmed and stays
+ * acknowledged; one that leaves while waiting was discarded, so its row turns unread again.
+ */
+export const reconcileAcks = ({
+  acks,
+  previous,
+  current,
+}: {
+  readonly acks: AckState;
+  readonly previous: OutboxReads;
+  readonly current: OutboxReads;
+}): { readonly acks: AckState; readonly settled: ReadonlyArray<string> } => {
+  const shown = Arr.filter(Arr.fromIterable(acks.handedOff), (id) => current.has(id));
+  const settled = Arr.filter(
+    Arr.fromIterable(previous.entries()),
+    ([id, read]) => read.sending && !current.has(id) && !acks.local.has(id),
+  );
+  if (shown.length === 0 && settled.length === 0) return { acks, settled: [] };
+  const local = new Set(acks.local);
+  const handedOff = new Set(acks.handedOff);
+  for (const id of shown) {
+    local.delete(id);
+    handedOff.delete(id);
+  }
+  for (const [id] of settled) local.add(id);
+  return { acks: { local, handedOff }, settled: Arr.map(settled, ([id]) => id) };
+};
 
 /** The route a tapped row opens, or None when the user no longer belongs to its workspace. */
 export const routeForItem = ({

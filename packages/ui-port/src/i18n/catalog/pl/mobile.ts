@@ -246,8 +246,19 @@ export const mobile = {
     "Pobieranie danych offline zostało przerwane. Starsze rekordy mogą być niedostępne.",
   "mobile.sync.backfillQuota":
     "Dane offline są niekompletne, ponieważ zabrakło miejsca na urządzeniu.",
+  "mobile.sync.empty": "Wszystkie zmiany są zsynchronizowane.",
+  "mobile.sync.needsAttention": "Zmiana wymaga Twojej uwagi.",
   "mobile.sync.reconciliationWarning":
     "Ta zmiana mogła już zostać zapisana. Zanim wprowadzisz ją ponownie, sprawdź pierwotny wynik.",
+  "mobile.sync.review": "Sprawdź",
+  "mobile.sync.signOutUnsynced": {
+    one: "{count} zmiana nie została jeszcze zsynchronizowana. Wylogowanie usunie ją z tego urządzenia.",
+    few: "{count} zmiany nie zostały jeszcze zsynchronizowane. Wylogowanie usunie je z tego urządzenia.",
+    many: "{count} zmian nie zostało jeszcze zsynchronizowanych. Wylogowanie usunie je z tego urządzenia.",
+    other:
+      "{count} zmiany nie zostało jeszcze zsynchronizowanej. Wylogowanie usunie je z tego urządzenia.",
+  },
+  "mobile.sync.title": "Synchronizacja",
   "mobile.templates.applyChanges": "Zastosuj zmiany",
   "mobile.templates.createDraft": "Utwórz wersję roboczą",
   "mobile.templates.documentIssued": "Wystawiono dokument",

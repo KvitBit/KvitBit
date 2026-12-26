@@ -380,6 +380,7 @@
         "packages/ui-port/src/local/engine/delta.ts",
         "packages/ui-port/src/local/engine/drain.ts",
         "packages/ui-port/src/local/engine/intents.ts",
+        "packages/ui-port/src/local/engine/landConfirmed.ts",
         "packages/ui-port/src/local/engine/layer.ts",
         "packages/ui-port/src/local/engine/lookups.ts",
         "packages/ui-port/src/local/engine/push.ts",
@@ -389,8 +390,10 @@
         "packages/ui-port/src/local/engine/sync.ts",
         "packages/ui-port/src/local/engine/tracking.ts",
         "packages/ui-port/src/local/engine/writes.ts",
+        "packages/ui-port/src/local/facade.ts",
         "packages/ui-port/src/local/memory.ts",
         "packages/ui-port/src/local/outbox.ts",
+        "packages/ui-port/src/local/policy.ts",
         "packages/ui-port/src/local/ports.ts",
         "packages/ui-port/src/local/progress.ts",
         "packages/ui-port/src/local/schema.ts",
@@ -618,7 +621,23 @@
         "formal/local-outbox/LocalCache_mutant_no_connect_catchup.cfg",
         "formal/local-outbox/LocalCache_mutant_two_sse_leaders.cfg",
         "formal/local-outbox/LocalCache_mutant_nudge_advances_cp.cfg",
-        "formal/local-outbox/LocalCache_mutant_old_snapshot.cfg"
+        "formal/local-outbox/LocalCache_mutant_old_snapshot.cfg",
+        "formal/local-outbox/LocalCache_mutant_settle_outbox_before_cache.cfg",
+        "formal/local-outbox/LocalCache_mutant_read_cache_before_outbox.cfg",
+        "formal/local-outbox/LocalCache_mutant_writethrough_no_readat.cfg"
+      ],
+      "passThroughEnv": ["JAVA_HOME"],
+      "env": ["FORMAL_JAVA", "TLA2TOOLS"],
+      "outputs": []
+    },
+    "//#formal:tlc:local-cache-reader": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/manifest.json",
+        "formal/local-outbox/LocalCache.tla",
+        "formal/local-outbox/LocalCache_reader.cfg",
+        "formal/local-outbox/LocalCache_reader_mutant_cache_first.cfg"
       ],
       "passThroughEnv": ["JAVA_HOME"],
       "env": ["FORMAL_JAVA", "TLA2TOOLS"],
@@ -915,9 +934,11 @@
         "formal/local-outbox/localCache.replay.test.ts",
         "formal/local-outbox/LocalCache.tla",
         "formal/local-outbox/LocalCache_witness.cfg",
+        "formal/local-outbox/LocalCache_reader_witness.cfg",
         "formal/local-outbox/tlcTrace.testkit.ts",
         "packages/ui-port/src/**",
-        "packages/ui-port/test/local/support.ts"
+        "packages/ui-port/test/local/support.ts",
+        "packages/api-contract/src/**"
       ],
       "passThroughEnv": ["JAVA_HOME"],
       "env": ["FORMAL_JAVA", "TLA2TOOLS"],
@@ -1014,6 +1035,7 @@
         "//#formal:tlc:local-outbox",
         "//#formal:replay:local-outbox",
         "//#formal:tlc:local-cache",
+        "//#formal:tlc:local-cache-reader",
         "//#formal:replay:local-cache",
         "//#formal:tlc:local-session",
         "//#formal:tlc:local-retention",
@@ -1202,7 +1224,10 @@
         "formal/local-outbox/LocalCache_mutant_no_connect_catchup.cfg",
         "formal/local-outbox/LocalCache_mutant_two_sse_leaders.cfg",
         "formal/local-outbox/LocalCache_mutant_nudge_advances_cp.cfg",
-        "formal/local-outbox/LocalCache_mutant_old_snapshot.cfg"
+        "formal/local-outbox/LocalCache_mutant_old_snapshot.cfg",
+        "formal/local-outbox/LocalCache_mutant_settle_outbox_before_cache.cfg",
+        "formal/local-outbox/LocalCache_mutant_read_cache_before_outbox.cfg",
+        "formal/local-outbox/LocalCache_mutant_writethrough_no_readat.cfg"
       ],
       "passThroughEnv": ["JAVA_HOME"],
       "env": ["FORMAL_JAVA", "TLA2TOOLS"],
@@ -1390,6 +1415,7 @@
         "//#formal:wide:local-outbox",
         "//#formal:replay:local-outbox",
         "//#formal:wide:local-cache",
+        "//#formal:tlc:local-cache-reader",
         "//#formal:replay:local-cache",
         "//#formal:wide:local-session",
         "//#formal:wide:local-retention",

@@ -94,6 +94,9 @@ export type RecordRef<Id extends string> = Id | { readonly pendingIntentId: stri
  */
 type ConflictStrategy = "review" | "stale" | "idempotent";
 
+/** Presentation class governing how an intent surfaces in sync UI (ADR-0018). */
+type IntentSurface = "record" | "setting" | "ack";
+
 export interface Spec<Input, Payload extends Schema.Top, Value extends Schema.Top> {
   readonly payload: Payload;
   readonly value: Value;
@@ -102,6 +105,7 @@ export interface Spec<Input, Payload extends Schema.Top, Value extends Schema.To
   readonly scope: "Workspace" | "Account";
   readonly isCreate: boolean;
   readonly conflictStrategy: ConflictStrategy;
+  readonly surface: IntentSurface;
   readonly payloadOf: (input: Input) => Payload["Type"];
   readonly target: (input: Input) => TargetRef | null;
   /** `null` for creates, whose aggregate is derived from their client-minted UUIDv7. */
@@ -119,6 +123,7 @@ interface SpecDefinition {
   readonly scope: "Workspace" | "Account";
   readonly isCreate: boolean;
   readonly conflictStrategy: ConflictStrategy;
+  readonly surface: IntentSurface;
   readonly payloadOf: (input: never) => unknown;
   readonly target: (input: never) => TargetRef | null;
   readonly aggregate: (input: never) => string | null;
@@ -170,6 +175,7 @@ const templateChange = {
   scope: "Workspace",
   isCreate: false,
   conflictStrategy: "stale",
+  surface: "record",
   target: (input: TemplateChange) => targetOf(input.templateId),
   aggregate: (input: TemplateChange) => aggregateKey.template(input.templateId),
   expectedRevision: (input: TemplateChange) => input.expectedRevision,
@@ -279,6 +285,7 @@ const UNREVISIONED_PATCH_SPECS = {
     scope: "Account",
     isCreate: false,
     conflictStrategy: "idempotent",
+    surface: "ack",
     payloadOf: (input: { readonly id: string }) => input.id,
     target: () => null,
     aggregate: (input: { readonly id: string }) => `notification:${input.id}`,
@@ -292,6 +299,7 @@ const UNREVISIONED_PATCH_SPECS = {
     scope: "Account",
     isCreate: false,
     conflictStrategy: "idempotent",
+    surface: "setting",
     payloadOf: (input: NotificationUpdatePreferences) => input.payload,
     target: () => null,
     aggregate: () => aggregateKey.notificationPreferences,
@@ -309,6 +317,7 @@ const UNREVISIONED_PATCH_SPECS = {
     scope: "Workspace",
     isCreate: false,
     conflictStrategy: "idempotent",
+    surface: "setting",
     payloadOf: (input: WorkspaceNotificationUpdatePreferences) => input.payload,
     target: () => null,
     aggregate: () => aggregateKey.workspaceNotificationPreferences,
@@ -326,6 +335,7 @@ const UNREVISIONED_PATCH_SPECS = {
     scope: "Workspace",
     isCreate: false,
     conflictStrategy: "idempotent",
+    surface: "setting",
     payloadOf: (input: WorkspaceWebhookUpdate) => input.payload,
     target: (input: WorkspaceWebhookUpdate) => targetOf(input.webhookId),
     aggregate: (input: WorkspaceWebhookUpdate) => aggregateKey.webhook(input.webhookId),
@@ -339,6 +349,7 @@ const UNREVISIONED_PATCH_SPECS = {
     scope: "Workspace",
     isCreate: false,
     conflictStrategy: "idempotent",
+    surface: "setting",
     payloadOf: (input: BankMailFeedUpdate) => input.payload,
     target: (input: BankMailFeedUpdate) => targetOf(input.bankAccountId),
     aggregate: (input: BankMailFeedUpdate) => aggregateKey.bankMailFeed(input.bankAccountId),
@@ -355,6 +366,7 @@ export const INTENT_SPECS = {
     scope: "Workspace",
     isCreate: true,
     conflictStrategy: "idempotent",
+    surface: "record",
     payloadOf: (input: TemplateCreate) => input.payload,
     target: () => null,
     aggregate: () => null,
@@ -379,6 +391,7 @@ export const INTENT_SPECS = {
     scope: "Workspace",
     isCreate: true,
     conflictStrategy: "idempotent",
+    surface: "record",
     payloadOf: (input: PriceListItemCreate) => input.payload,
     target: () => null,
     aggregate: () => null,
@@ -392,6 +405,7 @@ export const INTENT_SPECS = {
     scope: "Workspace",
     isCreate: false,
     conflictStrategy: "stale",
+    surface: "record",
     payloadOf: (input: PriceListItemUpdate) => input.payload,
     target: (input: PriceListItemUpdate) => targetOf(input.itemId),
     aggregate: (input: PriceListItemUpdate) => aggregateKey.item(targetOf(input.itemId)),
@@ -405,6 +419,7 @@ export const INTENT_SPECS = {
     scope: "Workspace",
     isCreate: true,
     conflictStrategy: "idempotent",
+    surface: "record",
     payloadOf: (input: ExpenseCreate) => input.payload,
     target: () => null,
     aggregate: () => null,
@@ -418,6 +433,7 @@ export const INTENT_SPECS = {
     scope: "Workspace",
     isCreate: false,
     conflictStrategy: "stale",
+    surface: "record",
     payloadOf: (input: ExpenseUpdate) => input.payload,
     target: (input: ExpenseUpdate) => targetOf(input.expenseId),
     aggregate: (input: ExpenseUpdate) => aggregateKey.expense(targetOf(input.expenseId)),
@@ -431,6 +447,7 @@ export const INTENT_SPECS = {
     scope: "Workspace",
     isCreate: true,
     conflictStrategy: "idempotent",
+    surface: "record",
     payloadOf: (input: ContactsCreate) => input.payload,
     target: () => null,
     aggregate: () => null,
@@ -444,6 +461,7 @@ export const INTENT_SPECS = {
     scope: "Workspace",
     isCreate: false,
     conflictStrategy: "review",
+    surface: "record",
     payloadOf: (input: ContactsUpdate) => input.payload,
     target: (input: ContactsUpdate) => targetOf(input.contactId),
     aggregate: (input: ContactsUpdate) => aggregateKey.contact(targetOf(input.contactId)),
@@ -457,6 +475,7 @@ export const INTENT_SPECS = {
     scope: "Workspace",
     isCreate: true,
     conflictStrategy: "idempotent",
+    surface: "record",
     payloadOf: (input: DocumentsCreateDraft) => input.payload,
     target: () => null,
     aggregate: () => null,
@@ -470,6 +489,7 @@ export const INTENT_SPECS = {
     scope: "Workspace",
     isCreate: false,
     conflictStrategy: "review",
+    surface: "record",
     payloadOf: (input: DocumentsEdit) => input.payload,
     target: (input: DocumentsEdit) => targetOf(input.documentId),
     aggregate: (input: DocumentsEdit) => aggregateKey.document(targetOf(input.documentId)),
@@ -483,6 +503,7 @@ export const INTENT_SPECS = {
     scope: "Workspace",
     isCreate: false,
     conflictStrategy: "stale",
+    surface: "record",
     payloadOf: (_input: DocumentsDiscardDraft) => ({}),
     target: (input: DocumentsDiscardDraft) => targetOf(input.documentId),
     aggregate: (input: DocumentsDiscardDraft) => aggregateKey.document(targetOf(input.documentId)),
@@ -496,6 +517,7 @@ export const INTENT_SPECS = {
     scope: "Workspace",
     isCreate: false,
     conflictStrategy: "stale",
+    surface: "setting",
     payloadOf: (input: WorkspaceUpdateSettings) => input.payload,
     target: () => null,
     aggregate: () => aggregateKey.workspace,
@@ -509,6 +531,7 @@ export const INTENT_SPECS = {
     scope: "Workspace",
     isCreate: false,
     conflictStrategy: "stale",
+    surface: "setting",
     payloadOf: (input: BrandingUpdate) => input.payload,
     target: () => null,
     aggregate: () => aggregateKey.workspace,
@@ -522,6 +545,7 @@ export const INTENT_SPECS = {
     scope: "Account",
     isCreate: false,
     conflictStrategy: "stale",
+    surface: "setting",
     payloadOf: (input: AccountUpdatePreferences) => input.payload,
     target: () => null,
     aggregate: () => aggregateKey.account,

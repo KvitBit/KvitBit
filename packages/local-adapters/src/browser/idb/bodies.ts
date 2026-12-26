@@ -9,6 +9,7 @@ import {
   type CacheCoverage,
   CachedList,
   CachedRecord,
+  type CachePlan,
   Checkpoint,
   CollectionProgress,
   Intent,
@@ -22,7 +23,7 @@ import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Schema from "effect/Schema";
 
-import { commitCacheBody } from "./cache-body";
+import { applyCommitCacheInTx, commitCacheBody } from "./cache-body";
 import type { TxBody } from "./request";
 import { CACHE_STORES, CHECKPOINT_KEY, LOST_AT_KEY, STORES, type StoreName } from "./schema";
 
@@ -85,14 +86,41 @@ const withIntents =
 
 const readOutbox: TxBody<ReadonlyArray<Intent>> = withIntents((_, intents) => intents);
 
+const writeOutboxDiff = (
+  store: IDBObjectStore,
+  current: ReadonlyArray<Intent>,
+  next: ReadonlyArray<Intent>,
+): void => {
+  const kept = new Set(Arr.map(next, (intent) => intent.id));
+  for (const intent of current) if (!kept.has(intent.id)) store.delete(intent.id);
+  for (const intent of next) store.put(intent);
+};
+
 const updateOutbox = <A>(f: OutboxUpdate<A>): TxBody<A> =>
   withIntents((store, current) => {
     const [next, result] = f(current);
-    const kept = new Set(Arr.map(next, (intent) => intent.id));
-    for (const intent of current) if (!kept.has(intent.id)) store.delete(intent.id);
-    for (const intent of next) store.put(intent);
+    writeOutboxDiff(store, current, next);
     return result;
   });
+
+const settleTx =
+  <A>(f: OutboxUpdate<A>, cachePlan?: (result: A) => CachePlan | null): TxBody<A> =>
+  (tx, done) => {
+    const store = tx.objectStore(STORES.outbox);
+    const request = store.getAll();
+    request.onsuccess = () =>
+      Exit.match(decodeIntents(request.result), {
+        onFailure: () => done.abort("an outbox row does not decode"),
+        onSuccess: (intents) => {
+          const current = Arr.sort(intents, bySeq);
+          const [next, result] = f(current);
+          const plan = cachePlan?.(result) ?? null;
+          writeOutboxDiff(store, current, next);
+          if (plan === null) return done.ok(result);
+          applyCommitCacheInTx({ tx, plan, onDone: () => done.ok(result) });
+        },
+      });
+  };
 
 /** An undecodable stamp reads as absent: the next lost-session boot stamps it again. */
 const readLostAt = readOne(STORES.retention, LOST_AT_KEY, LostAt);
@@ -138,6 +166,11 @@ export const OUTBOX_WRITE = {
   mode: "readwrite",
   durability: "strict",
 } as const;
+export const SETTLE_WRITE = {
+  stores: [STORES.outbox, ...CACHE_STORES],
+  mode: "readwrite",
+  durability: "strict",
+} as const;
 
 export const RETENTION_READ = {
   stores: [STORES.retention],
@@ -161,6 +194,7 @@ export const Bodies = {
   readCoverage,
   readOutbox,
   updateOutbox,
+  settle: settleTx,
   wipeCache,
   readLostAt,
   updateLostAt,

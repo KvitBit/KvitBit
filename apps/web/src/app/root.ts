@@ -70,7 +70,10 @@ const SyncStatus = Schema.Struct({
   backfill: Schema.optionalKey(
     Schema.Literals(["incomplete", "interrupted", "quota", "denied", "complete"]),
   ),
+  /** Every durable intent: guards sign-out (ADR-0014 invariant 5), never drives the badge. */
   unsynced: Schema.Int,
+  /** Non-attention, non-`ack` intents outside this tab's interactive send (ADR-0018). */
+  deferred: Schema.Int,
   attention: Schema.Int,
   updatePending: Schema.Boolean,
   /** A 401 or a lost session paused syncing until the user signs in again. */

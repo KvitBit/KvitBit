@@ -4,12 +4,12 @@
  * outbox first and is refused while such an edit waits.
  */
 
-import { type IntentKind, LocalStore, type OutboxScope } from "@kvitbit/ui-port/local";
+import type { IntentKind, OutboxScope } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import type { PageServices } from "../../app/api";
-import { type PendingEdit, pendingEdits } from "../../app/pending";
+import { type PendingEdit, pendingEdits, pendingIntents } from "../../app/pending";
 
 export interface GuardedSave<M> {
   readonly scope: OutboxScope;
@@ -45,7 +45,7 @@ export const blockedNotice: {
 export const saveUnlessPending = <M>(
   guard: GuardedSave<M>,
 ): Effect.Effect<M, never, PageServices> =>
-  Effect.flatMap(LocalStore, (store) => store.outbox(guard.scope)).pipe(
+  pendingIntents(guard.scope).pipe(
     Effect.map(pendingEdits),
     Effect.orElseSucceed(() => guard.known),
     Effect.flatMap((pending) =>

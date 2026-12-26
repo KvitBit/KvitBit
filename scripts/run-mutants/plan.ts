@@ -195,8 +195,7 @@ export const HASHED_LEAF_ENV_KEYS = [
 export const PASSTHROUGH_LEAF_ENV_KEYS = ["KVITBIT_MUTANTS_RANGE", "KVITBIT_MUTANTS_JOBS"] as const;
 
 type MutantsLeafEnvKey =
-  | (typeof HASHED_LEAF_ENV_KEYS)[number]
-  | (typeof PASSTHROUGH_LEAF_ENV_KEYS)[number];
+  (typeof HASHED_LEAF_ENV_KEYS)[number] | (typeof PASSTHROUGH_LEAF_ENV_KEYS)[number];
 
 export const ALL_LEAF_ENV_KEYS: ReadonlyArray<MutantsLeafEnvKey> = [
   ...HASHED_LEAF_ENV_KEYS,
