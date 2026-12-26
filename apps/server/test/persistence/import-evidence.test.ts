@@ -543,6 +543,70 @@ test(
   30000,
 );
 
+// Statement triggers fire even when no lease has expired; the sequence survives the rollback.
+const failSweeps = (sql: SqlClient.SqlClient, failures: number) =>
+  Effect.gen(function* () {
+    yield* sql`create sequence sweep_failures`;
+    yield* sql.unsafe(`create function fail_sweep() returns trigger language plpgsql as $$
+begin
+  if nextval('sweep_failures') <= ${failures} then raise exception 'simulated outage'; end if;
+  return null;
+end $$`);
+    yield* sql`create trigger fail_sweep before update on import_attempts
+ for each statement execute function fail_sweep()`;
+  });
+
+const sweepSignals = (sql: SqlClient.SqlClient) =>
+  Effect.gen(function* () {
+    const signals: string[] = [];
+    yield* Effect.gen(function* () {
+      yield* monitorImportLeases(sql);
+      yield* TestClock.adjust("2 minutes");
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(TestClock.layer()),
+      Effect.provideService(DiagnosticSignalSink, {
+        emit: ({ signal }) =>
+          Effect.sync(() => {
+            signals.push(signal);
+          }),
+      }),
+    );
+    return signals;
+  });
+
+test(
+  "the API sweep retries a transient database failure before signalling",
+  () =>
+    runStore(
+      Effect.gen(function* () {
+        const { sql, caller, input } = yield* fixture;
+        const { id } = yield* admit(sql, caller, input, []);
+        yield* sql`update import_attempts set lease=now()-interval '1 minute' where id=${id}`;
+        yield* failSweeps(sql, 1);
+        const signals = yield* sweepSignals(sql);
+        expect(signals).toEqual(["attempt_unresolved"]);
+        const rows = yield* sql`select state from import_attempts where id=${id}`;
+        expect(rows).toEqual([{ state: "unresolved" }]);
+      }),
+    ),
+  30000,
+);
+
+test(
+  "the API sweep signals missing evidence once retries are exhausted",
+  () =>
+    runStore(
+      Effect.gen(function* () {
+        const { sql } = yield* fixture;
+        yield* failSweeps(sql, 1000);
+        const signals = yield* sweepSignals(sql);
+        expect(signals).toEqual(["missing_terminal_evidence"]);
+      }),
+    ),
+  30000,
+);
+
 test(
   "a stopped unknown write blocks corrections and exact resubmissions until reconciled",
   () =>
