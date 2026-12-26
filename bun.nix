@@ -2594,9 +2594,9 @@
     url = "https://registry.npmjs.org/fake-indexeddb/-/fake-indexeddb-6.2.8.tgz";
     hash = "sha512-mpVW/HLUqwKXJ6F/s0hMgdK1eQfM4ncTHDioNGHWL0WKV3VcZCoZq1NKgboBbAge07aRCO7L48yziKssL59XEQ==";
   };
-  "fast-check@4.11.0" = fetchurl {
-    url = "https://registry.npmjs.org/fast-check/-/fast-check-4.11.0.tgz";
-    hash = "sha512-V4Uc238rhQOdQlc+Gz7JG6SGBtrWnWL8d/6RyiBeCMcNKMhF6DZ0KkAVHJSyNV5r4lA0PmIpZ6iRpTVoz4qjoA==";
+  "fast-check@5.0.0" = fetchurl {
+    url = "https://registry.npmjs.org/fast-check/-/fast-check-5.0.0.tgz";
+    hash = "sha512-n1fW0ywNtHeH4A7rUkDSooxnefNGPLq0zXfg85njjkPcVwY7O4xc8fZcawxRs6sseIbyaP9XZyD+iIF4tz1K4Q==";
   };
   "fast-safe-stringify@2.1.1" = fetchurl {
     url = "https://registry.npmjs.org/fast-safe-stringify/-/fast-safe-stringify-2.1.1.tgz";

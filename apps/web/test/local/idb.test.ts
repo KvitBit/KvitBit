@@ -38,7 +38,7 @@ import * as Option from "effect/Option";
 import * as References from "effect/References";
 import * as Stream from "effect/Stream";
 import { IDBFactory } from "fake-indexeddb";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { account, fakeIndexedDb, Rows, withoutDatabasesList, workspace } from "./fixtures";
 
 const { checkpoint, intent, list, record } = Rows;
