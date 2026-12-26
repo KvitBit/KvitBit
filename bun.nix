@@ -1894,13 +1894,13 @@
     url = "https://registry.npmjs.org/@typescript/typescript-win32-x64/-/typescript-win32-x64-7.0.2.tgz";
     hash = "sha512-0BQ3HkAHHlKLSp1qRvf3SUhGpGsDuhB/jgFw75guyqbxJqEaS0Cw/VFO8i2nHglJUzQCRtMMR/IBAKE3ETMC4g==";
   };
-  "@ui-sdk/core@0.1.0-beta.24" = fetchurl {
-    url = "https://registry.npmjs.org/@ui-sdk/core/-/core-0.1.0-beta.24.tgz";
-    hash = "sha512-TuWtM1As1YzkciHUqEgdNho7KbhPYa23LDHAHZTc+Yo+epnKhEYP9EHJxHJaBc0DNqzkAueF+cnNnWSebCIKTQ==";
+  "@ui-sdk/core@0.1.0-beta.25" = fetchurl {
+    url = "https://registry.npmjs.org/@ui-sdk/core/-/core-0.1.0-beta.25.tgz";
+    hash = "sha512-hKF2mFYdD+nzW8j6M38wXeLPWz/EP1D3DsoXN0XEjnRxTXNgTJvoAiL+MOl7xoqMPqMGQAeKx2shNeRB0xh7yg==";
   };
-  "@ui-sdk/web@0.1.0-beta.24" = fetchurl {
-    url = "https://registry.npmjs.org/@ui-sdk/web/-/web-0.1.0-beta.24.tgz";
-    hash = "sha512-xP2LkmX+xFFJ/RutTKvtl5lVGIDo/EVg9Jtt2xpGakeiwk2iGJPwic2YWf8ZpTlSfQnKUvf1jeEs6gRPTuAmAA==";
+  "@ui-sdk/web@0.1.0-beta.25" = fetchurl {
+    url = "https://registry.npmjs.org/@ui-sdk/web/-/web-0.1.0-beta.25.tgz";
+    hash = "sha512-Nb2uax3QkYkQjvpL48hMmSv/7BV1HYeYFnUcvjSwuKAnvm2ZVbkp+Qsfu7y03f127N+vg/RD5HjufzkUJDLSDw==";
   };
   "@ungap/structured-clone@1.4.0" = fetchurl {
     url = "https://registry.npmjs.org/@ungap/structured-clone/-/structured-clone-1.4.0.tgz";
