@@ -360,6 +360,73 @@ describe("server logging", () => {
     }
   });
 
+  test("keeps the SQLSTATE of SQL failures and the server message only for infrastructure classes", () => {
+    const serverError = (code: string, message: string) =>
+      Object.assign(new Error(message), {
+        severity: "ERROR",
+        code,
+        message,
+        detail: "private-row",
+      });
+    const sqlFailure = (cause: unknown, operation: string) =>
+      SqlError.SqlError.make({
+        reason: SqlError.UnknownError.make({
+          message: "PgConnection: Query failed: private-statement",
+          cause,
+          operation,
+        }),
+      });
+    const { lines, layer } = capture();
+    Effect.runSync(
+      Effect.logError(
+        "database failures",
+        Cause.fromReasons([
+          Cause.makeFailReason(
+            sqlFailure(serverError("XX000", "Compute time quota exceeded"), "connect"),
+          ),
+          Cause.makeFailReason(
+            sqlFailure(
+              serverError("22P02", 'invalid input syntax for type uuid: "private-value"'),
+              "query",
+            ),
+          ),
+          Cause.makeFailReason(
+            sqlFailure(
+              Object.assign(new Error("connect ECONNREFUSED private-host"), {
+                code: "ECONNREFUSED",
+              }),
+              "connect",
+            ),
+          ),
+          Cause.makeFailReason(sqlFailure(new Error("private-driver-error"), "query")),
+        ]),
+      ).pipe(Effect.provide(layer)),
+    );
+    const raw = Arr.join(lines, "");
+    expect(raw).not.toContain("private-");
+    const reasons = Arr.map(
+      [
+        { code: "XX000", message: "Compute time quota exceeded", type: "DatabaseError" },
+        { code: "22P02", type: "DatabaseError" },
+        { code: "ECONNREFUSED", type: "SystemError" },
+      ],
+      (cause, index) => ({
+        type: "Fail",
+        error: {
+          type: "SqlError",
+          reason: { type: "UnknownError", operation: index === 1 ? "query" : "connect", cause },
+        },
+      }),
+    );
+    expect(entries(lines)[0]?.["cause"]).toEqual([
+      ...reasons,
+      {
+        type: "Fail",
+        error: { type: "SqlError", reason: { type: "UnknownError", operation: "query" } },
+      },
+    ]);
+  });
+
   test("keeps array headlines encoded as JSON", () => {
     const { lines, layer } = capture();
     Effect.runSync(Effect.logInfo(["first", "second"]).pipe(Effect.provide(layer)));

@@ -163,12 +163,50 @@ const databaseErrorCode = (value: Error): string | undefined => {
     : undefined;
 };
 
+// Connection, auth, resource, operator and server-internal SQLSTATE classes. Their server messages
+// name the server, role or limit, never bound values or row data, so they are safe to log.
+const INFRASTRUCTURE_SQLSTATE = /^(?:08|28|53|57|58|XX)/;
+const MAX_DATABASE_MESSAGE_LENGTH = 300;
+// Node socket and DNS failures (ECONNREFUSED, ENOTFOUND, ETIMEDOUT, ...).
+const SYSTEM_ERROR_CODE = /^E[A-Z\d_]{2,31}$/;
+
+const databaseError = (value: Error, code: string): LogValue => {
+  const message = ownValue(value, "message");
+  return INFRASTRUCTURE_SQLSTATE.test(code) && Predicate.isString(message)
+    ? {
+        type: "DatabaseError",
+        code,
+        message: redactLogText(Str.slice(0, MAX_DATABASE_MESSAGE_LENGTH)(message)),
+      }
+    : { type: "DatabaseError", code };
+};
+
+// A driver cause can carry query text or bound values, so only its SQLSTATE or system code is kept.
+const sqlReasonCause = (cause: unknown): LogValue | undefined => {
+  if (!(cause instanceof Error)) return undefined;
+  const code = databaseErrorCode(cause);
+  if (code !== undefined) return databaseError(cause, code);
+  const systemCode = ownValue(cause, "code");
+  return Predicate.isString(systemCode) && SYSTEM_ERROR_CODE.test(systemCode)
+    ? { type: "SystemError", code: systemCode }
+    : undefined;
+};
+
+const sanitizeSqlErrorReason = (reason: SqlError.SqlErrorReason): LogValue => {
+  const cause = sqlReasonCause(reason.cause);
+  return {
+    type: reason._tag,
+    ...(Predicate.isString(reason.operation) && { operation: redactLogText(reason.operation) }),
+    ...(cause !== undefined && { cause }),
+  };
+};
+
 const sanitizeProperties = (value: Inspectable, sanitize: Sanitize): LogValue => {
   const properties = ownLogFields(value);
   const entries: Array<[string, LogValue]> = [];
   if (value instanceof Error) {
     const code = databaseErrorCode(value);
-    if (code !== undefined) return { type: "DatabaseError", code };
+    if (code !== undefined) return databaseError(value, code);
     entries.push(["name", sanitize(value.name)]);
     for (const field of ["message", "stack", "cause", "errors"]) {
       if (Object.getOwnPropertyDescriptor(value, field) !== undefined) properties.add(field);
@@ -191,7 +229,7 @@ const sanitizeObject = (value: Inspectable, sanitize: Sanitize): LogValue => {
     return { type: value._tag, reason: value.reason._tag };
   // SQL failure messages and stacks can contain unlabeled bound values.
   if (SqlError.isSqlError(value)) return { type: value._tag, reason: sanitize(value.reason) };
-  if (SqlError.isSqlErrorReason(value)) return { type: value._tag };
+  if (SqlError.isSqlErrorReason(value)) return sanitizeSqlErrorReason(value);
   if (Arr.isArray(value)) {
     return Array.from({ length: Math.min(value.length, MAX_FIELDS) }, (_, index) =>
       sanitize(ownValue(value, String(index))),
