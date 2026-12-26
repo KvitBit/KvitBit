@@ -16,13 +16,7 @@ import type {
 } from "@kvitbit/domain/contract";
 
 export type ImportProviderId =
-  | "fakturoid"
-  | "idoklad"
-  | "vyfakturuj"
-  | "mpohoda"
-  | "superfaktura"
-  | "fakturaonline"
-  | "other";
+  "fakturoid" | "idoklad" | "vyfakturuj" | "mpohoda" | "superfaktura" | "fakturaonline" | "other";
 
 export type DetectedFormat =
   | "fakturoid_xml"
@@ -216,12 +210,7 @@ export interface ImportExecutionResult {
 export type ImportItemKind = "contact" | "document" | "expense" | "payment";
 
 type ImportItemDisposition =
-  | "pending"
-  | "in_progress"
-  | "fulfilled"
-  | "skipped"
-  | "blocked"
-  | "stopped";
+  "pending" | "in_progress" | "fulfilled" | "skipped" | "blocked" | "stopped";
 
 export type ImportOperation =
   | "contact.lookup"
@@ -236,13 +225,7 @@ export type ImportOperation =
   | "payment.record";
 
 type ImportEffect =
-  | "started"
-  | "matched"
-  | "committed"
-  | "replayed"
-  | "noop"
-  | "rejected"
-  | "unknown";
+  "started" | "matched" | "committed" | "replayed" | "noop" | "rejected" | "unknown";
 
 export type ImportBlockReason =
   | "contact.rejected"

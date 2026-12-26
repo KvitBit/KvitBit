@@ -83,13 +83,7 @@ function initialNewDraft(
 }
 
 export type NewDraftDefaultField =
-  | "currency"
-  | "dueOn"
-  | "language"
-  | "seriesId"
-  | "bankAccountId"
-  | "paymentMethod"
-  | "note";
+  "currency" | "dueOn" | "language" | "seriesId" | "bankAccountId" | "paymentMethod" | "note";
 
 const NEW_DRAFT_DEFAULT_FIELDS: ReadonlyArray<NewDraftDefaultField> = [
   "currency",

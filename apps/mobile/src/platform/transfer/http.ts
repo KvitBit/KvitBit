@@ -138,8 +138,7 @@ export interface LocalFile extends SavedFile {
 }
 
 export type TransferResult<A> =
-  | { readonly _tag: "Ok"; readonly value: A }
-  | { readonly _tag: "Err"; readonly error: UiError };
+  { readonly _tag: "Ok"; readonly value: A } | { readonly _tag: "Err"; readonly error: UiError };
 
 export const done = <A>(value: A): TransferResult<A> => ({ _tag: "Ok", value });
 export const failed = <A = never>(error: UiError): TransferResult<A> => ({ _tag: "Err", error });

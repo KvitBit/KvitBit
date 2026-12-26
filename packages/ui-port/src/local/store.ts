@@ -201,8 +201,7 @@ export interface LocalStoreService {
 
 /** A Workspace's outbox, or the account outbox (preferences). */
 export type OutboxScope =
-  | { readonly _tag: "Workspace"; readonly workspaceId: WorkspaceId }
-  | { readonly _tag: "Account" };
+  { readonly _tag: "Workspace"; readonly workspaceId: WorkspaceId } | { readonly _tag: "Account" };
 
 export class LocalStore extends Context.Service<LocalStore, LocalStoreService>()(
   "@kvitbit/ui-port/local/store/LocalStore",

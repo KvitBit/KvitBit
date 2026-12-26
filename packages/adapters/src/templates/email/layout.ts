@@ -11,10 +11,7 @@ import * as Str from "effect/String";
 
 /** Inline text run. Plain strings are body text. */
 export type Inline =
-  | string
-  | { readonly strong: string }
-  | { readonly mono: string }
-  | { readonly br: true };
+  string | { readonly strong: string } | { readonly mono: string } | { readonly br: true };
 
 interface SummaryItem {
   readonly label: string;

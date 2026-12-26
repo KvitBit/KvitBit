@@ -17,13 +17,7 @@ import { cleanup, go, type KeysResult, type Prepared, prepare } from "fuzzysort"
 
 /** Result groups, in the order the empty-query view and the matches list use. */
 export type Section =
-  | "actions"
-  | "navigate"
-  | "contacts"
-  | "documents"
-  | "expenses"
-  | "priceListItems"
-  | "workspaces";
+  "actions" | "navigate" | "contacts" | "documents" | "expenses" | "priceListItems" | "workspaces";
 
 /** What the empty query shows. */
 export type EmptySection = "context" | "recent" | "quick" | "workspaces";

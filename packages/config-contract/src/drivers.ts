@@ -728,8 +728,7 @@ export const webhookConfigFromEnv = (
 // --- Discriminated Bank Mail & Secrets Config -----------------------------------------------
 
 export type ResolvedBankMailDomain =
-  | { readonly configured: false }
-  | { readonly configured: true; readonly domain: string };
+  { readonly configured: false } | { readonly configured: true; readonly domain: string };
 
 export const resolveBankMailDomain = (raw: string | null | undefined): ResolvedBankMailDomain => {
   const trimmed = trimOptional(raw ?? undefined);

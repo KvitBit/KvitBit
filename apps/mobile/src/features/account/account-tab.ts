@@ -2,12 +2,7 @@ import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 
 export type AccountTab =
-  | "profile"
-  | "appearance"
-  | "security"
-  | "sessions"
-  | "notifications"
-  | "danger";
+  "profile" | "appearance" | "security" | "sessions" | "notifications" | "danger";
 
 export const ACCOUNT_TABS: ReadonlyArray<AccountTab> = [
   "profile",

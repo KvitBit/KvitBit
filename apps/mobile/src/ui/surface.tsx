@@ -298,13 +298,7 @@ export function ListRow(props: ListRowProps) {
 }
 
 export type BadgeTone =
-  | "neutral"
-  | "info"
-  | "success"
-  | "warning"
-  | "danger"
-  | "proforma"
-  | "draft";
+  "neutral" | "info" | "success" | "warning" | "danger" | "proforma" | "draft";
 
 export function Badge(props: { readonly label: string; readonly tone?: BadgeTone }) {
   const tone = props.tone ?? "neutral";
