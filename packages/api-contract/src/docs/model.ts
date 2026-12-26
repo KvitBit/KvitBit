@@ -40,14 +40,7 @@ export interface DocSection {
 }
 
 export type DocPageId =
-  | "developers"
-  | "api"
-  | "auth"
-  | "mcp"
-  | "webhooks"
-  | "cli"
-  | "carddav"
-  | "webmcp";
+  "developers" | "api" | "auth" | "mcp" | "webhooks" | "cli" | "carddav" | "webmcp";
 
 export interface DocPage {
   readonly id: DocPageId;

@@ -172,11 +172,7 @@ export interface ComposeOptions {
 
 export type ComposeError = Invalid | NotFound | StoreUnavailable | RatesUnavailable;
 export type ComposeServices =
-  | DocumentContacts
-  | DocumentIssuers
-  | NumberingSeries
-  | FxFixings
-  | IdGenerator;
+  DocumentContacts | DocumentIssuers | NumberingSeries | FxFixings | IdGenerator;
 
 const issue = (path: Issue["path"], code: Issue["code"], params?: Record<string, string>): Issue =>
   params !== undefined ? { path, code, params } : { path, code };

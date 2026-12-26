@@ -25,9 +25,7 @@ const encodeJson = Schema.encodeEffect(json);
 const digestKey = /^sha256-[0-9a-f]{64}$/;
 
 type Reply =
-  | { readonly status: number; readonly body?: unknown }
-  | { readonly transport: unknown }
-  | "hang";
+  { readonly status: number; readonly body?: unknown } | { readonly transport: unknown } | "hang";
 
 const fakeClient = (reply: Reply, seen: Array<Seen>) =>
   HttpClient.make(

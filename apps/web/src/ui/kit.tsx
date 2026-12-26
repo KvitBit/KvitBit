@@ -762,8 +762,7 @@ export const Table = <Row,>(o: {
 );
 
 export type SkeletonHeader =
-  | string
-  | { readonly label: string; readonly align?: "start" | "end" | undefined };
+  string | { readonly label: string; readonly align?: "start" | "end" | undefined };
 
 const SKELETON_COL_WIDTHS = ["68%", "52%", "78%", "58%", "64%", "48%", "60%"] as const;
 

@@ -144,29 +144,13 @@ const oracleOriginAccepted = (env: KvitbitEnv, origin: OriginCase): boolean => {
 };
 
 type EmailModeCase =
-  | "absent"
-  | "resend"
-  | "smtp"
-  | "resend+smtp"
-  | "capture"
-  | "console"
-  | "disabled"
-  | "bogus";
+  "absent" | "resend" | "smtp" | "resend+smtp" | "capture" | "console" | "disabled" | "bogus";
 
 type EmailSecretsCase =
-  | "none"
-  | "resend_only"
-  | "smtp_valid"
-  | "smtp_invalid"
-  | "both_valid"
-  | "both_smtp_invalid";
+  "none" | "resend_only" | "smtp_valid" | "smtp_invalid" | "both_valid" | "both_smtp_invalid";
 
 type EmailFromCase =
-  | "absent"
-  | "valid"
-  | "invalid"
-  | "invalid_double_dot"
-  | "invalid_overlong_label";
+  "absent" | "valid" | "invalid" | "invalid_double_dot" | "invalid_overlong_label";
 
 const EMAIL_FROM_VALUES: Readonly<Record<EmailFromCase, string | undefined>> = {
   absent: undefined,

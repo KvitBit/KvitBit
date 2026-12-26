@@ -216,13 +216,7 @@ const jsonContent = (uri: string, encoded: Schema.Json) =>
   );
 
 export type McpResourceServices =
-  | Workspaces
-  | Templates
-  | PriceList
-  | Documents
-  | Contacts
-  | Expenses
-  | Inbox;
+  Workspaces | Templates | PriceList | Documents | Contacts | Expenses | Inbox;
 
 const COLLECTION_PAGE_LIMIT = 50;
 

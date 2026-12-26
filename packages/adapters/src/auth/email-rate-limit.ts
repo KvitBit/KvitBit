@@ -30,8 +30,7 @@ export class EmailRateLimitUnavailable extends Schema.TaggedError<
 >()("EmailRateLimitUnavailable", { cause: Schema.optionalKey(Schema.Unknown) }) {}
 
 type EmailRateLimitDecision =
-  | { readonly allowed: true }
-  | { readonly allowed: false; readonly retryAfterSeconds: number };
+  { readonly allowed: true } | { readonly allowed: false; readonly retryAfterSeconds: number };
 
 export interface EmailRateLimiter {
   /** Counts one request for `email` and says whether it is within the limit. */
