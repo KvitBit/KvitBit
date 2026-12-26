@@ -52,7 +52,7 @@
   },
   "dependencies": {
     "@better-auth/cimd": "1.7.27",
-    "@better-auth/oauth-provider": "1.7.29",
+    "@better-auth/oauth-provider": "1.7.31",
     "@better-auth/passkey": "1.7.30",
     "@effect/platform-bun": "4.2.1",
     "@effect/sql-pglite": "4.2.0",
