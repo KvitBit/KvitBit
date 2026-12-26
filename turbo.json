@@ -113,7 +113,8 @@
         "scripts/e2e-preview/publish-status.test.ts",
         "scripts/e2e-preview/neon-branch.test.ts",
         "e2e/helpers/**",
-        ".github/actions/kvitbit-e2e-flows/**"
+        ".github/actions/kvitbit-e2e-flows/**",
+        ".github/workflows/e2e-preview.yml"
       ],
       "outputs": []
     },

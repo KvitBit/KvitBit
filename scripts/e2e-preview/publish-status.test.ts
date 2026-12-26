@@ -1,4 +1,8 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 
 const script = new URL(
   "../../.github/actions/kvitbit-e2e-flows/publish-status.mjs",
@@ -22,10 +26,10 @@ const server = Bun.serve({
       : Response.json({ statuses: [] });
   },
 });
-afterAll(() => server.stop(true));
 beforeEach(() => {
   posted = [];
 });
+afterAll(() => server.stop(true));
 
 const run = async (command: string) => {
   const child = Bun.spawn([node, script, command], {
@@ -70,24 +74,46 @@ describe("preview E2E check when a queued run gets its turn", () => {
   });
 });
 
+const Workflow = Schema.Struct({
+  jobs: Schema.Struct({
+    "preview-e2e": Schema.Struct({
+      concurrency: Schema.Unknown,
+      steps: Schema.Array(
+        Schema.Struct({
+          name: Schema.optionalKey(Schema.String),
+          if: Schema.optionalKey(Schema.String),
+          run: Schema.optionalKey(Schema.String),
+        }),
+      ),
+    }),
+  }),
+});
+
 describe("e2e-preview.yml", () => {
   test("queues every preview job and checks the PR before creating anything", async () => {
-    const workflow = Bun.YAML.parse(
-      await Bun.file(new URL("../../.github/workflows/e2e-preview.yml", import.meta.url)).text(),
+    const file = new URL("../../.github/workflows/e2e-preview.yml", import.meta.url);
+    const workflow = await Effect.runPromise(
+      Schema.decodeUnknownEffect(Workflow)(Bun.YAML.parse(await Bun.file(file).text())),
     );
-    expect(workflow).toMatchObject({
-      jobs: {
-        "preview-e2e": {
-          concurrency: {
-            group: "kvitbit-preview-environment",
-            "cancel-in-progress": false,
-            queue: "max",
-          },
-          steps: expect.arrayContaining([
-            expect.objectContaining({ run: expect.stringContaining("check-current") }),
-          ]),
-        },
-      },
+    const { concurrency, steps } = workflow.jobs["preview-e2e"];
+    expect(concurrency).toEqual({
+      group: "kvitbit-preview-environment",
+      "cancel-in-progress": false,
+      queue: "max",
     });
+    // The check needs only the trusted checkout, so it must be the very next step.
+    expect(steps[0]?.name).toBe("Checkout trusted control plane");
+    expect(steps[1]).toEqual({
+      name: "Stop if the PR no longer needs this preview",
+      if: "inputs.pr_number != ''",
+      run: "node .github/actions/kvitbit-e2e-flows/publish-status.mjs check-current",
+    });
+    const teardown = Arr.findFirst(
+      steps,
+      (step) => step.name === "Tear down disposable Alchemy preview stack",
+    );
+    expect(Option.getOrThrow(teardown).if).toBe(
+      "always() && steps.alchemy-auth.outcome == 'success'",
+    );
   });
 });
