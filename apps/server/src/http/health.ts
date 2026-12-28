@@ -8,6 +8,7 @@ import * as Effect from "effect/Effect";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as SqlClient from "effect/sql/SqlClient";
+import { failureChain } from "../logging/failure";
 
 export const HEALTHZ_PATH = "/healthz";
 
@@ -37,11 +38,15 @@ export const HealthRoutesLive = HttpRouter.use(
             { status: 200, headers: { "cache-control": "no-store" } },
           ),
         ),
-        Effect.catchCause(() =>
-          Effect.succeed(
-            HttpServerResponse.jsonUnsafe(
-              { status: "unavailable" },
-              { status: 503, headers: { "cache-control": "no-store" } },
+        // A TimeoutError means slow, a SqlError chain means failing.
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Readiness check failed").pipe(
+            Effect.annotateLogs({ event: "readiness_failed", failure: failureChain(cause) }),
+            Effect.as(
+              HttpServerResponse.jsonUnsafe(
+                { status: "unavailable" },
+                { status: 503, headers: { "cache-control": "no-store" } },
+              ),
             ),
           ),
         ),
