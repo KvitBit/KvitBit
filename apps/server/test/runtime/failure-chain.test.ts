@@ -24,7 +24,7 @@ describe("failureChain", () => {
     const sql = sqlFailure(
       SqlError.ConnectionError.make({ cause: driverError("57P01"), message: PRIVATE }),
     );
-    const chain = failureChain(Cause.fail(StoreUnavailable.make({ cause: sql })));
+    const chain = StoreUnavailable.make({ cause: sql }).pipe(Cause.fail, failureChain);
     expect(chain).toBe("Fail > StoreUnavailable > SqlError > ConnectionError > error(57P01)");
     expect(chain).not.toContain(PRIVATE);
   });
@@ -62,7 +62,7 @@ const captured = <A, E>(effect: Effect.Effect<A, E>) => {
 describe("database failure logging", () => {
   test("logs the SQL reason chain once when a failure becomes StoreUnavailable", async () => {
     const failure = sqlFailure(SqlError.UnknownError.make({ cause: driverError("42P01") }));
-    const lines = await captured(unavailable(Effect.fail(failure)));
+    const lines = await failure.pipe(Effect.fail, unavailable, captured);
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain('"failure":"SqlError > UnknownError > error(42P01)"');
     expect(lines[0]).toContain('"event":"database_operation_failed"');
@@ -71,12 +71,12 @@ describe("database failure logging", () => {
 
   test("stays quiet for retried lock conflicts and handled unique violations", async () => {
     const deadlock = sqlFailure(SqlError.DeadlockError.make({ cause: driverError("40P01") }));
-    expect(await captured(unavailable(Effect.fail(deadlock)))).toEqual([]);
+    expect(await deadlock.pipe(Effect.fail, unavailable, captured)).toEqual([]);
     const unique = sqlFailure(
       SqlError.UniqueViolation.make({ cause: driverError("23505"), constraint: "contacts_pkey" }),
     );
-    expect(await captured(writeErrors(Effect.fail(unique), "contacts"))).toEqual([]);
+    expect(await unique.pipe(Effect.fail, writeErrors("contacts"), captured)).toEqual([]);
     const other = sqlFailure(SqlError.ConstraintError.make({ cause: driverError("23503") }));
-    expect(await captured(writeErrors(Effect.fail(other), "contacts"))).toHaveLength(1);
+    expect(await other.pipe(Effect.fail, writeErrors("contacts"), captured)).toHaveLength(1);
   });
 });

@@ -1,8 +1,10 @@
 import { expect, test } from "bun:test";
 import { Conflict, type MemberCaller, Unavailable, UserId } from "@kvitbit/domain/contract";
+import * as Arr from "effect/Array";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Logger from "effect/Logger";
+import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import { ImportWrite, witnessCommit } from "../../src/imports/commit";
@@ -660,10 +662,10 @@ test(
           yield* TestClock.adjust("1 minute");
         }).pipe(
           Effect.scoped,
-          Effect.provide(TestClock.layer()),
-          Effect.provide(
+          Effect.provide([
+            TestClock.layer(),
             Logger.layer([makeServerLogger({ format: "json", write: (line) => lines.push(line) })]),
-          ),
+          ]),
           Effect.provideService(DiagnosticSignalSink, {
             emit: ({ signal }) =>
               Effect.sync(() => {
@@ -673,7 +675,7 @@ test(
         );
         yield* sql`alter table import_attempts_hidden rename to import_attempts`;
         expect(signals).toEqual(["missing_terminal_evidence"]);
-        const sweep = lines.filter((line) => line.includes('"event":"import_lease_sweep_failed"'));
+        const sweep = Arr.filter(lines, Str.includes('"event":"import_lease_sweep_failed"'));
         expect(sweep).toHaveLength(1);
         expect(sweep[0]).toMatch(SWEEP_FAILURE);
       }),
