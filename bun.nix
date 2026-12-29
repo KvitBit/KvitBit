@@ -770,6 +770,10 @@
     url = "https://registry.npmjs.org/@expo/plist/-/plist-0.10.2.tgz";
     hash = "sha512-kaCDdGLtezkt5s1w7iCaISNJ+RkNac/1yBYYE8XyXLSJu3czGHZKzJGQ8fFOrpEGm6GdlIHFpzVeiF01ZVyHyg==";
   };
+  "@expo/plist@0.10.3" = fetchurl {
+    url = "https://registry.npmjs.org/@expo/plist/-/plist-0.10.3.tgz";
+    hash = "sha512-gzjViMC/vfSt4UCyATZ1pyGziEFRofN51Ra0I/UwI7FL08dLtfqiW67e1UF1G11jP6B+j45KIgw9hU56xAMTpQ==";
+  };
   "@expo/prebuild-config@58.0.21" = fetchurl {
     url = "https://registry.npmjs.org/@expo/prebuild-config/-/prebuild-config-58.0.21.tgz";
     hash = "sha512-FFM5R2LbcIww0+eBVpT/Ba3Wh/nOEDOMgGXRJdoQZVUfkZXyPA2pWvhOzWD2Ze6mDZG1aDEEiaeyJZ92d3pRMQ==";
@@ -1385,6 +1389,10 @@
   "@react-native/asset-utils@0.88.1" = fetchurl {
     url = "https://registry.npmjs.org/@react-native/asset-utils/-/asset-utils-0.88.1.tgz";
     hash = "sha512-BLb5FF7NgggGYiCsA7KKkK2qFhn0K+6iGXOI+4Ucd+G7Robzw9Gt4WsWwxLt+Od+G+/hyqfz8ASokyWFZ6VcLw==";
+  };
+  "@react-native/asset-utils@0.88.2" = fetchurl {
+    url = "https://registry.npmjs.org/@react-native/asset-utils/-/asset-utils-0.88.2.tgz";
+    hash = "sha512-pgCxATgFs5rR7f61ZluwEIW4WDc3qH9HlFqY9NxBO02SgoO9pfhMG/RmDu3TlVLprsfXGLb5hStbd2VEnnARCg==";
   };
   "@react-native/babel-plugin-codegen@0.88.1" = fetchurl {
     url = "https://registry.npmjs.org/@react-native/babel-plugin-codegen/-/babel-plugin-codegen-0.88.1.tgz";
@@ -2574,9 +2582,9 @@
     url = "https://registry.npmjs.org/expo-updates-interface/-/expo-updates-interface-58.0.1.tgz";
     hash = "sha512-OF+3BtMXtUsXWDfpHVNus9yHpx7WjMwjxDfeeN9LQBYSq/UtYmNNHBSfzChYTuqljWFSOAHRfsDykV9EB73Wlg==";
   };
-  "expo-updates@58.0.23" = fetchurl {
-    url = "https://registry.npmjs.org/expo-updates/-/expo-updates-58.0.23.tgz";
-    hash = "sha512-fffmDGWbkxhGOLuqlNn1rW8Mh/fnyODUi4rA0kcgs2mOnHXAPa3w8Co/kaosX8DLF4QsON7fJt79ZUKgMxlk6w==";
+  "expo-updates@58.0.25" = fetchurl {
+    url = "https://registry.npmjs.org/expo-updates/-/expo-updates-58.0.25.tgz";
+    hash = "sha512-ug2uv17Gs9M0a+GzS0VjYRIiO6Zx71Ectcs2n/bahar2/cIgONlQYG7RdqbVy1F4qMtgYy+BXjYDecjBlYAyTQ==";
   };
   "expo-web-browser@58.1.0" = fetchurl {
     url = "https://registry.npmjs.org/expo-web-browser/-/expo-web-browser-58.1.0.tgz";
