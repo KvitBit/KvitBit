@@ -25,6 +25,7 @@ import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
+import { failureChain } from "../logging/failure";
 import {
   AuthCallbackError,
   fromAuthPromise,
@@ -446,10 +447,12 @@ const handleOAuth = Effect.fn("oauth.handle")(function* (
     Effect.catch((error) => {
       if (error._tag === "OAuthProviderServerFailure") return Effect.succeed(error.response);
       if (error._tag === "AuthCallbackError") return recoverAuthFailure(error.cause);
-      return Effect.succeed(
-        Response.json(
-          { error: "server_error" },
-          { status: 500, headers: { "cache-control": "no-store", pragma: "no-cache" } },
+      return logAuthFailure(error).pipe(
+        Effect.as(
+          Response.json(
+            { error: "server_error" },
+            { status: 500, headers: { "cache-control": "no-store", pragma: "no-cache" } },
+          ),
         ),
       );
     }),
@@ -483,8 +486,13 @@ const handleToken = Effect.fnUntraced(function* (
   return response;
 });
 
+const logAuthFailure = (cause: unknown) =>
+  Effect.logError("Authentication request failed").pipe(
+    Effect.annotateLogs({ event: "auth_request_failed", failure: failureChain(cause) }),
+  );
+
 const recoverAuthFailure = Effect.fn("oauth.recoverAuthFailure")(function* (cause: unknown) {
   if (isResponse(cause)) return cause;
-  if (!isDeliveryError(cause)) yield* Effect.logError("Authentication request failed");
+  if (!isDeliveryError(cause)) yield* logAuthFailure(cause);
   return new Response(null, { status: 500, statusText: "Internal Server Error" });
 });

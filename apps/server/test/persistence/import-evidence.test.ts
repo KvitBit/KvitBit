@@ -1,7 +1,10 @@
 import { expect, test } from "bun:test";
 import { Conflict, type MemberCaller, Unavailable, UserId } from "@kvitbit/domain/contract";
+import * as Arr from "effect/Array";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
+import * as Logger from "effect/Logger";
+import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import { ImportWrite, witnessCommit } from "../../src/imports/commit";
@@ -9,7 +12,10 @@ import { coordinate } from "../../src/imports/coordinator";
 import { admit, journal, lookup, prepare } from "../../src/imports/journal";
 import { monitorImportLeases } from "../../src/imports/reconciliation";
 import { DiagnosticSignalSink } from "../../src/logging/diagnostics";
+import { makeServerLogger } from "../../src/logging/logger";
 import { runStore, seedWorkspace } from "./support";
+
+const SWEEP_FAILURE = /"failure":"SqlError > \w+/;
 
 const fixture = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -637,6 +643,41 @@ test(
           },
           by_handle: null,
         });
+      }),
+    ),
+  30000,
+);
+
+test(
+  "a failing API sweep logs the SQL reason chain with its signal",
+  () =>
+    runStore(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`alter table import_attempts rename to import_attempts_hidden`;
+        const signals: string[] = [];
+        const lines: string[] = [];
+        yield* Effect.gen(function* () {
+          yield* monitorImportLeases(sql);
+          yield* TestClock.adjust("1 minute");
+        }).pipe(
+          Effect.scoped,
+          Effect.provide([
+            TestClock.layer(),
+            Logger.layer([makeServerLogger({ format: "json", write: (line) => lines.push(line) })]),
+          ]),
+          Effect.provideService(DiagnosticSignalSink, {
+            emit: ({ signal }) =>
+              Effect.sync(() => {
+                signals.push(signal);
+              }),
+          }),
+        );
+        yield* sql`alter table import_attempts_hidden rename to import_attempts`;
+        expect(signals).toEqual(["missing_terminal_evidence"]);
+        const sweep = Arr.filter(lines, Str.includes('"event":"import_lease_sweep_failed"'));
+        expect(sweep).toHaveLength(1);
+        expect(sweep[0]).toMatch(SWEEP_FAILURE);
       }),
     ),
   30000,

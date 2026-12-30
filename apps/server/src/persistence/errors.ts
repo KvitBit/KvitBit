@@ -9,12 +9,34 @@ import * as Fn from "effect/Function";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as SqlError from "effect/sql/SqlError";
+import { failureChain } from "../logging/failure";
+
+// The core maps StoreUnavailable to a cause-free Unavailable, so record the SQL reason here.
+// Lock conflicts are retried (S4) and stay quiet.
+const observeSqlError = <E>(error: E) =>
+  Effect.when(
+    Effect.logWarning("Database operation failed").pipe(
+      Effect.annotateLogs({ event: "database_operation_failed", failure: failureChain(error) }),
+    ),
+    Effect.succeed(SqlError.isSqlError(error) && !isLockConflict(error)),
+  );
+
+// A unique violation with a constraint becomes a UniqueViolation the module handles.
+const observeWriteError = <E>(error: E) =>
+  observeSqlError(error).pipe(
+    Effect.when(
+      Effect.succeed(!(SqlError.isSqlError(error) && error.reason._tag === "UniqueViolation")),
+    ),
+  );
 
 /** Any database failure as `StoreUnavailable`, keeping the SqlError as the cause. */
 export const unavailable = <A, E, R>(
   self: Effect.Effect<A, E, R>,
 ): Effect.Effect<A, Exclude<E, SqlError.SqlError> | StoreUnavailable, R> =>
-  Effect.mapError(self, (error) => mapSqlError(error, (cause) => StoreUnavailable.make({ cause })));
+  self.pipe(
+    Effect.tapError(observeSqlError),
+    Effect.mapError((error) => mapSqlError(error, (cause) => StoreUnavailable.make({ cause }))),
+  );
 
 function mapSqlError<E, F>(
   error: E,
@@ -48,17 +70,20 @@ export const writeErrors: {
     collection: string,
     rename: (constraint: string) => string = (name) => name,
   ) =>
-    Effect.mapError(self, (error) =>
-      mapSqlError(error, (cause) => {
-        const constraint =
-          cause.reason._tag === "UniqueViolation" ? cause.reason.constraint : undefined;
-        return constraint === undefined
-          ? StoreUnavailable.make({ cause })
-          : UniqueViolation.make({
-              collection,
-              constraint: Str.endsWith("_pkey")(constraint) ? "primary" : rename(constraint),
-            });
-      }),
+    self.pipe(
+      Effect.tapError(observeWriteError),
+      Effect.mapError((error) =>
+        mapSqlError(error, (cause) => {
+          const constraint =
+            cause.reason._tag === "UniqueViolation" ? cause.reason.constraint : undefined;
+          return constraint === undefined
+            ? StoreUnavailable.make({ cause })
+            : UniqueViolation.make({
+                collection,
+                constraint: Str.endsWith("_pkey")(constraint) ? "primary" : rename(constraint),
+              });
+        }),
+      ),
     ),
 );
 

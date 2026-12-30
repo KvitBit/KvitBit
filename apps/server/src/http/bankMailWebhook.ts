@@ -17,6 +17,7 @@ import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import { failureChain } from "../logging/failure";
 import { HttpConfig } from "./config";
 
 export const BANK_MAIL_INGEST_PATH = "/api/internal/bank-mail/ingest";
@@ -99,6 +100,12 @@ const handleIngest = Effect.fn("BankMailWebhook.ingest")(function* (
   if (decoded._tag === "Failure") return badRequest;
   const result = yield* bankMovements.ingestEmail(decoded.success).pipe(Effect.result);
   if (result._tag === "Failure") {
+    yield* Effect.logError("Bank mail ingest failed").pipe(
+      Effect.annotateLogs({
+        event: "bank_mail_ingest_failed",
+        failure: failureChain(result.failure),
+      }),
+    );
     return HttpServerResponse.empty({
       status: 503,
       headers: { "cache-control": "no-store" },
