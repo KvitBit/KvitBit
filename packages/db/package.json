@@ -21,7 +21,7 @@
   "dependencies": {
     "@kvitbit/domain": "workspace:*",
     "drizzle-orm": "1.0.0-rc.5",
-    "effect": "4.2.1",
+    "effect": "4.2.2",
     "pg": "8.23.1"
   },
   "devDependencies": {
