@@ -36,6 +36,7 @@ const RELEASE_INPUT_KEYS: ReadonlyArray<string> = [
   "KVITBIT_ENABLE_SECRETS_KEYS_SECRET",
   "KVITBIT_ENABLE_SMTP_SECRET",
   "KVITBIT_ENABLE_TURBO_CACHE",
+  "KVITBIT_FCM_PROJECT_ID",
   "KVITBIT_FEEDBACK_GITHUB_REPO",
   "KVITBIT_FEEDBACK_OWNER_EMAILS",
   "KVITBIT_MAIL_ALIASES",
@@ -67,7 +68,23 @@ const RELEASE_INPUT_KEYS: ReadonlyArray<string> = [
   "KVITBIT_TURBO_CACHE_IMAGE",
   "KVITBIT_TURBO_CACHE_MAX_INSTANCES",
   "KVITBIT_TURBO_CACHE_TTL_DAYS",
+  "KVITBIT_WEBHOOK_MODE",
+  "WEBMCP_ORIGIN_TRIAL_TOKENS",
 ];
+
+// Sealed as "" when unset, which config reads as unset, so setting one later cannot change what a
+// sealed release replays.
+const recordedWhenUnset: Readonly<Record<string, string>> = {
+  KVITBIT_FCM_PROJECT_ID: "",
+  KVITBIT_WEBHOOK_MODE: "",
+  WEBMCP_ORIGIN_TRIAL_TOKENS: "",
+};
+// Releases sealed before these keys were recorded fingerprinted the ambient value, so a manifest
+// without the key replays the ambient one and fails verification once that value changes.
+const ambientUnlessRecorded = new Set<string>([
+  "CLOUDFLARE_ACCOUNT_ID",
+  ...Record.keys(recordedWhenUnset),
+]);
 
 const releaseInputs = new Set<string>(RELEASE_INPUT_KEYS);
 const sealKey = "configSha256";
@@ -111,7 +128,7 @@ const replayKeys = (release: ReleaseManifest) =>
   new Set(
     Arr.filter(
       RELEASE_INPUT_KEYS,
-      (key) => key !== "CLOUDFLARE_ACCOUNT_ID" || release.inputs[key] !== undefined,
+      (key) => !ambientUnlessRecorded.has(key) || release.inputs[key] !== undefined,
     ),
   );
 
@@ -140,7 +157,7 @@ export const makeAlchemyRelease = Effect.fn(function* (stage: string) {
     ).pipe(Effect.mapError(() => failure("Could not read release settings")));
     const recorded = {
       ...release,
-      inputs: { ...Record.getSomes(ambient), ...release.inputs },
+      inputs: { ...recordedWhenUnset, ...Record.getSomes(ambient), ...release.inputs },
     };
     const fingerprint = yield* runRelease(shell, stage, "seal", recorded, recorded, false);
     if (!digestPattern.test(fingerprint)) {

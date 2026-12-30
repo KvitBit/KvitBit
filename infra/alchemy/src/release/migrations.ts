@@ -59,6 +59,8 @@ const checkPendingReport = (shell: CommandRunner) =>
   shell(["bun", "apps/server/src/migrate.ts", "--check-pending"], {
     cwd: root,
     label: "Check pending migrations",
+    // The runner logs its failure cause to stdout, so a failed check must report that stream.
+    diagnosticStdout: true,
   }).pipe(Effect.flatMap(json), Effect.flatMap(decodePendingReport));
 
 const pendingMigrations = Effect.fn("Release.pendingMigrations")(function* (
