@@ -52,7 +52,7 @@
       "name": "@kvitbit/mobile",
       "version": "0.1.0",
       "dependencies": {
-        "@effect/sql-sqlite-react-native": "4.2.0",
+        "@effect/sql-sqlite-react-native": "4.2.2",
         "@expo/metro-runtime": "~58.0.17",
         "@kvitbit/api-contract": "workspace:*",
         "@kvitbit/brand": "workspace:*",
@@ -611,7 +611,7 @@
 
     "@effect/sql-sqlite-bun": ["@effect/sql-sqlite-bun@4.2.0", "", { "peerDependencies": { "effect": "^4.2.0" } }, "sha512-f7xiJa0w5nz7bWCd0fgbHhDjf6Pa9Hd+BCJg9j4J5KPVZR9uk4hgyPVFlyJk6OJeIwRT9Ao/XieF0Xpi6nfMqg=="],
 
-    "@effect/sql-sqlite-react-native": ["@effect/sql-sqlite-react-native@4.2.0", "", { "peerDependencies": { "@op-engineering/op-sqlite": ">=17.1.2 <19.0.0", "effect": "^4.2.0" } }, "sha512-gvDHgCiWIHRJxeOTvaLbHdOxsjlzVReMEv3hNNxLmQalVh0qj6m8PjNnsOexhCDZRwMJ34beNdpjTV+CqjYGPg=="],
+    "@effect/sql-sqlite-react-native": ["@effect/sql-sqlite-react-native@4.2.2", "", { "peerDependencies": { "@op-engineering/op-sqlite": ">=17.1.2 <19.0.0", "effect": "^4.2.2" } }, "sha512-fLD2X9yDpN+5xc4Nc+ClxLbxt/+a23B4DSNz2zR4uOTswvSaoUPnJstxQr9PHp4rTLG+3epSI80RdFzpLyleVg=="],
 
     "@effect/tsgo": ["@effect/tsgo@0.76.0", "", { "optionalDependencies": { "@effect/tsgo-darwin-arm64": "0.76.0", "@effect/tsgo-darwin-x64": "0.76.0", "@effect/tsgo-linux-arm": "0.76.0", "@effect/tsgo-linux-arm64": "0.76.0", "@effect/tsgo-linux-x64": "0.76.0", "@effect/tsgo-win32-arm64": "0.76.0", "@effect/tsgo-win32-x64": "0.76.0" }, "bin": { "effect-tsgo": "dist/effect-tsgo.cjs" } }, "sha512-dzW2mlKg5vFAzOCrR4nFraBbXuzkz8Nhxj8PJsEcBcVNFdZKbUTILUNK6vl9XH7HnNxEDCJdrkw74ps1GoSuvQ=="],
 

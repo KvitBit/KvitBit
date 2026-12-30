@@ -586,9 +586,9 @@
     url = "https://registry.npmjs.org/@effect/sql-sqlite-bun/-/sql-sqlite-bun-4.2.0.tgz";
     hash = "sha512-f7xiJa0w5nz7bWCd0fgbHhDjf6Pa9Hd+BCJg9j4J5KPVZR9uk4hgyPVFlyJk6OJeIwRT9Ao/XieF0Xpi6nfMqg==";
   };
-  "@effect/sql-sqlite-react-native@4.2.0" = fetchurl {
-    url = "https://registry.npmjs.org/@effect/sql-sqlite-react-native/-/sql-sqlite-react-native-4.2.0.tgz";
-    hash = "sha512-gvDHgCiWIHRJxeOTvaLbHdOxsjlzVReMEv3hNNxLmQalVh0qj6m8PjNnsOexhCDZRwMJ34beNdpjTV+CqjYGPg==";
+  "@effect/sql-sqlite-react-native@4.2.2" = fetchurl {
+    url = "https://registry.npmjs.org/@effect/sql-sqlite-react-native/-/sql-sqlite-react-native-4.2.2.tgz";
+    hash = "sha512-fLD2X9yDpN+5xc4Nc+ClxLbxt/+a23B4DSNz2zR4uOTswvSaoUPnJstxQr9PHp4rTLG+3epSI80RdFzpLyleVg==";
   };
   "@effect/tsgo-darwin-arm64@0.76.0" = fetchurl {
     url = "https://registry.npmjs.org/@effect/tsgo-darwin-arm64/-/tsgo-darwin-arm64-0.76.0.tgz";
