@@ -773,7 +773,7 @@
       "coveredFiles": [
         {
           "path": "infra/alchemy/src/release/migrations.ts",
-          "sha256": "dc37425e61589f1c1e96e1379afbec1541fe0e6668c01dd40bf0df85bd2a2a84"
+          "sha256": "8ed61d62ba43104915d2cb55f8ec0c5b5a613fb75b5ca04d960f308ff9740a4b"
         },
         {
           "path": "infra/alchemy/src/release/migration-contracts.ts",
