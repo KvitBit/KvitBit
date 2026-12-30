@@ -117,7 +117,7 @@
         "@distilled.cloud/github": "1.0.0-rc.20",
         "@effect/platform-bun": "4.2.1",
         "@effect/platform-node": "4.2.1",
-        "@effect/sql-pg": "4.2.0",
+        "@effect/sql-pg": "4.2.2",
         "@effect/sql-pglite": "4.2.0",
         "@electric-sql/pglite": "0.6.0",
         "@kvitbit/adapters": "workspace:*",
@@ -211,7 +211,7 @@
         "qrcode": "1.5.4",
       },
       "devDependencies": {
-        "@effect/sql-pg": "4.2.0",
+        "@effect/sql-pg": "4.2.2",
         "@kvitbit/core": "workspace:*",
         "@types/qrcode": "1.5.6",
       },
@@ -605,7 +605,7 @@
 
     "@effect/sql-d1": ["@effect/sql-d1@4.2.0", "", { "dependencies": { "@cloudflare/workers-types": "^5.20261128.1" }, "peerDependencies": { "effect": "^4.2.0" } }, "sha512-qsmn9m34NF6hSIlYTxQMtKd7Fe4MD3BRx9vNZjTWXeokaZ2HPY+7ej5u14YfiB8sE2xU+l3R9qG93cbsoP4dYA=="],
 
-    "@effect/sql-pg": ["@effect/sql-pg@4.2.0", "", { "peerDependencies": { "effect": "^4.2.0" } }, "sha512-NDVY4mmoD3xU2QYH7lfafWYPRkAKwsIJWjEY1bEl0FybMqrjDBs+/P2jxbSpH9yoPu7Luq8/E9b+4sAefelTzQ=="],
+    "@effect/sql-pg": ["@effect/sql-pg@4.2.2", "", { "peerDependencies": { "effect": "^4.2.2" } }, "sha512-TV/WWBHvUZEfY9sPCDDi/+I08vxo9AVnK3eREOc5XC2AnWJT2SZ27X5A+AZnox2ZNvDqSqxDlGWskGIkv8zp4Q=="],
 
     "@effect/sql-pglite": ["@effect/sql-pglite@4.2.0", "", { "dependencies": { "@electric-sql/pglite": "^0.5.17" }, "peerDependencies": { "effect": "^4.2.0" } }, "sha512-eiom/2vnlpUPazrCcjzPvJ5w8vyYegN2tQnQgHxddkK4IA/qd4S1dLiDIQrcSkrZrJ+n1i7kmQBP5oKXLZFFgg=="],
 
