@@ -22,8 +22,8 @@
     "coverage": "bun ../../scripts/coverage.ts --workspace apps/mail-forwarder"
   },
   "dependencies": {
-    "@effect/platform-bun": "4.2.1",
+    "@effect/platform-bun": "4.2.2",
     "@kvitbit/config-contract": "workspace:*",
-    "effect": "4.2.1"
+    "effect": "4.2.2"
   }
 }
