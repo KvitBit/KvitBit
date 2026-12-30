@@ -578,9 +578,9 @@
     url = "https://registry.npmjs.org/@effect/sql-pg/-/sql-pg-4.2.0.tgz";
     hash = "sha512-NDVY4mmoD3xU2QYH7lfafWYPRkAKwsIJWjEY1bEl0FybMqrjDBs+/P2jxbSpH9yoPu7Luq8/E9b+4sAefelTzQ==";
   };
-  "@effect/sql-pglite@4.2.0" = fetchurl {
-    url = "https://registry.npmjs.org/@effect/sql-pglite/-/sql-pglite-4.2.0.tgz";
-    hash = "sha512-eiom/2vnlpUPazrCcjzPvJ5w8vyYegN2tQnQgHxddkK4IA/qd4S1dLiDIQrcSkrZrJ+n1i7kmQBP5oKXLZFFgg==";
+  "@effect/sql-pglite@4.2.2" = fetchurl {
+    url = "https://registry.npmjs.org/@effect/sql-pglite/-/sql-pglite-4.2.2.tgz";
+    hash = "sha512-YDRsJUD9eMs667rNYYCSXALqOKgmjbp0a8ba6tHPd+KPD9tKjPq2P95kGb6zYeqEoZdrx7G3i6q7r1Vkn8HAbQ==";
   };
   "@effect/sql-sqlite-bun@4.2.0" = fetchurl {
     url = "https://registry.npmjs.org/@effect/sql-sqlite-bun/-/sql-sqlite-bun-4.2.0.tgz";
