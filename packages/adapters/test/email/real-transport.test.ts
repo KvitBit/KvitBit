@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { layerResend, layerSmtp } from "@kvitbit/adapters/email";
 import { EmailSender } from "@kvitbit/domain/ports";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -25,11 +26,11 @@ const closedPort = () => {
   return port;
 };
 
-const sendWith = (layer: Layer.Layer<EmailSender>) =>
+const sendWith = (layer: Layer.Layer<EmailSender>, email = message()) =>
   Effect.runPromiseExit(
     Effect.gen(function* () {
       const sender = yield* EmailSender;
-      return yield* sender.send(message(), { idempotencyKey: "k1" });
+      return yield* sender.send(email, { idempotencyKey: "k1" });
     }).pipe(Effect.provide(layer)),
   );
 
@@ -126,8 +127,39 @@ describe("real transports against a closed port", () => {
   });
 });
 
+describe("SMTP envelope validation", () => {
+  const valid = "valid@example.org";
+  const malformed = '"quoted@example.org"';
+  test.each([
+    { name: "invalid sender", from: malformed, to: [valid], accepted: false },
+    { name: "invalid recipients", from: valid, to: [malformed], accepted: false },
+    { name: "mixed recipients", from: valid, to: [malformed, valid], accepted: true },
+  ])("$name", async ({ from, to, accepted }) => {
+    const commands: string[] = [];
+    const server = smtpStub("250 queued", commands);
+    try {
+      const exit = await sendWith(
+        layerSmtp(
+          { host: "127.0.0.1", port: server.port, secure: false, ignoreTLS: true },
+          { from },
+        ),
+        message({ to, cc: [] }),
+      );
+      expect(Exit.isSuccess(exit) ? "sent" : failureTags(exit)).toEqual(
+        accepted ? "sent" : ["EmailRejected"],
+      );
+      expect(Arr.filter(commands, Str.startsWith("RCPT TO:"))).toEqual(
+        accepted ? ["RCPT TO:<VALID@EXAMPLE.ORG>"] : [],
+      );
+      expect(Arr.contains(commands, "DATA")).toBe(accepted);
+    } finally {
+      server.stop(true);
+    }
+  });
+});
+
 /** Minimal SMTP server: accepts the envelope and DATA, then answers the message with `finalReply`. */
-const smtpStub = (finalReply: string | undefined) =>
+const smtpStub = (finalReply: string | undefined, commands: string[] = []) =>
   Bun.listen<{ inData: boolean; buffer: string }>({
     hostname: "127.0.0.1",
     port: 0,
@@ -151,6 +183,7 @@ const smtpStub = (finalReply: string | undefined) =>
           if (Option.isNone(lineEnd)) return;
           const line = Str.toUpperCase(Str.slice(0, lineEnd.value)(socket.data.buffer));
           socket.data.buffer = Str.slice(lineEnd.value + 2)(socket.data.buffer);
+          commands.push(line);
           if (Str.startsWith("EHLO")(line)) socket.write("250-stub\r\n250 8BITMIME\r\n");
           else if (Str.startsWith("DATA")(line)) {
             socket.data.inData = true;

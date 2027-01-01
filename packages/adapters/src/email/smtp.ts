@@ -241,7 +241,7 @@ const checkRecipients = Effect.fnUntraced(function* (info: SmtpSendInfo) {
   if (accepted === 0) {
     return yield* EmailRejected.make({ cause: { rejectedRecipients: rejected } });
   }
-  yield* Effect.logWarning("SMTP server refused some recipients").pipe(
+  yield* Effect.logWarning("Some email recipients were rejected").pipe(
     Effect.annotateLogs({ accepted, rejected, messageId: info.messageId }),
   );
   return info;
