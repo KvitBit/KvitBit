@@ -234,7 +234,12 @@ type AnalyticsClient = Pick<PostHog, "capture" | "on" | "shutdown">;
 const makePostHogClient = ({ apiKey, host }: PostHogSettings): AnalyticsClient =>
   new PostHog(apiKey, { host, enableExceptionAutocapture: false, disableGeoip: true });
 
-const warnCapture = Effect.logWarning("PostHog analytics capture failed");
+class PostHogFailure extends Schema.TaggedError<
+  PostHogFailure,
+  { readonly brand: unique symbol }
+>()("PostHogFailure", Schema.Struct({ cause: Schema.Unknown })) {}
+
+const warnCapture = <E>(error: E) => Effect.logWarning("PostHog analytics capture failed", error);
 
 const makeAnalyticsLayerImpl = (
   settings: PostHogSettings | null,
@@ -250,13 +255,15 @@ const makeAnalyticsLayerImpl = (
         (activeClient) =>
           Effect.tryPromise({
             try: () => activeClient.shutdown(5_000),
-            catch: () => "PostHogShutdownFailed" as const,
-          }).pipe(Effect.catch(() => Effect.logWarning("PostHog analytics shutdown failed"))),
+            catch: (cause) => PostHogFailure.make({ cause }),
+          }).pipe(
+            Effect.catch((error) => Effect.logWarning("PostHog analytics shutdown failed", error)),
+          ),
       );
       yield* Effect.withFiberSucceed((fiber) => {
         const runFork = Effect.runForkWith(fiber.context);
-        client.on("error", () => {
-          runFork(warnCapture);
+        client.on("error", (error) => {
+          runFork(warnCapture(error));
         });
       });
       return Analytics.of({
@@ -266,8 +273,8 @@ const makeAnalyticsLayerImpl = (
               const message = toPostHogEvent(event);
               if (message !== undefined) client.capture(message);
             },
-            catch: () => "PostHogCaptureFailed" as const,
-          }).pipe(Effect.catch(() => warnCapture)),
+            catch: (cause) => PostHogFailure.make({ cause }),
+          }).pipe(Effect.catch(warnCapture)),
         ),
       });
     }),

@@ -53,7 +53,9 @@ const root = "https://api.resend.com/domains";
 
 const makeApi = Effect.fn(function* () {
   const key = yield* Config.Redacted("RESEND_API_KEY").pipe(
-    Effect.mapError(() => failure("RESEND_API_KEY is required for Resend domains")),
+    Effect.mapError((error) =>
+      failure(`RESEND_API_KEY is required for Resend domains: ${error.message}`),
+    ),
   );
   const client = (yield* HttpClient.HttpClient).pipe(HttpClient.withScope);
   return <S extends Schema.Decoder<unknown>>(request: Request.HttpClientRequest, schema: S) =>
@@ -61,13 +63,17 @@ const makeApi = Effect.fn(function* () {
       Effect.gen(function* () {
         const response = yield* client
           .execute(request.pipe(Request.bearerToken(Redacted.value(key))))
-          .pipe(Effect.mapError(() => failure("Resend domains request returned no answer")));
+          .pipe(
+            Effect.mapError((error) =>
+              failure(`Resend domains request returned no answer: ${error.message}`),
+            ),
+          );
         if (response.status < 200 || response.status >= 300) {
           return yield* failure(`Resend domains request returned ${response.status}`);
         }
         return yield* response.json.pipe(
           Effect.flatMap(Schema.decodeUnknownEffect(schema)),
-          Effect.mapError(() => failure("Invalid Resend domains response")),
+          Effect.mapError((error) => failure(`Invalid Resend domains response: ${error.message}`)),
         );
       }),
     ).pipe(

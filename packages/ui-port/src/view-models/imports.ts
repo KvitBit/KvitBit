@@ -7,11 +7,9 @@ import type {
 } from "@kvitbit/api-contract";
 import { roleCan } from "@kvitbit/core/contract";
 import { byLocale, type Locale, Role } from "@kvitbit/domain/contract";
-import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
-import * as Str from "effect/String";
 import {
   type ExplainedImportWarning,
   type ImportCopy,
@@ -25,17 +23,99 @@ export type ImportProvider = typeof ImportProviderIdSchema.Type;
 export type ImportFile = typeof ImportFilePayload.Type;
 export type ImportSelection = typeof ImportIncludeSchema.Type;
 export type ImportInspection = typeof ImportInspectResponse.Type;
-export type ImportResult = typeof ImportExecuteResponse.Type;
-export type ImportWarning = ImportResult["warnings"][number];
+export type ImportWarning = (typeof ImportExecuteResponse.Type)["warnings"][number];
 
+/**
+ * Everything is selected until the person says otherwise. A category the files show nothing of yet
+ * stays selected too, so that a replacement for an unreadable file still brings its rows.
+ */
+export const initialImportSelection: ImportSelection = {
+  contacts: true,
+  documents: true,
+  payments: true,
+  expenses: true,
+};
+
+/** How many items of each category the import takes, including the ones that need fixing first. */
+export const importPreviewCounts = (
+  preview: ImportInspection["preview"],
+): Readonly<Record<keyof ImportSelection, number>> =>
+  preview.plan ?? {
+    contacts: preview.contactsTotal,
+    documents: preview.invoicesCount + preview.proformasCount,
+    payments: preview.paymentsCount,
+    expenses: preview.expensesCount,
+  };
+
+interface ImportSelectionState {
+  readonly preview: ImportInspection["preview"];
+  readonly include: ImportSelection;
+}
+
+export interface ImportCategoryChoice {
+  readonly count: number;
+  /** The category is selected and the files hold something of it. */
+  readonly selected: boolean;
+  /** What must be selected before this category can be. */
+  readonly needs: "contacts" | "records" | null;
+}
+
+/**
+ * What each category's control shows. The selection holds only what the person chose, so a category
+ * counts as selected here when the files also hold some of it and what it needs is selected.
+ */
+export const importCategoryChoices = ({
+  preview,
+  include,
+}: ImportSelectionState): Readonly<Record<keyof ImportSelection, ImportCategoryChoice>> => {
+  const counts = importPreviewCounts(preview);
+  const documents = include.contacts && include.documents && counts.documents > 0;
+  const expenses = include.expenses && counts.expenses > 0;
+  const records = documents || expenses;
+  return {
+    contacts: {
+      count: counts.contacts,
+      selected: include.contacts && counts.contacts > 0,
+      needs: null,
+    },
+    documents: {
+      count: counts.documents,
+      selected: documents,
+      needs: include.contacts ? null : "contacts",
+    },
+    payments: {
+      count: counts.payments,
+      selected: records && include.payments && counts.payments > 0,
+      needs: records ? null : "records",
+    },
+    expenses: { count: counts.expenses, selected: expenses, needs: null },
+  };
+};
+
+/** Whether the files hold anything of a category the person left selected. */
+export const hasSelectedImportItems = (state: ImportSelectionState): boolean =>
+  Rec.some(importCategoryChoices(state), (choice) => choice.selected);
+
+/**
+ * Changes only the category the person touched. What depends on it follows from
+ * `importCategoryChoices`, so turning it back on restores the rest, including empty categories.
+ */
 export const toggleImportCategory: {
-  (category: keyof ImportSelection): (selection: ImportSelection) => ImportSelection;
-  (selection: ImportSelection, category: keyof ImportSelection): ImportSelection;
-} = Fn.dual(2, (selection: ImportSelection, category: keyof ImportSelection): ImportSelection => {
-  const next = { ...selection, [category]: !selection[category] };
-  const documents = next.contacts && next.documents;
-  return { ...next, documents, payments: next.payments && (documents || next.expenses) };
-});
+  (category: keyof ImportSelection): (include: ImportSelection) => ImportSelection;
+  (include: ImportSelection, category: keyof ImportSelection): ImportSelection;
+} = Fn.dual(
+  2,
+  (include: ImportSelection, category: keyof ImportSelection): ImportSelection => ({
+    ...include,
+    [category]: !include[category],
+  }),
+);
+
+/** The selection an import starts with. It also decides what later replacement files bring. */
+export const importSelectionToStart = (include: ImportSelection): ImportSelection => {
+  const documents = include.contacts && include.documents;
+  return { ...include, documents, payments: include.payments && (documents || include.expenses) };
+};
 
 export type ImportProviderOption =
   | {
@@ -65,27 +145,14 @@ export const canImportData = (role: string | null | undefined) =>
   isRole(role) && roleCan(role, "import.run");
 
 export type { ImportCopy, ImportGuide } from "./imports-copy";
-export type {
-  ImportOutcomeCountItem,
-  ImportOutcomeView,
-  ImportStatusLookupError,
-  ImportStatusView,
-} from "./imports-outcome";
-export {
-  canDismissImportOutcome,
-  classifyImportStatusError,
-  correctionPredecessorOf,
-  decodePendingImport,
-  describeImportOutcome,
-  encodePendingImport,
-  importFailureReasonCode,
-  importOutcomeCopy,
-  isConfirmedImportRejection,
-  isImportConfirmedComplete,
-  PendingImportRecord,
-  pendingImportStorageKey,
-  sanitizePendingImportStatus,
-} from "./imports-outcome";
+/** Where clients before import sessions kept a recovery record; read only to delete it. */
+export const pendingImportStorageKey = ({
+  workspaceId,
+  userId,
+}: {
+  readonly workspaceId: string;
+  readonly userId: string;
+}): string => `kvitbit:import-recovery:${userId}:${workspaceId}`;
 
 export const importGuide: {
   (provider: ImportProvider): (locale: Locale) => ImportGuide;
@@ -117,30 +184,3 @@ export const isSkippedImportItem = (warning: ImportWarning) =>
   warning.code === "document.missing_date" ||
   warning.code === "document.empty_lines" ||
   warning.code === "document.missing_contact";
-
-const spreadsheetFormula = /^[\s]*[=+@-]|^[\t\r\n]/;
-
-const csvCell = (value: string | undefined) => {
-  const text = value ?? "";
-  const escaped = spreadsheetFormula.test(text) ? `'${text}` : text;
-  return `"${Str.replaceAll(escaped, '"', '""')}"`;
-};
-
-export const importReport: {
-  (locale: Locale): (warnings: readonly ImportWarning[]) => string;
-  (warnings: readonly ImportWarning[], locale: Locale): string;
-} = Fn.dual(2, (warnings: readonly ImportWarning[], locale: Locale): string => {
-  const labels = importCopy(locale);
-  const rows = Arr.map(warnings, (warning) => [
-    warning.documentNumber ?? warning.externalId,
-    warning.contactName,
-    warning.date,
-    warning.total,
-    importWarningReason(warning, locale),
-  ]);
-  return Fn.pipe(
-    [[labels.number, labels.customer, labels.date, labels.total, labels.reason], ...rows],
-    Arr.map((row) => Fn.pipe(row, Arr.map(csvCell), Arr.join(","))),
-    Arr.join("\r\n"),
-  );
-});

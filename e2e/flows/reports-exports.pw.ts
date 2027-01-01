@@ -32,7 +32,8 @@ const cashflowChartPattern = /Bar chart of incoming and outgoing cashflow/;
 
 // --- Calendar ---------------------------------------------------------------------------------
 // The server decides "today" in Europe/Prague. The fixture stays inside the current Prague year
-// and never after today, so the same expectations hold on every run date after 1 January.
+// and never after today, except on 1 January when d4 must be issued and due in the prior year so
+// it is genuinely overdue (dueOn >= issuedOn and dueOn < today).
 
 const pragueDay = new Intl.DateTimeFormat("en-CA", {
   timeZone: "Europe/Prague",
@@ -62,15 +63,16 @@ const buildCalendar = (today: string) => {
     const date = addDays(today, -days);
     return date < yearStart ? yearStart : date;
   };
-  const d4Issue = daysAgo(60);
   const d1Issue = daysAgo(50);
+  // Keep d4 overdue even on 1 January (core requires dueOn >= issuedOn, and overdue needs dueOn < today).
+  const d4Issue = today === yearStart ? addDays(today, -15) : daysAgo(60);
+  const d4Due = today === yearStart ? addDays(today, -1) : daysAgo(46);
   return {
     today,
     year,
     yearStart,
     d1: { issue: d1Issue, due: addDays(d1Issue, 14), paidOn: daysAgo(20) },
-    // Overdue on every run date after 1 January.
-    d4: { issue: d4Issue, due: daysAgo(46), paidOn: daysAgo(30) },
+    d4: { issue: d4Issue, due: d4Due, paidOn: daysAgo(30) },
     d2: { correctedOn: daysAgo(40) },
     // Not due for another 14 days, so it stays in the `not_due` bucket.
     d3: { issue: today, due: addDays(today, 14) },
@@ -121,6 +123,7 @@ const revenueByMonth = (c: Calendar): Record<string, Amounts> => {
     [c.today, -5000],
   ] as const;
   for (const [issuedOn, net] of events) {
+    if (!issuedOn.startsWith(`${c.year}-`)) continue;
     const amounts = { count: 1, net, vat: vat21(net), gross: net + vat21(net) };
     addTo(rows, monthOf(issuedOn), amounts, (a, b) => ({
       count: a.count + b.count,
@@ -131,6 +134,17 @@ const revenueByMonth = (c: Calendar): Record<string, Amounts> => {
   }
   return rows;
 };
+
+const revenueTotals = (c: Calendar): Amounts =>
+  Object.values(revenueByMonth(c)).reduce(
+    (acc, row) => ({
+      count: acc.count + row.count,
+      net: acc.net + row.net,
+      vat: acc.vat + row.vat,
+      gross: acc.gross + row.gross,
+    }),
+    { count: 0, net: 0, vat: 0, gross: 0 },
+  );
 
 const cashflowByMonth = (c: Calendar): Record<string, Flow> => {
   const rows: Record<string, Flow> = {};
@@ -158,6 +172,7 @@ const outputVatByMonth = (c: Calendar): Record<string, VatMonth> => {
     [c.d2.correctedOn, -5000],
   ] as const;
   for (const [taxPoint, base] of events) {
+    if (!taxPoint.startsWith(`${c.year}-`)) continue;
     addTo(rows, monthOf(taxPoint), { base, vat: vat21(base), documents: 1 }, (a, b) => ({
       base: a.base + b.base,
       vat: a.vat + b.vat,
@@ -166,6 +181,9 @@ const outputVatByMonth = (c: Calendar): Record<string, VatMonth> => {
   }
   return rows;
 };
+
+const outputVatTotal = (c: Calendar): number =>
+  Object.values(outputVatByMonth(c)).reduce((sum, row) => sum + row.vat, 0);
 
 const agingBucket = (daysOverdue: number): string => {
   if (daysOverdue <= 0) return "not_due";
@@ -585,6 +603,8 @@ test.describe("Group 9: Dashboard, Reports (Revenue/Expense/Cashflow/Receivables
     });
     const contact = await bootstrapContact(user, ws.id, env, "reports-exports", "client");
     const c = buildCalendar(pragueDay.format(new Date()));
+    const expectedRevenue = revenueTotals(c);
+    const expectedOutputVat = outputVatTotal(c);
     const fixture = await seedFixture(user, ws.id, contact.id, c);
     const period = `from=${c.year}-01-01&to=${c.year}-12-31`;
     const reportPath = (report: string, extra = ""): string =>
@@ -601,7 +621,7 @@ test.describe("Group 9: Dashboard, Reports (Revenue/Expense/Cashflow/Receivables
           `reports/dashboard?from=${c.yearStart}&to=${c.today}`,
           DashboardSchema,
         );
-        expect(amountOf(dash.revenue)).toBe(25000);
+        expect(amountOf(dash.revenue)).toBe(expectedRevenue.net);
         expect(amountOf(dash.unpaid)).toBe(19200);
         expect(amountOf(dash.overdue.total)).toBe(13150);
         expect(dash.overdue.count).toBe(1);
@@ -622,7 +642,7 @@ test.describe("Group 9: Dashboard, Reports (Revenue/Expense/Cashflow/Receivables
 
         await page.goto(`/w/${ws.slug}`, { waitUntil: "domcontentloaded" });
         await expect(page.locator("#main h1")).toBeVisible();
-        await expectKpi(page, "Revenue (period)", 25000);
+        await expectKpi(page, "Revenue (period)", expectedRevenue.net);
         await expectKpi(page, "Unpaid", 19200);
         await expectKpi(page, "Overdue", 13150, "1 overdue");
         await expectKpi(page, "Expenses (period)", 1000, "1 incomplete");
@@ -669,16 +689,16 @@ test.describe("Group 9: Dashboard, Reports (Revenue/Expense/Cashflow/Receivables
           reportPath("revenue", "&groupBy=month"),
           AmountReportSchema,
         );
-        expect(revenue.totals.count).toBe(3);
-        expect(amountOf(revenue.totals.net)).toBe(25000);
-        expect(amountOf(revenue.totals.vat)).toBe(5250);
-        expect(amountOf(revenue.totals.gross)).toBe(30250);
+        expect(revenue.totals.count).toBe(expectedRevenue.count);
+        expect(amountOf(revenue.totals.net)).toBe(expectedRevenue.net);
+        expect(amountOf(revenue.totals.vat)).toBe(expectedRevenue.vat);
+        expect(amountOf(revenue.totals.gross)).toBe(expectedRevenue.gross);
         expect(amountRows(revenue.rows)).toEqual(revenueByMonth(c));
 
         await openReport(page, ws.slug, "revenue", c.year);
-        await expectKpi(page, "Net", 25000);
-        await expectKpi(page, "VAT", 5250);
-        await expectKpi(page, "Gross", 30250, "3 documents");
+        await expectKpi(page, "Net", expectedRevenue.net);
+        await expectKpi(page, "VAT", expectedRevenue.vat);
+        await expectKpi(page, "Gross", expectedRevenue.gross, `${expectedRevenue.count} documents`);
         const table = page.locator("#main table");
         await Promise.all(
           Object.values(revenueByMonth(c))
@@ -765,18 +785,18 @@ test.describe("Group 9: Dashboard, Reports (Revenue/Expense/Cashflow/Receivables
 
       await test.step("9.6 VAT summary report API and UI", async () => {
         const vat = await getView(user, ws.id, reportPath("vat_summary"), VatReportSchema);
-        expect(amountOf(vat.totals.output)).toBe(5250);
+        expect(amountOf(vat.totals.output)).toBe(expectedOutputVat);
         expect(amountOf(vat.totals.input)).toBe(210);
-        expect(amountOf(vat.totals.payable)).toBe(5040);
+        expect(amountOf(vat.totals.payable)).toBe(expectedOutputVat - 210);
         expect(vatRows(vat.output)).toEqual(outputVatByMonth(c));
         expect(vatRows(vat.input)).toEqual({
           [monthOf(c.e1.taxableSupplyOn)]: { base: 1000, vat: 210, documents: 1 },
         });
 
         await openReport(page, ws.slug, "vat-summary", c.year);
-        await expectKpi(page, "Output VAT", 5250);
+        await expectKpi(page, "Output VAT", expectedOutputVat);
         await expectKpi(page, "Input VAT", 210);
-        await expectKpi(page, "VAT payable", 5040);
+        await expectKpi(page, "VAT payable", expectedOutputVat - 210);
       });
 
       await test.step("9.8 open the EPO tax export from revenue and focus its missing office field", async () => {
@@ -810,7 +830,7 @@ test.describe("Group 9: Dashboard, Reports (Revenue/Expense/Cashflow/Receivables
         const text = normalizeSpaces(extractPdfText(pdf).text);
         expect(text).toContain(dialect.locale === "cs" ? "Přehled výnosů" : "Revenue report");
         expect(text).toContain(`${c.year}-01-01 – ${c.year}-12-31`);
-        for (const amount of [25000, 5250, 30250]) {
+        for (const amount of [expectedRevenue.net, expectedRevenue.vat, expectedRevenue.gross]) {
           expect(text).toContain(normalizeSpaces(pdfMoney(dialect.locale, amount)));
         }
 

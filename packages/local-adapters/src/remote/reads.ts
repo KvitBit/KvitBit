@@ -204,7 +204,11 @@ export const GETS: Getter = {
 
 /** A malformed id names no server record: a client defect, not a network outcome. */
 function decodeId<T, E>(schema: Schema.Codec<T, E>, id: string): Effect.Effect<T, UiError> {
-  return Effect.mapError(Schema.decodeUnknownEffect(schema)(id), () => UiError.unexpected());
+  return Effect.catch(Schema.decodeUnknownEffect(schema)(id), (error) =>
+    Effect.logWarning("Remote read id did not decode", error).pipe(
+      Effect.andThen(Effect.fail(UiError.unexpected())),
+    ),
+  );
 }
 
 /** A 2xx whose body did not encode back to JSON is unexpected, like one that did not decode. */

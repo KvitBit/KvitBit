@@ -171,7 +171,13 @@ export const listResourceTemplates = (
 
 const decodeId = <A>(schema: Schema.Codec<A, string>, raw: string, label: string) =>
   Schema.decodeEffect(schema)(raw).pipe(
-    Effect.mapError(() => ResourceInvalidParams.make({ message: `Invalid ${label}: ${raw}` })),
+    Effect.catch((error) =>
+      Effect.logDebug(`MCP resource ${label} failed to decode`, error).pipe(
+        Effect.andThen(
+          Effect.fail(ResourceInvalidParams.make({ message: `Invalid ${label}: ${raw}` })),
+        ),
+      ),
+    ),
   );
 
 const collectBoundedBytes = Effect.fn("collectMcpResourceBytes")(function* <E>(

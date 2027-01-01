@@ -276,7 +276,9 @@ const githubJson = Effect.fn("ContractionSoak.githubJson")(function* <S extends 
     expectStatus(result, request, [200]),
   );
   return yield* Schema.decodeUnknownEffect(schema)(response.body).pipe(
-    Effect.mapError(() => SoakError.make({ message: `Unexpected GitHub response for ${path}` })),
+    Effect.mapError((error) =>
+      SoakError.make({ message: `Unexpected GitHub response for ${path}: ${error.message}` }),
+    ),
   );
 });
 
@@ -629,7 +631,7 @@ const liveLedger = Effect.gen(function* () {
   const read: Effect.Effect<LedgerState | undefined, SoakError> = gcsLedger.read.pipe(
     Effect.catchIf(
       (error) => error.message === "GCS release ledger request returned 404",
-      () => Effect.undefined,
+      (missing) => Effect.logDebug("No release ledger yet", missing).pipe(Effect.as(undefined)),
     ),
     Effect.mapError((error) => SoakError.make({ message: error.message })),
   );
@@ -647,7 +649,9 @@ const livePorts = Effect.gen(function* () {
   const git = (args: readonly string[]) =>
     runCommand("git", [...args]).pipe(
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-      Effect.mapError(() => SoakError.make({ message: `Could not run git ${args[0]}` })),
+      Effect.mapError((error) =>
+        SoakError.make({ message: `Could not run git ${args[0]}: ${error.message}` }),
+      ),
     );
   const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
   const github = Effect.fn("ContractionSoak.github")(function* (request: GitHubRequest) {

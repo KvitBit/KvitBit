@@ -114,7 +114,7 @@ export function AboutSection(props: { readonly info?: AppAboutInfo } = {}) {
             if (active) setPasskeyStatus(availability);
           }),
         ),
-        Effect.catchCause(() => Effect.void),
+        Effect.catchCause((cause) => Effect.logDebug("Passkey availability check failed", cause)),
       ),
     );
     return () => {
