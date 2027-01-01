@@ -114,7 +114,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@better-auth/oauth-provider": "1.7.29",
-        "@distilled.cloud/gcp": "1.0.0-rc.24",
+        "@distilled.cloud/gcp": "1.0.0-rc.25",
         "@distilled.cloud/github": "1.0.0-rc.24",
         "@effect/platform-bun": "4.2.2",
         "@effect/platform-node": "4.2.2",
@@ -334,6 +334,7 @@
     },
   },
   "patchedDependencies": {
+    "@distilled.cloud/google@1.0.0-rc.25": "patches/@distilled.cloud%2Fgoogle@1.0.0-rc.25.patch",
     "@distilled.cloud/core@1.0.0-rc.25": "patches/@distilled.cloud%2Fcore@1.0.0-rc.25.patch",
     "@alchemy.run/cloudflare@2.0.0-beta.88": "patches/@alchemy.run%2Fcloudflare@2.0.0-beta.88.patch",
     "@alchemy.run/gcp@2.0.0-beta.88": "patches/@alchemy.run%2Fgcp@2.0.0-beta.88.patch",
@@ -588,9 +589,11 @@
 
     "@distilled.cloud/core": ["@distilled.cloud/core@1.0.0-rc.25", "", { "peerDependencies": { "effect": "~4.2.0" } }, "sha512-fL5ZYtoMivN2BXeRSJrlNVuMfksqO/35t+r1JC0Fki4p2Csf4nChI72Dz8SFrSAk9qtAb3ceCGJvW5PE4uS40w=="],
 
-    "@distilled.cloud/gcp": ["@distilled.cloud/gcp@1.0.0-rc.24", "", { "dependencies": { "@distilled.cloud/core": "1.0.0-rc.24", "@distilled.cloud/upload": "1.0.0-rc.24" }, "peerDependencies": { "effect": "~4.2.0" } }, "sha512-Alxw8PMU4Mokj18kmYO3V12GtxCT4xyvor74E57luQozU37cbXJyJGnd4GwiuEGg/miKb83SKjE5FNU1XOYKmw=="],
+    "@distilled.cloud/gcp": ["@distilled.cloud/gcp@1.0.0-rc.25", "", { "dependencies": { "@distilled.cloud/google": "1.0.0-rc.25" }, "peerDependencies": { "effect": "~4.2.0" } }, "sha512-laOq7yz29vyH5vEtVKI1BViokGhKpb1nGCzL3A9o2g2zIYwMjkctSfPVRU4HUJaB3FrzxIjbz0H4acUeA9dgkw=="],
 
     "@distilled.cloud/github": ["@distilled.cloud/github@1.0.0-rc.24", "", { "dependencies": { "@distilled.cloud/core": "1.0.0-rc.24" }, "peerDependencies": { "effect": "~4.2.0" } }, "sha512-f9t1GF3rLFmmwVzAh2sNNxos5dCbmBdcUZGPrVNLc1sL+1teyVY4hfhPaasRPtOEhSaqfAISO2xGJdPPd8nuEg=="],
+
+    "@distilled.cloud/google": ["@distilled.cloud/google@1.0.0-rc.25", "", { "dependencies": { "@distilled.cloud/core": "1.0.0-rc.25", "@distilled.cloud/upload": "1.0.0-rc.25" }, "peerDependencies": { "effect": "~4.2.0" } }, "sha512-ZfERKgOFbxaoVt7KI/M4khbU/e1SsA+oIUKccgU7GxWdxMJ/bNcQwKTE5D3v4PCLPIfdhKhIN0Y6YvEHmaLKKg=="],
 
     "@distilled.cloud/iceberg": ["@distilled.cloud/iceberg@1.0.0-rc.23", "", { "dependencies": { "@distilled.cloud/core": "1.0.0-rc.23" }, "peerDependencies": { "effect": "~4.1.7" } }, "sha512-R69oW90+u7r7bw3tYJ1yKhpdugT7qQHLlOAE2JVI5IpJd+7RE7HF26AgBMTANUdo2ZTCS/Qzb1ztmwQUsub6rw=="],
 
@@ -598,7 +601,7 @@
 
     "@distilled.cloud/s3": ["@distilled.cloud/s3@1.0.0-rc.23", "", { "dependencies": { "@distilled.cloud/aws4signer": "1.0.0-rc.23", "@distilled.cloud/core": "1.0.0-rc.23" }, "peerDependencies": { "effect": "~4.1.7" } }, "sha512-CKyBlzzVj2PIwbHDUwNpFQdBwizlqiQQNZ6zoqGBMtfoZV73JHRkPUpB8Oyyh5aAVr7Nfm9iYnUHSET0GxGq5w=="],
 
-    "@distilled.cloud/upload": ["@distilled.cloud/upload@1.0.0-rc.24", "", { "peerDependencies": { "effect": "~4.2.0" } }, "sha512-PgYiYlAsi4l6dfTuZNKsmsoI73MLeaExdpNBCIzKmMOXJESYXsREzxkNxnW0krYP31LCv5WdQYlWAZQQWhTkIQ=="],
+    "@distilled.cloud/upload": ["@distilled.cloud/upload@1.0.0-rc.25", "", { "peerDependencies": { "effect": "~4.2.0" } }, "sha512-Sl7zwjd0bAoP7G8mjYIqeYpofreY2J61+e3KhGxbshGLaOvVYbUjJbhGtv9RCRIu8e1XErPUDdkJeJCAVND2GQ=="],
 
     "@effect/language-service": ["@effect/language-service@0.87.5", "", { "bin": { "effect-language-service": "cli.js" } }, "sha512-np/zJgk71/PyHxtoqyUKLYcpQhoRBI+L6+1Z0ILk35JSQ/lvXzwlwOwddYZLDkeC4bdF2ukKekqKlla/F88R5w=="],
 

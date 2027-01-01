@@ -158,6 +158,7 @@
   },
   "packageManager": "bun@1.4.2",
   "patchedDependencies": {
+    "@distilled.cloud/google@1.0.0-rc.25": "patches/@distilled.cloud%2Fgoogle@1.0.0-rc.25.patch",
     "@distilled.cloud/core@1.0.0-rc.25": "patches/@distilled.cloud%2Fcore@1.0.0-rc.25.patch",
     "@alchemy.run/gcp@2.0.0-beta.88": "patches/@alchemy.run%2Fgcp@2.0.0-beta.88.patch",
     "@alchemy.run/cloudflare@2.0.0-beta.88": "patches/@alchemy.run%2Fcloudflare@2.0.0-beta.88.patch"

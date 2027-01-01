@@ -518,9 +518,9 @@
     url = "https://registry.npmjs.org/@distilled.cloud/gcp/-/gcp-1.0.0-rc.23.tgz";
     hash = "sha512-Ze56apTi/srRdXy6MiAU9aDUjWf9jjsAvEuRKJLaugkAq4eZuaShpJZr5RV+Yaf15CVuTuMtrHrOe75jue/gpQ==";
   };
-  "@distilled.cloud/gcp@1.0.0-rc.24" = fetchurl {
-    url = "https://registry.npmjs.org/@distilled.cloud/gcp/-/gcp-1.0.0-rc.24.tgz";
-    hash = "sha512-Alxw8PMU4Mokj18kmYO3V12GtxCT4xyvor74E57luQozU37cbXJyJGnd4GwiuEGg/miKb83SKjE5FNU1XOYKmw==";
+  "@distilled.cloud/gcp@1.0.0-rc.25" = fetchurl {
+    url = "https://registry.npmjs.org/@distilled.cloud/gcp/-/gcp-1.0.0-rc.25.tgz";
+    hash = "sha512-laOq7yz29vyH5vEtVKI1BViokGhKpb1nGCzL3A9o2g2zIYwMjkctSfPVRU4HUJaB3FrzxIjbz0H4acUeA9dgkw==";
   };
   "@distilled.cloud/github@1.0.0-rc.23" = fetchurl {
     url = "https://registry.npmjs.org/@distilled.cloud/github/-/github-1.0.0-rc.23.tgz";
@@ -529,6 +529,10 @@
   "@distilled.cloud/github@1.0.0-rc.24" = fetchurl {
     url = "https://registry.npmjs.org/@distilled.cloud/github/-/github-1.0.0-rc.24.tgz";
     hash = "sha512-f9t1GF3rLFmmwVzAh2sNNxos5dCbmBdcUZGPrVNLc1sL+1teyVY4hfhPaasRPtOEhSaqfAISO2xGJdPPd8nuEg==";
+  };
+  "@distilled.cloud/google@1.0.0-rc.25" = fetchurl {
+    url = "https://registry.npmjs.org/@distilled.cloud/google/-/google-1.0.0-rc.25.tgz";
+    hash = "sha512-ZfERKgOFbxaoVt7KI/M4khbU/e1SsA+oIUKccgU7GxWdxMJ/bNcQwKTE5D3v4PCLPIfdhKhIN0Y6YvEHmaLKKg==";
   };
   "@distilled.cloud/iceberg@1.0.0-rc.23" = fetchurl {
     url = "https://registry.npmjs.org/@distilled.cloud/iceberg/-/iceberg-1.0.0-rc.23.tgz";
@@ -542,9 +546,9 @@
     url = "https://registry.npmjs.org/@distilled.cloud/s3/-/s3-1.0.0-rc.23.tgz";
     hash = "sha512-CKyBlzzVj2PIwbHDUwNpFQdBwizlqiQQNZ6zoqGBMtfoZV73JHRkPUpB8Oyyh5aAVr7Nfm9iYnUHSET0GxGq5w==";
   };
-  "@distilled.cloud/upload@1.0.0-rc.24" = fetchurl {
-    url = "https://registry.npmjs.org/@distilled.cloud/upload/-/upload-1.0.0-rc.24.tgz";
-    hash = "sha512-PgYiYlAsi4l6dfTuZNKsmsoI73MLeaExdpNBCIzKmMOXJESYXsREzxkNxnW0krYP31LCv5WdQYlWAZQQWhTkIQ==";
+  "@distilled.cloud/upload@1.0.0-rc.25" = fetchurl {
+    url = "https://registry.npmjs.org/@distilled.cloud/upload/-/upload-1.0.0-rc.25.tgz";
+    hash = "sha512-Sl7zwjd0bAoP7G8mjYIqeYpofreY2J61+e3KhGxbshGLaOvVYbUjJbhGtv9RCRIu8e1XErPUDdkJeJCAVND2GQ==";
   };
   "@effect/language-service@0.87.5" = fetchurl {
     url = "https://registry.npmjs.org/@effect/language-service/-/language-service-0.87.5.tgz";
