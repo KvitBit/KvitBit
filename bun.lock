@@ -59,7 +59,7 @@
         "@kvitbit/domain": "workspace:*",
         "@kvitbit/local-adapters": "workspace:*",
         "@kvitbit/ui-port": "workspace:*",
-        "@op-engineering/op-sqlite": "19.0.7",
+        "@op-engineering/op-sqlite": "19.1.0",
         "@react-native-async-storage/async-storage": "3.1.1",
         "effect": "4.2.1",
         "expo": "~58.0.26",
@@ -338,7 +338,7 @@
     "@alchemy.run/gcp@2.0.0-beta.88": "patches/@alchemy.run%2Fgcp@2.0.0-beta.88.patch",
   },
   "overrides": {
-    "@op-engineering/op-sqlite": "19.0.7",
+    "@op-engineering/op-sqlite": "19.1.0",
     "css-what": "8.1.0",
     "effect": "4.2.1",
     "minimatch": "11.0.10",
@@ -880,7 +880,7 @@
 
     "@noxcturnal/noxcturnal-win32-x64-msvc": ["@noxcturnal/noxcturnal-win32-x64-msvc@0.1.14", "", { "os": "win32", "cpu": "x64" }, "sha512-qiiOLLQUYnLZai3traWx90yzMLGZlkvwGNYMFkGw5MwnMifVgfl3Z3ooFiSYaVKjkTYqxBF9rOCvhFL6yXaoxA=="],
 
-    "@op-engineering/op-sqlite": ["@op-engineering/op-sqlite@19.0.7", "", { "peerDependencies": { "@sqlite.org/sqlite-wasm": "*", "react": "*", "react-native": "*" }, "optionalPeers": ["@sqlite.org/sqlite-wasm"] }, "sha512-gQttkc4LYtRDnoXXeGUJWTDIrA+cyh+E8YkyYHK+3z9BEDGzXKLysZbknBYH9IFQcN4Zn69ERjYMIFz9d73adA=="],
+    "@op-engineering/op-sqlite": ["@op-engineering/op-sqlite@19.1.0", "", { "peerDependencies": { "@sqlite.org/sqlite-wasm": "*", "react": "*", "react-native": "*" }, "optionalPeers": ["@sqlite.org/sqlite-wasm"] }, "sha512-4UOo6m6L76vLhXod0/uf0XcpNbihnr7dvjmiDbFk1pzSMIohp1KzS3jbwm3mB5d6mUbdOB+nqtP5vIQxEqA0qw=="],
 
     "@oxc-parser/binding-android-arm-eabi": ["@oxc-parser/binding-android-arm-eabi@0.160.0", "", { "os": "android", "cpu": "arm" }, "sha512-IGhHufQ5uRhivrpzCcUJ92Mj4kYyFVhghaWk9hgZP/b+7WxdzdhFqBbH+PwEcfssDdIW10YHXcFvWib3kMX4Zg=="],
 

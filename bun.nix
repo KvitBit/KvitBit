@@ -1054,9 +1054,9 @@
     url = "https://registry.npmjs.org/@noxcturnal/noxcturnal-win32-x64-msvc/-/noxcturnal-win32-x64-msvc-0.1.14.tgz";
     hash = "sha512-qiiOLLQUYnLZai3traWx90yzMLGZlkvwGNYMFkGw5MwnMifVgfl3Z3ooFiSYaVKjkTYqxBF9rOCvhFL6yXaoxA==";
   };
-  "@op-engineering/op-sqlite@19.0.7" = fetchurl {
-    url = "https://registry.npmjs.org/@op-engineering/op-sqlite/-/op-sqlite-19.0.7.tgz";
-    hash = "sha512-gQttkc4LYtRDnoXXeGUJWTDIrA+cyh+E8YkyYHK+3z9BEDGzXKLysZbknBYH9IFQcN4Zn69ERjYMIFz9d73adA==";
+  "@op-engineering/op-sqlite@19.1.0" = fetchurl {
+    url = "https://registry.npmjs.org/@op-engineering/op-sqlite/-/op-sqlite-19.1.0.tgz";
+    hash = "sha512-4UOo6m6L76vLhXod0/uf0XcpNbihnr7dvjmiDbFk1pzSMIohp1KzS3jbwm3mB5d6mUbdOB+nqtP5vIQxEqA0qw==";
   };
   "@oxc-parser/binding-android-arm-eabi@0.160.0" = fetchurl {
     url = "https://registry.npmjs.org/@oxc-parser/binding-android-arm-eabi/-/binding-android-arm-eabi-0.160.0.tgz";
