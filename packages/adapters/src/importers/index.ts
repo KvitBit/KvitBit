@@ -3,12 +3,33 @@
  */
 
 export {
+  type ImportPlan,
+  type PlanContact,
+  type PlanDocument,
+  type PlanExpense,
+  type PlanFile,
+  type PlanItem,
+  type PlanPayment,
+  planImport,
+} from "./plan";
+export {
   type ImportScopeRequirements,
   importExecuteRequirements,
   importInspectRequirements,
 } from "./requirements";
-export { executeImportBundle, pendingImportItems, previewImportBundle } from "./runner";
+export {
+  executeImportBundle,
+  importWriteKey,
+  pendingImportItems,
+  previewImportBundle,
+} from "./runner";
+export { type ItemWrite, type LinkedContact, makeSessionItems } from "./sessionItem";
 export { inspectImportFiles } from "./sniffer";
+export { readSourceFile, replacementProblem } from "./sourceFile";
+export {
+  EDITABLE_FIELDS,
+  type SourceField,
+} from "./sourceRows";
 export type {
   ImportBundle,
   ImportEvent,

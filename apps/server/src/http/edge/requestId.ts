@@ -11,7 +11,7 @@ import * as Layer from "effect/Layer";
 import * as Tracer from "effect/Tracer";
 import type * as Types from "effect/Types";
 import type { ResolvedEdgeConfig } from "../../config-contract";
-import { emitPreAdmissionOutcome } from "../../logging/diagnostics";
+import { defectType, emitPreAdmissionOutcome } from "../../logging/diagnostics";
 import {
   type CloudTrace,
   freshRequestId,
@@ -73,7 +73,7 @@ const applyRequestIds = Effect.fnUntraced(function* (
   const requestId = logContext?.requestId ?? freshRequestId();
   yield* Effect.annotateCurrentSpan("http.request.id", requestId);
   return yield* handle.pipe(
-    Effect.catchDefect(() => handleHttpDefect(requestId, logContext)),
+    Effect.catchDefect((defect) => handleHttpDefect(defect, requestId, logContext)),
     HttpEffect.withPreResponseHandler((_request, response) =>
       finalizeHttpResponse(response, requestId, request, logContext),
     ),
@@ -207,11 +207,14 @@ const shouldEmitPreAdmissionOutcome = (
   return status === 429 && isApiPath(path);
 };
 
-const handleHttpDefect = Effect.fnUntraced(function* (
+const handleHttpDefect = Effect.fnUntraced(function* <D>(
+  defect: D,
   requestId: string,
   logContext: RequestLogContextValue | undefined,
 ) {
-  // Never log raw defect text or stack arguments across the privacy boundary.
+  // Never log raw defect text or stack arguments across the privacy boundary: the span
+  // records only the defect's class name.
+  yield* Effect.annotateCurrentSpan("error.type", defectType(defect));
   yield* Effect.logError("Unhandled HTTP error").pipe(
     Effect.annotateLogs({
       event: "unhandled_http_defect",

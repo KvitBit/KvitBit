@@ -62,7 +62,11 @@ export const transaction =
       Effect.provideService(SqlClient.BeginTransaction, "BEGIN IMMEDIATE"),
       Effect.mapError((error) => (SqlError.isSqlError(error) ? storageFailure(error) : error)),
       Effect.catchCause(recoverQuota),
-      Effect.catchDefect(() => Effect.fail(unavailable())),
+      Effect.catchDefect((defect) =>
+        Effect.logError("SQLite transaction defect", defect).pipe(
+          Effect.andThen(Effect.fail(unavailable())),
+        ),
+      ),
       writer.withPermits(1),
     );
 

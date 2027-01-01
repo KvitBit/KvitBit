@@ -37,8 +37,12 @@ export const BotProtectionGroupLive = HttpApiBuilder.group(
         const challenge = yield* botProtection
           .issue(params.scope)
           .pipe(
-            Effect.mapError(() =>
-              Unavailable.make({ dependency: "database", retryAfterSeconds: 5 }),
+            Effect.catch((error) =>
+              Effect.logError("Bot challenge issue failed", error).pipe(
+                Effect.andThen(
+                  Effect.fail(Unavailable.make({ dependency: "database", retryAfterSeconds: 5 })),
+                ),
+              ),
             ),
           );
 

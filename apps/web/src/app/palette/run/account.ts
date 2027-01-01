@@ -138,7 +138,13 @@ const pushSendTest = runner(
       (device) =>
         store
           .online((c) => c.notifications.testPushDevice({ params: { id: device.id } }))
-          .pipe(Effect.match({ onSuccess: (result) => result.sent, onFailure: () => false })),
+          .pipe(
+            Effect.matchEffect({
+              onSuccess: (result) => Effect.succeed(result.sent),
+              onFailure: (error) =>
+                Effect.logWarning("Test push delivery failed", error).pipe(Effect.as(false)),
+            }),
+          ),
       { concurrency: 4 },
     );
     const sent = Arr.some(results, Fn.identity);

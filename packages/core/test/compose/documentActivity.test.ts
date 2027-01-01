@@ -82,9 +82,7 @@ const flow = Effect.gen(function* () {
 
 /** Runs `body` as the owner over `layer` after seeding both Workspaces and the series. */
 type FlowServices =
-  | Layer.Success<typeof base>
-  | Layer.Success<ReturnType<typeof InMemoryPortsLive>>
-  | TestCaller;
+  Layer.Success<typeof base> | Layer.Success<ReturnType<typeof InMemoryPortsLive>> | TestCaller;
 
 const runWith = <A, E>(layer: typeof base, body: Effect.Effect<A, E, FlowServices>) =>
   runTest(

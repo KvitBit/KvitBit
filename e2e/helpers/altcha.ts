@@ -6,11 +6,7 @@ import * as Schema from "effect/Schema";
 import { decodeJson } from "./decode";
 
 export type BotScope =
-  | "sign_up"
-  | "sign_in"
-  | "magic_link"
-  | "password_reset"
-  | "invitation_accept";
+  "sign_up" | "sign_in" | "magic_link" | "password_reset" | "invitation_accept";
 
 const ChallengeSchema = Schema.Struct({
   parameters: Schema.Struct({

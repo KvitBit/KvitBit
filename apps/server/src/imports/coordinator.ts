@@ -28,6 +28,7 @@ import {
 import { ImportWrite } from "./commit";
 import { failureOf } from "./evidence";
 import { admit, type Input, journal } from "./journal";
+import { ImportLeaseWakeups, reportDiagnostic } from "./reconciliation";
 
 export const ImportActivity = Context.Reference<{ committed: boolean }>("server/ImportActivity", {
   defaultValue: () => ({ committed: false }),
@@ -103,7 +104,7 @@ const diagnostic = Effect.fn("Import.log")(function* (
     }),
     commitCertainty: certainty(status),
     recommendedAction: actions[status?.action ?? "wait"],
-  }).pipe(Effect.ignoreCause);
+  }).pipe(reportDiagnostic);
 });
 const stopped = Effect.fn("Import.stopped")(function* (
   fields: Correlation,
@@ -138,38 +139,47 @@ export const rejection = ({
       status: failure.status ?? 500,
       observationSource: "coordinator",
       commitCertainty: "none",
-    }).pipe(Effect.ignoreCause);
+    }).pipe(reportDiagnostic);
   });
-export const coordinate = Effect.fn("Import.coordinate")(function* <A, R>(
-  sql: SqlClient.SqlClient,
-  caller: MemberCaller,
-  input: Input,
-  grants: readonly Action[],
-  work: (
-    observe: (event: ImportEvent) => Effect.Effect<void, Unavailable>,
-  ) => Effect.Effect<A, CoreError, R>,
+/** An admitted `import_attempts` row. */
+export interface Attempt {
+  readonly id: string;
+  readonly requestId: string;
+  readonly predecessor: string | null;
+  readonly lease: string;
+}
+export interface Supervised {
+  readonly sql: SqlClient.SqlClient;
+  readonly caller: MemberCaller;
+  readonly attempt: Attempt;
+  readonly provider: string;
+  readonly selected?: number | undefined;
+}
+
+/** Runs admitted work under its journal and fence, and always leaves terminal evidence. */
+export const supervise = Effect.fn("Import.supervise")(function* <A, R>(
+  { sql, caller, attempt, provider, selected }: Supervised,
+  work: (log: ReturnType<typeof journal>) => Effect.Effect<A, CoreError, R>,
 ) {
-  const attempt = yield* admit(sql, caller, input, grants).pipe(
-    Effect.tapError(rejection({ operation: "imports.execute", provider: input.provider })),
-  );
+  // The durable wake fences the attempt at its lease deadline even if this process dies.
+  yield* (yield* ImportLeaseWakeups).schedule({
+    workspaceId: caller.workspaceId,
+    attemptId: attempt.id,
+    dueAt: attempt.lease,
+  });
   const fields = {
     started: yield* Clock.currentTimeMillis,
     attemptId: attempt.id,
     requestId: attempt.requestId,
     predecessor: attempt.predecessor,
-    provider: input.provider,
+    provider,
     channel: caller.channel,
   };
-  const log = journal({
-    sql,
-    caller,
-    id: attempt.id,
-    ...compact({ selected: input.selection?.length }),
-  });
+  const log = journal({ sql, caller, id: attempt.id, ...compact({ selected }) });
   let finalizing = false;
   yield* diagnostic(fields, "attempt_started");
   const result = yield* Effect.gen(function* () {
-    const value = yield* work(log.observe).pipe(
+    const value = yield* work(log).pipe(
       Effect.provideService(ImportWrite, log.write),
       Effect.mapError((error) =>
         log.write.current?.fenced === true
@@ -185,14 +195,19 @@ export const coordinate = Effect.fn("Import.coordinate")(function* <A, R>(
       log
         .finish(finalizing ? { ...failureOf(cause), phase: "finalization" } : failureOf(cause))
         .pipe(
-          Effect.onError(() =>
-            emitMissingTerminalEvidence({
-              operation: "imports.execute",
-              provider: fields.provider,
-              channel: fields.channel,
-              observationSource: "coordinator",
-              phase: finalizing ? "finalization" : "running",
-            }).pipe(Effect.ignoreCause),
+          Effect.onError((finishCause) =>
+            Effect.logError("Import finalization failed", finishCause).pipe(
+              Effect.andThen(
+                emitMissingTerminalEvidence({
+                  operation: "imports.execute",
+                  provider: fields.provider,
+                  channel: fields.channel,
+                  observationSource: "coordinator",
+                  phase: finalizing ? "finalization" : "running",
+                }),
+              ),
+              reportDiagnostic,
+            ),
           ),
           Effect.flatMap((status) => stopped(fields, status, cause)),
           Effect.ignoreCause,
@@ -200,6 +215,24 @@ export const coordinate = Effect.fn("Import.coordinate")(function* <A, R>(
     ),
   );
   yield* diagnostic(fields, "attempt_terminal", result.outcome);
+  return result;
+});
+export const coordinate = Effect.fn("Import.coordinate")(function* <A, R>(
+  sql: SqlClient.SqlClient,
+  caller: MemberCaller,
+  input: Input,
+  grants: readonly Action[],
+  work: (
+    observe: (event: ImportEvent) => Effect.Effect<void, Unavailable>,
+  ) => Effect.Effect<A, CoreError, R>,
+) {
+  const attempt = yield* admit(sql, caller, input, grants).pipe(
+    Effect.tapError(rejection({ operation: "imports.execute", provider: input.provider })),
+  );
+  const result = yield* supervise(
+    { sql, caller, attempt, provider: input.provider, selected: input.selection?.length },
+    (log) => work(log.observe),
+  );
   (yield* ImportActivity).committed = result.outcome.committed > 0;
   return result;
 });
