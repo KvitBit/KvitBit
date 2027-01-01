@@ -137,9 +137,7 @@ const pin = Effect.fn("Egress.pin")(function* (policy: EgressPolicy, raw: string
   const addresses = isIP(target.host) === 0 ? yield* policy.resolve(target.host) : [target.host];
   // Any denied answer refuses the host: a mixed answer set is a rebinding signal.
   if (!Arr.every(addresses, policy.isAllowedAddress)) return yield* deniedAddress(target.host);
-  const ip = yield* Effect.fromOption(Arr.head(addresses)).pipe(
-    Effect.mapError(() => deniedAddress(target.host)),
-  );
+  const ip = yield* Effect.fromOption(Arr.head(addresses), () => deniedAddress(target.host));
   return { url: target.url, host: target.host, ip } satisfies PinnedTarget;
 });
 

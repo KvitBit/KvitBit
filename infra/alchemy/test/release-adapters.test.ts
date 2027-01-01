@@ -4,13 +4,18 @@ import * as Arr from "effect/Array";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientError from "effect/http/HttpClientError";
 import type * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Option from "effect/Option";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as Sink from "effect/Sink";
+import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
+import { makeMigrations } from "../src/release/migrations";
 import { makeNeonSnapshots } from "../src/release/neon-snapshot";
 import {
   gateNativeAdoptionPlan,
@@ -455,6 +460,48 @@ test("a failing subprocess that writes only to stdout echoes and reports its red
   expect(failure.message).not.toContain(token);
   expect(failure.message).not.toContain("last stderr lines");
   expect(Str.split(failure.message, "\n")).toHaveLength(62);
+});
+
+// `migrate.ts` logs its cause to stdout and exits 1. A stub keeps the test off any real database.
+const failingMigrationRunner = ChildProcessSpawner.make(() => {
+  const code = ChildProcessSpawner.ExitCode(1);
+  const reref: ChildProcessSpawner.Reref = Effect.void;
+  const stdout = Stream.make(
+    new TextEncoder().encode('{"message":"Server process failed","cause":"ConnectionError"}\n'),
+  );
+  return Effect.succeed(
+    ChildProcessSpawner.makeHandle({
+      pid: ChildProcessSpawner.ProcessId(1),
+      exitCode: Effect.succeed(code),
+      exitStatus: Effect.succeed({ _tag: "Exited", code }),
+      isRunning: Effect.succeed(false),
+      kill: () => Effect.void,
+      stdin: Sink.drain,
+      stdout,
+      stderr: Stream.empty,
+      all: stdout,
+      getInputFd: () => Sink.drain,
+      getOutputFd: () => Stream.empty,
+      unref: Effect.succeed(reref),
+    }),
+  );
+});
+
+test("a failed pending migration check reports the runner's cause", async () => {
+  const { result: failure } = await captureStderr(
+    FileSystem.FileSystem.pipe(
+      Effect.flatMap(makeMigrations),
+      Effect.flatMap((migrations) => migrations.pending(release)),
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, failingMigrationRunner),
+      withEnvironment({}),
+      Effect.provide(BunServices.layer),
+      Effect.flip,
+    ),
+  );
+
+  expect(failure.message).toBe(
+    'Check pending migrations failed with exit code 1\nlast stdout lines:\n{"message":"Server process failed","cause":"ConnectionError"}',
+  );
 });
 
 test("diagnostic stdout is echoed only on request and returned unredacted", async () => {

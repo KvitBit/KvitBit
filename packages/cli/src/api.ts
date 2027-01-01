@@ -115,7 +115,11 @@ export const decodeId =
   ) =>
   (id: string) =>
     Schema.decodeEffect(schema)(id).pipe(
-      Effect.mapError(() => invalidId(`"${id}" is not a valid id (a UUID).`)),
+      Effect.catch((error) =>
+        Effect.logDebug("Id argument failed to decode", error).pipe(
+          Effect.andThen(Effect.fail(invalidId(`"${id}" is not a valid id (a UUID).`))),
+        ),
+      ),
     );
 
 const decodeWorkspaceId = decodeId(WorkspaceId);

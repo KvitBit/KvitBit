@@ -1,13 +1,14 @@
 /**
  * Workflow starter ports (`DeliveryJobs`, `InvitationDelivery`, `ExportWorkflow`, and the
- * exact-time wakes `AddressBookProbeJobs`, `NotificationTimers` and `RecurringWakeups`) backed
- * by Effect Cluster's `WorkflowEngine` (core-ports 7.1-7.2).
+ * exact-time wakes `AddressBookProbeJobs`, `NotificationTimers`, `RecurringWakeups` and
+ * `ImportLeaseWakeups`) backed by Effect Cluster's `WorkflowEngine` (core-ports 7.1-7.2).
  */
 import {
   AddressBookProbeJobs,
   AlertJobs,
   DeliveryJobs,
   ExportWorkflow,
+  ImportSessionJobs,
   InvitationDelivery,
   NotificationTimers,
   RecurringWakeups,
@@ -20,13 +21,16 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 import type * as Workflow from "effect/workflow/Workflow";
 import type * as WorkflowEngine from "effect/workflow/WorkflowEngine";
+import { ImportLeaseWakeups } from "../imports/reconciliation";
 import { makeWorkflowAttemptsRepo } from "../persistence/repos/workflowAttempts";
+import { ImportSessionWorkflow } from "../runtime/importSessionWorkflow";
 import {
   AddressBookProbeWorkflow,
   AlertFanoutWorkflow,
   DataExportWorkflow,
   DigestWakeWorkflow,
   DocumentDeliveryWorkflow,
+  ImportLeaseExpiryWorkflow,
   MemberInvitationWorkflow,
   NotificationDispatchWorkflow,
   NotificationReleaseWorkflow,
@@ -288,6 +292,44 @@ export const RecurringWakeupsLive: Layer.Layer<
   Layer.effect(RecurringWakeups),
 );
 
+/**
+ * `ImportLeaseWakeups` bound to `ImportLeaseExpiryWorkflow` (`attemptId:dueAtMs`). A failed start
+ * leaves the attempt for admission, status lookup and daily housekeeping to fence.
+ */
+export const ImportLeaseWakeupsLive: Layer.Layer<never, never, WorkflowEngine.WorkflowEngine> =
+  Effect.context<WorkflowEngine.WorkflowEngine>().pipe(
+    Effect.map((ctx) =>
+      ImportLeaseWakeups.of({
+        schedule: Effect.fn("ImportLeaseWakeups.schedule")((wake) =>
+          ImportLeaseExpiryWorkflow.execute(wake, { discard: true, detached: true }).pipe(
+            Effect.provide(ctx),
+            logWakeFailure("import lease expiry"),
+          ),
+        ),
+      }),
+    ),
+    Layer.effect(ImportLeaseWakeups),
+  );
+
+/** `ImportSessionJobs` bound to `ImportSessionWorkflow` (`sessionId:wake`, ADR 0019). */
+export const ImportSessionJobsLive: Layer.Layer<
+  ImportSessionJobs,
+  never,
+  WorkflowEngine.WorkflowEngine
+> = Effect.context<WorkflowEngine.WorkflowEngine>().pipe(
+  Effect.map((ctx) =>
+    ImportSessionJobs.of({
+      start: Effect.fn("ImportSessionJobs.start")((wake) =>
+        ImportSessionWorkflow.execute(wake, { discard: true, detached: true }).pipe(
+          Effect.provide(ctx),
+          logWakeFailure("import session"),
+        ),
+      ),
+    }),
+  ),
+  Layer.effect(ImportSessionJobs),
+);
+
 /** All workflow starter ports merged. */
 export const WorkflowStartersLive: Layer.Layer<
   | DeliveryJobs
@@ -296,7 +338,8 @@ export const WorkflowStartersLive: Layer.Layer<
   | ExportWorkflow
   | AddressBookProbeJobs
   | NotificationTimers
-  | RecurringWakeups,
+  | RecurringWakeups
+  | ImportSessionJobs,
   never,
   WorkflowEngine.WorkflowEngine | SqlClient.SqlClient
 > = Layer.mergeAll(
@@ -307,4 +350,6 @@ export const WorkflowStartersLive: Layer.Layer<
   AddressBookProbeJobsLive,
   NotificationTimersLive,
   RecurringWakeupsLive,
+  ImportLeaseWakeupsLive,
+  ImportSessionJobsLive,
 );

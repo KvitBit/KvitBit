@@ -113,17 +113,18 @@ const encryptNewSecret = Effect.fn("encryptNewSecret")(function* (deps: Deps) {
   const secret = yield* deps.secrets.generate;
   const secretCiphertext = yield* deps.cipher
     .encrypt(secret)
-    .pipe(Effect.catchDefect(() => Effect.fail(malformed(["secret"]))));
+    .pipe(
+      Effect.catchDefect((defect) =>
+        Effect.logError("Personal webhook secret did not encrypt", defect).pipe(
+          Effect.andThen(Effect.fail(malformed(["secret"]))),
+        ),
+      ),
+    );
   return { secret, secretCiphertext };
 });
 
 const existing = (repo: Deps["repo"], userId: UserId, id: PersonalWebhookId) =>
-  Effect.flatMap(repo.findOwn(userId, id), (row) =>
-    row.pipe(
-      Effect.fromOption,
-      Effect.mapError(() => notFound(id)),
-    ),
-  );
+  Effect.flatMap(repo.findOwn(userId, id), (row) => Effect.fromOption(row, () => notFound(id)));
 
 const toPersonalWebhookView = (row: PersonalWebhookRecord): PersonalWebhookView => ({
   id: row.id,

@@ -275,7 +275,13 @@ const verifySignedProof = Effect.fn("verifySignedAltchaProof")(function* (
   }
   const { challenge, solution } = yield* decodePayload(
     Buffer.from(raw, "base64").toString("utf8"),
-  ).pipe(Effect.mapError(() => InvalidBotProof.make({ reason: "malformed" })));
+  ).pipe(
+    Effect.catch((error) =>
+      Effect.logDebug("ALTCHA payload did not decode", error).pipe(
+        Effect.andThen(Effect.fail(InvalidBotProof.make({ reason: "malformed" }))),
+      ),
+    ),
+  );
   // The algorithm is signed, but only the configured one is accepted, so a stale
   // challenge from a cheaper configuration cannot be replayed into a new one.
   if (challenge.parameters.algorithm !== algorithm) {

@@ -605,12 +605,9 @@ const readPublishedFromDir = Effect.fnUntraced(function* (root: string) {
   const fs = yield* FileSystem.FileSystem;
   const { join } = yield* Path.Path;
   const dir = join(root, releasePrefix());
-  const versions = yield* fs.readDirectory(dir).pipe(
-    Effect.catchIf(
-      (e) => e.reason._tag === "NotFound",
-      () => Effect.succeed([]),
-    ),
-  );
+  const versions = yield* fs
+    .readDirectory(dir)
+    .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed([])));
   const releases: ReleaseInfo[] = [];
   for (const ver of versions) {
     const text = yield* fs

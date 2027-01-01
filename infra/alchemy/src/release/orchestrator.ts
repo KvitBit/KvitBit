@@ -225,6 +225,12 @@ const persist = Effect.fn(function* (
   return yield* port.write(generation, state).pipe(
     Effect.catch((failure) =>
       port.read.pipe(
+        // The write failure stays the reported error; the failed re-read goes to the log.
+        Effect.catch((reread) =>
+          Effect.logWarning("Could not re-read the release ledger", reread).pipe(
+            Effect.andThen(Effect.fail(failure)),
+          ),
+        ),
         Effect.filterOrFail(
           (observed) =>
             observed.generation !== generation &&
@@ -232,7 +238,6 @@ const persist = Effect.fn(function* (
             observed.phase === state.phase,
           () => failure,
         ),
-        Effect.mapError(() => failure),
       ),
     ),
   );
