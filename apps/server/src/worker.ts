@@ -22,6 +22,7 @@ import {
   makeRuntimeEnvLayer,
   optionalDatabaseRoleUrl,
 } from "./config-contract";
+import { WorkerCloudLoggingDiagnosticsLive } from "./logging/cloudLogging";
 import { runServerMain } from "./logging/logger";
 import { PersistenceLive, PgWorkerDatabaseLive } from "./persistence";
 import { ServerDocumentProjectionsLive } from "./projections/documents";
@@ -64,6 +65,7 @@ export const WorkerLive = Layer.mergeAll(WorkflowHandlersLive, CronsLive).pipe(
   Layer.provideMerge(ClusterWorkerRuntimeLive),
   Layer.provide(WorkerDatabaseLive),
   Layer.provide(AnalyticsLive),
+  Layer.provide(WorkerCloudLoggingDiagnosticsLive),
 );
 
 export const workerProgram = Effect.gen(function* () {

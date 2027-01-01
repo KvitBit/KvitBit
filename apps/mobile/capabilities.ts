@@ -1,7 +1,5 @@
 type Capability =
-  | { readonly routes: readonly string[] }
-  | { readonly excluded: string }
-  | { readonly gap: string };
+  { readonly routes: readonly string[] } | { readonly excluded: string } | { readonly gap: string };
 
 /** Core operations reached by this app and follow-up work for operations without a UI path. */
 export const mobileCoreCapabilities: Readonly<Record<string, Capability>> = {

@@ -99,8 +99,7 @@ const makeOptimistic = <S, Op>(step: (state: S, op: Op) => S): OptimisticOps<S, 
 
 /** List ops for the optimistic rows of section 2.11 (archive with Undo, lock badge flip). */
 export type ListOp<A> =
-  | { readonly _tag: "Remove"; readonly id: string }
-  | { readonly _tag: "Replace"; readonly item: A };
+  { readonly _tag: "Remove"; readonly id: string } | { readonly _tag: "Replace"; readonly item: A };
 
 const listStep =
   <A>(idOf: (item: A) => string) =>

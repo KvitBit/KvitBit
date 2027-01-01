@@ -326,7 +326,11 @@ const persistPriceListItem = Effect.fn("PriceList.persist")(function* ({
   );
   if (settlesRequestIntent(created)) {
     yield* Effect.promise(() => completeRequestKey(owner, operation, key)).pipe(
-      Effect.catchCause(() => Effect.sync(() => onIntentCleanupError())),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Price list request key cleanup failed", cause).pipe(
+          Effect.andThen(Effect.sync(() => onIntentCleanupError())),
+        ),
+      ),
     );
   }
   return created;

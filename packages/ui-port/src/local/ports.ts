@@ -59,10 +59,7 @@ export class StorageAborted extends Schema.TaggedError<
 }) {}
 
 export type StorageError =
-  | StorageUnavailable
-  | StorageQuota
-  | StorageVersionChanged
-  | StorageAborted;
+  StorageUnavailable | StorageQuota | StorageVersionChanged | StorageAborted;
 
 /**
  * One atomic cache write. Record puts never lower a cached revision (compare before write, in the

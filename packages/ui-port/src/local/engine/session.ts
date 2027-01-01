@@ -308,8 +308,9 @@ const dropHeld = Effect.fn("LocalEngine.signOutHeld")(function* (
     concurrency: 1,
     discard: true,
   }).pipe(
-    Effect.tapError(() =>
-      Ref.update(engine.session, (state) => ({ ...state, paused: before })).pipe(
+    Effect.tapError((error) =>
+      Effect.logWarning("Sign-out could not drop local data", error).pipe(
+        Effect.andThen(Ref.update(engine.session, (state) => ({ ...state, paused: before }))),
         Effect.andThen(Tracking.restart(engine)),
       ),
     ),
@@ -432,7 +433,13 @@ const exportIntents = (engine: Engine) =>
     Effect.flatMap((rows) =>
       Effect.forEach(rows, (intent) => Effect.flatMap(encodeIntent(intent), toJson), {
         concurrency: 1,
-      }).pipe(Effect.mapError(() => UiError.unexpected())),
+      }).pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("Intent export did not encode", error).pipe(
+            Effect.andThen(Effect.fail(UiError.unexpected())),
+          ),
+        ),
+      ),
     ),
   );
 

@@ -322,7 +322,7 @@ function auditOperations(
     append: (workspaceId, entry) =>
       Effect.andThen(
         requireTransaction("audit.append").pipe(
-          Effect.andThen(witnessCommit(sql, workspaceId, entry.action)),
+          Effect.andThen(witnessCommit(sql, workspaceId, entry)),
         ),
         unavailable(
           sql`insert into audit_entries ${sql.insert({

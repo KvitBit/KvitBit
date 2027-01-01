@@ -25,8 +25,7 @@ export interface OtaUpdateSource {
  * or the build's embedded update after the server published a rollback.
  */
 export type ReadyUpdate =
-  | { readonly kind: "update"; readonly updateId: string }
-  | { readonly kind: "embedded" };
+  { readonly kind: "update"; readonly updateId: string } | { readonly kind: "embedded" };
 
 /** The reload handle `expo-updates` exposes once an update is fetched. */
 export interface OtaUpdateReloadSource {

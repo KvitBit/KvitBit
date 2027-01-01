@@ -31,12 +31,12 @@ import {
 } from "./bootstrap";
 import type { KvitbitStackConfig } from "./config";
 import { gateFoundationPlan } from "./release/plan-gate";
-import { failure } from "./release/support";
+import { failure, failureWith } from "./release/support";
 
 const settledStatuses = new Set(["created", "updated"]);
 
 const rowAt = (state: State.StateService, stack: string, stage: string, fqn: string) =>
-  state.get({ stack, stage, fqn }).pipe(Effect.mapError(() => failure(`Cannot read state ${fqn}`)));
+  state.get({ stack, stage, fqn }).pipe(Effect.mapError(failureWith(`Cannot read state ${fqn}`)));
 
 const resourceRow = Effect.fn(function* (
   state: State.StateService,
@@ -56,7 +56,7 @@ const resourceRow = Effect.fn(function* (
 export const foundationDeployed = Effect.fn(function* (state: State.StateService, stage: string) {
   const output = yield* state
     .getOutput({ stack: KVITBIT_FOUNDATION_STACK_NAME, stage })
-    .pipe(Effect.mapError(() => failure("Cannot read the foundation stack output")));
+    .pipe(Effect.mapError(failureWith("Cannot read the foundation stack output")));
   return output !== undefined && output !== null;
 });
 
@@ -91,7 +91,7 @@ export const copyFoundationRows = Effect.fn("Foundation.copyRows")(function* (
         fqn,
         value: { ...legacy, downstream: Arr.filter(legacy.downstream, (id) => foundation.has(id)) },
       })
-      .pipe(Effect.mapError(() => failure(`Cannot write foundation state ${fqn}`)));
+      .pipe(Effect.mapError(failureWith(`Cannot write foundation state ${fqn}`)));
     copied.push(fqn);
   }
   return copied;
@@ -116,7 +116,7 @@ export const dropMovedRows = Effect.fn("Foundation.dropMovedRows")(function* (
     }
     yield* state
       .delete({ stack: KVITBIT_STACK_NAME, stage, fqn })
-      .pipe(Effect.mapError(() => failure(`Cannot drop workload state ${fqn}`)));
+      .pipe(Effect.mapError(failureWith(`Cannot drop workload state ${fqn}`)));
     dropped.push(fqn);
   }
   return dropped;
@@ -141,11 +141,11 @@ export const handBackWorkloadRows = Effect.fn("Foundation.handBackWorkloadRows")
     if ((yield* resourceRow(state, KVITBIT_STACK_NAME, stage, fqn)) === undefined) {
       yield* state
         .set({ stack: KVITBIT_STACK_NAME, stage, fqn, value: { ...owned, downstream: [] } })
-        .pipe(Effect.mapError(() => failure(`Cannot write workload state ${fqn}`)));
+        .pipe(Effect.mapError(failureWith(`Cannot write workload state ${fqn}`)));
     }
     yield* state
       .delete({ stack: KVITBIT_FOUNDATION_STACK_NAME, stage, fqn })
-      .pipe(Effect.mapError(() => failure(`Cannot release foundation state ${fqn}`)));
+      .pipe(Effect.mapError(failureWith(`Cannot release foundation state ${fqn}`)));
     handed.push(fqn);
   }
   return handed;
@@ -245,7 +245,7 @@ const planOnly = Effect.fn("Foundation.plan")(function* (
 
 const run = Effect.fn("Foundation.run")(function* (action: "plan" | "deploy") {
   const stackConfig = yield* loadAlchemyFoundationConfig.pipe(
-    Effect.mapError(() => failure("Invalid foundation stack configuration")),
+    Effect.mapError(failureWith("Invalid foundation stack configuration")),
   );
   const stage = stackConfig.stage;
   const fqns = yield* foundationFqns(stackConfig);
@@ -260,7 +260,7 @@ const run = Effect.fn("Foundation.run")(function* (action: "plan" | "deploy") {
 if (import.meta.main) {
   BunRuntime.runMain(
     Schema.decodeUnknownEffect(FoundationAction)(process.argv[2]).pipe(
-      Effect.mapError(() => failure("Usage: foundation-deploy.ts <plan|deploy>")),
+      Effect.mapError(failureWith("Usage: foundation-deploy.ts <plan|deploy>")),
       Effect.flatMap(run),
       // @effect-diagnostics-next-line strictEffectProvide:off -- Foundation deploy entry point.
       Effect.provide(Alchemist.layer()),

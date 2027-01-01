@@ -366,7 +366,10 @@ const patchBackendService = Effect.fnUntraced(function* (
         Effect.map((operation) => ({ operation })),
         Effect.catchIf(
           (error) => error.status === 412 && attempt < stalePatchRetries,
-          () => Effect.succeed({ operation: undefined }),
+          (stale) =>
+            Effect.logDebug("Backend service fingerprint went stale; rereading", stale).pipe(
+              Effect.as({ operation: undefined }),
+            ),
         ),
       );
     if (patched.operation !== undefined) {

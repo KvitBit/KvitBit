@@ -170,7 +170,7 @@ export function useEnrollment({
     [session, update],
   );
   const openSettings = useCallback(() => {
-    forkFeatureEffect(push.openSettings.pipe(Effect.catch(() => Effect.sync(nativeError))));
+    forkFeatureEffect(push.openSettings.pipe(Effect.catch(reportNativeError(nativeError))));
   }, [push, nativeError]);
 
   return {
@@ -265,10 +265,11 @@ function useTokenRotation({
       push.watchToken(onToken),
       () => Effect.never,
       (unsubscribe) =>
-        Effect.try({ try: unsubscribe, catch: () => "unsubscribe failed" }).pipe(
-          Effect.catch(() => Effect.sync(nativeError)),
-        ),
-    ).pipe(Effect.catch(() => Effect.sync(nativeError)));
+        Effect.try({
+          try: unsubscribe,
+          catch: (cause) => `unsubscribe failed: ${String(cause)}`,
+        }).pipe(Effect.catch(reportNativeError(nativeError))),
+    ).pipe(Effect.catch(reportNativeError(nativeError)));
     const listener = forkFeatureEffect(subscribe);
     return () => {
       active = false;
@@ -376,11 +377,18 @@ function startEnrollment({
   forkEnrollment(
     session,
     request.pipe(
-      Effect.catch(() => Effect.sync(nativeError)),
+      Effect.catch(reportNativeError(nativeError)),
       Effect.ensuring(Effect.sync(() => update({ enrolling: false }))),
     ),
   );
 }
+
+const reportNativeError =
+  (nativeError: () => void) =>
+  <E>(error: E) =>
+    Effect.logWarning("Push notification native call failed", error).pipe(
+      Effect.andThen(Effect.sync(nativeError)),
+    );
 
 const isTransportAvailable = Effect.fn("MobilePush.isTransportAvailable")(function* (
   api: ApiRunner,

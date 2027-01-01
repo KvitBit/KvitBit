@@ -643,13 +643,7 @@ const matchCandidates = Effect.fn("matchCandidates")(function* (
 
 /** Everything `DocumentPaymentsLive` requires. */
 export type DocumentPaymentsDeps =
-  | CoreStore
-  | IdGenerator
-  | DocumentsRepo
-  | NumberingSeries
-  | FxFixings
-  | DocumentIssuers
-  | Alerts;
+  CoreStore | IdGenerator | DocumentsRepo | NumberingSeries | FxFixings | DocumentIssuers | Alerts;
 
 export const DocumentPaymentsLive: Layer.Layer<DocumentPayments, never, DocumentPaymentsDeps> =
   Layer.effect(
