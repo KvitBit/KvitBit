@@ -124,8 +124,7 @@ export const isValidDomain = (domain: string): boolean => {
 };
 
 export type OriginUrlResult =
-  | { readonly ok: true; readonly origin: string }
-  | { readonly ok: false; readonly reason: string };
+  { readonly ok: true; readonly origin: string } | { readonly ok: false; readonly reason: string };
 
 const validateOriginUrlImpl = (
   raw: string | undefined,
@@ -215,8 +214,7 @@ export const isDirectPostgresUrl = (value: string | undefined): boolean => {
 };
 
 export type OptionalBooleanResult =
-  | { readonly ok: true; readonly value: boolean }
-  | { readonly ok: false; readonly reason: string };
+  { readonly ok: true; readonly value: boolean } | { readonly ok: false; readonly reason: string };
 
 const parseOptionalBooleanImpl = (
   raw: string | undefined,

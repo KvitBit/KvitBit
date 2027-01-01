@@ -18,8 +18,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { coordinate } from "./coordinator";
 import { type Input, lookup, prepare } from "./journal";
 
-import { monitorImportLeases } from "./reconciliation";
-
 const rejected = new Set([
   "document.unsupported_type",
   "document.missing_date",
@@ -97,7 +95,6 @@ export type ImportOperations = ReturnType<typeof makeImportOperations>;
 
 export const importService = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
-  yield* monitorImportLeases(sql);
   const contacts = yield* Contacts;
   const documents = yield* Documents;
   const payments = yield* Payments;

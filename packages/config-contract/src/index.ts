@@ -96,3 +96,9 @@ export {
   trimOptional,
   validateOriginUrl,
 } from "./validators";
+export {
+  WORKER_DIAGNOSTIC_LOG_ID_ENV,
+  WORKER_DIAGNOSTIC_RESOURCE_TYPE,
+  workerDiagnosticLogId,
+  workerDiagnosticLogName,
+} from "./worker-diagnostics";

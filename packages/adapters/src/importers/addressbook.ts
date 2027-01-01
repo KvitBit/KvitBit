@@ -7,7 +7,7 @@ import * as EffectArray from "effect/Array";
 import * as Result from "effect/Result";
 import * as EffectString from "effect/String";
 import { parseVCards, type VCardContact } from "../vcard";
-import type { ParsedFragment } from "./fakturoidXml";
+import { acceptContact, type ContactDraft, emptyFragment, type ParsedFragment } from "./drafts";
 import { parseCountry, parseEmails } from "./normalize";
 import type { ImportedContact, ImportWarning } from "./types";
 
@@ -47,6 +47,18 @@ const pickColumn = (
   return null;
 };
 
+const contactsFragment = (
+  drafts: ReadonlyArray<ContactDraft>,
+  warnings: ReadonlyArray<ImportWarning>,
+): ParsedFragment => ({
+  ...emptyFragment(warnings),
+  contacts: EffectArray.flatMap(drafts, (draft): ReadonlyArray<ImportedContact> => {
+    const contact = acceptContact(draft);
+    return contact === null ? [] : [contact];
+  }),
+  drafts: { contacts: drafts, documents: [], expenses: [] },
+});
+
 export const parseContactsCsv = (csv: string): ParsedFragment => {
   const lines = EffectArray.filter(
     EffectArray.map(
@@ -57,12 +69,12 @@ export const parseContactsCsv = (csv: string): ParsedFragment => {
   );
   const headerLine = lines[0];
   if (headerLine === undefined) {
-    return { contacts: [], documents: [], expenses: [], warnings: [] };
+    return emptyFragment();
   }
 
   const delimiter = EffectString.includes(";")(headerLine) ? ";" : ",";
   const headers = EffectArray.map(splitCsvLine(headerLine, delimiter), EffectString.toLowerCase);
-  const contacts: Array<ImportedContact> = [];
+  const drafts: Array<ContactDraft> = [];
   const warnings: Array<ImportWarning> = [];
 
   for (let i = 1; i < lines.length; i += 1) {
@@ -72,11 +84,8 @@ export const parseContactsCsv = (csv: string): ParsedFragment => {
     }
     const vals = splitCsvLine(row, delimiter);
     const name = pickColumn(headers, vals, ["name", "název", "nazev", "company", "firma"]);
-    if (name === null) {
-      continue;
-    }
     const externalId = `csv-contact-${i}`;
-    contacts.push({
+    drafts.push({
       externalId,
       name,
       roles: ["customer"],
@@ -89,8 +98,8 @@ export const parseContactsCsv = (csv: string): ParsedFragment => {
         country: parseCountry(pickColumn(headers, vals, ["country", "země", "zeme"]), {
           entity: "contact",
           externalId,
-          contactName: name,
-          warnings,
+          contactName: name ?? undefined,
+          warnings: name === null ? [] : warnings,
         }),
       },
       billingEmails: parseEmails([pickColumn(headers, vals, ["email", "e-mail"])]),
@@ -99,7 +108,7 @@ export const parseContactsCsv = (csv: string): ParsedFragment => {
     });
   }
 
-  return { contacts, documents: [], expenses: [], warnings };
+  return contactsFragment(drafts, warnings);
 };
 
 const vcardRoles = (raw: ReadonlyArray<string>): readonly [ContactRole, ...Array<ContactRole>] => {
@@ -115,9 +124,8 @@ const toImportedVCard = (
   card: VCardContact,
   index: number,
   warnings: Array<ImportWarning>,
-): ImportedContact | null => {
+): ContactDraft => {
   const name = card.organization ?? (card.name.length > 0 ? card.name : null);
-  if (name === null) return null;
   const externalId = card.uid ?? `vcard-${index}`;
   return {
     externalId,
@@ -132,8 +140,8 @@ const toImportedVCard = (
       country: parseCountry(card.country, {
         entity: "contact",
         externalId,
-        contactName: name,
-        warnings,
+        contactName: name ?? undefined,
+        warnings: name === null ? [] : warnings,
       }),
     },
     billingEmails: parseEmails(card.emails),
@@ -152,14 +160,8 @@ export const parseVcard = (vcf: string): ParsedFragment => {
       code: "vcard.parse_error",
       message: `Failed to parse vCard (${parsed.failure.reason} at line ${parsed.failure.line}).`,
     });
-    return { contacts: [], documents: [], expenses: [], warnings };
+    return emptyFragment(warnings);
   }
-  const contacts: Array<ImportedContact> = [];
-  for (let i = 0; i < parsed.success.length; i += 1) {
-    const card = parsed.success[i];
-    if (card === undefined) continue;
-    const contact = toImportedVCard(card, i, warnings);
-    if (contact !== null) contacts.push(contact);
-  }
-  return { contacts, documents: [], expenses: [], warnings };
+  const drafts = EffectArray.map(parsed.success, (card, i) => toImportedVCard(card, i, warnings));
+  return contactsFragment(drafts, warnings);
 };

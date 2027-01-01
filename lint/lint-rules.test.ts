@@ -452,6 +452,11 @@ const ruleCases: readonly RuleCase[] = [
     invalid: 'import Svg from "react-native-svg";\nexport const View = () => <Svg />;',
     valid: 'import type { Path } from "react-native-svg";\nexport type P = typeof Path;',
   },
+  {
+    rule: "no-dropped-error-argument",
+    invalid: `${effectImport}\nexport const handled = work.pipe(Effect.catch(() => Effect.void));`,
+    valid: `${effectImport}\nexport const handled = work.pipe(Effect.catch((error) => Effect.logError("work failed", error)), Effect.catchTag("NotFound", () => Effect.void));`,
+  },
 ];
 
 const serverEntryCases = Arr.map(["main", "migrate", "worker"], (entry) => ({
@@ -461,6 +466,56 @@ const serverEntryCases = Arr.map(["main", "migrate", "worker"], (entry) => ({
 }));
 
 const scopeCases = [
+  ...Arr.map(
+    [
+      `${effectImport}\nexport const a = work.pipe(Effect.catch(() => Effect.void));`,
+      `${effectImport}\nexport const a = Effect.catch(work, (_err) => Effect.void);`,
+      `${effectImport}\nexport const a = work.pipe(Effect.catchCause(_ => Effect.void));`,
+      `${effectImport}\nexport const a = work.pipe(Effect.catchDefect(function () { return Effect.void; }));`,
+      `${effectImport}\nexport const a = work.pipe(Effect.catchIf(isRetryable, () => Effect.void));`,
+      `${effectImport}\nexport const a = work.pipe(Effect.onError(() => Effect.void));`,
+      `${effectImport}\nexport const a = work.pipe(Effect.onExit((_exit) => Effect.void));`,
+      `${effectImport}\nexport const a = work.pipe(Effect.tapError(() => Effect.void));`,
+      `${effectImport}\nexport const a = work.pipe(Effect.tapCause(() => Effect.void));`,
+      `${effectImport}\nexport const a = work.pipe(Effect.tapDefect(() => Effect.void));`,
+      `${effectImport}\nexport const a = work.pipe(Effect.mapError(() => "failed"));`,
+      `${effectImport}\nexport const a = work.pipe(Effect.mapBoth({ onSuccess: (v) => v, onFailure: () => "failed" }));`,
+      `${effectImport}\nexport const a = work.pipe(Effect.match({ onSuccess: () => true, onFailure: () => false }));`,
+      `${effectImport}\nexport const a = work.pipe(Effect.matchCause({ onSuccess: () => true, onFailure(_cause) { return false; } }));`,
+      `${aliasedEffectImport}\nexport const a = work.pipe(Fx.catch(() => Effect.void));`,
+      'import { Effect as Fx } from "effect";\nexport const a = work.pipe(Fx.catch(() => Fx.void));',
+      `${effectImport}\nexport const a = work.pipe(Effect.catch((_err: Error) => Effect.void));`,
+      `${effectImport}\nexport const a = work.pipe(Effect.catch((..._args: unknown[]) => Effect.void));`,
+      `${effectImport}\nexport const a = Effect.catchIf(work, isRetryable, () => Effect.void);`,
+      'import * as Layer from "effect/Layer";\nexport const a = layer.pipe(Layer.catch(() => fallback));',
+      'import * as Stream from "effect/Stream";\nexport const a = stream.pipe(Stream.catchCause(() => Stream.empty));',
+    ],
+    (source, index) => ({
+      file: `apps/server/src/dropped-error-invalid-${index}.ts`,
+      source,
+      rules: ["no-dropped-error-argument"],
+    }),
+  ),
+  {
+    file: "apps/server/src/dropped-error-valid.ts",
+    source: `${effectImport}
+export const a = work.pipe(
+  Effect.catch((error) => Effect.logError("failed", error)),
+  Effect.onError((cause) => Effect.logError("failed", cause)),
+  Effect.tapError((error) => Effect.logWarning("warn", error)),
+  Effect.mapError((cause) => wrap(cause)),
+  Effect.catchTag("NotFound", () => Effect.void),
+  Effect.catchTags({ NotFound: () => Effect.void }),
+  Effect.match({ onSuccess: () => true, onFailure: (error) => report(error) }),
+  Effect.orElseSucceed(() => null),
+);`,
+    rules: [],
+  },
+  {
+    file: "apps/server/test/dropped-error-in-test.test.ts",
+    source: `${effectImport}\nexport const a = work.pipe(Effect.catch(() => Effect.void));`,
+    rules: [],
+  },
   ...Arr.map(
     [
       "export const send = make();",

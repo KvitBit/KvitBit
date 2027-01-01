@@ -872,6 +872,38 @@ class FeedbackOverlay {
     this.closeAfterRemoval(draftIndex);
   }
 
+  private captureScreenshot(rect: AreaRect, element: Element | undefined) {
+    if (this.busy || location.pathname !== this.pagePath) return;
+    const target = this.appendTo;
+    const sensitive = this.pageUrl?.sensitive !== false;
+    const snapshot = element === undefined ? undefined : capturePin(element, sensitive);
+    const pageRect = { ...rect, x: rect.x + scrollX, y: rect.y + scrollY };
+    this.beginCapture();
+    this.enqueue(this.runScreenshotCapture(rect, sensitive, target, element, snapshot, pageRect));
+  }
+
+  private runScreenshotCapture(
+    rect: AreaRect,
+    sensitive: boolean,
+    target: Draft | undefined,
+    element: Element | undefined,
+    snapshot: FeedbackElement | undefined,
+    pageRect: AreaRect,
+  ) {
+    return captureAreaScreenshot(rect, sensitive).pipe(
+      Effect.matchEffect({
+        onSuccess: (captured) =>
+          Effect.sync(() =>
+            this.completeCapture(target, { element, snapshot, pageRect, captured }),
+          ),
+        onFailure: (error) =>
+          Effect.logWarning("Feedback screenshot capture failed", error).pipe(
+            Effect.andThen(Effect.sync(() => this.failCapture(target))),
+          ),
+      }),
+    );
+  }
+
   private beginCapture() {
     this.picking = false;
     this.clearDrag();
@@ -900,24 +932,6 @@ class FeedbackOverlay {
     announcement.textContent = pickError.textContent;
     if (target !== undefined && this.drafts.includes(target)) this.showComposer(target);
     else this.refresh();
-  }
-
-  private captureScreenshot(rect: AreaRect, element: Element | undefined) {
-    if (this.busy || location.pathname !== this.pagePath) return;
-    const target = this.appendTo;
-    const sensitive = this.pageUrl?.sensitive !== false;
-    const snapshot = element === undefined ? undefined : capturePin(element, sensitive);
-    const pageRect = { ...rect, x: rect.x + scrollX, y: rect.y + scrollY };
-    this.beginCapture();
-    this.enqueue(
-      captureAreaScreenshot(rect, sensitive).pipe(
-        Effect.match({
-          onSuccess: (captured) =>
-            this.completeCapture(target, { element, snapshot, pageRect, captured }),
-          onFailure: () => this.failCapture(target),
-        }),
-      ),
-    );
   }
 
   private finishAreaDrag(end: AreaPoint) {
@@ -1006,7 +1020,10 @@ class FeedbackOverlay {
       sendFeedback(submission).pipe(
         Effect.matchEffect({
           onSuccess: (result) => this.completeSubmission(token, result),
-          onFailure: () => Effect.sync(() => this.failSubmission(token, draft)),
+          onFailure: (error) =>
+            Effect.logWarning("Feedback submission failed", error).pipe(
+              Effect.andThen(Effect.sync(() => this.failSubmission(token, draft))),
+            ),
         }),
       ),
     );
@@ -1179,16 +1196,6 @@ class FeedbackOverlay {
   }
 }
 
-const installFeedback = (
-  locale: Locale,
-  mode: Prefs["mode"],
-  signal: AbortSignal,
-  enqueue: EnqueueSubmission,
-) => {
-  const overlay = new FeedbackOverlay(locale, mode, signal, enqueue);
-  return () => overlay.dispose();
-};
-
 export const mountFeedback = ({
   locale,
   mode,
@@ -1196,20 +1203,53 @@ export const mountFeedback = ({
   readonly locale: Locale;
   readonly mode: Prefs["mode"];
 }) =>
-  Stream.callback<Effect.Effect<void, never, LocalStore>, FeedbackError>((submissions) => {
-    const controller = new AbortController();
-    return Effect.acquireRelease(
-      Effect.try({
-        try: () =>
-          installFeedback(locale, mode, controller.signal, (effect) => {
-            Queue.offerUnsafe(submissions, effect);
-          }),
-        catch: () => FeedbackError.make({ operation: "mount controls" }),
-      }).pipe(Effect.tapError(() => Effect.sync(() => controller.abort()))),
-      (dispose) =>
-        Effect.sync(() => {
-          controller.abort();
-          dispose();
-        }),
-    );
-  }).pipe(Stream.runForEach((submission) => submission));
+  Stream.callback<Effect.Effect<void, never, LocalStore>, FeedbackError>((submissions) =>
+    acquireFeedback(locale, mode, submissions),
+  ).pipe(Stream.runForEach((submission) => submission));
+
+function acquireFeedback(
+  locale: Locale,
+  mode: Prefs["mode"],
+  submissions: Queue.Enqueue<Effect.Effect<void, never, LocalStore>>,
+) {
+  const controller = new AbortController();
+  return Effect.acquireRelease(
+    openFeedbackControls(locale, mode, controller, submissions),
+    (dispose) =>
+      Effect.sync(() => {
+        controller.abort();
+        dispose();
+      }),
+  );
+}
+
+function openFeedbackControls(
+  locale: Locale,
+  mode: Prefs["mode"],
+  controller: AbortController,
+  submissions: Queue.Enqueue<Effect.Effect<void, never, LocalStore>>,
+) {
+  return Effect.try({
+    try: () =>
+      installFeedback(locale, mode, controller.signal, (effect) => {
+        Queue.offerUnsafe(submissions, effect);
+      }),
+    catch: () => FeedbackError.make({ operation: "mount controls" }),
+  }).pipe(
+    Effect.tapError((error) =>
+      Effect.logDebug("Feedback controls failed to mount", error).pipe(
+        Effect.andThen(Effect.sync(() => controller.abort())),
+      ),
+    ),
+  );
+}
+
+function installFeedback(
+  locale: Locale,
+  mode: Prefs["mode"],
+  signal: AbortSignal,
+  enqueue: EnqueueSubmission,
+) {
+  const overlay = new FeedbackOverlay(locale, mode, signal, enqueue);
+  return () => overlay.dispose();
+}

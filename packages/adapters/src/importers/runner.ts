@@ -57,7 +57,7 @@ const DEFAULT_INCLUDE: ImportInclude = {
   expenses: true,
 };
 
-type ImportObserver = (event: ImportEvent) => Effect.Effect<void, Unavailable>;
+export type ImportObserver = (event: ImportEvent) => Effect.Effect<void, Unavailable>;
 type FinalDisposition = "in_progress" | "fulfilled";
 
 interface SelectedContact {
@@ -89,11 +89,13 @@ interface ImportSelection {
   readonly paymentCount: number;
 }
 
-interface RunAccounting {
+export interface RunAccounting {
   readonly emit: ImportObserver;
   committedMutations: number;
   replayedMutations: number;
   nonReplayOutcomes: number;
+  /** The rejection behind the last skipped row; the session worker maps it to a field. */
+  invalid?: Invalid | undefined;
 }
 
 interface OperationBase {
@@ -122,7 +124,7 @@ interface IssuedDocument {
   readonly legacy: boolean;
 }
 
-interface ReplayedRows {
+export interface ReplayedRows {
   readonly documents: WeakMap<
     ImportedDocument,
     { readonly contactId: ContactId; readonly issued: IssuedDocument }
@@ -147,7 +149,7 @@ const resolvedContact = (id: ContactId, legacyId?: ContactId): ResolvedContact =
   legacyId,
 });
 
-interface ContactMatches {
+export interface ContactMatches {
   readonly ids: ReadonlyMap<string, ContactId>;
   readonly rejected: ReadonlySet<string>;
 }
@@ -161,11 +163,34 @@ interface DocumentRequestOptions {
   readonly onClaim: ReturnType<typeof observeClaim> | undefined;
 }
 
-const makeWriteKey = (bundle: ImportBundle, entity: string, externalId: string): string =>
-  `import:${bundle.provider}:${entity}:${externalId}`;
+/** The request key of one source row's write. Its form is shared with every earlier importer. */
+export const importWriteKey = ({
+  provider,
+  entity,
+  externalId,
+}: {
+  readonly provider: ImportBundle["provider"];
+  readonly entity:
+    | "contact"
+    | "document"
+    | "expense"
+    | "payment"
+    | "expense-payment"
+    | "cancel"
+    | "edit";
+  readonly externalId: string;
+}): string => `import:${provider}:${entity}:${externalId}`;
 
-const makeRequestKey = (bundle: ImportBundle, entity: string, externalId: string): RequestKey =>
-  RequestKey.make(makeWriteKey(bundle, entity, externalId));
+type WriteEntity = Parameters<typeof importWriteKey>[0]["entity"];
+
+const makeWriteKey = (bundle: ImportBundle, entity: WriteEntity, externalId: string): string =>
+  importWriteKey({ provider: bundle.provider, entity, externalId });
+
+const makeRequestKey = (
+  bundle: ImportBundle,
+  entity: WriteEntity,
+  externalId: string,
+): RequestKey => RequestKey.make(makeWriteKey(bundle, entity, externalId));
 
 const noopObserver: ImportObserver = () => Effect.void;
 
@@ -353,7 +378,7 @@ const recordMutationOutcome = Effect.fn("recordMutationOutcome")(function* (
   );
 });
 
-const runMutation = Effect.fn("runMutation")(function* <A, R>(
+export const runMutation = Effect.fn("runMutation")(function* <A, R>(
   accounting: RunAccounting,
   spec: MutationSpec<A, R>,
 ) {
@@ -470,6 +495,7 @@ const runSkippableMutation = Effect.fn("runSkippableMutation")(function* <A, R>(
           _tag: "skipped" as const,
           reason: error.issues[0].code,
           warning,
+          error,
         })),
       ),
     ),
@@ -479,6 +505,7 @@ const runSkippableMutation = Effect.fn("runSkippableMutation")(function* <A, R>(
   );
   if (outcome._tag === "skipped") {
     accounting.nonReplayOutcomes += 1;
+    accounting.invalid = outcome.error;
     yield* accounting.emit({
       ...base,
       disposition: "skipped",
@@ -691,7 +718,7 @@ const lookupExistingContact = Effect.fn("lookupExistingContact")(function* (
   );
 });
 
-const importContact = Effect.fn("importContact")(function* (
+export const importContact = Effect.fn("importContact")(function* (
   caller: MemberCaller,
   bundle: ImportBundle,
   item: SelectedContact,
@@ -748,7 +775,7 @@ const importContact = Effect.fn("importContact")(function* (
   return saved === null ? null : resolvedContact(saved.id);
 });
 
-const recordDocumentPayments = Effect.fn("recordDocumentPayments")(function* (
+export const recordDocumentPayments = Effect.fn("recordDocumentPayments")(function* (
   caller: MemberCaller,
   bundle: ImportBundle,
   paymentsList: ReadonlyArray<SelectedPayment>,
@@ -824,6 +851,17 @@ const documentInputs = (
   };
   return { historical, legacy };
 };
+
+/** The input the core computes a historical document from, as `Documents.preview` takes it. */
+export const documentPreviewInput = ({
+  bundle,
+  doc,
+  contactId,
+}: {
+  readonly bundle: ImportBundle;
+  readonly doc: ImportedDocument;
+  readonly contactId: ContactId;
+}): DocumentInput | null => documentInputs(bundle, doc, contactId)?.legacy ?? null;
 
 type DocumentReplayMode = "historical" | "issue" | "issueImportNumber";
 
@@ -1172,7 +1210,7 @@ const finishImportedDocument = Effect.fn("finishImportedDocument")(function* (
   );
 });
 
-const importDocument = Effect.fn("importDocument")(function* (
+export const importDocument = Effect.fn("importDocument")(function* (
   caller: MemberCaller,
   bundle: ImportBundle,
   item: SelectedDocument,
@@ -1217,7 +1255,7 @@ const importDocument = Effect.fn("importDocument")(function* (
   return yield* finishImportedDocument(caller, bundle, item, imported, accounting);
 });
 
-const recordExpensePayments = Effect.fn("recordExpensePayments")(function* (
+export const recordExpensePayments = Effect.fn("recordExpensePayments")(function* (
   caller: MemberCaller,
   bundle: ImportBundle,
   paymentsList: ReadonlyArray<SelectedPayment>,
@@ -1600,7 +1638,7 @@ const rejectBlockedExpense = Effect.fn("rejectBlockedExpense")(function* (
   yield* blockPayments(accounting.emit, item.payments, "expense.blocked");
 });
 
-const importExpense = Effect.fn("importExpense")(function* (
+export const importExpense = Effect.fn("importExpense")(function* (
   caller: MemberCaller,
   bundle: ImportBundle,
   item: SelectedExpense,

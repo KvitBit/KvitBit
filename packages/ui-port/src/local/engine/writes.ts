@@ -45,16 +45,20 @@ type Ops<K extends IntentKind> = KindOps<WriteInput<K>, WriteValue<K>>;
 const failureOf = (drained: Drained | null, fallback: UiError): UiError =>
   drained?.error ?? fallback;
 
+/** Logs an encode or decode failure, a client defect, before reporting it as unexpected. */
+const unexpectedAfter =
+  (message: string) =>
+  <E>(error: E): Effect.Effect<never, UiError> =>
+    Effect.logWarning(message, error).pipe(Effect.andThen(Effect.fail(UiError.unexpected())));
+
 const decodeConfirmed = <K extends IntentKind>(
   ops: Ops<K>,
   intentId: string,
   body: Intent["payload"],
 ): Effect.Effect<Written<K>, UiError> =>
   ops.decodeValue(body).pipe(
-    Effect.mapBoth({
-      onSuccess: (value): Written<K> => ({ _tag: "Confirmed", intentId, value }),
-      onFailure: () => UiError.unexpected(),
-    }),
+    Effect.map((value): Written<K> => ({ _tag: "Confirmed", intentId, value })),
+    Effect.catch(unexpectedAfter("Confirmed write body did not decode")),
   );
 
 const invalidateDirect = Effect.fn("LocalEngine.invalidateDirect")(function* (
@@ -97,7 +101,9 @@ const sendDirect = <K extends IntentKind>(
     if (target?._tag === "Pending" || revisionMissing(kind, ops, input)) {
       return yield* Effect.fail(UiError.unexpected());
     }
-    const payload = yield* ops.encode(input).pipe(Effect.mapError(() => UiError.unexpected()));
+    const payload = yield* ops
+      .encode(input)
+      .pipe(Effect.catch(unexpectedAfter("Direct write input did not encode")));
     const id = yield* engine.clock.uuid;
     const now = yield* engine.clock.now;
     const intent: Intent = {
@@ -206,7 +212,9 @@ const enqueueIntent = <K extends IntentKind>(
 ): Effect.Effect<Admission, UiError> =>
   Effect.gen(function* () {
     const ops: Ops<K> = KIND_OPS[kind];
-    const encoded = yield* ops.encode(input).pipe(Effect.mapError(() => UiError.unexpected()));
+    const encoded = yield* ops
+      .encode(input)
+      .pipe(Effect.catch(unexpectedAfter("Queued write input did not encode")));
     const id = yield* engine.clock.uuid;
     const requestKey = ops.requestKey(input) ?? (yield* engine.clock.uuid);
     const now = yield* engine.clock.now;

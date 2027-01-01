@@ -70,7 +70,11 @@ const toTokenError = ({ reason }: HttpClientError.HttpClientError) => {
 const readTokenResponse = (response: HttpClientResponse.HttpClientResponse) =>
   response.json.pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(TokenResponse)),
-    Effect.mapError(() => GcsAccessTokenError.make({ reason: "invalid-response" })),
+    Effect.catch((error) =>
+      Effect.logWarning("GCS metadata token response did not decode", error).pipe(
+        Effect.andThen(Effect.fail(GcsAccessTokenError.make({ reason: "invalid-response" }))),
+      ),
+    ),
   );
 
 /**

@@ -22,9 +22,7 @@ import * as Str from "effect/String";
 export type CadenceUnit = "weeks" | "months" | "years";
 
 export type ScheduleEvery =
-  | { readonly weeks: number }
-  | { readonly months: number }
-  | { readonly years: number };
+  { readonly weeks: number } | { readonly months: number } | { readonly years: number };
 
 export type ScheduleViewData = ScheduleView;
 

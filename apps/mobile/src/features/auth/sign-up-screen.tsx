@@ -507,8 +507,12 @@ const joinInvitation = Effect.fn("joinInvitation")(function* (
     return;
   }
   yield* completeInvitedSignup(actions, token.value, account).pipe(
-    Effect.catchCause(() =>
-      Effect.sync(() => actions.setErrorBanner(actions.i18n.t("auth.genericError"))),
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Invited sign-up failed", cause).pipe(
+        Effect.andThen(
+          Effect.sync(() => actions.setErrorBanner(actions.i18n.t("auth.genericError"))),
+        ),
+      ),
     ),
     Effect.ensuring(Effect.sync(() => actions.setBusy(false))),
   );

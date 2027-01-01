@@ -43,12 +43,7 @@ const INBOX_TITLE = /^Alert inbox \d{4}-\d\d-\d\dT\d\d:\d\d$/;
 
 type Codec = Schema.Codec<unknown, unknown>;
 type Json =
-  | null
-  | boolean
-  | number
-  | string
-  | ReadonlyArray<Json>
-  | { readonly [key: string]: Json };
+  null | boolean | number | string | ReadonlyArray<Json> | { readonly [key: string]: Json };
 
 class MockError extends Schema.TaggedError<MockError, { readonly brand: unique symbol }>()(
   "MockError",

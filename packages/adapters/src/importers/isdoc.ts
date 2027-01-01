@@ -4,14 +4,9 @@
 
 import { CurrencyCode } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
-import type { ParsedFragment } from "./fakturoidXml";
+import { acceptDocument, type DocumentDraft, type ParsedFragment } from "./drafts";
 import { mapVatRate, parseCountry, parseCurrency, parseEmails, parseIsoDate } from "./normalize";
-import type {
-  ImportedContact,
-  ImportedDocument,
-  ImportedDocumentLine,
-  ImportWarning,
-} from "./types";
+import type { ImportedContact, ImportedDocumentLine, ImportWarning } from "./types";
 import { findBlocks, findTag } from "./xml";
 
 const extractBuyer = (
@@ -68,45 +63,19 @@ const extractLines = (
     }),
   }));
 
-export const parseIsdocXml = (xml: string): ParsedFragment => {
-  const warnings: Array<ImportWarning> = [];
-  const contacts: Array<ImportedContact> = [];
-  const documents: Array<ImportedDocument> = [];
+const isdocKind = (docType: string): DocumentDraft["kind"] => {
+  if (docType === "1") return "invoice";
+  return docType === "4" ? "proforma" : null;
+};
 
-  const number = findTag({ xml, tag: "ID" }) ?? "isdoc-unknown";
-  const externalId = findTag({ xml, tag: "UUID" }) ?? `isdoc-${number}`;
-  const docType = findTag({ xml, tag: "DocumentType" }) ?? "1";
-  const issuedOn = parseIsoDate(findTag({ xml, tag: "IssueDate" }));
-  const dueOn = parseIsoDate(findTag({ xml, tag: "PaymentDueDate" })) ?? issuedOn;
-  const taxableSupplyOn = parseIsoDate(findTag({ xml, tag: "TaxPointDate" }));
-
-  if (docType !== "1" && docType !== "4") {
-    warnings.push({
-      entity: "document",
-      externalId,
-      documentNumber: number,
-      date: issuedOn ?? undefined,
-      code: "document.unsupported_type",
-      message: `Skipped ISDOC DocumentType ${docType} (${number}).`,
-    });
-    return { contacts, documents, expenses: [], warnings };
-  }
-
-  if (issuedOn === null || dueOn === null) {
-    return { contacts, documents, expenses: [], warnings };
-  }
-
-  const buyer = extractBuyer(xml, `isdoc-buyer-${externalId}`, warnings);
-  if (buyer !== null) {
-    contacts.push(buyer);
-  }
-
+const parseIsdocDraft = (
+  xml: string,
+  buyer: ImportedContact | null,
+  ids: { readonly number: string; readonly externalId: string; readonly docType: string },
+  warnings: Array<ImportWarning>,
+): DocumentDraft => {
+  const { number, externalId } = ids;
   const lines = extractLines(xml, externalId, warnings);
-  const [firstLine, ...restLines] = lines;
-  if (firstLine === undefined) {
-    return { contacts, documents, expenses: [], warnings };
-  }
-
   const foreignCurrency = findTag({ xml, tag: "ForeignCurrencyCode" });
   const currency = parseCurrency(foreignCurrency ?? findTag({ xml, tag: "LocalCurrencyCode" }), {
     entity: "document",
@@ -115,26 +84,57 @@ export const parseIsdocXml = (xml: string): ParsedFragment => {
     warnings,
   });
   const fxRate = findTag({ xml, tag: "CurrRate" });
-  const variableSymbol = findTag({ xml, tag: "VariableSymbol" });
-  const note = findTag({ xml, tag: "Note" });
-
-  documents.push({
+  return {
     externalId,
-    kind: docType === "4" ? "proforma" : "invoice",
+    kind: isdocKind(ids.docType),
     number,
     contactExternalId: buyer?.externalId ?? "",
-    issuedOn,
-    taxableSupplyOn: taxableSupplyOn ?? undefined,
-    dueOn,
+    issuedOn: findTag({ xml, tag: "IssueDate" }),
+    taxableSupplyOn: findTag({ xml, tag: "TaxPointDate" }),
+    dueOn: findTag({ xml, tag: "PaymentDueDate" }),
     currency,
     pricesIncludeVat: false,
-    variableSymbol: variableSymbol ?? undefined,
-    note: note ?? undefined,
+    variableSymbol: findTag({ xml, tag: "VariableSymbol" }) ?? undefined,
+    note: findTag({ xml, tag: "Note" }) ?? undefined,
     manualFxRate: currency !== CurrencyCode.make("CZK") && fxRate !== null ? fxRate : undefined,
     cancelled: false,
-    lines: [firstLine, ...restLines],
+    lines,
     payments: [],
-  });
+  };
+};
 
-  return { contacts, documents, expenses: [], warnings };
+export const parseIsdocXml = (xml: string): ParsedFragment => {
+  const number = findTag({ xml, tag: "ID" }) ?? "isdoc-unknown";
+  const externalId = findTag({ xml, tag: "UUID" }) ?? `isdoc-${number}`;
+  const docType = findTag({ xml, tag: "DocumentType" }) ?? "1";
+  const issuedOn = parseIsoDate(findTag({ xml, tag: "IssueDate" }));
+
+  const buyerNotes: Array<ImportWarning> = [];
+  const buyer = extractBuyer(xml, `isdoc-buyer-${externalId}`, buyerNotes);
+  const documentNotes: Array<ImportWarning> = [];
+  const draft = parseIsdocDraft(xml, buyer, { number, externalId, docType }, documentNotes);
+  const drafts = { contacts: buyer === null ? [] : [buyer], documents: [draft], expenses: [] };
+
+  if (draft.kind === null) {
+    const warning: ImportWarning = {
+      entity: "document",
+      externalId,
+      documentNumber: number,
+      date: issuedOn ?? undefined,
+      code: "document.unsupported_type",
+      message: `Skipped ISDOC DocumentType ${docType} (${number}).`,
+    };
+    return { contacts: [], documents: [], expenses: [], warnings: [warning], drafts };
+  }
+  if (issuedOn === null) {
+    return { contacts: [], documents: [], expenses: [], warnings: [], drafts };
+  }
+  const document = acceptDocument(draft);
+  return {
+    contacts: drafts.contacts,
+    documents: document === null ? [] : [document],
+    expenses: [],
+    warnings: document === null ? buyerNotes : [...buyerNotes, ...documentNotes],
+    drafts,
+  };
 };

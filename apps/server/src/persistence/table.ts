@@ -296,7 +296,7 @@ export const makeTable: {
     lock: boolean,
   ): Effect.Effect<A, NotFound | StoreUnavailable> =>
     Effect.flatMap(byId(workspaceId, id, lock), (row) =>
-      Effect.fromOption(row).pipe(Effect.mapError(() => notFound(id))),
+      Effect.fromOption(row, () => notFound(id)),
     );
 
   const find: SqlTable<A>["find"] = (workspaceId, id) => byId(workspaceId, id, false);
