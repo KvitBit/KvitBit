@@ -40,7 +40,7 @@ const paintDocument = Effect.fnUntraced(function* (task: PDFDocumentLoadingTask)
 
 export const renderPages = (data: Uint8Array) =>
   Effect.acquireUseRelease(
-    tryPlatform(() => getDocument({ data, isEvalSupported: false, useWasm: false })),
+    tryPlatform(() => getDocument({ data, useWasm: false })),
     paintDocument,
     (task) => Effect.ignore(tryPlatformPromise(() => task.destroy())),
   );
