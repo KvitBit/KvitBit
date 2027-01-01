@@ -617,7 +617,11 @@ const handleShareLinkSheet = (context: DetailActionContext, url: string, numberL
   runFeatureEffect(
     fromMobilePromise(() => Share.share({ message: url, url, title: numberLabel })).pipe(
       Effect.asVoid,
-      Effect.catch(() => fromMobilePromise(() => handleCopyShareLink(context, url))),
+      Effect.catch((error) =>
+        Effect.logDebug("Native share failed; copying the link instead", error).pipe(
+          Effect.andThen(fromMobilePromise(() => handleCopyShareLink(context, url))),
+        ),
+      ),
     ),
   );
 

@@ -191,13 +191,19 @@ function useCaptureJobs(
     const refresh = () =>
       runFeatureEffect(
         fromMobilePromise(() => queue.load(access.scope)).pipe(
-          Effect.match({
-            onSuccess: (loaded) => {
-              if (active) setJobs(loaded);
-            },
-            onFailure: () => {
-              if (active) setBannerError(t("error.unknown"));
-            },
+          Effect.matchEffect({
+            onSuccess: (loaded) =>
+              Effect.sync(() => {
+                if (active) setJobs(loaded);
+              }),
+            onFailure: (error) =>
+              Effect.logWarning("Receipt capture queue load failed", error).pipe(
+                Effect.andThen(
+                  Effect.sync(() => {
+                    if (active) setBannerError(t("error.unknown"));
+                  }),
+                ),
+              ),
           }),
         ),
       );
@@ -350,17 +356,15 @@ const discardCaptureCopy = {
 } as const;
 
 const discardCapture = Effect.fn("ExpenseCapture.discard")(function* (actions: CaptureFormActions) {
-  const {
-    access,
-    job,
-    busy,
-    overlay,
-    setCaptureId,
-    setBannerError,
-    i18n: { t },
-  } = actions;
+  const { access, job, busy } = actions;
   if (!access.canWrite() || job === undefined || busy.current) return;
-  const confirmed = yield* fromMobilePromise(() =>
+  const confirmed = yield* confirmDiscardCapture(actions);
+  if (!(confirmed && access.canWrite())) return;
+  yield* executeDiscardCapture(actions, job.key);
+});
+
+function confirmDiscardCapture({ overlay, i18n: { t } }: CaptureFormActions) {
+  return fromMobilePromise(() =>
     overlay.confirm({
       title: t(discardCaptureCopy.title),
       body: t(discardCaptureCopy.body),
@@ -369,17 +373,29 @@ const discardCapture = Effect.fn("ExpenseCapture.discard")(function* (actions: C
       destructive: true,
     }),
   );
-  if (!(confirmed && access.canWrite())) return;
-  yield* fromMobilePromise(() => actions.queue.discard(access, job.key)).pipe(
-    Effect.match({
-      onFailure: () => setBannerError(t("error.unknown")),
-      onSuccess: () => {
-        setCaptureId(undefined);
-        setBannerError(null);
-      },
+}
+
+function executeDiscardCapture(actions: CaptureFormActions, jobKey: string) {
+  const {
+    access,
+    setCaptureId,
+    setBannerError,
+    i18n: { t },
+  } = actions;
+  return fromMobilePromise(() => actions.queue.discard(access, jobKey)).pipe(
+    Effect.matchEffect({
+      onFailure: (error) =>
+        Effect.logWarning("Receipt capture discard failed", error).pipe(
+          Effect.andThen(Effect.sync(() => setBannerError(t("error.unknown")))),
+        ),
+      onSuccess: () =>
+        Effect.sync(() => {
+          setCaptureId(undefined);
+          setBannerError(null);
+        }),
     }),
   );
-});
+}
 
 function removeCaptureFile(actions: CaptureFormActions, jobKey: string, fileKey: string) {
   const {

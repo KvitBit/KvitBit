@@ -215,6 +215,7 @@ export const declareFoundation = Effect.fn("KvitbitStack.declareFoundation")(fun
   const serverSa = yield* IAM.ServiceAccount("KvitbitServerSa", serverServiceAccountProps(config));
   const runnerSa = yield* IAM.ServiceAccount("KvitbitRunnerSa", runnerServiceAccountProps(config));
   const storageGrants = yield* declareStorageAndRegistryGrants({
+    projectId: config.projectId,
     blobsBucket,
     mobileAssetsBucket,
     repository,
@@ -261,12 +262,14 @@ export const declareFoundation = Effect.fn("KvitbitStack.declareFoundation")(fun
 });
 
 const declareStorageAndRegistryGrants = Effect.fnUntraced(function* ({
+  projectId,
   blobsBucket,
   mobileAssetsBucket,
   repository,
   serverSa,
   runnerSa,
 }: {
+  readonly projectId: string;
   readonly blobsBucket: Storage.Bucket;
   readonly mobileAssetsBucket: Storage.Bucket;
   readonly repository: ArtifactRegistry.Repository;
@@ -299,9 +302,16 @@ const declareStorageAndRegistryGrants = Effect.fnUntraced(function* ({
     role: "roles/artifactregistry.reader",
     member: Output.interpolate`serviceAccount:${runnerSa.email}`,
   });
+  // Runner VMs ship structured diagnostic logs directly to Cloud Logging (`entries:write`).
+  const runnerLogWriter = yield* IAM.Member("RunnerLogWriter", {
+    kind: "project",
+    name: projectId,
+    role: "roles/logging.logWriter",
+    member: Output.interpolate`serviceAccount:${runnerSa.email}`,
+  });
   return {
     server: [serverBlobsAdmin.member, serverMobileAssetsViewer.member] as const,
-    runner: [runnerBlobsAdmin.member, runnerArtifactReader.member] as const,
+    runner: [runnerBlobsAdmin.member, runnerArtifactReader.member, runnerLogWriter.member] as const,
   };
 });
 

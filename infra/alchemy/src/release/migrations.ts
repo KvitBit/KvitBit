@@ -6,7 +6,15 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { contractionSourceRefs, discoverMigrationFiles } from "./migration-contracts";
 import type { MigrationPort } from "./orchestrator";
-import { type CommandRunner, command, decode, failure, json, makeCommand } from "./support";
+import {
+  type CommandRunner,
+  command,
+  decode,
+  failure,
+  failureWith,
+  json,
+  makeCommand,
+} from "./support";
 
 const root = new URL("../../../../", import.meta.url).pathname;
 
@@ -69,7 +77,7 @@ const pendingMigrations = Effect.fn("Release.pendingMigrations")(function* (
 ) {
   const files = yield* discoverMigrationFiles(root).pipe(
     Effect.provideService(FileSystem.FileSystem, fs),
-    Effect.mapError(() => failure("Could not read migration files")),
+    Effect.mapError(failureWith("Could not read migration files")),
   );
   if (files.links.length > 0) {
     return yield* failure("Linked release migration paths are unsupported");
@@ -82,7 +90,7 @@ const pendingMigrations = Effect.fn("Release.pendingMigrations")(function* (
       fs.readFileString(file).pipe(
         Effect.mapBoth({
           onSuccess: (sql) => ({ file, sql }),
-          onFailure: () => failure(`Could not read migration ${file}`),
+          onFailure: failureWith(`Could not read migration ${file}`),
         }),
       ),
     { concurrency: 1 },
@@ -112,7 +120,7 @@ const contractionPrerequisites = Effect.fn(function* (
 ) {
   const sql = yield* fs
     .readFileString(file)
-    .pipe(Effect.mapError(() => failure(`Could not read pending migration ${file}`)));
+    .pipe(Effect.mapError(failureWith(`Could not read pending migration ${file}`)));
   return yield* Effect.forEach(
     contractionSourceRefs(sql),
     (ref) =>

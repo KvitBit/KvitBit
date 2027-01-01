@@ -6,26 +6,19 @@ import type {
   ImportProviderId,
 } from "@kvitbit/adapters/importers";
 import { can } from "@kvitbit/core";
-import {
-  Action,
-  Conflict,
-  Forbidden,
-  type MemberCaller,
-  Unavailable,
-} from "@kvitbit/domain/contract";
+import { Action, Conflict, Forbidden, type MemberCaller } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
-import type * as SqlError from "effect/sql/SqlError";
 import { compact } from "../http/conventions";
 import { RequestLogContext } from "../logging/trace";
 import { encodeJson, parseJson, StoredUuid } from "../persistence/codec";
 import { col } from "../persistence/table";
 import { digest, type WriteWitness } from "./commit";
 import { type Evidence, type Failure, type State, summarize } from "./evidence";
-import { expireAttempts, reconcileStop } from "./reconciliation";
+import { databaseUnavailable, expireAttempts, reconcileStop } from "./reconciliation";
 
 export interface Input {
   provider: ImportProviderId;
@@ -41,8 +34,7 @@ type Sql = SqlClient.SqlClient;
 const uuid = SecureRandom.uuidV4Unsafe;
 const valid = Schema.is(StoredUuid);
 const conflict = () => Conflict.make({ reason: "idempotency_mismatch" });
-const database = () => Unavailable.make({ dependency: "database" });
-const db = <A>(op: Effect.Effect<A, SqlError.SqlError>) => Effect.mapError(op, database);
+const db = databaseUnavailable("Import database query failed");
 // Keep the source stable across selection changes, but bind each prepared
 // handle to exactly the categories that the caller authorized.
 const fingerprint = (input: Input) => digest(encodeJson([1, input.provider, input.files]));
@@ -116,21 +108,23 @@ export const admit = Effect.fn("Import.admit")(function* (
   const [row] = yield* sql<{
     id: string;
     predecessor: string | null;
+    lease: string;
   }>`with admitted as (update import_attempts a set report=${encodeJson(input.warnings ?? [])}::jsonb,request_id=${requestId},state='running',parser_rejections=${input.parserRejections ?? 0},
  generation=1,lease=now()+interval '5 minutes',updated_at=now(),channel=${caller.channel},
  predecessor=coalesce(a.predecessor,${latestId}::uuid)
  where handle=${handle} and workspace_id=${caller.workspaceId} and user_id=${caller.userId} and state='prepared'
  and (${latestAttempt(sql, caller, input)}) is not distinct from ${latestId}::uuid
  and predecessor is not distinct from ${previous}::uuid and fingerprint=${fingerprint(input)} and selection_digest=${selectionDigest(input)} and created_at>now()-interval '30 days'
- returning id,predecessor,workspace_id), selected as (
+ returning id,predecessor,workspace_id,lease), selected as (
  insert into import_events(workspace_id,attempt,sequence,event)
  select workspace_id,id,position::int,step from admitted cross join
  jsonb_array_elements(${encodeJson(input.selection ?? [])}::jsonb) with ordinality as plan(step,position))
- select id,predecessor from admitted`.pipe(
-    Effect.mapError((e) => (e.reason._tag === "UniqueViolation" ? conflict() : database())),
+ select id,predecessor,${sql.unsafe(col.instant("lease"))} from admitted`.pipe(
+    Effect.catchIf((error) => error.reason._tag === "UniqueViolation", conflict),
+    db,
   );
   if (row === undefined) return yield* conflict();
-  return { id: row.id, requestId, predecessor: row.predecessor };
+  return { id: row.id, requestId, predecessor: row.predecessor, lease: row.lease };
 });
 
 interface Row {

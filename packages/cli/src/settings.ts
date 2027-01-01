@@ -3,7 +3,12 @@
  * environment, then the config file (the API key from the keyring account it names, coupled
  * atomically to its Workspace id), then the built-in default.
  */
-import { CLI_CONFIG_FILE, CLI_DEFAULT_BASE_URL, CLI_ENV } from "@kvitbit/api-contract";
+import {
+  CLI_CONFIG_FILE,
+  CLI_DEFAULT_BASE_URL,
+  CLI_ENV,
+  schemaIssuePaths,
+} from "@kvitbit/api-contract";
 import { WorkspaceId } from "@kvitbit/domain/contract";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
@@ -172,11 +177,19 @@ export const readStored = Effect.fn("cli.readStored")(function* (file: string) {
   return yield* Schema.decodeEffect(StoredConfigDiskJson, { onExcessProperty: "error" })(
     text.value,
   ).pipe(
-    Effect.mapBoth({
-      onSuccess: normalizeStored,
-      onFailure: () =>
-        usageError(`The config file ${file} is not valid. Fix it or run \`kvitbit config clear\`.`),
-    }),
+    Effect.map(normalizeStored),
+    // The file can hold a plaintext API key, so log the failing paths and never the issue text.
+    Effect.catch((error) =>
+      Effect.logDebug("Config file failed to decode", { paths: schemaIssuePaths(error) }).pipe(
+        Effect.andThen(
+          Effect.fail(
+            usageError(
+              `The config file ${file} is not valid. Fix it or run \`kvitbit config clear\`.`,
+            ),
+          ),
+        ),
+      ),
+    ),
   );
 });
 
@@ -200,7 +213,13 @@ const writeStored = Effect.fn("cli.writeStored")(function* ({ file, stored }: St
     yield* fs.writeFileString(staged, `${text}\n`, { mode: FILE_MODE, flag: "wx" });
     yield* fs.chmod(staged, FILE_MODE);
     yield* fs.rename(staged, file);
-  }).pipe(Effect.onError(() => Effect.ignore(fs.remove(staged))));
+  }).pipe(
+    Effect.onError((cause) =>
+      Effect.logDebug("Config write failed; removing the staged file", cause).pipe(
+        Effect.andThen(Effect.ignore(fs.remove(staged))),
+      ),
+    ),
+  );
 });
 
 const removeStored = Effect.fn("cli.removeStored")(function* (file: string) {

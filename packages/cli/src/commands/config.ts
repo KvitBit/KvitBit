@@ -64,10 +64,12 @@ const checkUpdate = Effect.fn("cli.config.checkUpdate")(function* (update: Updat
     onNone: () => Effect.succeed(Option.none<WorkspaceId>()),
     onSome: (raw) =>
       Schema.decodeEffect(WorkspaceId)(raw).pipe(
-        Effect.mapBoth({
-          onSuccess: Option.some,
-          onFailure: () => usageError(`"${raw}" is not a workspace id (a UUID).`),
-        }),
+        Effect.asSome,
+        Effect.catch((error) =>
+          Effect.logDebug("--workspace failed to decode", error).pipe(
+            Effect.andThen(Effect.fail(usageError(`"${raw}" is not a workspace id (a UUID).`))),
+          ),
+        ),
       ),
   });
   if (Option.isSome(update.baseUrl)) yield* checkBaseUrl(update.baseUrl.value);

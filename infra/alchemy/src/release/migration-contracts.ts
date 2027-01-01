@@ -178,10 +178,7 @@ export const discoverMigrationFiles = Effect.fn(function* (prefix: string) {
   const typeOf = (path: string) =>
     fs.lstat(path).pipe(
       Effect.map((info) => info.type),
-      Effect.catchIf(
-        (error) => error.reason._tag === "NotFound",
-        () => Effect.undefined,
-      ),
+      Effect.catchReason("PlatformError", "NotFound", () => Effect.undefined),
     );
 
   const candidates: string[] = [];

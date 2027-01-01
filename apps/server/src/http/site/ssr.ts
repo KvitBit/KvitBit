@@ -81,9 +81,12 @@ const rootDivPattern = /<div\s+id=["']root["']\s*><\/div>/i;
 const escapeReplacement = Str.replaceAll("$", "$$$$");
 
 const isFile = (fs: FileSystem.FileSystem, filePath: string) =>
-  fs
-    .stat(filePath)
-    .pipe(Effect.match({ onSuccess: (info) => info.type === "File", onFailure: () => false }));
+  fs.stat(filePath).pipe(
+    Effect.map((info) => info.type === "File"),
+    Effect.catch((error) =>
+      Effect.logDebug("SSR entry is not readable", error).pipe(Effect.as(false)),
+    ),
+  );
 
 const ssrCandidates = (path: Path.Path, webDir: string): ReadonlyArray<string> => [
   path.resolve(webDir, "../web-ssr/entry-server.js"),

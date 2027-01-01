@@ -42,6 +42,10 @@ export const decodeImportExport = Effect.fn("imports.decodeNativeExport")(functi
   if (encoding === "windows-1250" || encoding === "cp1250") return windows1250(bytes);
   if (encoding !== undefined) return yield* unicode(bytes, encoding);
   return yield* unicode(bytes, "utf-8").pipe(
-    Effect.catch(() => Effect.sync(() => windows1250(bytes))),
+    Effect.catch((error) =>
+      Effect.logDebug("UTF-8 decoding failed; retrying as windows-1250", error).pipe(
+        Effect.andThen(Effect.sync(() => windows1250(bytes))),
+      ),
+    ),
   );
 });

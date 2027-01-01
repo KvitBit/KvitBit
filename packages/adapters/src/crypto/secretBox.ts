@@ -46,6 +46,11 @@ const encodeEnvelope = Schema.encodeEffect(Envelope);
 
 const fail = (reason: SecretBoxError["reason"]) => Effect.fail(SecretBoxError.make({ reason }));
 const keyringFail = (message: string) => Effect.fail(SecretBoxKeyringError.make({ message }));
+/** Logs the underlying crypto or encoding failure, then fails with the box's own reason. */
+const failLogged =
+  (reason: SecretBoxError["reason"]) =>
+  <E>(error: E) =>
+    Effect.logDebug(`SecretBox failed: ${reason}`, error).pipe(Effect.andThen(fail(reason)));
 const aadBytes = (aad: SecretBoxAad) => textEncoder.encode(`${aad.workspaceId}|${aad.bookId}`);
 
 const parseEntry = Effect.fn("SecretBox.parseKeyringEntry")(function* (entry: string) {
@@ -59,8 +64,10 @@ const parseEntry = Effect.fn("SecretBox.parseKeyringEntry")(function* (entry: st
     return yield* keyringFail(`key ${kid} must be ${AES_GCM_KEY_BYTES} base64-encoded bytes`);
   }
   const key = yield* importAesGcmKey(raw.success).pipe(
-    Effect.mapError(() =>
-      SecretBoxKeyringError.make({ message: `key ${kid} is not a valid AES key` }),
+    Effect.catch((error) =>
+      Effect.logWarning(`SecretBox key ${kid} did not import`, error).pipe(
+        Effect.andThen(keyringFail(`key ${kid} is not a valid AES key`)),
+      ),
     ),
   );
   return [kid, key] as const;
@@ -123,13 +130,13 @@ export const makeSecretBox = (keyring: Option.Option<Keyring>) =>
         key,
         plaintext: plain,
         aad: aadBytes(aad),
-      }).pipe(Effect.mapError(() => SecretBoxError.make({ reason: "no_key" })));
+      }).pipe(Effect.catch(failLogged("no_key")));
       const json = yield* encodeEnvelope({
         v: 1,
         kid: activeKid,
         iv: Base64.encode(iv),
         ct: Base64.encode(ciphertext),
-      }).pipe(Effect.mapError(() => SecretBoxError.make({ reason: "malformed" })));
+      }).pipe(Effect.catch(failLogged("malformed")));
       return Base64.encode(json);
     }),
     open: Effect.fn("SecretBox.open")(function* (aad, envelope) {
@@ -149,7 +156,7 @@ export const makeSecretBox = (keyring: Option.Option<Keyring>) =>
         iv: parts.value.iv,
         ciphertext: parts.value.ct,
         aad: aadBytes(aad),
-      }).pipe(Effect.mapError(() => SecretBoxError.make({ reason: "auth_failed" })));
+      }).pipe(Effect.catch(failLogged("auth_failed")));
       const text = yield* Effect.try({
         try: () => textDecoder.decode(plain),
         catch: () => SecretBoxError.make({ reason: "malformed" }),

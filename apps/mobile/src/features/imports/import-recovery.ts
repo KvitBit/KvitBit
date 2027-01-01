@@ -127,7 +127,11 @@ const readSlotOccupancy = ({
           onSome: (value) => (value === "" ? "empty" : "occupied"),
         }),
     ),
-    Effect.catchCause(() => Effect.succeed<SlotOccupancy>("error")),
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Import recovery slot read failed", cause).pipe(
+        Effect.as<SlotOccupancy>("error"),
+      ),
+    ),
   );
 
 export const runPreparedNativeExecute = Effect.fn("imports.runPreparedNativeExecute")(function* (
@@ -265,7 +269,9 @@ const persistPendingImportStrict = Effect.fn("imports.persistPendingStrict")(fun
   if (occupancy !== "empty") return false;
   const written = yield* storage.set(slot, encoded.value).pipe(
     Effect.as(true),
-    Effect.catchCause(() => Effect.succeed(false)),
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Import recovery slot write failed", cause).pipe(Effect.as(false)),
+    ),
   );
   if (!written) return false;
   const verified = yield* readPendingImport({ storage, slot });

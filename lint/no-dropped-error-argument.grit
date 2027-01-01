@@ -1,0 +1,116 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+pattern effect_module_source() { r"^[\x22']effect(?:/(?:Effect|Layer|Stream))?[\x22']$" }
+
+pattern effect_receiver() {
+  or {
+    r"^(?:Effect|Layer|Stream)$",
+    JsIdentifierExpression() as $ns where {
+      not $ns <: r"^(?:Effect|Layer|Stream)$",
+      $program <: contains or {
+        JsNamespaceImportSpecifier(local_name=$binding) as $spec where {
+          $binding <: $ns,
+          $spec <: within JsImport() as $imp,
+          $imp <: contains JsModuleSource() as $src where { $src <: effect_module_source() }
+        },
+        JsNamedImportSpecifier(name=$imported, local_name=$binding) as $spec where {
+          $imported <: r"^(?:Effect|Layer|Stream)$",
+          $binding <: $ns,
+          $spec <: within JsImport() as $imp,
+          $imp <: contains JsModuleSource() as $src where { $src <: r"^[\x22']effect[\x22']$" }
+        }
+      }
+    }
+  }
+}
+
+pattern direct_error_op() {
+  r"^[\x22']?(?:catch|catchAll|catchEager|catchCause|catchDefect|onError|onExit|tapError|tapErrorCause|tapCause|tapDefect|mapError|mapErrorCause|mapErrorEager)[\x22']?$"
+}
+
+pattern filtered_error_op() {
+  r"^[\x22']?(?:catchIf|catchFilter|catchCauseIf|catchCauseFilter|onErrorIf|onErrorFilter|onExitIf|onExitFilter|tapCauseIf|tapCauseFilter)[\x22']?$"
+}
+
+pattern options_error_op() {
+  r"^[\x22']?(?:mapBoth|match|matchEager|matchEffect|matchCause|matchCauseEager|matchCauseEffect|matchCauseEffectEager)[\x22']?$"
+}
+
+pattern ignored_param() {
+  or {
+    JsFormalParameter(binding=$binding),
+    JsRestParameter(binding=$binding)
+  } where { $binding <: JsIdentifierBinding(), $binding <: r"^_[\w$]*" }
+}
+
+pattern dropped_params() {
+  or {
+    JsParameters(items=[]),
+    JsParameters(items=[$param]) where { $param <: ignored_param() },
+    JsIdentifierBinding() as $name where { $name <: r"^_[\w$]*" }
+  }
+}
+
+pattern dropped_error_fn() {
+  or {
+    JsArrowFunctionExpression(parameters=dropped_params()),
+    JsFunctionExpression(parameters=dropped_params())
+  }
+}
+
+pattern dropped_error_handler() {
+  or {
+    dropped_error_fn(),
+    JsParenthesizedExpression(expression=dropped_error_fn())
+  }
+}
+
+pattern failure_member() {
+  or {
+    JsPropertyObjectMember(name=$prop, value=$handler) where {
+      $prop <: r"^[\x22']?onFailure[\x22']?$",
+      $handler <: dropped_error_handler()
+    },
+    JsMethodObjectMember(name=$prop, parameters=$params) where {
+      $prop <: r"^[\x22']?onFailure[\x22']?$",
+      $params <: dropped_params()
+    }
+  }
+}
+
+pattern member_call($receiver, $op) {
+  or {
+    JsStaticMemberExpression(object=$receiver, member=$op),
+    JsComputedMemberExpression(object=$receiver, member=$op)
+  }
+}
+
+or {
+  JsCallExpression(callee=member_call($receiver, direct_error_op()), arguments=JsCallArguments(args=[
+    $handler
+  ])) as $call where { $handler <: dropped_error_handler(), $receiver <: effect_receiver() },
+  JsCallExpression(callee=member_call($receiver, direct_error_op()), arguments=JsCallArguments(args=[
+    $_, $handler
+  ])) as $call where { $handler <: dropped_error_handler(), $receiver <: effect_receiver() },
+  JsCallExpression(callee=member_call($receiver, filtered_error_op()), arguments=JsCallArguments(args=$args)) as $call where {
+    $args <: some dropped_error_handler(),
+    $receiver <: effect_receiver()
+  },
+  JsCallExpression(callee=member_call($receiver, options_error_op()), arguments=JsCallArguments(args=[
+    $opts
+  ])) as $call where {
+    $opts <: JsObjectExpression(members=$members),
+    $members <: some failure_member(),
+    $receiver <: effect_receiver()
+  },
+  JsCallExpression(callee=member_call($receiver, options_error_op()), arguments=JsCallArguments(args=[
+    $_, $opts
+  ])) as $call where {
+    $opts <: JsObjectExpression(members=$members),
+    $members <: some failure_member(),
+    $receiver <: effect_receiver()
+  }
+} where {
+  register_diagnostic(span=$call, message="[no-dropped-error-argument] Do not drop the error, cause, or exit argument in an Effect, Layer, or Stream error handler; inspect, log, or forward it before recovering or mapping.", severity="error")
+}

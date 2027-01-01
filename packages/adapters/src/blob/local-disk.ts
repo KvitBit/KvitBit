@@ -100,7 +100,9 @@ const pathsOf = ({ path, root }: Disk, key: BlobKey) =>
 const statIfPresent = (fs: FileSystem.FileSystem, target: string) =>
   fs.lstat(target).pipe(
     Effect.asSome,
-    Effect.catchIf(isAbsent, () => Effect.succeedNone),
+    Effect.catchIf(isAbsent, (error) =>
+      Effect.logDebug("Local blob path is absent", error).pipe(Effect.andThen(Effect.succeedNone)),
+    ),
   );
 
 /** Checks the existing parent directories without following a symlink. */
@@ -129,7 +131,7 @@ const ensureAncestors = Effect.fn("LocalDiskBlobStorage.ensureAncestors")(functi
       Effect.asVoid,
       Effect.catchIf(
         (error) => errorCode(error) === "EEXIST",
-        () => Effect.void,
+        (error) => Effect.logDebug("Local blob directory already exists", error),
       ),
     );
     const stats = yield* fs.lstat(dir);
@@ -303,7 +305,11 @@ type SymlinkPolicy = "reject" | "skip";
 
 const allowMissing = <A, R>(operation: Effect.Effect<A, PlatformError.PlatformError, R>) =>
   operation.pipe(
-    Effect.catchIf(isAbsent, () => Effect.undefined),
+    Effect.catchIf(isAbsent, (error) =>
+      Effect.logDebug("Local blob path is already absent", error).pipe(
+        Effect.andThen(Effect.undefined),
+      ),
+    ),
     Effect.mapError(unavailable),
   );
 
@@ -352,7 +358,10 @@ const bunStatIfPresent = (target: string) =>
     Effect.asSome,
     Effect.catchIf(
       (error) => isMissingCause(error.cause),
-      () => Effect.succeedNone,
+      (error) =>
+        Effect.logDebug("Local blob file is absent", error).pipe(
+          Effect.andThen(Effect.succeedNone),
+        ),
     ),
   );
 

@@ -460,9 +460,12 @@ export const enrollWebPush = Effect.fn("enrollWebPush")(
           applicationServerKey: vapidKeyBytes(publicKey),
         }),
       ));
-    const token = yield* Effect.mapError(
-      encodeSubscription(subscription.toJSON()),
-      () => pushFailed,
+    const token = yield* encodeSubscription(subscription.toJSON()).pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("Web push subscription could not be encoded", error).pipe(
+          Effect.andThen(Effect.fail(pushFailed)),
+        ),
+      ),
     );
     return {
       _tag: "Subscribed",

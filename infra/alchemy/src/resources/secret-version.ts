@@ -76,7 +76,9 @@ const versionResponse =
     if (response.status === 400 && method === "GET") {
       return response.json.pipe(
         Effect.flatMap(Schema.decodeUnknownEffect(ErrorStatus)),
-        Effect.mapError(() => failure("Invalid Secret Manager error response")),
+        Effect.mapError((error) =>
+          failure(`Invalid Secret Manager error response: ${error.message}`),
+        ),
         Effect.flatMap(({ error }) =>
           error.status === "FAILED_PRECONDITION"
             ? Effect.undefined
@@ -87,7 +89,10 @@ const versionResponse =
     if (response.status === 200) {
       return response.json.pipe(
         Effect.flatMap(Schema.decodeUnknownEffect(Version)),
-        Effect.mapError(() => failure("Invalid Secret Manager version response")),
+        // Name only the failure kind: a decode message could quote the secret payload.
+        Effect.mapError((error) =>
+          failure(`Invalid Secret Manager version response (${error._tag})`),
+        ),
       );
     }
     return Effect.fail(failure(`Secret Manager version request returned ${response.status}`));
