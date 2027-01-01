@@ -171,3 +171,25 @@ _Avoid_: filing, submission, podání (the user files; Kvitbit only exports)
 **Tax Profile**:
 Optional facts about the Workspace's taxpayer (a sole trader) that the DPFDP7 return needs beyond the books: their own name and rodné číslo, filing defaults, CZ-NACE, the spouse and dependent children, and per tax year their invalidity, each child's order and the months each fact held, §15 deductions, and advances paid. No profile means none of them apply. It holds personal and health data, so only owners and admins (`workspace.settings`) read or edit it, and its audit entries name changed fields without values.
 _Avoid_: customer profile, tax settings (it describes the taxpayer, not a Contact)
+
+### Importing
+
+**Import Session**:
+A durable import of files exported from another provider, started by one Member and open until every item is settled. It continues in the background and on any device, and only that Member can see it or act on it.
+_Avoid_: Import job, import attempt (one run of the worker), migration
+
+**Import Item**:
+One contact, document, expense or payment read from the files of an Import Session. A document depends on its contact, and a payment on its document or expense.
+_Avoid_: Row, record (the saved result)
+
+**Held**:
+Of an Import Item: waiting for the Member's decision, together with the items that depend on it. Nothing about it is saved until the decision.
+_Avoid_: Failed, error, skipped
+
+**Matched**:
+Of an Import Item: tied to a record that already exists, by the Member or by proof from an earlier import. The record does not change.
+_Avoid_: Merged, linked, deduplicated
+
+**Already Recorded**:
+Of an imported payment: the target document already has it, so it is left out.
+_Avoid_: Duplicate payment

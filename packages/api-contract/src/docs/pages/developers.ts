@@ -33,6 +33,8 @@ BETTER_AUTH_SECRET=$(openssl rand -hex 32)
 KVITBIT_ENV=development
 KVITBIT_EMAIL_MODE=smtp
 KVITBIT_SMTP_URL=smtp://mailpit:1025
+KVITBIT_SECRETS_KEYS=k1:$(openssl rand -base64 32)
+KVITBIT_SECRETS_ACTIVE_KID=k1
 EOF
 docker compose up -d --build
 docker run -d --name mailpit --network kvitbit_default -p 8025:8025 axllent/mailpit
@@ -98,6 +100,7 @@ export const developersDoc = (guides: ReadonlyArray<DocPage>): DocPage => ({
         `Git ignores ${c(".env")}, and Compose reads it for every command, so ${c("docker compose logs")} and ${c("docker compose down")} also see ${c("BETTER_AUTH_SECRET")}. ${c("docker-compose.yml")} refuses to run without ${c("BETTER_AUTH_SECRET")}.`,
         `${c("KVITBIT_ENV=development")} turns on local defaults: files stay in a Docker volume, sign-up has no bot check, and the app runs at ${c("http://localhost:8080")}. Without it, the container applies production rules and stops when real email, storage, HTTPS, and bot protection settings are missing.`,
         `The SMTP settings send email to Mailpit, which joins the Compose network ${c("kvitbit_default")} as ${c("mailpit")}. Open ${c("http://localhost:8080/sign-up")}, then find the confirmation email in the Mailpit inbox at ${c("http://localhost:8025")}. Follow [Get started](#get-started) with ${c("http://localhost:8080")} as the base URL.`,
+        `Kvitbit encrypts uploaded import files and address-book passwords with ${c("KVITBIT_SECRETS_KEYS")}. Without it, neither works. Keep the key: files and passwords saved with a lost key cannot be read again.`,
         `Do not copy ${c(".env.example")} to ${c(".env")}: its ${c("DATABASE_URL")} points at ${c("localhost")}, which the containers cannot reach. Leave ${c("DATABASE_URL")}, ${c("DATABASE_URL_UNPOOLED")}, and ${c("DATABASE_MIGRATION_URL")} unset in ${c(".env")} and your shell so the sandbox uses its bundled database.`,
         `To use another host port, add ${c("KVITBIT_PORT=8081")} and ${c("APP_ORIGIN=http://localhost:8081")} to ${c(".env")}.`,
         `${c("docker compose logs -f kvitbit")} follows the server log. To remove the sandbox with its database and files, run ${c("docker rm -f mailpit")} and then ${c("docker compose down -v")}.`,

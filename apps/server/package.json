@@ -13,6 +13,7 @@
     "test:suite": ":",
     "test:persistence": "bun test test/persistence",
     "test:http": "bun test test/http",
+    "test:imports": "bun test test/imports",
     "test:mcp": "bun test test/mcp",
     "test:runtime": "bun test test/runtime test/wiring test/analytics.test.ts",
     "test:docs-parity": "bun test parity",

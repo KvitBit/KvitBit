@@ -153,7 +153,14 @@ export {
   attachments,
   expenses,
 } from "./expenses";
-export { importAttempts, importEffects, importEvents } from "./imports";
+export {
+  importAttempts,
+  importEffects,
+  importEvents,
+  importSessionFiles,
+  importSessionItems,
+  importSessions,
+} from "./imports";
 export {
   mcpResourceEvents,
   mcpSessions,
