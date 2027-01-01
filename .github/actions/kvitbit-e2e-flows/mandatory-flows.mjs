@@ -85,8 +85,10 @@ const flowsForStatement = (statement) => {
 };
 
 const flowsForMigration = (sql) => {
-  const statements = splitStatements(sql);
-  if (statements === null || statements.length === 0) return ALL;
+  // Drizzle splits on this literal before Postgres can interpret it as a line comment.
+  const chunks = sql.split("--> statement-breakpoint").map(splitStatements);
+  const statements = chunks.flat();
+  if (statements.includes(null) || statements.length === 0) return ALL;
   return statements.flatMap(flowsForStatement);
 };
 

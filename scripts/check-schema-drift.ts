@@ -132,9 +132,16 @@ export const schemaDrift = Effect.fn("SchemaDrift.check")(function* (
   const path = yield* Path.Path;
   const directory = path.join(copy, migrations);
   const before = yield* readTree(directory);
-  if (before.size === 0) {
+  // The generator reads snapshots, but the migrator only reads sibling SQL files.
+  const snapshots = Arr.filter(before.keys(), (file) => path.basename(file) === "snapshot.json");
+  if (snapshots.length === 0) {
     return yield* SchemaDriftError.make({ message: `No snapshots found in ${migrations}` });
   }
+  const missing = Arr.flatMap(snapshots, (snapshot) => {
+    const sql = path.join(path.dirname(snapshot), "migration.sql");
+    return before.has(sql) ? [] : [`missing ${migrations}/${sql}`];
+  });
+  if (missing.length > 0) return missing;
   const result = yield* run(
     process.execPath,
     ["--no-install", drizzleKit, "generate", "--output", "json"],

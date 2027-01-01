@@ -183,6 +183,12 @@ const mandatory = (...files: ReadonlyArray<PullRequestFile>) =>
   computeMandatoryFlows(files, { changedFiles: files.length, headSha }).flows;
 
 describe("mandatory flows from migrations", () => {
+  test("Drizzle executes both indexes even when its breakpoint shares a line", () => {
+    const sql =
+      'CREATE INDEX "i" ON "documents" ("x");--> statement-breakpoint CREATE INDEX "j" ON "payments" ("y");';
+    expect(mandatory(migration(sql))).toEqual(["invoicing", "payments-reminders"]);
+  });
+
   test.each([
     ['ALTER TABLE "auth"."session" ADD COLUMN "x" text;', ["public-auth"]],
     ['ALTER TABLE "memberships" ADD COLUMN "x" text;', ["workspace-team"]],

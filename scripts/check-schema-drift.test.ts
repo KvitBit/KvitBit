@@ -57,6 +57,19 @@ export const driftProbe = pgTable("drift_probe", { id: text("id") });
   expect(drift).toContain('CREATE TABLE "drift_probe"');
 }, 60_000);
 
+test("rejects a snapshot whose SQL migration is missing", async () => {
+  const orphan = "packages/db/drizzle/20261123175822_init/migration.sql";
+  const drift = await inCopy((copy) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      yield* fs.remove(path.join(copy, orphan));
+      return yield* schemaDrift(copy);
+    }),
+  );
+  expect(drift).toContain(`missing ${orphan}`);
+}, 60_000);
+
 test("rejects a rename without waiting for an answer", async () => {
   const drift = await driftAfter(contacts, Str.replace('text("ico")', 'text("ico_renamed")'));
   expect(drift).toContain("missing_hints");
