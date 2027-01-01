@@ -47,6 +47,7 @@ A path in several rows needs every listed skill. `formal/manifest.json` is the e
 
 ## Verifying
 
+- When changing the schema or business rules, check whether the [E2E fixtures](docs/guides/preview-e2e.md#changing-the-schema-and-fixtures) cover the new behavior. CI validates existing scenarios but cannot detect missing ones. If a scenario is missing, add synthetic inputs and independently calculated expected results, bump the fixture version, and verify the saved data in the disposable preview.
 - Keep each scored TypeScript unit at or below 15 static complexity. CI checks the full tree, and local checks score changed files. Use the Bun version pinned in `package.json` for `bun run coverage && bun run crapload:crap`. The coverage baseline uses that version’s line instrumentation. Each new unit must score at or below 30, and existing scores above 30 must stay within their recorded limits. Reduce complexity or add coverage to fix failures. Do not add production exclusions or raise baseline limits to pass a check.
 
 - Before pushing, run `bun run check:changed`. Use repo-wide checks when requested or required by the formal router. CI runs the full suite.
