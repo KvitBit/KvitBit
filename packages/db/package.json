@@ -21,11 +21,11 @@
   "dependencies": {
     "@kvitbit/domain": "workspace:*",
     "drizzle-orm": "1.0.0-rc.5",
-    "effect": "4.2.1",
+    "effect": "4.2.2",
     "pg": "8.23.1"
   },
   "devDependencies": {
-    "@effect/platform-bun": "4.2.1",
+    "@effect/platform-bun": "4.2.2",
     "@electric-sql/pglite": "0.6.0",
     "@types/pg": "8.23.1",
     "drizzle-kit": "1.0.0-rc.6"

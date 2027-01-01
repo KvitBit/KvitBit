@@ -31,12 +31,12 @@
     "@alchemy.run/github": "2.0.0-beta.88",
     "@alchemy.run/neon": "2.0.0-beta.88",
     "@distilled.cloud/neon": "1.0.0-rc.24",
-    "@effect/platform-bun": "4.2.1",
-    "@effect/platform-node": "4.2.1",
+    "@effect/platform-bun": "4.2.2",
+    "@effect/platform-node": "4.2.2",
     "@kvitbit/config-contract": "workspace:*",
     "@kvitbit/edge-worker": "workspace:*",
     "@kvitbit/mail-forwarder": "workspace:*",
     "alchemy": "2.0.0-beta.88",
-    "effect": "4.2.1"
+    "effect": "4.2.2"
   }
 }
