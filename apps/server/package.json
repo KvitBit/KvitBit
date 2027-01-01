@@ -23,8 +23,8 @@
     "@better-auth/oauth-provider": "1.7.29",
     "@distilled.cloud/gcp": "1.0.0-rc.24",
     "@distilled.cloud/github": "1.0.0-rc.24",
-    "@effect/platform-bun": "4.2.1",
-    "@effect/platform-node": "4.2.1",
+    "@effect/platform-bun": "4.2.2",
+    "@effect/platform-node": "4.2.2",
     "@effect/sql-pg": "4.2.0",
     "@effect/sql-pglite": "4.2.0",
     "@electric-sql/pglite": "0.6.0",
@@ -38,7 +38,7 @@
     "@kvitbit/ui-port": "workspace:*",
     "better-auth": "1.7.30",
     "drizzle-orm": "1.0.0-rc.5",
-    "effect": "4.2.1",
+    "effect": "4.2.2",
     "posthog-node": "^6.8.4"
   },
   "devDependencies": {

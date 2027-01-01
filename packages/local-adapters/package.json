@@ -17,6 +17,6 @@
     "@kvitbit/api-contract": "workspace:*",
     "@kvitbit/domain": "workspace:*",
     "@kvitbit/ui-port": "workspace:*",
-    "effect": "4.2.1"
+    "effect": "4.2.2"
   }
 }
