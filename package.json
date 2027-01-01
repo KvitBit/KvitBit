@@ -124,11 +124,11 @@
     "@babel/parser": "8.1.6",
     "@babel/types": "8.1.3",
     "@biomejs/biome": "2.6.12",
-    "@distilled.cloud/neon": "1.0.0-rc.24",
+    "@distilled.cloud/neon": "1.0.0-rc.25",
     "@effect/language-service": "0.87.5",
     "@effect/openapi-generator": "4.2.0",
     "@effect/platform-bun": "4.2.2",
-    "@effect/tsgo": "0.77.1",
+    "@effect/tsgo": "0.80.0",
     "@kvitbit/alchemy": "workspace:*",
     "@kvitbit/mail-forwarder": "workspace:*",
     "@kvitbit/mobile": "workspace:*",
@@ -148,8 +148,8 @@
     "typescript": "7.0.2"
   },
   "overrides": {
-    "@distilled.cloud/core": "1.0.0-rc.24",
-    "@distilled.cloud/neon": "1.0.0-rc.24",
+    "@distilled.cloud/core": "1.0.0-rc.25",
+    "@distilled.cloud/neon": "1.0.0-rc.25",
     "@op-engineering/op-sqlite": "19.0.7",
     "css-select": "7.0.0",
     "css-what": "8.1.0",
@@ -158,6 +158,7 @@
   },
   "packageManager": "bun@1.4.2",
   "patchedDependencies": {
+    "@distilled.cloud/core@1.0.0-rc.25": "patches/@distilled.cloud%2Fcore@1.0.0-rc.25.patch",
     "@alchemy.run/gcp@2.0.0-beta.88": "patches/@alchemy.run%2Fgcp@2.0.0-beta.88.patch",
     "@alchemy.run/cloudflare@2.0.0-beta.88": "patches/@alchemy.run%2Fcloudflare@2.0.0-beta.88.patch"
   }

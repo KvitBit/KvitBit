@@ -280,11 +280,7 @@ export const authorizeSubscribableUri = ({
 }: {
   readonly caller: MemberCaller;
   readonly uri: string;
-}): boolean =>
-  Option.match(parseSubscribableTarget(uri), {
-    onNone: () => false,
-    onSome: (target) => can(caller, target.action),
-  });
+}): boolean => Option.exists(parseSubscribableTarget(uri), (target) => can(caller, target.action));
 
 /**
  * Validates that `uri` is a supported subscribable resource, checks read scope, and verifies

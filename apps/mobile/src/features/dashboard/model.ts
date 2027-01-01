@@ -144,10 +144,7 @@ const isInitialLoad = <A>(remote: Remote<A>): boolean =>
   remote._tag === "Idle" || (remote._tag === "Loading" && Option.isNone(remote.stale));
 
 const hasKnownValue = <A>(remote: Remote<A>, predicate: (value: A) => boolean): boolean =>
-  Option.match(RemoteOps.value(remote), {
-    onNone: () => false,
-    onSome: predicate,
-  });
+  Option.exists(RemoteOps.value(remote), predicate);
 
 export const isWorkspaceEmpty: {
   (hasExpenses: Remote<boolean>): (documents: Remote<RecentDashboardDocuments>) => boolean;

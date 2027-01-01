@@ -418,6 +418,8 @@ Commit verification and digest updates separately from product fixes.
 
 ## Coverage record
 
+- The cache model, reader model and replay remain in sync at `a6769f6ff`. Both cursor guards still return false for None and compare the same values for Some, including a null read cursor. The bounded models, mutants and replay passed. Bypassing the read guard made the `list_unguarded` test accept a raced record as fresh. Restoring it passed.
+
 - At `8b315aba2`, all ten checks (`local-outbox.{model,replay}`, `local-cache.{model,replay}`, `local-cache-reader.model`, `local-session.{model,replay}`, `local-retention.model`, `local-resume.model`, `local-signins.model`) remain in sync after merging `origin/main` (ADR-0018) with the structured error-logging changes in `engine/{intents,session,sync,writes}.ts`; all seven bounded models with their mutants and all three replay suites (`localOutbox.replay.test.ts` 12/12, `localCache.replay.test.ts` 68/68, `localSession.replay.test.ts` 33/33) passed.
 
 - At `b12dfea60`, all nine checks (`local-outbox.{model,replay}`, `local-cache.{model,replay}`, `local-session.{model,replay}`, `local-retention.model`, `local-resume.model`, `local-signins.model`) remain in sync: `engine/{intents,lookups,session,sync,writes}.ts` only add structured logging on previously dropped error arguments for `no-dropped-error-argument` without changing outbox transitions, cache checkpoints, revocation, retention, or session epochs; all bounded models, mutants, and replays rerun green.

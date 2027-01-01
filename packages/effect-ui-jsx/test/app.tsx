@@ -103,7 +103,6 @@ export const MountAnalytics = Mount.make(
 );
 
 // 3. Child component with required `TrackLike` service + `UiButton` custom element
-// @effect-diagnostics-next-line missingPipeableSignature:off
 export const LikeButton = Html.component({
   name: "LikeButton",
   props: Schema.Struct({ label: Schema.String }),
@@ -150,7 +149,6 @@ const CartMessage = UiSchema.TaggedEnum({
   RequestedAdd: {},
 });
 
-// @effect-diagnostics-next-line missingPipeableSignature:off
 export const CartProvider = Html.component({
   name: "CartProvider",
   model: Schema.Struct({ items: Schema.Finite }),
@@ -166,7 +164,6 @@ export const CartProvider = Html.component({
   },
 });
 
-// @effect-diagnostics-next-line missingPipeableSignature:off
 export const CartBadge = Html.component({
   name: "CartBadge",
   model: Schema.Null,
@@ -209,7 +206,6 @@ export const MountFilter = Mount.make("MountFilter", { args: {} }, (_node: HTMLI
   Effect.succeed(Component.noop),
 );
 
-// @effect-diagnostics-next-line missingPipeableSignature:off
 export const Page = Html.component({
   name: "Page",
   model: Schema.Struct({ filter: Schema.String, lastLikeCount: Schema.Finite }),
