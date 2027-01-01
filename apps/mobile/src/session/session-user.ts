@@ -22,10 +22,10 @@ const sessionResponse = Schema.Struct({
 });
 
 export const readSharedDevice = <Body>(body: Body): boolean =>
-  Option.match(Schema.decodeUnknownOption(sessionResponse)(body), {
-    onNone: () => false,
-    onSome: (parsed) => parsed.sharedDevice === true || parsed.session?.sharedDevice === true,
-  });
+  Option.exists(
+    Schema.decodeUnknownOption(sessionResponse)(body),
+    (parsed) => parsed.sharedDevice === true || parsed.session?.sharedDevice === true,
+  );
 
 export const readSessionUser = <Body>(body: Body): SessionUser | null =>
   Option.match(Schema.decodeUnknownOption(sessionResponse)(body), {

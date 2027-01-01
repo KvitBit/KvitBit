@@ -400,15 +400,15 @@ const applyViews = (
  * cover changes the read missed (formal/local-outbox/LocalCache.tla, CacheCovered).
  */
 const movedSinceRead = (current: Option.Option<Checkpoint>, plan: CachePlan): boolean =>
-  Option.match(plan.readAtCursor, {
-    onNone: () => false,
-    onSome: (cursor) =>
+  Option.exists(
+    plan.readAtCursor,
+    (cursor) =>
       cursor === null ||
       current.pipe(
         Option.map((c) => c.cursor),
         Option.getOrNull,
       ) !== cursor,
-  });
+  );
 
 const guardView = (
   current: Option.Option<Checkpoint>,
@@ -432,14 +432,14 @@ const guardView = (
 };
 
 const checkpointRaced = (current: Option.Option<Checkpoint>, plan: CachePlan): boolean =>
-  Option.match(plan.checkpointAfter, {
-    onNone: () => false,
-    onSome: (cursor) =>
+  Option.exists(
+    plan.checkpointAfter,
+    (cursor) =>
       current.pipe(
         Option.map((c) => c.cursor),
         Option.getOrNull,
       ) !== cursor,
-  });
+  );
 
 const stalePutLookup = (
   lookup: LookupSnapshot | undefined,
