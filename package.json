@@ -133,7 +133,7 @@
     "@kvitbit/mail-forwarder": "workspace:*",
     "@kvitbit/mobile": "workspace:*",
     "@playwright/test": "1.65.1",
-    "@types/bun": "1.4.5",
+    "@types/bun": "1.5.0",
     "@types/pg": "8.23.1",
     "altcha-lib": "2.10.0",
     "crapload": "github:totalolage/crapload",
