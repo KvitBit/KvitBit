@@ -9,7 +9,7 @@ diff --git a/src/protocol-http.ts b/src/protocol-http.ts
 @@ -873,3 +873,3 @@
   */
 -export const encodeLabel = (
-+const encodeLabelEffect = (
++export const encodeLabelEffect = (
    member: string,
 @@ -891,1 +891,9 @@
  };
@@ -33,19 +33,21 @@ diff --git a/lib/protocol-http.d.ts b/lib/protocol-http.d.ts
   */
 +export declare const invalidLabel: (member: string, value: unknown, greedy?: boolean, optional?: boolean) => InvalidInput | undefined;
  export declare const checkLabel: (member: string, value: unknown, greedy?: boolean, optional?: boolean) => Effect.Effect<void, InvalidInput>;
-@@ -162,3 +163,3 @@
+@@ -162,3 +163,4 @@
   */
 -export declare const encodeLabel: (member: string, value: unknown, greedy?: boolean, optional?: boolean) => Effect.Effect<string, InvalidInput>;
++export declare const encodeLabelEffect: (member: string, value: unknown, greedy?: boolean, optional?: boolean) => Effect.Effect<string, InvalidInput>;
 +export declare const encodeLabel: (member: string, value: unknown, greedy?: boolean, optional?: boolean) => string | InvalidInput;
  /**
 diff --git a/lib/protocol-http.js b/lib/protocol-http.js
 --- a/lib/protocol-http.js
 +++ b/lib/protocol-http.js
-@@ -1 +1,9 @@
+@@ -1 +1,10 @@
 -export { protocol_http$InvalidInput as InvalidInput, protocol_http$binaryBodySymbol as binaryBodySymbol, protocol_http$buildRequest as buildRequest, protocol_http$checkLabel as checkLabel, protocol_http$encodeLabel as encodeLabel, protocol_http$getAnn as getAnn, protocol_http$getPropAnn as getPropAnn, protocol_http$getProps as getProps, protocol_http$hasPropAnn as hasPropAnn, protocol_http$invalidHostLabel as invalidHostLabel, protocol_http$invalidHostLabelConfig as invalidHostLabelConfig, protocol_http$isHostLabel as isHostLabel, protocol_http$isOpaqueValue as isOpaqueValue, protocol_http$makeRequest as makeRequest, protocol_http$mapKeys as mapKeys, protocol_http$mapKeysByDictionary as mapKeysByDictionary, protocol_http$mapsVerbatim as mapsVerbatim, protocol_http$matchTypedError as matchTypedError, protocol_http$matchesExpression as matchesExpression, protocol_http$nameOf as nameOf, protocol_http$originFromConfig as originFromConfig, protocol_http$resolveNode as resolveNode, protocol_http$responseErrorFields as responseErrorFields, protocol_http$responseHeaderMembers as responseHeaderMembers, protocol_http$unsendable as unsendable, protocol_http$withResponseHeaders as withResponseHeaders } from "./_bundle/rest.js";
 +export { protocol_http$InvalidInput as InvalidInput, protocol_http$binaryBodySymbol as binaryBodySymbol, protocol_http$buildRequest as buildRequest, protocol_http$checkLabel as checkLabel, protocol_http$getAnn as getAnn, protocol_http$getPropAnn as getPropAnn, protocol_http$getProps as getProps, protocol_http$hasPropAnn as hasPropAnn, protocol_http$invalidHostLabel as invalidHostLabel, protocol_http$invalidHostLabelConfig as invalidHostLabelConfig, protocol_http$isHostLabel as isHostLabel, protocol_http$isOpaqueValue as isOpaqueValue, protocol_http$makeRequest as makeRequest, protocol_http$mapKeys as mapKeys, protocol_http$mapKeysByDictionary as mapKeysByDictionary, protocol_http$mapsVerbatim as mapsVerbatim, protocol_http$matchTypedError as matchTypedError, protocol_http$matchesExpression as matchesExpression, protocol_http$nameOf as nameOf, protocol_http$originFromConfig as originFromConfig, protocol_http$resolveNode as resolveNode, protocol_http$responseErrorFields as responseErrorFields, protocol_http$responseHeaderMembers as responseHeaderMembers, protocol_http$unsendable as unsendable, protocol_http$withResponseHeaders as withResponseHeaders } from "./_bundle/rest.js";
 +import * as Effect from "effect/Effect";
 +import { protocol_http$checkLabel as checkLabel, protocol_http$encodeLabel as encodeLabelEffect } from "./_bundle/rest.js";
++export { encodeLabelEffect };
 +const syncLabel = (effect) => Effect.runSync(Effect.match(effect, {
 +  onFailure: (error) => error,
 +  onSuccess: (value) => value,

@@ -1,0 +1,16 @@
+diff --git a/src/credential-providers/from-metadata-server.ts b/src/credential-providers/from-metadata-server.ts
+--- a/src/credential-providers/from-metadata-server.ts
++++ b/src/credential-providers/from-metadata-server.ts
+@@ -7,3 +7,3 @@
+ import * as EffectConfig from "@distilled.cloud/core/config";
+-import { encodeLabel, originFromConfig } from "@distilled.cloud/core/protocol-http";
++import { encodeLabelEffect as encodeLabel, originFromConfig } from "@distilled.cloud/core/protocol-http";
+ import * as Duration from "effect/Duration";
+diff --git a/src/protocol.ts b/src/protocol.ts
+--- a/src/protocol.ts
++++ b/src/protocol.ts
+@@ -43,3 +43,3 @@
+ import {
+-  encodeLabel,
++  encodeLabelEffect as encodeLabel,
+   getAnn,
