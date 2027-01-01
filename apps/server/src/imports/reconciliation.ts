@@ -108,15 +108,20 @@ export const maintainImports = Effect.fn("Import.maintain")(function* (sql: SqlC
 
 // Run on the API fleet so the Cloud Run alert sees expired workers even when
 // nobody checks status. The conditional update elects a single reporter.
+// The warning carries the SqlError reason class; the logger drops its message.
 export const monitorImportLeases = (sql: SqlClient.SqlClient) =>
   expireAttempts(sql).pipe(
-    Effect.catch(() =>
-      emitMissingTerminalEvidence({
-        operation: "imports.execute",
-        observationSource: "reconciliation",
-        failureClass: "unavailable",
-        reason: "database",
-      }),
+    Effect.catch((error) =>
+      Effect.logWarning("Import lease check failed", error).pipe(
+        Effect.andThen(
+          emitMissingTerminalEvidence({
+            operation: "imports.execute",
+            observationSource: "reconciliation",
+            failureClass: "unavailable",
+            reason: "database",
+          }),
+        ),
+      ),
     ),
     Effect.delay(Duration.minutes(1)),
     Effect.forever,

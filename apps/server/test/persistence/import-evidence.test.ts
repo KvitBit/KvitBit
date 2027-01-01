@@ -1,7 +1,11 @@
 import { expect, test } from "bun:test";
 import { Conflict, type MemberCaller, Unavailable, UserId } from "@kvitbit/domain/contract";
+import * as Arr from "effect/Array";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
+import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import { ImportWrite, witnessCommit } from "../../src/imports/commit";
@@ -9,6 +13,7 @@ import { coordinate } from "../../src/imports/coordinator";
 import { admit, journal, lookup, prepare } from "../../src/imports/journal";
 import { monitorImportLeases } from "../../src/imports/reconciliation";
 import { DiagnosticSignalSink } from "../../src/logging/diagnostics";
+import { makeServerLogger } from "../../src/logging/logger";
 import { runStore, seedWorkspace } from "./support";
 
 const fixture = Effect.gen(function* () {
@@ -538,6 +543,47 @@ test(
         expect(signals).toEqual(["attempt_unresolved"]);
         const rows = yield* sql`select state from import_attempts where id=${id}`;
         expect(rows).toEqual([{ state: "unresolved" }]);
+      }),
+    ),
+  30000,
+);
+
+test(
+  "a failed lease check logs the SQL failure class without its message",
+  () =>
+    runStore(
+      Effect.gen(function* () {
+        const { sql } = yield* fixture;
+        yield* sql`alter table import_attempts rename column lease to lease_renamed`;
+        const signals: string[] = [];
+        const logs: string[] = [];
+        yield* Effect.gen(function* () {
+          yield* monitorImportLeases(sql);
+          yield* TestClock.adjust("1 minute");
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(
+            Layer.merge(
+              TestClock.layer(),
+              Logger.layer([
+                makeServerLogger({ format: "json", write: (line) => logs.push(line) }),
+              ]),
+            ),
+          ),
+          Effect.provideService(DiagnosticSignalSink, {
+            emit: ({ signal }) =>
+              Effect.sync(() => {
+                signals.push(signal);
+              }),
+          }),
+        );
+        expect(signals).toEqual(["missing_terminal_evidence"]);
+        const warnings = Arr.filter(logs, Str.includes("Import lease check failed"));
+        expect(warnings).toHaveLength(1);
+        expect(warnings[0]).toContain('"SqlError"');
+        expect(warnings[0]).toContain('"SqlSyntaxError"');
+        expect(warnings[0]).not.toContain("does not exist");
+        expect(warnings[0]).not.toContain("clock_timestamp");
       }),
     ),
   30000,
