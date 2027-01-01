@@ -73,7 +73,7 @@
   },
   "devDependencies": {
     "@effect/platform-bun": "4.2.1",
-    "@effect/sql-sqlite-bun": "4.2.0",
+    "@effect/sql-sqlite-bun": "4.2.2",
     "@happy-dom/global-registrator": "^21.0.4",
     "@playwright/test": "1.65.1",
     "@types/react": "^19.3.3",
