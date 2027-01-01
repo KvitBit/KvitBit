@@ -253,10 +253,7 @@ export const parseCzechAmount = (raw: string): ParsedAmount | null => {
 };
 
 export const isPositiveAmount = (amount: string): boolean =>
-  Option.match(BigDecimal.fromString(amount), {
-    onNone: () => false,
-    onSome: (value) => BigDecimal.isGreaterThan(value, ZERO),
-  });
+  Option.exists(BigDecimal.fromString(amount), (value) => BigDecimal.isGreaterThan(value, ZERO));
 
 export const formatSignedAmount = (parsed: ParsedAmount): string =>
   isPositiveAmount(parsed.amount) && parsed.sign === -1 ? `-${parsed.amount}` : parsed.amount;
