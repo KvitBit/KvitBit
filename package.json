@@ -79,7 +79,7 @@
     "coverage": "bun scripts/turbo-run.ts coverage --concurrency=2 && bun run coverage:merge:uncached",
     "coverage:merge:uncached": "bun scripts/coverage.ts --merge",
     "e2e:preview": "bunx playwright test --config e2e/playwright.config.ts",
-    "test:e2e-flows": "bun test scripts/e2e-preview/flows.test.ts scripts/e2e-preview/publish-status.test.ts scripts/e2e-preview/neon-branch.test.ts e2e/helpers/db-expiry.test.ts e2e/helpers/pdf.test.ts e2e/helpers/qr.test.ts e2e/helpers/ui-sdk.test.ts",
+    "test:e2e-flows": "bun test scripts/e2e-preview/ensure-template.test.ts e2e/fixtures/synthetic-business.test.ts scripts/e2e-preview/flows.test.ts scripts/e2e-preview/publish-status.test.ts scripts/e2e-preview/neon-branch.test.ts e2e/helpers/db-expiry.test.ts e2e/helpers/pdf.test.ts e2e/helpers/qr.test.ts e2e/helpers/ui-sdk.test.ts",
     "typecheck:e2e": "effect-tsgo tsc -p e2e/tsconfig.json",
     "test:issue-pool": "bun test scripts/issue-pool",
     "test:legislation-watch": "bun test scripts/legislation-watch",
@@ -115,7 +115,7 @@
     "mutants:domain:changed": "bun scripts/run-mutants.ts domain --in-diff-range origin/main...HEAD",
     "mutants:domain:uncached": "bun --cwd packages/domain mutant-cafe --tsconfig tsconfig.mutants.json",
     "prepare": "if [ -f .githooks/install.sh ]; then sh .githooks/install.sh; fi",
-    "test:static-checks": "bun test scripts/check-changed.test.ts scripts/check-config-paths.test.ts scripts/crapload-config.test.ts scripts/check-migration-compat.test.ts scripts/check-contraction-soak.test.ts scripts/check-openapi-compat.test.ts scripts/check-ts-directives.test.ts scripts/release/mobile-auto-release.test.ts",
+    "test:static-checks": "bun test scripts/check-schema-drift.test.ts scripts/check-changed.test.ts scripts/check-config-paths.test.ts scripts/crapload-config.test.ts scripts/check-migration-compat.test.ts scripts/check-contraction-soak.test.ts scripts/check-openapi-compat.test.ts scripts/check-ts-directives.test.ts scripts/release/mobile-auto-release.test.ts",
     "check:config-paths": "bun scripts/check-config-paths.ts",
     "check:ts-directives": "bun scripts/check-ts-directives.mjs",
     "check:cycles": "bun scripts/check-import-cycles.mjs apps packages infra formal scripts lint"

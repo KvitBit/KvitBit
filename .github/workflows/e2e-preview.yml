@@ -90,7 +90,8 @@ jobs:
       - name: Checkout trusted control plane
         uses: actions/checkout@v7
         with:
-          ref: ${{ github.workflow_sha }}
+          # A queued run may predate migrations already on the template.
+          ref: refs/heads/main
           persist-credentials: false
 
       # The PR may have moved on while this job waited for its turn.
@@ -112,6 +113,13 @@ jobs:
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
+
+      - name: Verify and refresh the E2E template
+        env:
+          KVITBIT_DB_MIGRATION_OWNER_URL: ${{ secrets.E2E_TEMPLATE_DATABASE_URL }}
+          TEMPLATE_BRANCH: ${{ vars.E2E_NEON_TEMPLATE_BRANCH_ID }}
+          TEMPLATE_PROJECT: ${{ vars.E2E_NEON_PROJECT_ID }}
+        run: bash scripts/e2e-preview/ensure-template.sh
 
       - name: Authenticate to preview GCP project (OIDC)
         uses: google-github-actions/auth@v3

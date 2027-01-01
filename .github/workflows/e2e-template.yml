@@ -7,6 +7,7 @@ on:
       - packages/db/drizzle/**
       - apps/server/src/migrate.ts
       - packages/adapters/src/jobs/**
+      - scripts/e2e-preview/ensure-template.sh
       - bun.lock
       - .github/workflows/e2e-template.yml
   workflow_dispatch:
@@ -27,6 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: refs/heads/main
           persist-credentials: false
       - uses: oven-sh/setup-bun@v2
         with:
@@ -37,18 +39,4 @@ jobs:
           KVITBIT_DB_MIGRATION_OWNER_URL: ${{ secrets.E2E_TEMPLATE_DATABASE_URL }}
           TEMPLATE_BRANCH: ${{ vars.E2E_NEON_TEMPLATE_BRANCH_ID }}
           TEMPLATE_PROJECT: ${{ vars.E2E_NEON_PROJECT_ID }}
-        run: |
-          set -euo pipefail
-          test "${TEMPLATE_PROJECT:?}" != hidden-hall-00717862
-          : "${TEMPLATE_BRANCH:?}" "${KVITBIT_DB_MIGRATION_OWNER_URL:?}"
-          bun - <<'JS'
-          import { SQL } from "bun";
-          const db = new SQL(process.env.KVITBIT_DB_MIGRATION_OWNER_URL);
-          const [target] = await db`SELECT current_setting('neon.branch_id') AS branch,
-            current_setting('neon.project_id') AS project`;
-          await db.close();
-          if (target.branch !== process.env.TEMPLATE_BRANCH || target.project !== process.env.TEMPLATE_PROJECT) {
-            throw new Error("Template database does not match the E2E project and branch");
-          }
-          JS
-          bun apps/server/src/migrate.ts
+        run: bash scripts/e2e-preview/ensure-template.sh
