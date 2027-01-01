@@ -115,12 +115,7 @@ export interface DocumentFacts {
 }
 
 export type DocumentDifference =
-  | "number"
-  | "customer"
-  | "currency"
-  | "issuedOn"
-  | "dueOn"
-  | "total";
+  "number" | "customer" | "currency" | "issuedOn" | "dueOn" | "total";
 
 /** The fields a person should look at, in the order the comparison shows them. */
 export const documentDifferences = ({
