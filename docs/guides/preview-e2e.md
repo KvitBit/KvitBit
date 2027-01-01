@@ -1,6 +1,6 @@
 # Disposable Preview E2E Guide
 
-Kvitbit runs full-stack Playwright E2E tests against **dedicated disposable prod-mirror preview deployments** in the isolated `kvitbit-preview` GCP project, paired with ephemeral schema-only Neon branches and an in-preview Mailpit SMTP sink.
+Kvitbit runs full-stack Playwright E2E tests against **dedicated disposable prod-mirror preview deployments** in the isolated `kvitbit-preview` GCP project, paired with disposable Neon forks of the migrated E2E template and an in-preview Mailpit SMTP sink.
 
 The workflow builds the candidate image in a separate job. The deploy job installs dependencies and runs provisioning, migrations, cleanup, and status publication from the workflow revision. It runs candidate Playwright in a container with the disposable database and mailbox connection settings.
 
@@ -30,9 +30,17 @@ Every pull request must include a `## E2E flows` section listing one of:
 
 Editing a PR description to add flow tags on the same head SHA dispatches **only the missing flows** (`Kvitbit E2E` commit status tracks passed flow short-codes).
 
+## Neon template
+
+The GitHub environment `preview-e2e` selects the dedicated KvitBit E2E project with `E2E_NEON_PROJECT_ID` and its `e2e-template` branch with `E2E_NEON_TEMPLATE_BRANCH_ID`. Keep `E2E_TEMPLATE_DATABASE_URL` pointed at that branch’s direct owner endpoint. The preview API key must have access to the E2E project. Never use a production branch as the template.
+
+A fork inherits the template owner password. The preview helper rotates it on the verified child and checks both connection URLs before passing them to the candidate image. If rotation fails, discard the child. Never pass the template URL to a candidate.
+
+Only trusted main migrations run on the template. The template retains Drizzle and Effect Cluster journals. Playwright creates synthetic users and workspaces inside each fork. The candidate runs migrations again on its fork, skipping applied hashes. To recover a missed template update, run the Neon E2E template workflow on main. A PR that predates a migration already on the template may need to update its branch.
+
 ## One preview at a time
 
-Previews share a Neon project and its quota with production, so only one preview environment exists at a time. PR, nightly and manual runs build their images in parallel. Their `preview-e2e` jobs then wait in one queue (`concurrency` with `queue: max`). GitHub holds up to 100 waiting jobs in a queue and cancels any beyond that. A waiting job does not use a runner or its 45-minute timeout.
+The preview jobs and template migrations share a queue so a fork cannot capture a partially migrated template. PR, nightly and manual runs build their images in parallel. Their `preview-e2e` jobs then wait in one queue (`concurrency` with `queue: max`). GitHub holds up to 100 waiting jobs in a queue and cancels any beyond that. A waiting job does not use a runner or its 45-minute timeout.
 
 When its turn comes, a job first checks its PR. If the PR has a newer head SHA or is no longer open, the job fails before it creates a preview. A replaced SHA gets a "superseded" status. If you reopen a closed PR, rerun the failed job.
 

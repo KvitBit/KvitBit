@@ -1,0 +1,54 @@
+name: Neon E2E template
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - packages/db/drizzle/**
+      - apps/server/src/migrate.ts
+      - packages/adapters/src/jobs/**
+      - bun.lock
+      - .github/workflows/e2e-template.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  migrate:
+    if: github.repository_id == '1467990305' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: preview-e2e
+    timeout-minutes: 15
+    concurrency:
+      group: kvitbit-preview-environment
+      cancel-in-progress: false
+      queue: max
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+      - run: bun install --frozen-lockfile
+      - name: Apply main migrations to the E2E template
+        env:
+          KVITBIT_DB_MIGRATION_OWNER_URL: ${{ secrets.E2E_TEMPLATE_DATABASE_URL }}
+          TEMPLATE_BRANCH: ${{ vars.E2E_NEON_TEMPLATE_BRANCH_ID }}
+          TEMPLATE_PROJECT: ${{ vars.E2E_NEON_PROJECT_ID }}
+        run: |
+          set -euo pipefail
+          test "${TEMPLATE_PROJECT:?}" != hidden-hall-00717862
+          : "${TEMPLATE_BRANCH:?}" "${KVITBIT_DB_MIGRATION_OWNER_URL:?}"
+          bun - <<'JS'
+          import { SQL } from "bun";
+          const db = new SQL(process.env.KVITBIT_DB_MIGRATION_OWNER_URL);
+          const [target] = await db`SELECT current_setting('neon.branch_id') AS branch,
+            current_setting('neon.project_id') AS project`;
+          await db.close();
+          if (target.branch !== process.env.TEMPLATE_BRANCH || target.project !== process.env.TEMPLATE_PROJECT) {
+            throw new Error("Template database does not match the E2E project and branch");
+          }
+          JS
+          bun apps/server/src/migrate.ts
