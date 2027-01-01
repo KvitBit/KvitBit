@@ -2,8 +2,7 @@ import type { ImportFile } from "@kvitbit/ui-port/view-models";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { getDocumentAsync } from "expo-document-picker";
-import { cacheDirectory, deleteAsync, writeAsStringAsync } from "expo-file-system/legacy";
-import { shareAsync } from "expo-sharing";
+import { deleteAsync } from "expo-file-system/legacy";
 import { decodeImportExport } from "./import-encoding";
 
 export interface PickedImportFile extends ImportFile {
@@ -18,10 +17,10 @@ class ImportFileUnavailable extends Schema.TaggedError<
 const fileOperation = <A>(run: () => Promise<A>) =>
   Effect.tryPromise({ try: run, catch: (cause) => ImportFileUnavailable.make({ cause }) });
 
-export const pickImportFiles = Effect.fn("imports.pickNativeFiles")(function* () {
+const pickDocuments = Effect.fn("imports.pickNativeDocuments")(function* (multiple: boolean) {
   const { File } = yield* fileOperation(() => import("expo-file-system"));
   const picked = yield* fileOperation(() =>
-    getDocumentAsync({ multiple: true, copyToCacheDirectory: true }),
+    getDocumentAsync({ multiple, copyToCacheDirectory: true }),
   );
   if (picked.canceled) return [];
   const cleanup = Effect.forEach(
@@ -40,9 +39,11 @@ export const pickImportFiles = Effect.fn("imports.pickNativeFiles")(function* ()
   ).pipe(Effect.ensuring(cleanup));
 });
 
-export const shareImportReport = Effect.fn("imports.shareNativeReport")(function* (csv: string) {
-  if (cacheDirectory === null) return yield* ImportFileUnavailable.make({});
-  const uri = `${cacheDirectory}import-report.csv`;
-  yield* fileOperation(() => writeAsStringAsync(uri, csv));
-  yield* fileOperation(() => shareAsync(uri, { mimeType: "text/csv" }));
+export const pickImportFiles = Effect.fn("imports.pickNativeFiles")(function* () {
+  return yield* pickDocuments(true);
+});
+
+export const pickReplacementFile = Effect.fn("imports.pickNativeReplacementFile")(function* () {
+  const files = yield* pickDocuments(false);
+  return files[0] ?? null;
 });

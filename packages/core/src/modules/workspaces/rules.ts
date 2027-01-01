@@ -69,8 +69,10 @@ export const decodeInput: {
     value: Schema.Unknown["Type"],
     path: ReadonlyArray<string | number> = [],
   ): Effect.Effect<A, Invalid> =>
-    Effect.mapError(Schema.decodeUnknownEffect(schema)(value), () =>
-      invalid(path, "request.malformed"),
+    Effect.catch(Schema.decodeUnknownEffect(schema)(value), (error) =>
+      Effect.logDebug("Workspace input did not decode", error).pipe(
+        Effect.andThen(Effect.fail(invalid(path, "request.malformed"))),
+      ),
     ),
 );
 

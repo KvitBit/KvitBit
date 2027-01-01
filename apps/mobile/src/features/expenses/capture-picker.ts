@@ -64,7 +64,10 @@ const assetToLocalFile = Effect.fn("CapturePicker.readAsset")(
       Effect.map(({ file }) => file),
       Effect.catchIf(
         (error) => Schema.is(InvalidReceipt)(error.cause) && error.cause.issue === "too_large",
-        () => Effect.succeed({ ...source, size: ATTACHMENT_MAX_BYTES + 1, sha256: "" }),
+        (error) =>
+          Effect.logDebug("Receipt exceeds the attachment size limit", error).pipe(
+            Effect.as({ ...source, size: ATTACHMENT_MAX_BYTES + 1, sha256: "" }),
+          ),
       ),
     );
   },
@@ -159,7 +162,11 @@ export const defaultReceiptPicker: ReceiptPicker = {
         cameraType: ImagePicker.CameraType.back,
         quality: 0.85,
       }),
-    ).pipe(Effect.catchIf(isMissingCameraApp, () => Effect.succeed(null)));
+    ).pipe(
+      Effect.catchIf(isMissingCameraApp, (error) =>
+        Effect.logDebug("No camera app; using the in-app camera", error).pipe(Effect.as(null)),
+      ),
+    );
     if (result === null) return yield* takeWithInAppCamera();
     return yield* readAssets(result, (index) => `receipt-${index + 1}.jpg`, "image/jpeg");
   }, runPicker("Camera unavailable")),

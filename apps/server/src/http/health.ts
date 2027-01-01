@@ -37,11 +37,13 @@ export const HealthRoutesLive = HttpRouter.use(
             { status: 200, headers: { "cache-control": "no-store" } },
           ),
         ),
-        Effect.catchCause(() =>
-          Effect.succeed(
-            HttpServerResponse.jsonUnsafe(
-              { status: "unavailable" },
-              { status: 503, headers: { "cache-control": "no-store" } },
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Readiness check failed", cause).pipe(
+            Effect.as(
+              HttpServerResponse.jsonUnsafe(
+                { status: "unavailable" },
+                { status: 503, headers: { "cache-control": "no-store" } },
+              ),
             ),
           ),
         ),

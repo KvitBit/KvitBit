@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { loadStackConfig } from "../config";
-import { failure } from "./support";
+import { failureWith } from "./support";
 
 const cloudflareAccountIdPattern = /^[a-f0-9]{32}$/i;
 
@@ -43,5 +43,5 @@ export const releaseConfigurationFingerprint = Effect.fn(
     ]);
     return `sha256:${new Bun.CryptoHasher("sha256").update(normalized).digest("hex")}`;
   },
-  Effect.mapError(() => failure("Invalid effective release configuration")),
+  Effect.mapError(failureWith("Invalid effective release configuration")),
 );

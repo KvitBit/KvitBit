@@ -89,7 +89,7 @@ export const editorWrite =
     return store.discard(scope, written.intent.id, written.intent.requestKey).pipe(
       Effect.catchIf(
         (discardErr) => discardErr._tag !== "PendingSync",
-        () => Effect.void,
+        (discardErr) => Effect.logWarning("Discarding a rejected local intent failed", discardErr),
       ),
       Effect.andThen(Effect.fail(written.error)),
     );
