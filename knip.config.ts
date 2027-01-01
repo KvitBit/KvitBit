@@ -21,7 +21,7 @@ export default {
     ".": {
       entry: [
         ".github/actions/kvitbit-e2e-flows/{cli,publish-status}.mjs",
-        ".github/actions/kvitbit-e2e-flows/flows.d.mts",
+        ".github/actions/kvitbit-e2e-flows/{flows,mandatory-flows}.d.mts",
         "lint/**/*.test.ts",
         "scripts/**/*.test.{ts,mjs}",
         "scripts/dependency-updates/plan.mjs",

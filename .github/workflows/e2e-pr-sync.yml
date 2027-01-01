@@ -3,10 +3,12 @@ name: Kvitbit E2E PR flows
 # Validates the required `## E2E flows` section whenever an open PR is opened,
 # edited, reopened, marked ready for review, or pushed (`synchronize`), and
 # dispatches targeted disposable preview E2E flows for any missing flows on the
-# current head SHA.
+# current head SHA. Database and E2E fixture changes add mandatory flows that the
+# description cannot remove, including with `none` (mandatory-flows.mjs).
 #
 # Runs on `pull_request` (public repos restrict `pull_request_target` by default)
-# and checks out only the trusted parser from the base branch without running PR code.
+# and checks out only the trusted parser from the default branch without running PR code.
+# A stacked PR's base branch is not protected, so its copy of the parser is not trusted.
 on:
   pull_request:
     types: [opened, edited, reopened, ready_for_review, synchronize]
@@ -33,7 +35,7 @@ jobs:
       - name: Checkout trusted E2E flow parser (never PR code)
         uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.pull_request.base.ref }}
+          ref: ${{ github.event.repository.default_branch }}
           path: .kvitbit-e2e-flows
           persist-credentials: false
           sparse-checkout: .github/actions/kvitbit-e2e-flows

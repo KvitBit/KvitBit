@@ -109,6 +109,11 @@
     },
     "//#test:e2e-flows": {
       "inputs": [
+        "scripts/e2e-preview/ensure-template.*",
+        "packages/db/drizzle/*/migration.sql",
+        "packages/db/src/schema/{documents,workspaces}.ts",
+        ".github/workflows/e2e-pr-sync.yml",
+        "e2e/fixtures/**",
         "scripts/e2e-preview/flows.test.ts",
         "scripts/e2e-preview/publish-status.test.ts",
         "scripts/e2e-preview/neon-branch.test.ts",
@@ -1527,6 +1532,11 @@
         "infra/alchemy/src/release/migration-contracts.ts",
         "scripts/check-openapi-compat*.ts",
         "scripts/check-schema-backcompat.ts",
+        "scripts/check-schema-drift*.ts",
+        "packages/db/{package.json,tsconfig.json,drizzle.config.ts}",
+        "packages/db/{src,drizzle}/**",
+        "packages/domain/package.json",
+        "packages/domain/src/**",
         "packages/api-contract/src/**",
         "scripts/coverage.ts",
         "scripts/crapload-crap.ts",

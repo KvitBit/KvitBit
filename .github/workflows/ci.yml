@@ -129,6 +129,9 @@ jobs:
           else
             bun scripts/check-migration-compat.ts --all
           fi
+      - name: Check database schema drift
+        timeout-minutes: 3
+        run: bun scripts/check-schema-drift.ts
       - name: Check OpenAPI compatibility
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}

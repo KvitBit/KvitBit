@@ -3,6 +3,7 @@ import process from "node:process";
 import {
   computeMissingFlows,
   formatPassedStatusDescription,
+  KVITBIT_E2E_FLOW_IDS,
   KVITBIT_E2E_STATUS_CONTEXT,
   KVITBIT_E2E_SUPERSEDED_DESCRIPTION,
   parseFlowsInput,
@@ -11,6 +12,7 @@ import {
   sortUniqueFlowIds,
 } from "./flows.mjs";
 import { ghApi, ghWorkflowDispatch } from "./gh.mjs";
+import { computeMandatoryFlows } from "./mandatory-flows.mjs";
 
 const repo = `repos/${process.env.GITHUB_REPOSITORY}`;
 const runUrl = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`;
@@ -50,71 +52,168 @@ const readFlowStates = async (sha) => {
   return states;
 };
 
-const reconcile = async (sha, body) => {
-  const parsed = parsePrBodyE2EFlows(body);
-  if (!parsed.ok) {
-    await postStatus(sha, "failure", "Invalid or missing ## E2E flows in PR description");
-    return;
+const FILES_PER_PAGE = 100;
+const MAX_FILE_PAGES = 30;
+const MAX_ATTEMPTS = 5;
+
+const readPull = (prNumber) => ghApi(`${repo}/pulls/${prNumber}`);
+// The inputs that decide which files a PR changes. A retarget keeps the head SHA.
+const revisionOf = (pr) => `${pr.head.sha} ${pr.base.ref} ${pr.base.sha} ${pr.changed_files}`;
+
+let latestMandatory = { revision: "", flows: [], reasons: [] };
+const readMandatoryFlows = async (prNumber, pr) => {
+  const revision = revisionOf(pr);
+  // Status contexts belong to a commit. A second PR against a different base must
+  // never publish a weaker verdict on the same head.
+  const related = await ghApi(`${repo}/commits/${pr.head.sha}/pulls?per_page=100`);
+  if (
+    !Array.isArray(related) ||
+    related.length >= 100 ||
+    related.some(
+      (other) =>
+        other.state === "open" &&
+        other.head.sha === pr.head.sha &&
+        String(other.number) !== String(prNumber),
+    )
+  ) {
+    return {
+      flows: KVITBIT_E2E_FLOW_IDS,
+      reasons: [{ path: "(shared or ambiguous PR head)", flows: "all" }],
+    };
   }
-  const states = await readFlowStates(sha);
+  if (latestMandatory.revision === revision) return latestMandatory;
+  const files = [];
+  for (let page = 1; page <= MAX_FILE_PAGES; page += 1) {
+    const batch = await ghApi(
+      `${repo}/pulls/${prNumber}/files?per_page=${FILES_PER_PAGE}&page=${page}`,
+    );
+    if (!Array.isArray(batch)) break;
+    files.push(...batch);
+    if (batch.length < FILES_PER_PAGE) break;
+  }
+  const { flows, reasons } = computeMandatoryFlows(files, {
+    changedFiles: pr.changed_files,
+    headSha: pr.head.sha,
+  });
+  latestMandatory = { revision, flows, reasons };
+  return latestMandatory;
+};
+
+/** One consistent view of the PR: its body, and the flows its author and its files require. */
+const readPlan = async (prNumber) => {
+  let pr = await readPull(prNumber);
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
+    const mandatory = await readMandatoryFlows(prNumber, pr);
+    const latest = await readPull(prNumber);
+    if (revisionOf(latest) === revisionOf(pr)) {
+      const parsed = parsePrBodyE2EFlows(latest.body ?? "");
+      return {
+        pr: latest,
+        parsed,
+        mandatory,
+        required: parsed.ok ? sortUniqueFlowIds([...parsed.selected, ...mandatory.flows]) : [],
+      };
+    }
+    pr = latest;
+  }
+  throw new Error(`PR #${prNumber} kept changing while its files were read`);
+};
+
+const judge = (plan, states) => {
+  if (!plan.parsed.ok) {
+    return {
+      state: "failure",
+      description:
+        "Invalid or missing ## E2E flows in PR description; list valid flows, all, or none",
+    };
+  }
   const passed = sortUniqueFlowIds(
     [...states].filter(([, state]) => state === "success").map(([flow]) => flow),
   );
-  const missing = computeMissingFlows(parsed.selected, passed);
+  const missing = computeMissingFlows(plan.required, passed);
   if (missing.length === 0) {
-    await postStatus(sha, "success", formatPassedStatusDescription(passed));
-  } else if (
-    missing.some((flow) => states.get(flow) === "failure" || states.get(flow) === "error")
-  ) {
-    await postStatus(sha, "failure", "Selected preview E2E flows failed");
-  } else {
-    await postStatus(sha, "pending", "Waiting for selected preview E2E flows");
+    return { state: "success", description: formatPassedStatusDescription(passed) };
   }
+  return missing.some((flow) => states.get(flow) === "failure" || states.get(flow) === "error")
+    ? { state: "failure", description: "Required preview E2E flows failed" }
+    : { state: "pending", description: "Waiting for required preview E2E flows" };
+};
+
+/**
+ * Publishes the aggregate status, then checks that the PR and flow results it was based on are
+ * still current. A concurrent description edit or flow result would otherwise leave it stale.
+ */
+const reconcile = async (sha, prNumber) => {
+  let posted = null;
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
+    const plan = await readPlan(prNumber);
+    if (plan.pr.head.sha !== sha) return;
+    const verdict = judge(plan, await readFlowStates(sha));
+    if (posted?.state === verdict.state && posted.description === verdict.description) return;
+    await postStatus(sha, verdict.state, verdict.description);
+    posted = verdict;
+  }
+  throw new Error(`PR #${prNumber} kept changing while its E2E status was published`);
+};
+
+/** Never leaves an earlier aggregate success in place when the requirements are unknown. */
+const failClosed = async (sha, effect) => {
+  try {
+    return await effect();
+  } catch (error) {
+    await postStatus(sha, "error", "Could not determine required E2E flows; re-run this job");
+    throw error;
+  }
+};
+
+const syncPrFlows = async () => {
+  const prNumber = process.env.PR_NUMBER;
+  const first = await readPull(prNumber);
+  if (first === null || first.state !== "open" || first.draft === true) {
+    process.stdout.write(`PR #${prNumber} is closed or draft; skipping sync.\n`);
+    return;
+  }
+  const headSha = first.head.sha;
+  const plan = await failClosed(headSha, () => readPlan(prNumber));
+  if (plan.pr.head.sha !== headSha || plan.pr.state !== "open" || plan.pr.draft === true) {
+    process.stdout.write(`PR #${prNumber} changed during sync; its own event handles it.\n`);
+    return;
+  }
+  for (const reason of plan.mandatory.reasons) {
+    process.stdout.write(`Mandatory E2E flows: ${JSON.stringify(reason)}\n`);
+  }
+  if (!plan.parsed.ok) {
+    await failClosed(headSha, () => reconcile(headSha, prNumber));
+    process.exit(1);
+  }
+
+  const states = await failClosed(headSha, () => readFlowStates(headSha));
+  const missing = plan.required.filter((flow) => !states.has(flow));
+  if (missing.length > 0) {
+    await postStatus(headSha, "pending", "Dispatching required preview E2E flows");
+    for (const flow of missing) await postFlow(headSha, flow, "pending");
+    try {
+      await ghWorkflowDispatch("e2e-preview.yml", "main", {
+        head_sha: headSha,
+        head_ref: plan.pr.head.ref,
+        pr_number: String(prNumber),
+        flows: missing.join(","),
+        trigger: "pr",
+      });
+    } catch (error) {
+      for (const flow of missing) await postFlow(headSha, flow, "error");
+      await failClosed(headSha, () => reconcile(headSha, prNumber));
+      throw error;
+    }
+  }
+  await failClosed(headSha, () => reconcile(headSha, prNumber));
 };
 
 const run = async () => {
   const command = process.argv[2];
 
   if (command === "sync-pr-flows") {
-    const prNumber = process.env.PR_NUMBER;
-    const pr = await ghApi(`${repo}/pulls/${prNumber}`);
-    if (pr === null || pr.state !== "open" || pr.draft === true) {
-      process.stdout.write(`PR #${prNumber} is closed or draft; skipping sync.\n`);
-      return;
-    }
-    const headSha = pr.head.sha;
-    const headRef = pr.head.ref;
-    const parsed = parsePrBodyE2EFlows(pr.body ?? "");
-    if (!parsed.ok) {
-      await postStatus(
-        headSha,
-        "failure",
-        "Invalid or missing ## E2E flows in PR description; list valid flows, all, or none",
-      );
-      process.exit(1);
-    }
-
-    const states = await readFlowStates(headSha);
-    const missing = parsed.selected.filter((flow) => !states.has(flow));
-    if (missing.length > 0) {
-      await postStatus(headSha, "pending", "Dispatching selected preview E2E flows");
-      for (const flow of missing) await postFlow(headSha, flow, "pending");
-      try {
-        await ghWorkflowDispatch("e2e-preview.yml", "main", {
-          head_sha: headSha,
-          head_ref: headRef,
-          pr_number: String(prNumber),
-          flows: missing.join(","),
-          trigger: "pr",
-        });
-      } catch (error) {
-        for (const flow of missing) await postFlow(headSha, flow, "error");
-        await reconcile(headSha, pr.body ?? "");
-        throw error;
-      }
-    }
-    const latest = await ghApi(`${repo}/pulls/${prNumber}`);
-    if (latest?.head?.sha === headSha) await reconcile(headSha, latest.body ?? "");
+    await syncPrFlows();
     return;
   }
 
@@ -122,7 +221,7 @@ const run = async () => {
   if (command === "check-current") {
     const prNumber = process.env.PR_NUMBER;
     const sha = process.env.TARGET_SHA;
-    const pr = await ghApi(`${repo}/pulls/${prNumber}`);
+    const pr = await readPull(prNumber);
     if (pr?.state === "open" && pr.head?.sha === sha) return;
     const reason = pr?.state === "open" ? `moved past ${sha.slice(0, 7)}` : "is no longer open";
     process.stdout.write(`::error::PR #${prNumber} ${reason}; not creating a preview for it.\n`);
@@ -140,7 +239,7 @@ const run = async () => {
     }
 
     if (prNumber !== "") {
-      const pr = await ghApi(`${repo}/pulls/${prNumber}`);
+      const pr = await readPull(prNumber);
       if (pr !== null && typeof pr.head?.sha === "string" && pr.head.sha !== sha) {
         await postStatus(sha, "error", KVITBIT_E2E_SUPERSEDED_DESCRIPTION);
         process.stdout.write(`PR #${prNumber} moved past ${sha.slice(0, 7)}; marked superseded.\n`);
@@ -155,8 +254,7 @@ const run = async () => {
     }
 
     if (prNumber !== "") {
-      const pr = await ghApi(`${repo}/pulls/${prNumber}`);
-      if (pr?.head?.sha === sha) await reconcile(sha, pr.body ?? "");
+      await failClosed(sha, () => reconcile(sha, prNumber));
     } else {
       await postStatus(
         sha,
