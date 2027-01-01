@@ -22,12 +22,12 @@ import {
   Button,
   Card,
   IconButton,
+  InfoHint,
   SearchableSelect,
   Section,
   Text,
   TextField,
 } from "../../ui";
-import { InfoHint } from "../shared/info-hint";
 import {
   type AllocationTargetOption,
   type SplitDraftRow,

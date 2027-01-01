@@ -46,7 +46,7 @@ Users choose between two orthogonal style profiles (`style: "elegant" | "cozy"`,
 - **Body / UI / Controls**: `Recia` Regular (`400`), Medium (`500`), Semibold (`600`) (Fontshare, full Czech, Polish, and Slovak diacritics).
 - **Numerals**: Enable `font-variant-numeric: lining-nums tabular-nums` and `font-feature-settings: "lnum" 1, "tnum" 1` on all amounts, dates, VAT recaps, and table columns so `Recia` renders lining tabular figures instead of oldstyle figures.
 - **Identifiers**: `JetBrains Mono` (`400`, `500`) reserved strictly for document numbers (`2026-0042`), IČO, DIČ, IBAN/BIC, variable symbols, API keys, and JSON previews.
-- **Geometry**: Sharp (`4px` cards/panels, `4px` buttons/inputs/sheets, `3px` status badges, `1px` crisp `outlineVariant` borders; flat surfaces with no card drop shadows, while floating modals/popovers use a subtle `outlineVariant` border over a dimmed scrim with gentle depth — never a dark `primary` outer border).
+- **Geometry**: Sharp (`4px` cards/panels, `4px` buttons/inputs/sheets, `3px` status badges, `1px` crisp `outlineVariant` borders; flat surfaces with no card drop shadows, while floating modals/popovers use a subtle `outlineVariant` border over a dimmed scrim with gentle depth — lightweight anchored toggletips omit the scrim — never a dark `primary` outer border).
 
 ### Style 2: `cozy`
 - **Headings / Display**: `Chillax` Semibold (`600`, Fontshare, full Czech, Polish, and Slovak diacritics).

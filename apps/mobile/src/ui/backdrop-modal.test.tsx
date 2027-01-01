@@ -49,6 +49,7 @@ interface ViewProps {
     readonly paddingTop?: number;
     readonly transform?: ReadonlyArray<TransformEntry>;
   };
+  readonly onAccessibilityEscape?: () => void;
 }
 
 const reactProp = (node: Element, name: string): unknown => {
@@ -107,6 +108,9 @@ describe("BackdropModal", () => {
 
     modal?.props.onRequestClose?.();
     expect(onClose).toHaveBeenCalledTimes(2);
+
+    find<ViewProps>(tree, "View")?.props.onAccessibilityEscape?.();
+    expect(onClose).toHaveBeenCalledTimes(3);
   });
 
   test("prevents backdrop and hardware-back dismissal when dismissible is false", () => {
@@ -122,6 +126,7 @@ describe("BackdropModal", () => {
 
     const modal = find<ModalProps>(tree, "Modal");
     expect(modal?.props.onRequestClose).toBeUndefined();
+    expect(find<ViewProps>(tree, "View")?.props.onAccessibilityEscape).toBeUndefined();
 
     const backdrop = Option.getOrUndefined(
       Arr.findFirst(
@@ -200,6 +205,20 @@ describe("BackdropModal", () => {
     expect(surface?.props.style?.transform).toHaveLength(2);
     expect(surface?.props.style?.transform?.[0]).toHaveProperty("translateY");
     expect(surface?.props.style?.transform?.[1]).toHaveProperty("scale");
+  });
+
+  test("scrim none drops the dim layer and fades the surface without scale or lift", () => {
+    const tree = hostTree(
+      <BackdropModal visible scrim="none" onClose={() => undefined}>
+        <View />
+      </BackdropModal>,
+      within,
+    );
+
+    const animatedViews = findAll<ViewProps>(tree, "Animated.View");
+    expect(Arr.map(animatedViews, (node) => node.props.testID)).toEqual(["modal-surface"]);
+    expect(animatedViews[0]?.props.style?.opacity).toBeDefined();
+    expect(animatedViews[0]?.props.style?.transform).toBeUndefined();
   });
 
   test("SearchableSelectView closes when its modal backdrop is tapped", () => {

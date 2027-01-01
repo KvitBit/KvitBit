@@ -29,6 +29,8 @@ export interface BackdropModalProps {
   /** Fires after the exit animation finishes and the native Modal unmounts. */
   readonly onDismissed?: (() => void) | undefined;
   readonly dismissible?: boolean;
+  /** `none` hosts anchored popovers: no dimming, and a fade without scale or lift. */
+  readonly scrim?: "dim" | "none";
   readonly backdropClassName?: string;
   readonly backdropStyle?: ViewStyle;
   readonly backdropTestID?: string;
@@ -49,6 +51,7 @@ export function BackdropModal(props: BackdropModalProps) {
   const { height: windowHeight } = useWindowDimensions();
   const visible = props.visible ?? true;
   const kind: ModalKind = props.animationType ?? "fade";
+  const dimmed = props.scrim !== "none";
   const canDismiss = (props.dismissible ?? true) && visible;
   const { measuredHeight, measureSheet, awaitingMeasure } = useSheetMeasure({
     visible,
@@ -72,7 +75,7 @@ export function BackdropModal(props: BackdropModalProps) {
 
   const surfaceStyle = buildSurfaceStyle({
     kind,
-    reducedMotion,
+    fadeOnly: reducedMotion || !dimmed,
     progress: surfaceProgress,
     slideDistance,
   });
@@ -85,13 +88,19 @@ export function BackdropModal(props: BackdropModalProps) {
       animationType="none"
       onRequestClose={canDismiss ? props.onClose : undefined}
     >
-      <View className="flex-1" style={props.backdropStyle}>
-        <Animated.View
-          testID={props.scrimTestID ?? "modal-scrim"}
-          pointerEvents="none"
-          className="absolute inset-0"
-          style={{ backgroundColor: `${theme.colors.scrim}66`, opacity: scrimOpacity }}
-        />
+      <View
+        className="flex-1"
+        style={props.backdropStyle}
+        onAccessibilityEscape={canDismiss ? props.onClose : undefined}
+      >
+        {dimmed && (
+          <Animated.View
+            testID={props.scrimTestID ?? "modal-scrim"}
+            pointerEvents="none"
+            className="absolute inset-0"
+            style={{ backgroundColor: `${theme.colors.scrim}66`, opacity: scrimOpacity }}
+          />
+        )}
         <Pressable
           testID={props.backdropTestID ?? "modal-backdrop"}
           accessible={false}
@@ -340,13 +349,13 @@ const timing = (value: Animated.Value, toValue: number, phase: MotionPhase) =>
 
 const buildSurfaceStyle = (input: {
   readonly kind: ModalKind;
-  readonly reducedMotion: boolean;
+  readonly fadeOnly: boolean;
   readonly progress: Animated.Value;
   readonly slideDistance: number;
 }) => {
-  const { kind, reducedMotion, progress, slideDistance } = input;
+  const { kind, fadeOnly, progress, slideDistance } = input;
   if (kind === "none") return;
-  if (reducedMotion) return { opacity: progress };
+  if (fadeOnly) return { opacity: progress };
   if (kind === "slide") {
     const translateY = progress.interpolate({
       inputRange: [0, 1],

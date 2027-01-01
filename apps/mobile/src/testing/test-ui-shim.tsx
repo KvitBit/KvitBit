@@ -313,6 +313,29 @@ function Icon() {
   return null;
 }
 
+function InfoHint(props: {
+  readonly text: string;
+  readonly label?: string;
+  readonly testID?: string;
+}) {
+  const [open, setOpen] = useState<boolean>(false);
+  const expanded = open === true;
+  return (
+    <span>
+      <button
+        type="button"
+        aria-label={props.label ?? props.text}
+        aria-expanded={expanded}
+        data-testid={props.testID}
+        onClick={() => setOpen((current) => !current)}
+      >
+        {props.label ?? props.text}
+      </button>
+      {expanded && <span role="tooltip">{props.text}</span>}
+    </span>
+  );
+}
+
 function OverlayProvider(props: { readonly children: ReactNode }) {
   return <>{props.children}</>;
 }
@@ -600,6 +623,7 @@ export const uiShim = {
   TextField,
   TimeField,
   Icon,
+  InfoHint,
   useOverlay,
   OverlayProvider,
   RemoteView,
