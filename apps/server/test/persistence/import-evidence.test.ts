@@ -748,7 +748,7 @@ test("worker Cloud Logging ships attempt_unresolved diagnostics matching the wor
       expect(expired).toBe("expired");
       expect(captured).toHaveLength(2);
       for (const req of captured) {
-        expect(req.url).toBe("https://logging.googleapis.com/v2/entries:write");
+        expect(req.url).toBe("https://logging.googleapis.com/v2/entries:write?alt=json");
         expect(req.auth).toBe("Bearer gcp-test-token");
         expect(req.body.logName).toBe(
           workerDiagnosticLogName({ projectId: "kvitbit-prod", logId }),
@@ -928,7 +928,10 @@ test("WorkerCloudLoggingDiagnosticsLive activates from env and posts via metadat
         Effect.sync(() => {
           expect(Arr.some(urls, Str.includes("metadata.google.internal"))).toBe(true);
           expect(
-            Arr.filter(urls, (url) => url === "https://logging.googleapis.com/v2/entries:write"),
+            Arr.filter(
+              urls,
+              (url) => url === "https://logging.googleapis.com/v2/entries:write?alt=json",
+            ),
           ).toHaveLength(2);
         }),
       ),
