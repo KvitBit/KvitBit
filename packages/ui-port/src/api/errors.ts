@@ -94,13 +94,7 @@ export interface AuthInvalid {
 }
 
 export type UiError =
-  | WireError
-  | AuthInvalid
-  | Offline
-  | PendingSync
-  | Timeout
-  | Cancelled
-  | Unexpected;
+  WireError | AuthInvalid | Offline | PendingSync | Timeout | Cancelled | Unexpected;
 
 const offline: Offline = { _tag: "Offline" };
 const pendingSync: PendingSync = { _tag: "PendingSync" };

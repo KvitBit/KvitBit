@@ -110,11 +110,7 @@ const defaultFilingType = (form: TaxForm): TaxFilingType => TAX_FILING_TYPES[for
 
 /** Corrective inputs per form; core rejects one sent where it does not apply (not_applicable). */
 type CorrectiveField =
-  | "discoveredOn"
-  | "callReference"
-  | "reason"
-  | "previousFilings"
-  | "lastKnown";
+  "discoveredOn" | "callReference" | "reason" | "previousFilings" | "lastKnown";
 const CORRECTIVE_FIELDS: Readonly<Record<TaxForm, ReadonlyArray<CorrectiveField>>> = {
   DPHDP3: ["discoveredOn", "reason", "previousFilings"],
   DPHKH1: ["discoveredOn", "callReference"],

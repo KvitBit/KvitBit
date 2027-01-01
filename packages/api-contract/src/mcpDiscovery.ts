@@ -19,8 +19,7 @@ export type UploadLimits = {
 
 /** A binary operation the MCP tool hands off to a signed HTTPS transfer link. */
 export type Transfer =
-  | { readonly direction: "download" }
-  | ({ readonly direction: "upload" } & UploadLimits);
+  { readonly direction: "download" } | ({ readonly direction: "upload" } & UploadLimits);
 
 type Exposure = {
   readonly action: Action;

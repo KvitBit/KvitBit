@@ -215,11 +215,7 @@ const reviewCollectionRoute = (intent: Intent, ws: WorkspaceSlug): Route | null 
 
 /** Screens outside the workspace `Route` set that Review opens directly. */
 export type ReviewPath =
-  | "settings"
-  | "webhooks"
-  | "accountAppearance"
-  | "accountNotifications"
-  | "inbox";
+  "settings" | "webhooks" | "accountAppearance" | "accountNotifications" | "inbox";
 
 export const reviewPath = (intent: Intent): ReviewPath | null => {
   switch (intent.kind) {

@@ -8,8 +8,7 @@ import type { UiError } from "./errors";
 // --- connectivity -------------------------------------------------------------------------------
 
 export type Connectivity =
-  | { readonly _tag: "Online" }
-  | { readonly _tag: "Offline"; readonly since: number };
+  { readonly _tag: "Online" } | { readonly _tag: "Offline"; readonly since: number };
 
 const online: Connectivity = { _tag: "Online" };
 

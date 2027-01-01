@@ -19,11 +19,7 @@ import {
 import type { VCardContact, VCardProperty } from "./types";
 
 export type VCardParseErrorReason =
-  | "Empty"
-  | "MissingBegin"
-  | "MissingEnd"
-  | "NestedBegin"
-  | "MalformedLine";
+  "Empty" | "MissingBegin" | "MissingEnd" | "NestedBegin" | "MalformedLine";
 
 /** `line` is the 1-based logical (unfolded) line number. */
 export interface VCardParseError {

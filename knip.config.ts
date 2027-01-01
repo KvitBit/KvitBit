@@ -10,6 +10,8 @@ export default {
     "packages/domain/src/modules/expenses.ts": ["duplicates"],
     // Deployed byte-for-byte to the T3 workflow runtime; it exports more than the repo imports.
     "scripts/alert-inbox/workflow/kvitbit-alert-inbox-lib/gcm.ts": ["exports", "types"],
+    // Its `./lib/` imports are the t3-workflows library on the T3 host, not vendored here.
+    "scripts/alert-inbox/workflow/kvitbit-alert-inbox.ts": ["unresolved"],
     // Intentional error fixture checked by tooling.test.mjs.
     "packages/effect-ui-jsx/test/fixtures/errors.tsx": ["unresolved", "exports", "types"],
     // Implicit TypeScript/Vite jsxImportSource runtime hooks (`jsx`, `jsxs`, `jsxDEV`, `Fragment`, `JSX`).

@@ -85,8 +85,7 @@ const persistedBytes = (response: HttpClientResponse.HttpClientResponse) => {
 };
 
 type ChunkAnswer =
-  | { readonly _tag: "Persisted"; readonly bytes: number }
-  | { readonly _tag: "Done" };
+  { readonly _tag: "Persisted"; readonly bytes: number } | { readonly _tag: "Done" };
 
 type Operation = "put" | "get" | "delete" | "session" | "list" | "stat" | "read";
 
