@@ -35,9 +35,12 @@ export class EdgeComputeRequestFailed extends Schema.TaggedError<
   operation: Schema.String,
   status: Schema.NullOr(Schema.Finite),
   reason: Schema.String,
+  /** The underlying failure's message, when one exists. */
+  cause: Schema.optionalKey(Schema.String),
 }) {
   override get message() {
-    return `${this.resource}: ${this.operation} failed (${this.status ?? "no answer"}): ${this.reason}`;
+    const detail = this.cause === undefined ? "" : ` (${this.cause})`;
+    return `${this.resource}: ${this.operation} failed (${this.status ?? "no answer"}): ${this.reason}${detail}`;
   }
 }
 
@@ -298,12 +301,13 @@ const decodeJson =
   (response: HttpClientResponse.HttpClientResponse) =>
     response.json.pipe(
       Effect.flatMap(Schema.decodeUnknownEffect(body)),
-      Effect.mapError(() =>
+      Effect.mapError((error) =>
         EdgeComputeRequestFailed.make({
           resource,
           operation,
           status: response.status,
           reason: "unreadable Compute answer",
+          cause: error.message,
         }),
       ),
     );

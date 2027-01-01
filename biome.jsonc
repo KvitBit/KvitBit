@@ -1,5 +1,5 @@
 {
-  "$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
+  "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
   "vcs": {
     "enabled": true,
     "clientKind": "git",
@@ -344,6 +344,18 @@
         "{apps,packages,infra}/*/src/**",
         "apps/mobile/app/**",
         "src/**",
+        "!**/{test,tests,testing,__tests__,__fixtures__,generated}/**",
+        "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
+      ]
+    },
+    {
+      "path": "./lint/no-dropped-error-argument.grit",
+      "resolutionKind": "config",
+      "includes": [
+        "{apps,packages,infra}/*/src/**",
+        "apps/mobile/app/**",
+        "src/**",
+        "scripts/**",
         "!**/{test,tests,testing,__tests__,__fixtures__,generated}/**",
         "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
       ]

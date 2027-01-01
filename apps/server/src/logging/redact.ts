@@ -125,12 +125,7 @@ export const redactLogText = (text: string): string => {
 };
 
 export type LogValue =
-  | null
-  | boolean
-  | number
-  | string
-  | Array<LogValue>
-  | { [key: string]: LogValue };
+  null | boolean | number | string | Array<LogValue> | { [key: string]: LogValue };
 
 const ownValue = (value: Parameters<typeof Reflect.ownKeys>[0], key: string): unknown =>
   Object.getOwnPropertyDescriptor(value, key)?.value;

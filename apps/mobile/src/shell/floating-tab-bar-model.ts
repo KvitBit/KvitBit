@@ -92,11 +92,7 @@ export const activeDockRoute = ({
 }): string => (dockRoutes.includes(focused) ? focused : "more");
 
 export type CreateActionId =
-  | "newInvoice"
-  | "fromTemplate"
-  | "snapReceipt"
-  | "recordPayment"
-  | "addContact";
+  "newInvoice" | "fromTemplate" | "snapReceipt" | "recordPayment" | "addContact";
 
 export interface CreateAction {
   readonly id: CreateActionId;

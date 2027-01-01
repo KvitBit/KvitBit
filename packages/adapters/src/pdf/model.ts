@@ -146,9 +146,7 @@ export interface DocumentRenderModel {
 }
 
 export type ReportCell =
-  | { readonly text: string }
-  | { readonly count: number }
-  | { readonly money: Money };
+  { readonly text: string } | { readonly count: number } | { readonly money: Money };
 
 /**
  * Report export (D11). Labels come localized from the caller (the Reports module knows its

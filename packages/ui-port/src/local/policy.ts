@@ -605,6 +605,44 @@ export const LOCAL_POLICY = {
     },
   },
   imports: {
+    startSession: {
+      kind: "write",
+      ...server(
+        "Starting an import seals the source files and begins background work on the server",
+      ),
+    },
+    listSessions: {
+      kind: "read",
+      ...server("Import progress changes on the server while the app is closed"),
+    },
+    getSession: {
+      kind: "read",
+      ...server("Import progress and open issues change on the server while the app is closed"),
+    },
+    checkSession: {
+      kind: "read",
+      ...server("The server validates resolutions against current records"),
+    },
+    resolveSession: {
+      kind: "write",
+      ...server("Resolving import issues depends on current records and the session revision"),
+    },
+    previewSessionFile: {
+      kind: "read",
+      ...server("The server compares a replacement file with the sealed originals"),
+    },
+    replaceSessionFile: {
+      kind: "write",
+      ...server("Replacing a file changes the sealed originals held by the server"),
+    },
+    abandonSession: {
+      kind: "write",
+      ...server("The server settles any save in progress before closing the import"),
+    },
+    acknowledgeSession: {
+      kind: "write",
+      ...server("The server owns which closed imports are still listed"),
+    },
     inspect: {
       kind: "read",
       ...server(

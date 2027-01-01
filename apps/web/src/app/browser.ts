@@ -59,6 +59,13 @@ export const documentVisible: Stream.Stream<Event> = Stream.suspend(() =>
       ),
 );
 
+export const browserConnection: Stream.Stream<boolean> = Stream.suspend(() =>
+  Stream.merge(
+    Stream.fromEventListener(globalThis, "online").pipe(Stream.as(true)),
+    Stream.fromEventListener(globalThis, "offline").pipe(Stream.as(false)),
+  ),
+);
+
 export const writeClipboard = Effect.fn("writeClipboard")(function* (text: string) {
   const clipboard = globalThis.navigator?.clipboard;
   if (clipboard === undefined) return false;

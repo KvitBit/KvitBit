@@ -1167,6 +1167,7 @@ describe("Foundation resources", () => {
         "KvitbitRunnerClusterIngress",
         "RunnerBlobsAdmin",
         "RunnerArtifactReader",
+        "RunnerLogWriter",
         "SecretAccess-kvitbit-prod-runner-database-url-unpooled-runner",
         "SecretAccess-kvitbit-prod-better-auth-secret-runner",
       ]),
@@ -3394,12 +3395,16 @@ describe("Cloud Monitoring", () => {
       "MonitoringUnknownClassifications",
       "MonitoringMissingTerminalEvidence",
       "MonitoringImportAttemptFailures",
+      "MonitoringWorkerDiagnosticDeliveryFailures",
+      "MonitoringWorkerMissingTerminalEvidence",
     ]) {
       expect(
         await resolveOutputs(unconfigured.resources[policy]?.Props, {
           ...upstream,
           DiagnosticSignals: { metricId: "kvitbit-prod-diagnostic-signals" },
           ImportAttemptEvents: { metricId: "kvitbit-prod-import-attempt-events" },
+          WorkerDiagnosticSignals: { metricId: "kvitbit-prod-worker-diagnostic-signals" },
+          WorkerImportAttemptEvents: { metricId: "kvitbit-prod-worker-import-attempt-events" },
         }),
       ).toMatchObject({
         notificationChannels: [],
@@ -3416,6 +3421,8 @@ describe("Cloud Monitoring", () => {
       MonitoringEmail: { name: channel },
       DiagnosticSignals: { metricId: "kvitbit-prod-diagnostic-signals" },
       ImportAttemptEvents: { metricId: "kvitbit-prod-import-attempt-events" },
+      WorkerDiagnosticSignals: { metricId: "kvitbit-prod-worker-diagnostic-signals" },
+      WorkerImportAttemptEvents: { metricId: "kvitbit-prod-worker-import-attempt-events" },
     };
 
     const signalMetric = await resolveOutputs(
@@ -3576,6 +3583,100 @@ describe("Cloud Monitoring", () => {
           ],
           comparison: "COMPARISON_GT",
           thresholdValue: 2,
+        },
+      },
+    });
+
+    const workerConfig = buildRunnerWorkerConfig({
+      config: sampleProdConfig({ alertEmail: "ops@kvitbit.com" }),
+    });
+    expect(workerConfig.plainEnv).toContainEqual({
+      name: "GOOGLE_CLOUD_PROJECT",
+      value: "kvitbit-prod",
+    });
+    expect(workerConfig.plainEnv).toContainEqual({
+      name: "KVITBIT_WORKER_DIAGNOSTIC_LOG_ID",
+      value: "kvitbit-prod-worker-diagnostics",
+    });
+
+    const workerSignalMetric = await resolveOutputs(
+      configured.resources["WorkerDiagnosticSignals"]?.Props,
+      upstream,
+    );
+    expect(workerSignalMetric).toMatchObject({
+      metricId: "kvitbit-prod-worker-diagnostic-signals",
+      filter:
+        'resource.type="global" AND logName="projects/kvitbit-prod/logs/kvitbit-prod-worker-diagnostics" AND severity=ERROR AND jsonPayload.annotations.event="diagnostic_signal" AND jsonPayload.annotations.signal:*',
+      labelExtractors: {
+        signal: "EXTRACT(jsonPayload.annotations.signal)",
+        event_kind: "EXTRACT(jsonPayload.annotations.eventKind)",
+        operation: "EXTRACT(jsonPayload.annotations.operation)",
+        provider: "EXTRACT(jsonPayload.annotations.provider)",
+        phase: "EXTRACT(jsonPayload.annotations.phase)",
+        reason: "EXTRACT(jsonPayload.annotations.reason)",
+      },
+    });
+
+    const workerAttemptMetric = await resolveOutputs(
+      configured.resources["WorkerImportAttemptEvents"]?.Props,
+      upstream,
+    );
+    expect(workerAttemptMetric).toMatchObject({
+      metricId: "kvitbit-prod-worker-import-attempt-events",
+      filter:
+        'resource.type="global" AND logName="projects/kvitbit-prod/logs/kvitbit-prod-worker-diagnostics" AND jsonPayload.annotations.event=~"^diagnostic\\.(attempt_started|attempt_terminal|attempt_unresolved|attempt_reconciled|operation_failure)$" AND jsonPayload.annotations.operation="imports.execute" AND jsonPayload.annotations.eventKind=~"^(attempt_started|attempt_terminal|attempt_unresolved|attempt_reconciled|operation_failure)$"',
+    });
+
+    for (const metricProps of [workerSignalMetric, workerAttemptMetric]) {
+      const encoded = encodeMetricJson(metricProps);
+      for (const forbidden of ["requestId", "attemptId", "traceId", "eventId", "predecessor"]) {
+        expect(encoded).not.toContain(forbidden);
+      }
+    }
+
+    expect(
+      await resolveOutputs(
+        configured.resources["MonitoringWorkerDiagnosticDeliveryFailures"]?.Props,
+        upstream,
+      ),
+    ).toMatchObject({
+      notificationChannels: [channel],
+      condition: {
+        conditionThreshold: {
+          filter:
+            'metric.type="logging.googleapis.com/user/kvitbit-prod-worker-diagnostic-signals" AND resource.type="global" AND metric.label.signal="sink_delivery_failed"',
+          comparison: "COMPARISON_GT",
+          thresholdValue: 0,
+        },
+      },
+    });
+
+    expect(
+      await resolveOutputs(
+        configured.resources["MonitoringWorkerMissingTerminalEvidence"]?.Props,
+        upstream,
+      ),
+    ).toMatchObject({
+      notificationChannels: [channel],
+      condition: {
+        conditionThreshold: {
+          filter:
+            'metric.type="logging.googleapis.com/user/kvitbit-prod-worker-diagnostic-signals" AND resource.type="global" AND (metric.label.signal="attempt_unresolved" OR metric.label.signal="missing_terminal_evidence")',
+          aggregations: [
+            {
+              alignmentPeriod: "300s",
+              perSeriesAligner: "ALIGN_SUM",
+              crossSeriesReducer: "REDUCE_SUM",
+              groupByFields: [
+                "metric.label.signal",
+                "metric.label.operation",
+                "metric.label.provider",
+                "metric.label.phase",
+              ],
+            },
+          ],
+          comparison: "COMPARISON_GT",
+          thresholdValue: 0,
         },
       },
     });

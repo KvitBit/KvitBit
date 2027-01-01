@@ -56,9 +56,7 @@ export const LIFECYCLE_ACTIONS: ReadonlyArray<LifecycleAction> = [
  * view without a write or an audit entry (lock is idempotent, D5). Otherwise the Conflict reason.
  */
 export type TransitionOutcome =
-  | "ok"
-  | "noop"
-  | Extract<ConflictReason, "illegal_transition" | "document_locked">;
+  "ok" | "noop" | Extract<ConflictReason, "illegal_transition" | "document_locked">;
 
 /** Structural view of a document's lifecycle state fields. */
 export interface DocumentLifecycleSubject {

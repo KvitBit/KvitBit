@@ -114,9 +114,11 @@ const makeArgon2id = Effect.fnUntraced(function* (params: ParsedParameters) {
         try: () => module.deriveArgon2id({ password, salt: params.salt, params }),
         catch: () => "WasmDerivationFailed" as const,
       }).pipe(
-        Effect.catch(() => {
+        Effect.catch((error) => {
           wasm = undefined;
-          return deriveFallback();
+          return Effect.logDebug("Argon2id WASM derivation failed; using fallback", error).pipe(
+            Effect.andThen(deriveFallback()),
+          );
         }),
       );
     });
@@ -197,7 +199,11 @@ export const solveAltchaChallenge = Effect.fn("solveAltchaChallenge")(
       params.algorithm === "ARGON2ID" ? yield* makeArgon2id(params) : undefined;
     return yield* searchChallenge(challenge, params, deriveArgon2id);
   },
-  Effect.catchDefect(() =>
-    AltchaSolveError.make({ reason: "Unable to complete verification challenge" }),
+  Effect.catchDefect((defect) =>
+    Effect.logError("ALTCHA challenge solver crashed", defect).pipe(
+      Effect.andThen(
+        AltchaSolveError.make({ reason: "Unable to complete verification challenge" }),
+      ),
+    ),
   ),
 );

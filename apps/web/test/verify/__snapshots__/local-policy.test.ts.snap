@@ -165,6 +165,15 @@ imports.inspect | POST | read | server — The server previews the uploaded bund
 imports.prepare | POST | write | server — Reserving an import recovery handle creates workspace-scoped server evidence
 imports.status | POST | read | server — Reading import evidence checks current authorization and committed state
 imports.execute | POST | write | server — Bulk import checks existing records and commits as a batch
+imports.startSession | POST | write | server — Starting an import seals the source files and begins background work on the server
+imports.listSessions | GET | read | server — Import progress changes on the server while the app is closed
+imports.getSession | GET | read | server — Import progress and open issues change on the server while the app is closed
+imports.checkSession | POST | read | server — The server validates resolutions against current records
+imports.resolveSession | POST | write | server — Resolving import issues depends on current records and the session revision
+imports.previewSessionFile | POST | read | server — The server compares a replacement file with the sealed originals
+imports.replaceSessionFile | POST | write | server — Replacing a file changes the sealed originals held by the server
+imports.abandonSession | POST | write | server — The server settles any save in progress before closing the import
+imports.acknowledgeSession | POST | write | server — The server owns which closed imports are still listed
 addressBooks.list | GET | read | server — Exact workspace snapshot on connection loss, invalidated by the change feed
 addressBooks.get | GET | read | server — Exact workspace snapshot on connection loss, invalidated by the change feed
 addressBooks.create | POST | write | server — Connecting an external backend requires live credential validation
@@ -183,6 +192,28 @@ taxProfile.get | GET | lookup taxProfile | store
 taxProfile.save | PUT | write | server — Tax rules affect statutory output"
 `;
 
+exports[`ADR-0018 write-through confirmations confirmations and intent surfaces are reviewed 1`] = `
+"contacts.fromIco | reply contacts | confirms contacts
+documents.preview | reply documents | confirms -
+documents.issueFromInput | reply documents | confirms documents
+documents.edit | reply documents | confirms documents
+documents.issueDraft | reply documents | confirms documents
+documents.lock | reply documents | confirms documents
+documents.unlock | reply documents | confirms documents
+documents.cancel | reply documents.{creditNote,document} | confirms documents.{creditNote,document}
+documents.correct | reply documents | confirms documents
+documents.issueFinalInvoice | reply documents | confirms documents
+documents.previewFinalInvoice | reply documents | confirms -
+documents.previewCorrection | reply documents | confirms -
+payments.record | reply documents.{issued} | confirms documents.{issued}
+bankMovements.allocate | reply bankMovements | confirms bankMovements
+bankMovements.ignore | reply bankMovements | confirms bankMovements
+bankMovements.ignoreRemainder | reply bankMovements | confirms bankMovements
+bankMovements.reopen | reply bankMovements | confirms bankMovements
+templates.use | reply documents | confirms documents
+addressBooks.adopt | reply contacts | confirms contacts
+addressBooks.refresh | reply contacts.{contact} | confirms contacts.{contact}"
+`;
 
 exports[`ADR-0018 write-through confirmations confirmations and intent surfaces are reviewed 2`] = `
 {
@@ -207,27 +238,4 @@ exports[`ADR-0018 write-through confirmations confirmations and intent surfaces 
   "workspaceNotifications.updatePreferences": "setting",
   "workspaceWebhooks.updateWebhook": "setting",
 }
-`;
-
-exports[`ADR-0018 write-through confirmations confirmations and intent surfaces are reviewed 1`] = `
-"contacts.fromIco | reply contacts | confirms contacts
-documents.preview | reply documents | confirms -
-documents.issueFromInput | reply documents | confirms documents
-documents.edit | reply documents | confirms documents
-documents.issueDraft | reply documents | confirms documents
-documents.lock | reply documents | confirms documents
-documents.unlock | reply documents | confirms documents
-documents.cancel | reply documents.{creditNote,document} | confirms documents.{creditNote,document}
-documents.correct | reply documents | confirms documents
-documents.issueFinalInvoice | reply documents | confirms documents
-documents.previewFinalInvoice | reply documents | confirms -
-documents.previewCorrection | reply documents | confirms -
-payments.record | reply documents.{issued} | confirms documents.{issued}
-bankMovements.allocate | reply bankMovements | confirms bankMovements
-bankMovements.ignore | reply bankMovements | confirms bankMovements
-bankMovements.ignoreRemainder | reply bankMovements | confirms bankMovements
-bankMovements.reopen | reply bankMovements | confirms bankMovements
-templates.use | reply documents | confirms documents
-addressBooks.adopt | reply contacts | confirms contacts
-addressBooks.refresh | reply contacts.{contact} | confirms contacts.{contact}"
 `;

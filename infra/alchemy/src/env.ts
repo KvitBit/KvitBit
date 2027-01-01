@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
+import { WORKER_DIAGNOSTIC_LOG_ID_ENV, workerDiagnosticLogId } from "@kvitbit/config-contract";
 import * as Arr from "effect/Array";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import type { KvitbitSecretBinding, KvitbitStackConfig, KvitbitWorkload } from "./config";
-import { DEFAULT_POSTHOG_HOST, secretResourceName } from "./config";
+import { DEFAULT_POSTHOG_HOST, resourceNames, secretResourceName } from "./config";
 
 export interface PlainEnvVar {
   readonly name: string;
@@ -165,11 +166,14 @@ export const runnerPlainEnv = ({
   readonly blobsBucket: string;
 }): ReadonlyArray<PlainEnvVar> => {
   const blobDriver = config.blobDriver ?? "gcs";
+  const { prefix } = resourceNames(config);
   const vars: Array<PlainEnvVar> = [
     { name: "NODE_ENV", value: "production" },
     { name: "KVITBIT_ENV", value: kvitbitEnvForStage(config.stage) },
     { name: "PORT", value: String(config.runnerPort) },
     { name: "LISTEN_HOST", value: "0.0.0.0" },
+    { name: "GOOGLE_CLOUD_PROJECT", value: config.projectId },
+    { name: WORKER_DIAGNOSTIC_LOG_ID_ENV, value: workerDiagnosticLogId(prefix) },
     { name: "KVITBIT_RUNNER_MODE", value: "cluster" },
     { name: "KVITBIT_RUNNER_COUNT", value: String(config.runnerCount) },
     { name: "KVITBIT_BLOB_DRIVER", value: blobDriver },

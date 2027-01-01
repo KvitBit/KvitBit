@@ -162,6 +162,13 @@ if (result._tag === "Failure") process.exit(1);
 if (result.value) console.log(JSON.stringify(result.value));
 `;
 
+const unsealed: ReleaseManifest = {
+  imageDigest: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  releaseId: "test-release",
+  revision: "kvitbit-staging-server-test",
+  inputs: {},
+};
+
 const runProcess = async (
   action: "seal" | "verify",
   manifest: string,
@@ -183,12 +190,9 @@ const runProcess = async (
 };
 
 test("replays recorded inputs across processes and rejects changes to invariant configuration", async () => {
-  const manifest = await Schema.encodeEffect(Schema.fromJsonString(ReleaseManifest))({
-    imageDigest: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    releaseId: "test-release",
-    revision: "kvitbit-staging-server-test",
-    inputs: {},
-  }).pipe(Effect.runPromise);
+  const manifest = await Schema.encodeEffect(Schema.fromJsonString(ReleaseManifest))(unsealed).pipe(
+    Effect.runPromise,
+  );
   const env = {
     KVITBIT_APP_ORIGIN: "https://staging.kvitbit.cz",
     KVITBIT_EMAIL_MODE: "capture",
@@ -233,6 +237,45 @@ test("replays recorded inputs across processes and rejects changes to invariant 
   expect(verifyWrongProject).toMatchObject({ code: 1 });
   expect(verifyUnsealed).toMatchObject({ code: 1 });
 }, 20_000);
+
+test.each([
+  ["set", "WEBMCP_ORIGIN_TRIAL_TOKENS", "token-one", "token-two"],
+  ["empty", "WEBMCP_ORIGIN_TRIAL_TOKENS", "", "token-two"],
+  ["set", "KVITBIT_FCM_PROJECT_ID", "fcm-one", "fcm-two"],
+  ["empty", "KVITBIT_FCM_PROJECT_ID", "", "fcm-two"],
+  ["set", "KVITBIT_WEBHOOK_MODE", "disabled", "http"],
+  ["empty", "KVITBIT_WEBHOOK_MODE", "", "disabled"],
+] as const)(
+  "a release sealed with %s %s still verifies after the repository variable changes",
+  async (_, key, before, after) => {
+    const encode = Schema.encodeEffect(Schema.fromJsonString(ReleaseManifest));
+    const manifest = await encode(unsealed).pipe(Effect.runPromise);
+    const env = {
+      KVITBIT_APP_ORIGIN: "https://staging.example.test",
+      KVITBIT_EMAIL_MODE: "capture",
+      KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET: "true",
+    };
+    const sealed = await runProcess("seal", manifest, { ...env, [key]: before });
+    expect(sealed).toMatchObject({ code: 0 });
+    const release = await Schema.decodeEffect(Schema.fromJsonString(ReleaseManifest))(
+      sealed.output,
+    ).pipe(Effect.runPromise);
+    expect(release.inputs[key]).toBe(before);
+
+    // Production releases sealed before the key was recorded fingerprinted the ambient value.
+    const { [key]: _recorded, ...inputs } = release.inputs;
+    const legacy = await encode({ ...release, inputs }).pipe(Effect.runPromise);
+    const [recorded, legacyUnchanged, legacyChanged] = await Promise.all([
+      runProcess("verify", sealed.output, { ...env, [key]: after }),
+      runProcess("verify", legacy, { ...env, [key]: before }),
+      runProcess("verify", legacy, { ...env, [key]: after }),
+    ]);
+    expect(recorded).toMatchObject({ code: 0 });
+    expect(legacyUnchanged).toMatchObject({ code: 0 });
+    expect(legacyChanged).toMatchObject({ code: 1 });
+  },
+  20_000,
+);
 
 test("release ConfigProvider masks absent mutable settings and preserves invariant settings", async () => {
   const ambient = ConfigProvider.fromEnv({
