@@ -1298,9 +1298,9 @@
     url = "https://registry.npmjs.org/@peculiar/x509/-/x509-1.14.3.tgz";
     hash = "sha512-C2Xj8FZ0uHWeCXXqX5B4/gVFQmtSkiuOolzAgutjTfseNOHT3pUjljDZsTSxXFGgio54bCzVFqmEOUrIVk8RDA==";
   };
-  "@playwright/test@1.66.0" = fetchurl {
-    url = "https://registry.npmjs.org/@playwright/test/-/test-1.66.0.tgz";
-    hash = "sha512-P+EWb/ZNUIcVi5ohPAEZaNk1udV7Q+aW+AuQ4P2QKKOrU90AGjBL4TV0zZKNTON7KkEX6i7OQJisgwIqfozbAw==";
+  "@playwright/test@1.66.1" = fetchurl {
+    url = "https://registry.npmjs.org/@playwright/test/-/test-1.66.1.tgz";
+    hash = "sha512-JDVkFvGJAOGyod8pCw6ts/Xz/IWaL0zo9VFLMRwZhrHocq2jEohmLJo1urZBTISHj2OGodaJX9y+O5Jpi85TgA==";
   };
   "@posthog/browser-common@0.14.2" = fetchurl {
     url = "https://registry.npmjs.org/@posthog/browser-common/-/browser-common-0.14.2.tgz";
@@ -3461,13 +3461,13 @@
     url = "https://registry.npmjs.org/playwright-core/-/playwright-core-1.65.1.tgz";
     hash = "sha512-hqPpz7blSMPxWVdoeE1yiBSzXsKiVOd2k+kjCvmUywD2GPO2Dd9HfcWnq9NN0GHbNZDFgZ9JfBFr+X5/BLo0qw==";
   };
-  "playwright-core@1.66.0" = fetchurl {
-    url = "https://registry.npmjs.org/playwright-core/-/playwright-core-1.66.0.tgz";
-    hash = "sha512-VjAtmvoI0E5oNYeas7l4sVNybr2Q0fW67YLQGdXQgYvG4YV2DivtSDRaKnVuJuRYhqE6lBs/Mbq7B0FELupSjA==";
+  "playwright-core@1.66.1" = fetchurl {
+    url = "https://registry.npmjs.org/playwright-core/-/playwright-core-1.66.1.tgz";
+    hash = "sha512-lP5efAl+gYWinAxY57w9Nmrx84KG5xTxwNkMp+wygEFVXHLLjSIoVqRqW0DgJlLcTdr4qOKjyiyMb3tLHxJBAg==";
   };
-  "playwright@1.66.0" = fetchurl {
-    url = "https://registry.npmjs.org/playwright/-/playwright-1.66.0.tgz";
-    hash = "sha512-GG19jftmeefQi14e+ovv4xQP+ZSZubqV7ZMcszvP27vE9Ke2SX/RlwmToHvq+IWCTZnidHuEWgdG3j8tqgwTfg==";
+  "playwright@1.66.1" = fetchurl {
+    url = "https://registry.npmjs.org/playwright/-/playwright-1.66.1.tgz";
+    hash = "sha512-dc9JMi1mUPTn0lNKkxLZQBFbFV3pU2xJjjCKx6mNi20ipII36WjWGsf+Yh/J7HrL5dxl4QtR3G892K/FLabMPw==";
   };
   "plist@3.1.1" = fetchurl {
     url = "https://registry.npmjs.org/plist/-/plist-3.1.1.tgz";
