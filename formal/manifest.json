@@ -764,7 +764,7 @@
       "id": "release.replay",
       "skill": "verify-release-rollback",
       "tier": 1,
-      "syncCommit": "b12dfea60",
+      "syncCommit": "11460db0b",
       "kind": "replay",
       "turboSlug": "release",
       "turboInputs": ["infra/alchemy/src/release/**"],
@@ -773,7 +773,7 @@
       "coveredFiles": [
         {
           "path": "infra/alchemy/src/release/migrations.ts",
-          "sha256": "8ed61d62ba43104915d2cb55f8ec0c5b5a613fb75b5ca04d960f308ff9740a4b"
+          "sha256": "ff871d227344df077173192d377926bbcf2726f39c2c6ffd41304858fe65708b"
         },
         {
           "path": "infra/alchemy/src/release/migration-contracts.ts",
@@ -2104,7 +2104,7 @@
         "Body writes, requestLog.complete and the audit row are transaction-local until COMMIT, so they form one step; Abort models any failure, defect or interruption before COMMIT",
         "Request-key TTL (24 h) never expires inside a run: replay after expiry re-runs the body by design and is not modelled; scopes other than one Workspace are not modelled",
         "MCP preview -> confirm tokens are not modelled: core has no confirmation-token issuance or redemption yet (only api-contract helpers in packages/api-contract/src/mcp.ts)",
-        "Contacts.save's same-content no-op edit (returns the row unchanged, no revision bump) and I\u010cO unique-index conflicts (ensureIcoFree, UniqueViolation) are not modelled"
+        "Contacts.save's same-content no-op edit (returns the row unchanged, no revision bump) and IČO unique-index conflicts (ensureIcoFree, UniqueViolation) are not modelled"
       ],
       "toolVersions": {
         "tla2tools": "1.7.4",
@@ -2166,7 +2166,7 @@
         "The in-memory store serializes whole transactions, so overlapping attempts interleave only between transactions; Postgres interleavings inside a transaction belong to the model and the pg-contention job",
         "Request-key TTL (24 h) never expires inside a run: replay after expiry re-runs the body by design and is not modelled; scopes other than one Workspace are not modelled",
         "MCP preview -> confirm tokens are not modelled: core has no confirmation-token issuance or redemption yet (only api-contract helpers in packages/api-contract/src/mcp.ts)",
-        "Contacts.save's same-content no-op edit (returns the row unchanged, no revision bump) and I\u010cO unique-index conflicts (ensureIcoFree, UniqueViolation) are not modelled"
+        "Contacts.save's same-content no-op edit (returns the row unchanged, no revision bump) and IČO unique-index conflicts (ensureIcoFree, UniqueViolation) are not modelled"
       ],
       "toolVersions": {
         "bun": "1.4.2"
@@ -5402,7 +5402,7 @@
         },
         {
           "path": "apps/server/src/mcp/resources.ts",
-          "sha256": "443646bdf7abbcb282502aa4f595f50af22c8bf083b16b53497f2c9d4305acae"
+          "sha256": "9f417b382ec621da1a64cef656cb0ea096817d331ef752cbf8da794cccb97d2c"
         },
         {
           "path": "apps/server/src/mcp/sessions.ts",
@@ -5481,7 +5481,7 @@
         "tla2tools": "1.7.4",
         "java": "17"
       },
-      "syncCommit": "b12dfea60",
+      "syncCommit": "11460db0b",
       "turboSlug": "mcp-subscriptions",
       "turboInputs": [
         "formal/mcp-webhooks/McpSubscriptions*.tla",
@@ -5689,7 +5689,7 @@
         },
         {
           "path": "apps/server/src/mcp/resources.ts",
-          "sha256": "443646bdf7abbcb282502aa4f595f50af22c8bf083b16b53497f2c9d4305acae"
+          "sha256": "9f417b382ec621da1a64cef656cb0ea096817d331ef752cbf8da794cccb97d2c"
         },
         {
           "path": "apps/server/src/mcp/sessions.ts",
@@ -5756,7 +5756,7 @@
       "toolVersions": {
         "bun": "1.4.2"
       },
-      "syncCommit": "b12dfea60",
+      "syncCommit": "11460db0b",
       "turboSlug": "mcp-webhooks",
       "turboInputs": [
         "formal/mcp-webhooks/mcpWebhooks.replay.test.ts",
