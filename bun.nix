@@ -510,9 +510,9 @@
     url = "https://registry.npmjs.org/@distilled.cloud/cloudflare/-/cloudflare-1.0.0-rc.23.tgz";
     hash = "sha512-7V/Ks5d5BI/gxiNia7IHevyQQdOUVMFvzSU/GvxAcbWijgSI0wz84oUkcWS8+NmnOhcw9nb/yBJU4ldbdI86Rg==";
   };
-  "@distilled.cloud/core@1.0.0-rc.24" = fetchurl {
-    url = "https://registry.npmjs.org/@distilled.cloud/core/-/core-1.0.0-rc.24.tgz";
-    hash = "sha512-ysb3aRgsY6k3gcBghyg76njm/Qw6mzrwvbDfAfw6w0x56n5dw2sOxIuYHoNyIZGH2EsGrn/l8JaSKwhd5vozQg==";
+  "@distilled.cloud/core@1.0.0-rc.25" = fetchurl {
+    url = "https://registry.npmjs.org/@distilled.cloud/core/-/core-1.0.0-rc.25.tgz";
+    hash = "sha512-fL5ZYtoMivN2BXeRSJrlNVuMfksqO/35t+r1JC0Fki4p2Csf4nChI72Dz8SFrSAk9qtAb3ceCGJvW5PE4uS40w==";
   };
   "@distilled.cloud/gcp@1.0.0-rc.23" = fetchurl {
     url = "https://registry.npmjs.org/@distilled.cloud/gcp/-/gcp-1.0.0-rc.23.tgz";
@@ -534,9 +534,9 @@
     url = "https://registry.npmjs.org/@distilled.cloud/iceberg/-/iceberg-1.0.0-rc.23.tgz";
     hash = "sha512-R69oW90+u7r7bw3tYJ1yKhpdugT7qQHLlOAE2JVI5IpJd+7RE7HF26AgBMTANUdo2ZTCS/Qzb1ztmwQUsub6rw==";
   };
-  "@distilled.cloud/neon@1.0.0-rc.24" = fetchurl {
-    url = "https://registry.npmjs.org/@distilled.cloud/neon/-/neon-1.0.0-rc.24.tgz";
-    hash = "sha512-j3ftvexgypvJPSe+86DktPMT4InG0380p4EE3uXw7QaWP7u2A7ZRawNPnRoLk/BjjSl4hvKCcTH1aUeUpZ52lw==";
+  "@distilled.cloud/neon@1.0.0-rc.25" = fetchurl {
+    url = "https://registry.npmjs.org/@distilled.cloud/neon/-/neon-1.0.0-rc.25.tgz";
+    hash = "sha512-gAnBS2OYjr3mXdDimk4wqung6sHjYunm3EMn2WRu/8MJNkxD7QPqGC5o+xEc1ToC7XU04YzxXxHfKFmujobwcg==";
   };
   "@distilled.cloud/s3@1.0.0-rc.23" = fetchurl {
     url = "https://registry.npmjs.org/@distilled.cloud/s3/-/s3-1.0.0-rc.23.tgz";
