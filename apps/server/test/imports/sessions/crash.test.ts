@@ -6,6 +6,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
+import { type ImportLeaseWake, ImportLeaseWakeups } from "../../../src/imports/reconciliation";
 import { ACME, drain, invoices, runSessions, step, world } from "./support";
 
 const T = 30_000;
@@ -36,6 +37,37 @@ const hangingWorker = Effect.fn("test.hangingWorker")(function* (at: "before" | 
     release: Deferred.done(gate, Exit.void).pipe(Effect.andThen(Fiber.join(fiber))),
   };
 });
+
+test(
+  "every run arms a durable wake at its own lease, so a lost worker is reported unread",
+  () => {
+    const wakes: Array<ImportLeaseWake> = [];
+    return runSessions(
+      Effect.gen(function* () {
+        const { start, sql, caller } = yield* world;
+        yield* start(SOURCE);
+        yield* hangingWorker("before");
+        const [run] = yield* sql<{ readonly id: string }>`select id from import_attempts`;
+        expect(wakes).toEqual([
+          { workspaceId: caller.workspaceId, attemptId: run?.id ?? "", dueAt: expect.any(String) },
+        ]);
+        // The lease follows the database clock, so the distance is measured there.
+        const [due] = yield* sql<{ readonly seconds: number }>`select
+ extract(epoch from ${wakes[0]?.dueAt ?? ""}::timestamptz-clock_timestamp())::float8 as seconds`;
+        expect(due?.seconds).toBeGreaterThan(4 * 60);
+        expect(due?.seconds).toBeLessThanOrEqual(5 * 60);
+      }).pipe(
+        Effect.provideService(ImportLeaseWakeups, {
+          schedule: (wake) =>
+            Effect.sync(() => {
+              wakes.push(wake);
+            }),
+        }),
+      ),
+    );
+  },
+  T,
+);
 
 for (const at of ["before", "after"] as const)
   test(

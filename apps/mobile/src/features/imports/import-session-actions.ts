@@ -95,9 +95,11 @@ export const pickFilesEffect = Effect.fn("imports.pickFiles")(function* (params:
 }) {
   const copy = importCopy(params.deps.locale);
   const picked = yield* pickImportFiles().pipe(
-    Effect.catch(() => {
+    Effect.catch((error) => {
       params.deps.setError(makeSimpleError(copy.readError));
-      return Effect.succeed<readonly PickedImportFile[] | null>(null);
+      return Effect.logWarning("Import file pick failed", error).pipe(
+        Effect.as<readonly PickedImportFile[] | null>(null),
+      );
     }),
   );
   if (picked !== null) params.onPicked(picked);
