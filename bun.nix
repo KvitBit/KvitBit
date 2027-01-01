@@ -662,6 +662,10 @@
     url = "https://registry.npmjs.org/@expo/config-plugins/-/config-plugins-58.0.14.tgz";
     hash = "sha512-2R96Wy16bE3tty+LibRcYQf/0EuX1UvlmdlQfcsE1YuGiBzjAAX0pUATzys+J8+V7iSmohRITAWNOrjR/42yFQ==";
   };
+  "@expo/config-plugins@58.0.15" = fetchurl {
+    url = "https://registry.npmjs.org/@expo/config-plugins/-/config-plugins-58.0.15.tgz";
+    hash = "sha512-la0F9EAxsew/JssBVYqZyryYkBNHl7V40NBlOrL8oKFVTN6KnF5vlcY46Rg9jZyXWk+fc423hI1xJFN9nZpKwg==";
+  };
   "@expo/config-types@58.0.3" = fetchurl {
     url = "https://registry.npmjs.org/@expo/config-types/-/config-types-58.0.3.tgz";
     hash = "sha512-wyfrwkTT/hQHzwyqkXkngKxoOa8L6ovsTP4h/UukS1mTmssee5et6HOPoN5RtawdJPnm5JO28f//C/wXlpka8Q==";
@@ -761,6 +765,10 @@
   "@expo/plist@0.10.2" = fetchurl {
     url = "https://registry.npmjs.org/@expo/plist/-/plist-0.10.2.tgz";
     hash = "sha512-kaCDdGLtezkt5s1w7iCaISNJ+RkNac/1yBYYE8XyXLSJu3czGHZKzJGQ8fFOrpEGm6GdlIHFpzVeiF01ZVyHyg==";
+  };
+  "@expo/plist@0.10.3" = fetchurl {
+    url = "https://registry.npmjs.org/@expo/plist/-/plist-0.10.3.tgz";
+    hash = "sha512-gzjViMC/vfSt4UCyATZ1pyGziEFRofN51Ra0I/UwI7FL08dLtfqiW67e1UF1G11jP6B+j45KIgw9hU56xAMTpQ==";
   };
   "@expo/prebuild-config@58.0.21" = fetchurl {
     url = "https://registry.npmjs.org/@expo/prebuild-config/-/prebuild-config-58.0.21.tgz";
@@ -2542,9 +2550,9 @@
     url = "https://registry.npmjs.org/expo-sharing/-/expo-sharing-58.0.24.tgz";
     hash = "sha512-Wn4zdt+2l2uoKI7k/BZc3INnWdXjOg2ig4W2Sh6dd7PFpVI/e7dADjX/XpyjcDMqFyfPZKOObpEPsvqvV+41fQ==";
   };
-  "expo-splash-screen@58.0.15" = fetchurl {
-    url = "https://registry.npmjs.org/expo-splash-screen/-/expo-splash-screen-58.0.15.tgz";
-    hash = "sha512-yPgRWGhmhdbvF7kVPOymQXtiB6l3yuDYaGM24wQY39QYPDXk004CZul2f0DWZxJwgKcmPKC65LbBrcosqnmmxQ==";
+  "expo-splash-screen@58.0.16" = fetchurl {
+    url = "https://registry.npmjs.org/expo-splash-screen/-/expo-splash-screen-58.0.16.tgz";
+    hash = "sha512-CJhjQ9Qlu3PwV7E0T4ehrvKnSNLsIeMe2vZFd/NkqiEZuRd6l5tFjhxG83kccsqOLVToQPk8txpyBidHTHYCXg==";
   };
   "expo-status-bar@58.0.5" = fetchurl {
     url = "https://registry.npmjs.org/expo-status-bar/-/expo-status-bar-58.0.5.tgz";
