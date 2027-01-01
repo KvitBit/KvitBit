@@ -1,6 +1,6 @@
 name: Kvitbit Preview E2E
 
-# Provisions a dedicated disposable prod-mirror preview deploy (Neon schema-only branch +
+# Provisions a dedicated disposable prod-mirror preview deploy (Neon template fork +
 # Alchemy preview stack: Cloud Run cluster server, GCE Effect Cluster runner + Mailpit SMTP sink,
 # ephemeral GCS bucket), runs the requested Playwright E2E flow tags concurrently, publishes
 # `Kvitbit E2E` commit status for PRs, and tears down every disposable resource in `always()`.
@@ -64,7 +64,7 @@ jobs:
     if: github.repository_id == '1467990305'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    # Previews share one Neon project with production, so only one may exist at a time.
+    # Serialize previews with template migrations so forks capture a complete migration history.
     # Without `queue: max`, GitHub keeps one waiting job and cancels the other PRs' previews.
     concurrency:
       group: kvitbit-preview-environment
@@ -82,8 +82,8 @@ jobs:
       GCP_REGION: ${{ vars.PREVIEW_GCP_REGION }}
       GCP_ZONE: ${{ vars.PREVIEW_GCP_ZONE }}
       ALCHEMY_STATE_BUCKET: ${{ vars.PREVIEW_ALCHEMY_STATE_BUCKET }}
-      PREVIEW_NEON_PROJECT_ID: ${{ vars.PREVIEW_NEON_PROJECT_ID }}
-      PREVIEW_NEON_PARENT_BRANCH_ID: ${{ vars.PREVIEW_NEON_PARENT_BRANCH_ID }}
+      PREVIEW_NEON_PROJECT_ID: ${{ vars.E2E_NEON_PROJECT_ID }}
+      PREVIEW_NEON_PARENT_BRANCH_ID: ${{ vars.E2E_NEON_TEMPLATE_BRANCH_ID }}
       KVITBIT_PREVIEW_ID: r${{ github.run_id }}-${{ github.run_attempt }}
       KVITBIT_PREVIEW_BANK_MAIL_DOMAIN: kvitbit.test
     steps:
@@ -153,7 +153,7 @@ jobs:
           echo "ref=$DIGEST" >> "$GITHUB_OUTPUT"
           echo "tag=$IMAGE_TAG" >> "$GITHUB_OUTPUT"
 
-      - name: Create disposable schema-only Neon branch
+      - name: Fork disposable Neon branch from E2E template
         id: neon
         env:
           NEON_PREVIEW_API_KEY: ${{ secrets.NEON_PREVIEW_API_KEY }}
