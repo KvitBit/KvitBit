@@ -1577,6 +1577,11 @@ describe("expenses screens and API/transfer integration", () => {
       });
       await waitForScreen(() => element("expense-issued-on-clear") !== null);
       await waitForScreen(() => patchedDates.length === 1);
+      // Edits during the initial PATCH trigger a trailing save instead of the date debounce.
+      await waitForScreen(
+        () => root.container().querySelector('[testid="autosave-status"]')?.textContent === "Saved",
+        "incomplete save",
+      );
       patchedDates.length = 0;
 
       // Rapid intermediate dates from web <input type="date"> year typing do not autosave until blur.
