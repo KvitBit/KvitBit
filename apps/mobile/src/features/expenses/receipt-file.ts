@@ -44,7 +44,8 @@ export const readReceipt = Effect.fn("readReceipt")(
     return { file: saved, bytes };
   },
   (effect) =>
-    runFeatureEffect(
-      Effect.catchTag(effect, "MobileBridgeError", (error) => Effect.die(error.cause)),
+    effect.pipe(
+      Effect.catchTag("MobileBridgeError", (error) => Effect.die(error.cause)),
+      runFeatureEffect,
     ),
 );

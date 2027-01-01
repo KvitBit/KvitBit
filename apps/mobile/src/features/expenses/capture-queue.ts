@@ -115,8 +115,9 @@ const rejectedScopeKey = (scope: CaptureScope, expenseId: ExpenseId) =>
 type QueueError = Effect.Error<ReturnType<typeof fromMobilePromise>> | Schema.SchemaError;
 
 const runQueueEffect = <A>(effect: Effect.Effect<A, QueueError>) =>
-  runFeatureEffect(
-    Effect.catchTag(effect, "MobileBridgeError", (error) => Effect.die(error.cause)),
+  effect.pipe(
+    Effect.catchTag("MobileBridgeError", (error) => Effect.die(error.cause)),
+    runFeatureEffect,
   );
 
 function capturePayload(fields: CaptureFields): ExpenseInput {
