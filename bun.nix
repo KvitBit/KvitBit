@@ -4050,9 +4050,9 @@
     url = "https://registry.npmjs.org/typescript/-/typescript-7.0.2.tgz";
     hash = "sha512-8FYau96o3NKOhbjKi/qNvG/W5jhzxkbdm5sj9AbZ/5T5sWqn3hJgLfGx27sRKZWTvyzCP8dLRBTf5tBTSRVUNA==";
   };
-  "ua-parser-js@1.0.41" = fetchurl {
-    url = "https://registry.npmjs.org/ua-parser-js/-/ua-parser-js-1.0.41.tgz";
-    hash = "sha512-LbBDqdIC5s8iROCUjMbW1f5dJQTEFB1+KO9ogbvlb3nm9n4YHa5p4KTvFPWvh2Hs8gZMBuiB1/8+pdfe/tDPug==";
+  "ua-parser-js@1.0.42" = fetchurl {
+    url = "https://registry.npmjs.org/ua-parser-js/-/ua-parser-js-1.0.42.tgz";
+    hash = "sha512-aJEnHmvqbgJ9BB5LNNApWxdALWqKVLqCJI5hYeDTO63gGhcHbS9dPcn77WoaFE6vkXTX/5P21yuM/G39p3r4Pg==";
   };
   "unbash@6.0.6" = fetchurl {
     url = "https://registry.npmjs.org/unbash/-/unbash-6.0.6.tgz";
