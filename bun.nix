@@ -554,9 +554,9 @@
     url = "https://registry.npmjs.org/@effect/language-service/-/language-service-0.87.5.tgz";
     hash = "sha512-np/zJgk71/PyHxtoqyUKLYcpQhoRBI+L6+1Z0ILk35JSQ/lvXzwlwOwddYZLDkeC4bdF2ukKekqKlla/F88R5w==";
   };
-  "@effect/openapi-generator@4.2.0" = fetchurl {
-    url = "https://registry.npmjs.org/@effect/openapi-generator/-/openapi-generator-4.2.0.tgz";
-    hash = "sha512-HIfEXO/LKM/dUR3Vlmr8XpumQLFbUkTyrzNdhgl+LPxvoZn73OSpWQPHRHmeq5MILmuy8+2KfHx7bzwaUIjvYg==";
+  "@effect/openapi-generator@4.2.2" = fetchurl {
+    url = "https://registry.npmjs.org/@effect/openapi-generator/-/openapi-generator-4.2.2.tgz";
+    hash = "sha512-bM39HpSXqwJ6vwpGUWlu9gTSTXLupVeQvPKzpELx01Ccek/aFz/1/r1RsocwsJAkABA/BOabMh8AGe41hWp/Pw==";
   };
   "@effect/platform-bun@4.2.2" = fetchurl {
     url = "https://registry.npmjs.org/@effect/platform-bun/-/platform-bun-4.2.2.tgz";
